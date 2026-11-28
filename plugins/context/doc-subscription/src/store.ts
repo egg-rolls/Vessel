@@ -30,6 +30,14 @@ import * as path from 'node:path';
 import { agentSubscriptionKey, isValidAgentTarget } from './agent.js';
 import { isValidScriptName } from './config.js';
 import { healthSubscriptionKey, isValidHealthTarget } from './health.js';
+import {
+  busSubscriptionKey,
+  implicitSubscriptionKey,
+  isValidBusScope,
+  isValidImplicitTarget,
+  isValidTeamLogTarget,
+  teamLogSubscriptionKey,
+} from './implicit.js';
 import { scriptSubscriptionKey } from './script.js';
 
 /**
@@ -134,8 +142,12 @@ export interface SubscriptionEntry {
    * （agentSubscriptionKey），path = 订阅目标（agent_id 或联邦地址），rev = 活动签名
    * （state:presence:last_run_ts:role）；size / reads / snapshot / last_writer 不用；
    * 观察读宿主 agent-activity-watch 落的活动快照（agent.ts）。
+   * 'inbox' / 'bash-job' / 'bus' / 'team-log' 条目（q-sub-unify-p2，additive）：
+   * 隐式源键空间见 implicit.ts（`inbox:*` / `bash-job:*` / `bus:<scope>` /
+   * `teamlog:<team_id>`）。inbox/bash-job/bus 条目只在退订时落盘（muted=true，
+   * lazy default-on D3）；team-log 是显式活动订阅（rev = offset 游标签名）。
    */
-  source?: 'file' | 'health' | 'script' | 'agent';
+  source?: 'file' | 'health' | 'script' | 'agent' | 'inbox' | 'bash-job' | 'bus' | 'team-log';
   /** 最近一次观察到的状态：sha256 hex / `deleted` / `too_large:<size>:<mtime>` / `binary:<hash>` */
   rev: string;
   /** 最近一次短通知里的 rev；`''` = 尚未通知 */
@@ -326,10 +338,24 @@ function normalizeState(sessionId: string, parsed: unknown): SessionSubscription
           ? 'script'
           : value.source === 'agent'
             ? 'agent'
-            : 'file';
+            : value.source === 'inbox'
+              ? 'inbox'
+              : value.source === 'bash-job'
+                ? 'bash-job'
+                : value.source === 'bus'
+                  ? 'bus'
+                  : value.source === 'team-log'
+                    ? 'team-log'
+                    : 'file';
     if (source === 'health' && !isValidHealthTarget(canonical)) continue;
     if (source === 'script' && !isValidScriptName(canonical)) continue;
     if (source === 'agent' && !isValidAgentTarget(canonical)) continue;
+    // 隐式源（q-sub-unify-p2）：inbox/bash-job 目标恒 '*'；bus 按 scope 词表；
+    // team-log 按 team_id 语法。非法目标丢弃（防御解析，与 health/script/agent 同口径）。
+    if ((source === 'inbox' || source === 'bash-job') && !isValidImplicitTarget(canonical))
+      continue;
+    if (source === 'bus' && !isValidBusScope(canonical)) continue;
+    if (source === 'team-log' && !isValidTeamLogTarget(canonical)) continue;
     const rev = readString(value, 'rev', '');
     const entry: SubscriptionEntry = {
       id: readString(value, 'id', '') || subscriptionId(canonical),
@@ -374,7 +400,13 @@ function normalizeState(sessionId: string, parsed: unknown): SessionSubscription
           ? scriptSubscriptionKey(canonical)
           : source === 'agent'
             ? agentSubscriptionKey(canonical)
-            : canonical;
+            : source === 'inbox' || source === 'bash-job'
+              ? implicitSubscriptionKey(source)
+              : source === 'bus'
+                ? busSubscriptionKey(canonical)
+                : source === 'team-log'
+                  ? teamLogSubscriptionKey(canonical)
+                  : canonical;
     subscriptions[key] = entry;
   }
   return {
@@ -390,9 +422,26 @@ export class SubscriptionStore {
   private readonly stateDir: string;
   /** 每个 session 串行：save 的写与 mutate 的读改写共用同一条链，避免同进程内并发批交错 */
   private readonly chains = new Map<string, Promise<void>>();
+  /**
+   * 状态观察口（q-sub-unify-p2 M1，additive）：load/save/mutate/adopt 后调，
+   * 装配层静音镜像据此刷新（mute.ts SubscriptionMutePort）。缺省 undefined ⇒
+   * 零回归；观察失败吞掉（镜像 best-effort，不阻断状态读写）。
+   */
+  private readonly onState?: (state: SessionSubscriptionState) => void;
 
-  constructor(stateDir: string) {
+  constructor(stateDir: string, onState?: (state: SessionSubscriptionState) => void) {
     this.stateDir = stateDir;
+    this.onState = onState;
+  }
+
+  /** 观察口回调（失败隔离）+ 原样返回状态（load 返回路径复用） */
+  private observed(state: SessionSubscriptionState): SessionSubscriptionState {
+    try {
+      this.onState?.(state);
+    } catch {
+      // 镜像刷新失败不阻断状态读写（fail-open：空镜像=on）。
+    }
+    return state;
   }
 
   /** 状态目录（供诊断/测试） */
@@ -411,12 +460,12 @@ export class SubscriptionStore {
     try {
       raw = await readFile(this.filePath(sessionId), 'utf-8');
     } catch {
-      return emptyState(sessionId);
+      return this.observed(emptyState(sessionId));
     }
     try {
-      return normalizeState(sessionId, JSON.parse(raw));
+      return this.observed(normalizeState(sessionId, JSON.parse(raw)));
     } catch {
-      return emptyState(sessionId);
+      return this.observed(emptyState(sessionId));
     }
   }
 
@@ -429,6 +478,7 @@ export class SubscriptionStore {
       .catch(() => {})
       .then(async () => {
         await this.write(state);
+        this.observed(state);
         if (memberId !== undefined) await this.writeMemberPointer(memberId, key);
       });
     this.chains.set(key, next);
@@ -469,6 +519,7 @@ export class SubscriptionStore {
         }
         updated = result;
         await this.write(updated);
+        this.observed(updated);
         // 成员指针（设计 §2.6）：落盘同步更新，指向该成员当前 session 状态文件（agent_id 可得时）。
         if (memberId !== undefined) await this.writeMemberPointer(memberId, sessionId);
       });
@@ -591,8 +642,11 @@ export class SubscriptionStore {
           cleared_consumed: oldState.cleared_consumed,
         };
         await this.write(migrated);
+        this.observed(migrated);
         await this.writeMemberPointer(memberId, newSessionId);
         await this.unlinkState(oldSessionId);
+        // 旧 session 镜像清空（状态已迁移；残留镜像键会误静音新 body 之外的旧口）。
+        this.observed(emptyState(oldSessionId));
         adopted = migrated;
       });
     this.chains.set(newSessionId, next);
