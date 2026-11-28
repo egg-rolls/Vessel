@@ -98,6 +98,13 @@ export interface PeerNoticeRouterOptions {
    * （旧装配 = 既有 hold 行为，零回归）；生产装配恒注入 resolver。
    */
   cadence?: EnvCadence | (() => EnvCadence);
+  /**
+   * 订阅静音查询（q-sub-unify-p2 M3c，设计 §4.3 / D-4，additive）：装配层注入静音
+   * 镜像桥。按 agent 源隐式实例（agent:<child> 条目 muted）——report 入口不收不发，
+   * flush 重解析 target 后复查（rotate 安全 + 窗口内静音变更）。自 regarding：
+   * 只影响本父级自己的注入，子的 run/报告/其他父级不受影响。缺省 ⇒ 恒不静音（零回归）。
+   */
+  isMuted?: (parentSessionId: string, childAgentId: string) => boolean;
   /** 窗口；缺省 `PEER_NOTICE_WINDOW_MS` */
   windowMs?: number;
   /** 测试注入。 */
@@ -237,9 +244,16 @@ export function createPeerNoticeRouter(options: PeerNoticeRouterOptions): PeerNo
     if (live.timer !== undefined) return;
     const changes = live.changes;
     live.changes = [];
+    // q-sub-unify-p2 M3c（D-4）：flush 复查——rotate 后按新 target 查镜像 +
+    // 窗口内静音变更即时生效；全 muted ⇒ 丢弃不发（不记 sentInRound）。
+    const audible =
+      options.isMuted === undefined
+        ? changes
+        : changes.filter((entry) => options.isMuted?.(target, entry.agent_id) !== true);
+    if (audible.length === 0) return;
     try {
-      const members = peerNoticeMembers(changes);
-      bus.publish(buildPeerNotice(changes), {
+      const members = peerNoticeMembers(audible);
+      bus.publish(buildPeerNotice(audible), {
         to: target,
         ...(members.length > 0 ? { meta: { members } } : {}),
       });
@@ -289,6 +303,8 @@ export function createPeerNoticeRouter(options: PeerNoticeRouterOptions): PeerNo
       const cadence = cadenceOf();
       // off：不收不发（与总线 publish 入口同一真相源，双保险）。
       if (cadence === 'off') return;
+      // q-sub-unify-p2 M3c（D-4）：agent:<child> 静音 ⇒ 不收不发（自 regarding）。
+      if (options.isMuted?.(change.parent_session_id, change.agent_id) === true) return;
       const state = stateFor(change.parent_session_id);
       // 记下这根的链接：flush 时用它重解析父级当前的 session（rotate 同步链接）。
       state.anchor = change.agent_id;

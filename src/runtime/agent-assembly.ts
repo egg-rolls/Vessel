@@ -254,6 +254,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     // live resolver：report / schedule / flush 实时求值 ⇒ 热改即时生效。
     // request（内置缺省）= mid-run 可发；run = hold 到父 run 收口 + 一轮一条；off = 静默。
     cadence: () => resolveEnvCadence('peer', liveConfigRef.current.envInjection),
+    // q-sub-unify-p2 M3c（D-4）：agent:<child> 静音闸——report 入口 + flush 复查。
+    isMuted: (parentSessionId, childAgentId) =>
+      isSubscriptionMuted(parentSessionId, `agent:${childAgentId}`),
   });
   const wiring = await createAgentServiceWiring({
     // 来源行的 node 段与 federation 端口共用 nodeIdentity：federation 关掉时
