@@ -23,6 +23,7 @@ import { createAutoSubscribeHook } from './auto-sub.js';
 import { type DocSubscriptionConfig, parseDocSubscriptionConfig } from './config.js';
 import { type AgentEventsPort, registerFriendEdges } from './friend-edges.js';
 import { createBeforeLlmHook } from './hook.js';
+import type { SubscriptionMutePort } from './mute.js';
 import { ScriptRunner } from './script.js';
 import { SubscriptionStore } from './store.js';
 import { createSubscribeTool } from './tool.js';
@@ -54,7 +55,21 @@ export {
   readHealthSnapshot,
 } from './health.js';
 export { type BeforeLlmHookDeps, createBeforeLlmHook, MAX_FILE_BYTES } from './hook.js';
+export {
+  BUS_SUBSCRIPTION_SCOPES,
+  type BusSubscriptionScope,
+  busSubscriptionKey,
+  IMPLICIT_TARGET_ALL,
+  implicitSubscriptionKey,
+  isValidBusScope,
+  isValidImplicitTarget,
+  isValidTeamLogTarget,
+  SOURCE_LEVEL_IMPLICIT_SOURCES,
+  type SourceLevelImplicitSource,
+  teamLogSubscriptionKey,
+} from './implicit.js';
 export { consumeClearedToolResults } from './lifecycle.js';
+export { mutedKeysOf, type SubscriptionMutePort } from './mute.js';
 export {
   CODE_HEAVINESS_NOTICE_SCOPE,
   DOC_LAG_NOTICE_SCOPE,
@@ -115,6 +130,16 @@ function isAgentEventsPort(value: unknown): value is AgentEventsPort {
   );
 }
 
+/** mutePort 端口形状守卫（q-sub-unify-p2 M2；缺省 / 非法 ⇒ 不接镜像，零回归）。 */
+function isSubscriptionMutePort(value: unknown): value is SubscriptionMutePort {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as SubscriptionMutePort).refresh === 'function' &&
+    typeof (value as SubscriptionMutePort).attach === 'function'
+  );
+}
+
 /**
  * 创建插件实例。
  * 显式传入的 install options.config 优先于工厂 options.config；
@@ -157,7 +182,19 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
         denyPaths: config.denyPaths,
         cwd: config.cwd,
       });
-      const store = new SubscriptionStore(config.stateDir);
+      // 静音镜像端口（q-sub-unify-p2 M2，D-1）：装配层注入 subscriptionMutePort
+      // （晚绑定桥）；store onState 观察口每次 load/save/mutate/adopt 后 refresh 镜像，
+      // attach 把本实例 store 交给桥（RPC 控制面复用同一写者）。缺省 ⇒ 不接（零回归）。
+      const rawMute =
+        typeof rawConfig === 'object' && rawConfig !== null
+          ? (rawConfig as Record<string, unknown>).mutePort
+          : undefined;
+      const mutePort = isSubscriptionMutePort(rawMute) ? rawMute : undefined;
+      const store = new SubscriptionStore(
+        config.stateDir,
+        mutePort === undefined ? undefined : (state) => mutePort.refresh(state),
+      );
+      if (mutePort !== undefined) mutePort.attach(store);
       // script 执行器：每实例一份（成员共享 hook 引用 ⇒ 单飞按 session+name 键控）。
       const runner = new ScriptRunner();
 

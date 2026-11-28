@@ -53,6 +53,7 @@ import { resolveDefaultTeamAnchor, resolveDefaultTeamWorkspace } from './bootstr
 import type { BootstrapResult } from './bootstrap-types';
 import { createNodeHealthWatch, type NodeHealthWatch } from './node-health-watch';
 import { createRuntimeNoticeBus, type RuntimeNoticeBus } from './runtime-notice';
+import { warmSubscriptionMuteMirror } from './subscription-mute-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
 
 /** 装配输入：全部为 trunk 的稳定 const 引用（destructure 后移动体逐字节不变）。 */
@@ -404,6 +405,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
   agentActivityWatch.start();
   // q-sub-unify-p1 M6：好友边事件桥接上真实 service（install 时注册的 listener 即刻生效）。
   bindAgentEventsService(wiring.service);
+  // q-sub-unify-p2 M2（D-1）：静音镜像 warm——逐成员当前 primary session load 入镜像，
+  // 覆盖重启后首 run 前窗口（best-effort，空镜像=on fail-open；hook 每 run 兜底 refresh）。
+  void warmSubscriptionMuteMirror(wiring.service);
   registerBashJobDelivery({ service: wiring.service, logger });
   logger.debug('agent.bash_job.delivery_ready', {});
   finalPluginHost.registerTool(wiring.tool);
