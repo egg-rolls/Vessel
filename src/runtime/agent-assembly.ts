@@ -224,6 +224,8 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     // P2：off 在 publish 入口丢（live getter）；诊断日志走中枢。
     envInjection: () => liveConfigRef.current.envInjection,
     logger,
+    // q-sub-unify-p2 M3b（§4.3）：bus:<scope> 静音闸——游标照常推进内容丢弃。
+    isMuted: (sessionId, scope) => isSubscriptionMuted(sessionId, `bus:${scope}`),
   });
   registerRuntimeNoticeHook(
     finalPluginHost,
