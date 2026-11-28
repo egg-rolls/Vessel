@@ -3136,6 +3136,12 @@ export class AgentServiceImpl implements AgentService {
     content: string;
     endedAt?: number;
     payload?: Record<string, unknown>;
+    /**
+     * 静音留档（q-sub-unify-p2 M3d，D10，additive）：true ⇒ 只原位更新占位卡
+     * （running→done/failed 视觉照旧），不插结果条目、不 wake、不 dispatchInbox
+     * （结果只留日志文件）。缺省 false ⇒ 现态逐字节。
+     */
+    quiet?: boolean;
   }): Promise<boolean> {
     await this.ready;
     const inbox = this.inbox;
@@ -3149,6 +3155,9 @@ export class AgentServiceImpl implements AgentService {
       ...(meta.endedAt !== undefined ? { ended_at: meta.endedAt } : {}),
     });
     if (!updated) return false;
+    // q-sub-unify-p2 M3d（D10）：静音留档——占位卡已原位更新（视觉照旧），
+    // 不插结果条目、不 wake、不 dispatch（结果只留日志文件）。缺省 false 走现态全链。
+    if (meta.quiet === true) return true;
     // kind 取自占位卡（机制层 kind 无关）：source 用 kind 标签（与占位同口径），
     // origin 按 kind 映射（bash → bash_job；未来消费者在此扩展映射）。
     const card = inbox.findByIds(record.id, [`async-job-${meta.jobId}`])[0];

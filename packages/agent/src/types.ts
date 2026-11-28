@@ -1875,6 +1875,8 @@ export interface AgentService {
     content: string;
     endedAt?: number;
     payload?: Record<string, unknown>;
+    /** 静音留档（q-sub-unify-p2 M3d，D10）：true ⇒ 只更新占位卡，不 wake 不 dispatch。 */
+    quiet?: boolean;
   }): Promise<boolean>;
   /**
    * q-async-job-reconcile：启动对账 —— 异步作业注册表是**进程内存**（basic-tools 的
