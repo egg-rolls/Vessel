@@ -53,7 +53,7 @@ import { resolveDefaultTeamAnchor, resolveDefaultTeamWorkspace } from './bootstr
 import type { BootstrapResult } from './bootstrap-types';
 import { createNodeHealthWatch, type NodeHealthWatch } from './node-health-watch';
 import { createRuntimeNoticeBus, type RuntimeNoticeBus } from './runtime-notice';
-import { warmSubscriptionMuteMirror } from './subscription-mute-bridge';
+import { isSubscriptionMuted, warmSubscriptionMuteMirror } from './subscription-mute-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
 
 /** 装配输入：全部为 trunk 的稳定 const 引用（destructure 后移动体逐字节不变）。 */
@@ -265,6 +265,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     dataDir,
     sessionId: currentSessionId,
     pluginHost: finalPluginHost,
+    // q-sub-unify-p2 M3a（§4.3）：inbox 计数静音闸——镜像桥同步查询（session 键）。
+    isSourceMuted: (sessionId, source, target) =>
+      isSubscriptionMuted(sessionId, `${source}:${target}`),
     // Stage 4：成员 EU 经同一 Runtime 的 getOrCreateExecutionUnit 取得；
     // agentId 绑定保证同 session 不会被 tenant / 成员两条路径静默复用。
     runtime: executionRuntime,
