@@ -56,6 +56,7 @@ import { busSource } from './bus-source';
 import { createNodeHealthWatch, type NodeHealthWatch } from './node-health-watch';
 import { createRuntimeNoticeBus, type RuntimeNoticeBus } from './runtime-notice';
 import { isSubscriptionMuted, warmSubscriptionMuteMirror } from './subscription-mute-bridge';
+import { bindTeamLogService } from './team-log-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
 
 // q-sub-unify-p2 M4（D-2）：固定推送源 facade 装配期复核（各模块加载已自断言，
@@ -424,6 +425,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
   // q-sub-unify-p2 M2（D-1）：静音镜像 warm——逐成员当前 primary session load 入镜像，
   // 覆盖重启后首 run 前窗口（best-effort，空镜像=on fail-open；hook 每 run 兜底 refresh）。
   void warmSubscriptionMuteMirror(wiring.service);
+  // q-sub-unify-p2 M6：team-log 端口桥接上真实 service / dataDir / tenantId
+  // （install 时插件已拿端口；canRead fail-closed 只订本 team）。
+  bindTeamLogService(wiring.service, ctx.dataDir, ctx.tenantId);
   registerBashJobDelivery({ service: wiring.service, logger });
   logger.debug('agent.bash_job.delivery_ready', {});
   finalPluginHost.registerTool(wiring.tool);

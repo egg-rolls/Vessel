@@ -71,6 +71,7 @@ export const ENV_INFO_SCOPES = [
   'script',
   'doc-lag',
   'code-heaviness',
+  'team-log',
   'context',
   'trim',
   'pii',

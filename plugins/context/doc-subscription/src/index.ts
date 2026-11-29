@@ -26,6 +26,7 @@ import { createBeforeLlmHook } from './hook.js';
 import type { SubscriptionMutePort } from './mute.js';
 import { ScriptRunner } from './script.js';
 import { SubscriptionStore } from './store.js';
+import type { TeamLogPort } from './team-log.js';
 import { createSubscribeTool } from './tool.js';
 
 export { AUTO_SUBSCRIBE_HOOK, createAutoSubscribeHook } from './auto-sub.js';
@@ -105,6 +106,15 @@ export {
   subscriptionId,
 } from './store.js';
 export {
+  describeTeamLogRev,
+  MAX_TEAM_LOG_WINDOW,
+  observeTeamLogEntry,
+  type TeamLogNoticeEntry,
+  type TeamLogObservation,
+  type TeamLogPort,
+  teamLogOffsetOf,
+} from './team-log.js';
+export {
   autoSubscribePath,
   createSubscribeTool,
   MAX_SUBSCRIBE_BYTES,
@@ -137,6 +147,16 @@ function isSubscriptionMutePort(value: unknown): value is SubscriptionMutePort {
     value !== null &&
     typeof (value as SubscriptionMutePort).refresh === 'function' &&
     typeof (value as SubscriptionMutePort).attach === 'function'
+  );
+}
+
+/** teamLog 端口形状守卫（q-sub-unify-p2 M6；缺省 / 非法 ⇒ 无观察不可订，零回归）。 */
+function isTeamLogPort(value: unknown): value is TeamLogPort {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as TeamLogPort).pathFor === 'function' &&
+    typeof (value as TeamLogPort).canRead === 'function'
   );
 }
 
@@ -198,6 +218,14 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
       // script 执行器：每实例一份（成员共享 hook 引用 ⇒ 单飞按 session+name 键控）。
       const runner = new ScriptRunner();
 
+      // team-log 源端口（q-sub-unify-p2 M6）：装配层注入宿主知识（pathFor + canRead
+      // fail-closed 只订本 team）；缺省 / 非法 ⇒ 无观察不可订（零回归）。
+      const rawTeamLog =
+        typeof rawConfig === 'object' && rawConfig !== null
+          ? (rawConfig as Record<string, unknown>).teamLog
+          : undefined;
+      const teamLog = isTeamLogPort(rawTeamLog) ? rawTeamLog : undefined;
+
       // 好友边自动互记（q-sub-unify-p1 M6）：装配层注入 agentEvents 端口（晚绑定
       // fan-out bridge）；缺省 ⇒ 不记边（裸宿主 / 旧装配零回归）。写入走本实例 store
       // 的 per-session 串行链，零竞态。
@@ -209,8 +237,12 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
         unsubscribeFriendEdges = registerFriendEdges(store, rawEvents);
       }
 
-      host.registerTool(createSubscribeTool({ boundary, store, config, liveConfig, runner }));
-      host.registerHook(createBeforeLlmHook({ boundary, store, config, liveConfig, runner }));
+      host.registerTool(
+        createSubscribeTool({ boundary, store, config, liveConfig, runner, teamLog }),
+      );
+      host.registerHook(
+        createBeforeLlmHook({ boundary, store, config, liveConfig, runner, teamLog }),
+      );
       // auto-sub 同注入 live getter（q-doc-subscription-hot-gate 残留修复）：edit/write/read
       // 自动订阅的 cwd / maxFullBytes 热改即时生效，与手动 add / BeforeLlm 同一份活配置。
       host.registerHook(createAutoSubscribeHook({ boundary, store, config, liveConfig }));

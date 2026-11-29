@@ -34,6 +34,7 @@ import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { agentEventsPort } from '../runtime/agent-events-bridge';
 import { subscriptionMutePort } from '../runtime/subscription-mute-bridge';
+import { teamLogPort } from '../runtime/team-log-bridge';
 
 /** core 0.6.1 的 install 形状；旧签名只用第一个参数也能工作 */
 export type PluginInstallOptions = { config?: Record<string, unknown> };
@@ -296,6 +297,7 @@ export function buildPluginConfigMap(
     ...(map['doc-subscription'] ?? {}),
     agentEvents: agentEventsPort,
     mutePort: subscriptionMutePort,
+    teamLog: teamLogPort,
   };
   return map;
 }
@@ -342,7 +344,15 @@ function applySkillsLibraryIsolation(
  * basic-tools → lock / conflict（写协调 producer）。
  */
 const ENV_GRANULARITY_SCOPES: Readonly<Record<string, readonly string[]>> = {
-  'doc-subscription': ['files', 'health', 'agent', 'script', 'doc-lag', 'code-heaviness'],
+  'doc-subscription': [
+    'files',
+    'health',
+    'agent',
+    'script',
+    'doc-lag',
+    'code-heaviness',
+    'team-log',
+  ],
   'basic-tools': ['lock', 'conflict'],
 };
 

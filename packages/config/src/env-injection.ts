@@ -51,6 +51,8 @@ const ENV_CADENCE_TABLE = {
   // code-heaviness = code-size 厚重候选。专词注册制（非每用户脚本一词），用户脚本共享 script。
   'doc-lag': 'run',
   'code-heaviness': 'run',
+  // team-log 活动订阅（q-sub-unify-p2 M6）：ndjson 尾追加 offset 观察；默认 run。
+  'team-log': 'run',
   context: 'request',
   trim: 'run',
   pii: 'request',
