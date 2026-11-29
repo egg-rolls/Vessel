@@ -148,6 +148,7 @@ import {
 import type {
   LegacyRunSnapshot,
   ResumeAfterRestart,
+  SafePointBoundary,
   SessionState,
   SessionStatus,
   SessionStore,
@@ -174,6 +175,7 @@ import {
   PermissionTimeoutError,
 } from './permission-policy.js';
 import { MemoryPluginHost } from './plugin-host.js';
+import { SafePointPauseError } from './safepoint-pause.js';
 import { type InstalledPlugins, installPluginsIntoHost } from './plugin-install.js';
 import { type PrefixChangeReason, PromptPrefixGuard } from './prompt-prefix-guard.js';
 import {
@@ -257,7 +259,9 @@ function isContiguousTail(
 /** finalizeRun 的终态输入（C1） */
 type RunTerminalOutcome =
   | { status: 'completed'; output: string }
-  | { status: 'failed'; error: unknown; signal?: AbortSignal };
+  | { status: 'failed'; error: unknown; signal?: AbortSignal }
+  // q-restart-p2a：安全点暂停（§11.1）——interrupted + run.paused，非 abort/failed。
+  | { status: 'interrupted'; reason: 'safepoint'; boundary: SafePointBoundary };
 
 /** loadStoredHistory 的结果：消息窗口 + 日志尾游标 + 会话壳。 */
 interface StoredHistory {
@@ -986,7 +990,7 @@ export class ExecutionUnit {
    */
   private runTiming?: RunTiming;
   /** 本 run 的终态（`finalizeRun` 写，`endExecution` 读来打 `outcome=`）。 */
-  private runTimingOutcome?: 'completed' | 'failed' | 'cancelled';
+  private runTimingOutcome?: 'completed' | 'failed' | 'cancelled' | 'interrupted';
   /**
    * 当前 run 的中断控制（0.10 R2-18）：`interrupt()` 与调用方 `opts.signal`
    * 汇合到同一个内部 AbortController；随 active run 创建 / 释放。
@@ -995,6 +999,19 @@ export class ExecutionUnit {
     execution: Run;
     controller: AbortController;
     cleanups: Array<() => void>;
+    /**
+     * q-restart-p2a：安全点暂停旗标（requestSafePointPause 置位）。
+     * loop 顶部检查点（abort 检查同位）命中即 throw SafePointPauseError——
+     * 不打断在跑的工具/LLM，当前工具批自然跑完。
+     */
+    safePointPauseRequested?: boolean;
+    /**
+     * LLM 请求级取消（软截止专用）：只桥进 provider.chat 的 signal，
+     * 绝不进 run signal / 工具 signal（在途工具绝不取消）。
+     */
+    llmCancel: AbortController;
+    /** 在途工具（tool_call.id → toolName）；边界断言恒空 / 快照观测同源。 */
+    inFlightTools: Map<string, string>;
   };
   /** 0.10 R2-14：诊断日志；缺省 noop（`VESSEL_DEBUG` 时兜底 stderr） */
   private readonly logger: Logger;
@@ -2912,6 +2929,8 @@ export class ExecutionUnit {
       execution,
       controller: new AbortController(),
       cleanups: [],
+      llmCancel: new AbortController(),
+      inFlightTools: new Map(),
     };
     this.warnedLimitKeys.clear();
     // 0.16 E5：BeforeLlm 注入去重按 run 重置
@@ -3035,15 +3054,71 @@ export class ExecutionUnit {
   }
 
   /**
+   * q-restart-p2a：请求安全点暂停（restart-native-semantics §11.1，非 abort）。
+   *
+   * 置旗标后**不打断**在跑的工具 / LLM request：loop 在 durable 安全点之后、
+   * 下一请求之前（abort 检查同位）命中旗标 → throw SafePointPauseError →
+   * finalizeRun interrupted + run.paused + arm boundary 标记。
+   *
+   * 软截止（缺省预算 50%）：到点若仍在途 LLM 流且**无在途工具**，取消该 LLM
+   * 请求（reason 'safepoint_llm_cancel'，无世界副作用，仍无疤资格）；在途工具
+   * 绝不取消（整批 = checkpoint 原子单位）。无 active run ⇒ no-op（幂等）。
+   *
+   * 返回是否真的置位（调用方据此回报受理形状）。
+   */
+  requestSafePointPause(opts?: { softDeadlineMs?: number }): boolean {
+    const control = this.activeRunControl;
+    if (!control || control.controller.signal.aborted) return false;
+    if (control.safePointPauseRequested === true) return true;
+    control.safePointPauseRequested = true;
+    this.logger.info('run safepoint pause requested', {
+      run_id: control.execution.runId,
+      ...(opts?.softDeadlineMs !== undefined ? { soft_deadline_ms: opts.softDeadlineMs } : {}),
+    });
+    const softMs = opts?.softDeadlineMs;
+    if (softMs !== undefined && softMs > 0) {
+      const timer = setTimeout(() => {
+        // 到点只取消 LLM 流；有在途工具则什么都不做（边界等整批跑完）。
+        if (
+          this.activeRunControl === control &&
+          !control.controller.signal.aborted &&
+          control.inFlightTools.size === 0
+        ) {
+          control.llmCancel.abort('safepoint_llm_cancel');
+        }
+      }, softMs);
+      (timer as { unref?: () => void }).unref?.();
+      control.cleanups.push(() => clearTimeout(timer));
+    }
+    return true;
+  }
+
+  /**
    * 0.52 S1a：当前在跑 run 的只读快照。
    *
    * node 退出路径用它枚举「有在跑 run 的会话」。同步、不触碰任何流：
    * 无 active run ⇒ undefined ⇒ 该会话**不会**被写续跑标记。
    */
-  activeRunSnapshot(): { run_id: string; session_id: string } | undefined {
+  activeRunSnapshot():
+    | {
+        run_id: string;
+        session_id: string;
+        /** q-restart-p2a：观测与判定同源（additive；旧消费方只读前两字段）。 */
+        phase?: string;
+        in_flight_tools: string[];
+        iteration: number;
+      }
+    | undefined {
     const run = this.activeRun;
     if (run === undefined) return undefined;
-    return { run_id: run.runId, session_id: run.sessionId };
+    const control = this.activeRunControl?.execution === run ? this.activeRunControl : undefined;
+    return {
+      run_id: run.runId,
+      session_id: run.sessionId,
+      ...(run.phase !== undefined ? { phase: run.phase } : {}),
+      in_flight_tools: control ? [...control.inFlightTools.values()] : [],
+      iteration: run.stats.requestCount,
+    };
   }
 
   /**
@@ -3314,8 +3389,8 @@ export class ExecutionUnit {
 
       return response;
     } catch (error) {
-      await this.finalizeFailure(execution, sessionState, error, signal);
-      throw error;
+      const pause = await this.finalizeFailure(execution, sessionState, error, signal);
+      throw pause ?? error;
     }
   }
 
@@ -3358,6 +3433,36 @@ export class ExecutionUnit {
           usage: execution.record.usage,
           duration_ms: Date.now() - startedAt,
           iterations: stats.requestCount,
+        },
+        ts: Date.now(),
+      });
+      await this.finishEventLog(sessionState);
+      return;
+    }
+
+    if (outcome.status === 'interrupted') {
+      // q-restart-p2a（§11.1 收口裁决）：安全点暂停 = interrupted + run.paused 事实
+      // （非 run.failed / 非 abort）。completed/failed/cancelled 三路逐字节不变。
+      this.runTimingOutcome = 'interrupted';
+      // 暂停时即 arm boundary 标记：注册表是 journal 合并的权威源，先 arm 再落盘，
+      // 后续任何 saveSessionState 都带着 boundary——即便随后显式 force，无疤资格已保全。
+      this.armSafePointBoundary(execution, outcome.boundary);
+      await this.writeRunRecord(execution, 'interrupted', undefined, true);
+      this.finalizeSessionState(execution, sessionState, 'interrupted');
+      await this.updateSessionIndexBestEffort(sessionState);
+      await this.saveSessionState(sessionState);
+      const partial = execution.partialContent;
+      this.publishEvent({
+        type: 'run.paused',
+        run_id: runId,
+        data: {
+          run_id: runId,
+          session_id: sessionId,
+          reason: 'safepoint',
+          boundary: outcome.boundary,
+          duration_ms: Date.now() - startedAt,
+          iterations: stats.requestCount,
+          ...(typeof partial === 'string' && partial.length > 0 ? { partial_content: partial } : {}),
         },
         ts: Date.now(),
       });
@@ -3470,17 +3575,97 @@ export class ExecutionUnit {
   }
 
   /**
+   * q-restart-p2a：暂停时 arm boundary 标记（additive，注册表 + journal 单写口）。
+   *
+   * - arm 前断言 in_flight 恒空：写脏拒写报卡点（整批 = checkpoint 原子单位，
+   *   检查点上不该有在途工具；真出现 ⇒ 不写 boundary，如实报，有疤路径接手）。
+   * - 注册表已有同 run 标记（预约受理武装）⇒ 重入只更新 boundary（首告不变）。
+   * - 无标记（fail-safe 撤销竞态）⇒ arm 无 intent 的普通标记：不复活已撤销的
+   *   restart 意图，降级有疤卡兜底（设计 §3.5）。
+   */
+  private armSafePointBoundary(execution: Run, boundary: SafePointBoundary): void {
+    const { runId, sessionId } = execution;
+    const control =
+      this.activeRunControl?.execution === execution ? this.activeRunControl : undefined;
+    const inFlight = control ? [...control.inFlightTools.values()] : [];
+    if (inFlight.length > 0 || boundary.in_flight_tools.length > 0) {
+      this.logger.error('safepoint.boundary_dirty', {
+        run_id: runId,
+        session_id: sessionId,
+        in_flight_tools: inFlight.length > 0 ? inFlight : boundary.in_flight_tools,
+      });
+      return;
+    }
+    const registry = this.journalFactory.resumeMarkers;
+    if (registry === undefined) return;
+    const current = registry.get(sessionId);
+    if (current !== undefined && current.run_id !== runId) {
+      this.logger.warn('safepoint.boundary_marker_mismatch', {
+        run_id: runId,
+        session_id: sessionId,
+        marker_run_id: current.run_id,
+      });
+      return;
+    }
+    const base: ResumeAfterRestart = current ?? {
+      run_id: runId,
+      interrupted_at: Date.now(),
+      reason: 'shutdown',
+      pending_input_ids: [],
+      background_stopped: false,
+    };
+    registry.arm(sessionId, { ...base, boundary });
+  }
+
+  /**
+   * q-restart-p2a：安全点暂停识别（finalizeFailure 前置）。
+   * 真中断（run signal 已 abort）优先走既有路径——不劫持 shutdown/user 审计。
+   * 两条到达路径统一规范化为 SafePointPauseError（reject 形状单一）。
+   */
+  private safePointPauseOutcome(
+    execution: Run,
+    error: unknown,
+    signal?: AbortSignal,
+  ): SafePointPauseError | undefined {
+    if (signal?.aborted === true) return undefined;
+    if (error instanceof SafePointPauseError) return error;
+    const control =
+      this.activeRunControl?.execution === execution ? this.activeRunControl : undefined;
+    if (
+      control !== undefined &&
+      control.llmCancel.signal.aborted &&
+      control.llmCancel.signal.reason === 'safepoint_llm_cancel'
+    ) {
+      return new SafePointPauseError({
+        kind: 'llm_cancelled',
+        in_flight_tools: [],
+        paused_at_iteration: execution.stats.requestCount,
+      });
+    }
+    return undefined;
+  }
+
+  /**
    * 失败终态包装：终态持久化本身失败（如 session 盘满）也不得覆盖原始错误。
    * OnError hook 已在 finalizeRun 内部 best-effort。
+   * q-restart-p2a：安全点暂停识别命中 ⇒ 走 interrupted + run.paused 终态，
+   * 返回规范化的 SafePointPauseError（调用方 throw 它而非原始错误）。
    */
   private async finalizeFailure(
     execution: Run,
     sessionState: SessionState,
     error: unknown,
     signal?: AbortSignal,
-  ): Promise<void> {
+  ): Promise<SafePointPauseError | undefined> {
+    const pause = this.safePointPauseOutcome(execution, error, signal);
     try {
-      await this.finalizeRun(execution, sessionState, { status: 'failed', error, signal });
+      await this.finalizeRun(
+        execution,
+        sessionState,
+        pause !== undefined
+          ? { status: 'interrupted', reason: 'safepoint', boundary: pause.boundary }
+          : { status: 'failed', error, signal },
+      );
     } catch (finalizeError) {
       this.publishEvent({
         type: 'run.finalize.failed',
@@ -3495,6 +3680,7 @@ export class ExecutionUnit {
       // 终态写入失败时仍等待已入队的事件落盘，避免调用方看到 run 结束后日志缺尾。
       await this.flushJournalWrites();
     }
+    return pause;
   }
 
   /**
@@ -3743,8 +3929,8 @@ export class ExecutionUnit {
 
         return response;
       } catch (error) {
-        await this.finalizeFailure(execution, sessionState, error, signal);
-        throw error;
+        const pause = await this.finalizeFailure(execution, sessionState, error, signal);
+        throw pause ?? error;
       }
     } finally {
       this.resuming.delete(runId);
@@ -3880,6 +4066,10 @@ export class ExecutionUnit {
           this.legacyAdditionalContextSeen.add(s);
         },
         onSafePoint: () => this.writeRunRecord(execution, 'running'),
+        // q-restart-p2a：安全点暂停旗标（loop 顶部检查点读；abort 检查同位）。
+        safePointPauseRequested: () =>
+          this.activeRunControl?.execution === execution &&
+          this.activeRunControl.safePointPauseRequested === true,
       },
     };
   }
@@ -3925,6 +4115,16 @@ export class ExecutionUnit {
     const { runId, stats } = execution;
     let messages = args.messages;
     let overflowRetried = false;
+
+    // q-restart-p2a：LLM 请求级 signal = run signal ∪ 软截止取消（llmCancel）。
+    // 只桥进 provider 请求，不进工具（在途工具绝不取消）；llmCancel abort 后
+    // 下方「取消优先」判定原样立即抛出（不退避不重试），EU catch 识别为安全点暂停。
+    const llmControl =
+      this.activeRunControl?.execution === execution ? this.activeRunControl : undefined;
+    const llmSignal =
+      args.signal !== undefined && llmControl !== undefined
+        ? AbortSignal.any([args.signal, llmControl.llmCancel.signal])
+        : (args.signal ?? llmControl?.llmCancel.signal);
 
     // ── 0.56：图片计划（请求期算一次，整条重试链复用）───────────────────────────
     // 位置就是 design §3.3 的步 ②：在 `buildRequestMessages` 之后、发送前闸之前。
@@ -4172,7 +4372,7 @@ export class ExecutionUnit {
         tools: args.tools.length > 0 ? args.tools : undefined,
         session_id: args.sessionId,
         // AbortSignal——Provider 透传给 fetch()，支持 Esc 中断（Hermes/Claude Code 模式）
-        signal: args.signal,
+        signal: llmSignal,
         // 0.11.1：仅在显式开启时要求 reasoning 流式增量；默认请求形状不变
         ...(this.includeReasoning ? { include_reasoning: true } : {}),
         // 0.56：这一轮要发的图。**只有适配器读它**（`Message` 一个字节没变）；
@@ -4234,7 +4434,7 @@ export class ExecutionUnit {
         this.flushStreamSegment(execution, args.sessionId);
 
         // 取消优先：中断（用户 Esc / rotate / shutdown）立即抛出，不退避、不重试。
-        if (args.signal?.aborted === true) throw error;
+        if (llmSignal?.aborted === true) throw error;
 
         const decision = classifyProviderRetry(error);
         if (decision.retryable && !streamed && transportRetries < this.retryPolicy.maxRetries) {
@@ -4267,7 +4467,7 @@ export class ExecutionUnit {
             error: errorText(error),
           });
           // 退避期间：不释放租约、不改 run 状态；signal 中断立即抛出。
-          await sleepWithAbort(backoffMs, args.signal);
+          await sleepWithAbort(backoffMs, llmSignal);
           continue;
         }
 
@@ -5209,7 +5409,26 @@ export class ExecutionUnit {
    * 执行单个工具调用（不含 BeforeTool / AfterTool，钩子由批次循环串行编排）。
    * 返回结果文本与成功标记；失败已通过 OnError hook 与 tool.call.failed 记录。
    */
+  /**
+   * q-restart-p2a：在途工具登记（观测与判定同源）。边界暂停断言 / 软截止
+   * 「有在途工具不取消 LLM」/ activeRunSnapshot.in_flight_tools 都读这份账。
+   */
   private async runToolCall(
+    entry: PreparedToolCall,
+    execution: Run,
+    signal?: AbortSignal,
+  ): Promise<ToolExecutionOutcome> {
+    const control =
+      this.activeRunControl?.execution === execution ? this.activeRunControl : undefined;
+    control?.inFlightTools.set(entry.toolCall.id, entry.toolName);
+    try {
+      return await this.runToolCallInner(entry, execution, signal);
+    } finally {
+      control?.inFlightTools.delete(entry.toolCall.id);
+    }
+  }
+
+  private async runToolCallInner(
     entry: PreparedToolCall,
     execution: Run,
     signal?: AbortSignal,

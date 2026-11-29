@@ -26,6 +26,8 @@ export {
 } from './error-summary.js';
 export { CONTEXT_PRESSURE_WARN_RATIO, ExecutionUnit } from './execution-unit.js';
 export { PermissionTimeoutError } from './permission-policy.js';
+// q-restart-p2a：安全点暂停专用错误（边界暂停 ≠ abort；§11.1 收口裁决）。
+export { SafePointPauseError } from './safepoint-pause.js';
 export { MemoryPluginHost } from './plugin-host.js';
 export { type InstalledPlugins, installPluginsIntoHost } from './plugin-install.js';
 export {

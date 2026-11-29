@@ -47,6 +47,7 @@ import {
   type RunStatus,
   type RunTrigger,
   type RuntimePermissionConfig,
+  SafePointPauseError,
   type ScheduledTask,
   type Scheduler,
   type SessionEventLogPort,
@@ -5064,13 +5065,17 @@ export class AgentServiceImpl implements AgentService {
     const resume = this.runtime.resumeRun;
     let content: string | undefined;
     let failure: string | undefined;
+    // q-restart-p2a：resume 段也可能被安全点暂停（再次预约 restart）——不是失败。
+    let paused = false;
     try {
       if (resume === undefined) {
         throw new Error(`member_execution_not_found: ${runRecord.session_id}`);
       }
       content = await resume.call(this.runtime, runRecord, opts);
     } catch (error) {
-      if (!handle.cancelRequested && !entry.closing) {
+      if (error instanceof SafePointPauseError) {
+        paused = true;
+      } else if (!handle.cancelRequested && !entry.closing) {
         failure = errorText(error);
         this.logger.error('agent.run.failed', {
           member_id: record.id,
@@ -5094,7 +5099,13 @@ export class AgentServiceImpl implements AgentService {
     this.registry.touchBinding(record.id, entry.bindingId, entry.lastActiveAt);
     const current = this.registry.get(record.id);
     const cancelled = handle.cancelRequested;
-    const outcome = cancelled ? 'cancelled' : failure !== undefined ? 'failed' : 'completed';
+    const outcome = cancelled
+      ? 'cancelled'
+      : paused
+        ? 'interrupted'
+        : failure !== undefined
+          ? 'failed'
+          : 'completed';
     if (entry.retired || !current || current.state === 'closed') {
       this.updateAgentState(record.id);
       this.scheduleSnapshot();
@@ -5129,7 +5140,7 @@ export class AgentServiceImpl implements AgentService {
 
   private settleHandle(
     handle: ExecutionUnitRunHandle,
-    outcome: 'completed' | 'failed' | 'cancelled',
+    outcome: 'completed' | 'failed' | 'cancelled' | 'interrupted',
     failure: string | undefined,
     content: string | undefined,
   ): void {
@@ -5146,6 +5157,9 @@ export class AgentServiceImpl implements AgentService {
     if (outcome === 'cancelled') handle.markCancelled(failure ?? 'run cancelled');
     else if (outcome === 'failed') handle.fail(failure ?? 'run failed');
     else handle.complete(content ?? '');
+    // q-restart-p2a：安全点暂停不是真停——重启后 auto-resume 续同一 run，最终答复
+    // 由续段交付。不报 peer stop（成员没真停），不补投 inbox（暂停会话临重启不起新活）。
+    if (outcome === 'interrupted') return;
     // 成员真停了才报父级（窗口内又拿到工作就丢弃）。
     this.schedulePeerStop(handle.agentId, outcome, failure);
     // run 结束、目标空闲且 run 期间有新 inbox 落盘：补一步投递 —— 队头直投成下一轮，
@@ -5315,7 +5329,10 @@ export class AgentServiceImpl implements AgentService {
    * 按 live body 汇总 agent 状态（running / waiting_permission / idle）。
    * `terminal` 是刚结束的一轮结局：没有 active body 时用它（保持 agents 对外终态口径）。
    */
-  private updateAgentState(agentId: string, terminal?: 'completed' | 'failed' | 'cancelled'): void {
+  private updateAgentState(
+    agentId: string,
+    terminal?: 'completed' | 'failed' | 'cancelled' | 'interrupted',
+  ): void {
     const record = this.registry.get(agentId);
     if (!record || record.membership === 'left' || record.state === 'closed') return;
     const entries = this.liveEntries(agentId);
@@ -5323,11 +5340,14 @@ export class AgentServiceImpl implements AgentService {
     const anyRunning = entries.some(
       (entry) => entry.state === 'running' || entry.state === 'waiting_permission',
     );
+    // q-restart-p2a：interrupted（安全点暂停）不是成员终态——重启后 auto-resume
+    // 续跑，状态归 idle（无终态可写），不污染 completed/failed/cancelled 记账。
+    const settledTerminal = terminal === 'interrupted' ? undefined : terminal;
     const target: MemberState = anyWaiting
       ? 'waiting_permission'
       : anyRunning
         ? 'running'
-        : (terminal ?? 'idle');
+        : (settledTerminal ?? 'idle');
     if (record.state === target) return;
     try {
       if (

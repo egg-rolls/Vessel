@@ -122,4 +122,7 @@ export const RUN_INTERRUPT_REASONS: ReadonlySet<string> = new Set([
   'scheduler closed',
   'shutdown',
   'timeout',
+  // q-restart-p2a：软截止取消在途 LLM 流（无世界副作用，boundary.kind='llm_cancelled'
+  // 仍无疤资格）。只用于 LLM 请求级 signal，绝不 abort run signal / 工具。
+  'safepoint_llm_cancel',
 ]);

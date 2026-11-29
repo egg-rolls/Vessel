@@ -25,6 +25,7 @@ import type {
   RunJournalFactoryOptions,
   RunJournalIdentity,
   RunJournalTransientIdentity,
+  ResumeMarkerRegistryPort,
   TimelineDualWritePort,
 } from '../types/run-journal.js';
 import type { RunRecord } from '../types/run-record-store.js';
@@ -37,6 +38,7 @@ export type {
   RunJournalFactoryOptions,
   RunJournalIdentity,
   RunJournalTransientIdentity,
+  ResumeMarkerRegistryPort,
   TimelineDualWriteEvent,
   TimelineDualWritePort,
 } from '../types/run-journal.js';
@@ -354,9 +356,12 @@ export class SessionRunJournal implements RunJournal {
 export class DefaultRunJournalFactory implements RunJournalFactory {
   /** 0.56 send-first：投影续算快照端口（缺省 = 不持久化，行为与 0.55 相同）。 */
   readonly projectionCache?: ProjectionCachePort;
+  /** q-restart-p2a：已武装标记注册表端口（EU 暂停路径 arm boundary 用）。 */
+  readonly resumeMarkers?: ResumeMarkerRegistryPort;
 
   constructor(private readonly deps: RunJournalFactoryOptions) {
     if (deps.projectionCache !== undefined) this.projectionCache = deps.projectionCache;
+    if (deps.resumeMarkers !== undefined) this.resumeMarkers = deps.resumeMarkers;
   }
 
   begin(identity: RunJournalIdentity): RunJournal {

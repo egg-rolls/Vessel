@@ -310,6 +310,7 @@ export {
   retryBackoffMs,
   runWithToolOutputScope,
   safeSegment,
+  SafePointPauseError,
   stampErrorId,
   suggestToolName,
   type TenantRuntimeProfile,
@@ -362,6 +363,7 @@ export {
 // Stage 4：Run 写端口（接口 type-only；实现类不导出；装配缝只导出工厂函数）
 export {
   createRunJournalFactory,
+  type ResumeMarkerRegistryPort,
   type RunJournal,
   type RunJournalFactory,
   type RunJournalFactoryOptions,

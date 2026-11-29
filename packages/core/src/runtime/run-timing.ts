@@ -50,7 +50,8 @@ export interface RoundTiming {
 
 /** run 级结束信息 */
 export interface RunTimingFinish {
-  outcome: 'completed' | 'failed' | 'cancelled';
+  /** q-restart-p2a：'interrupted' = 安全点暂停（additive；旧消费方按字符串渲染）。 */
+  outcome: 'completed' | 'failed' | 'cancelled' | 'interrupted';
   /** 总耗时（毫秒）；缺省用 now - startedAt。 */
   totalMs?: number;
 }

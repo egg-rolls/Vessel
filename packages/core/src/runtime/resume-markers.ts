@@ -12,7 +12,7 @@
  * @module @vessel-agent/core/runtime
  */
 
-import type { ResumeAfterRestart, ResumeMarkerRegistry } from '../types/session.js';
+import type { ResumeAfterRestart, ResumeMarkerRegistry, SafePointBoundary } from '../types/session.js';
 
 /** 注册表本体：只读契约（ResumeMarkerRegistry）+ 退出路径专用的武装入口。 */
 export interface ResumeMarkerRegistryState extends ResumeMarkerRegistry {
@@ -28,6 +28,17 @@ export interface ResumeMarkerRegistryState extends ResumeMarkerRegistry {
   clear(sessionId: string): boolean;
 }
 
+/** 拷贝边界事实（q-restart-p2a；数组防污染，与 copyMarker 同口径）。 */
+function copyBoundary(boundary: SafePointBoundary): SafePointBoundary {
+  return {
+    ...boundary,
+    in_flight_tools: [...boundary.in_flight_tools],
+    ...(boundary.last_completed_tools !== undefined
+      ? { last_completed_tools: [...boundary.last_completed_tools] }
+      : {}),
+  };
+}
+
 /** 拷贝一条标记，防止调用方后续改动污染注册表 / 落盘内容。 */
 function copyMarker(marker: ResumeAfterRestart): ResumeAfterRestart {
   return {
@@ -39,6 +50,8 @@ function copyMarker(marker: ResumeAfterRestart): ResumeAfterRestart {
     // additive 字段（自重启 Option A）：缺省不写，保持旧盘面形状。
     ...(marker.intent !== undefined ? { intent: marker.intent } : {}),
     ...(marker.resume_attempts !== undefined ? { resume_attempts: marker.resume_attempts } : {}),
+    // q-restart-p2a：安全点暂停边界事实（additive；缺省不写）。
+    ...(marker.boundary !== undefined ? { boundary: copyBoundary(marker.boundary) } : {}),
   };
 }
 
@@ -68,6 +81,10 @@ export function createResumeMarkerRegistry(): ResumeMarkerRegistryState {
               ...current,
               pending_input_ids: [...marker.pending_input_ids],
               background_stopped: marker.background_stopped && current.background_stopped,
+              // q-restart-p2a：暂停时 arm boundary——重入更新边界事实（首告 run_id 不变）。
+              ...(marker.boundary !== undefined
+                ? { boundary: copyBoundary(marker.boundary) }
+                : {}),
             };
       markers.set(sessionId, next);
       return next;

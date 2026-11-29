@@ -8,7 +8,8 @@ import type { MemberPresence, MemberState, MemberVisibility } from './member.js'
 import type { CreateSeed } from './session.js';
 
 /** 一轮的结局；缺省 completed */
-export type TurnOutcome = 'completed' | 'failed' | 'cancelled';
+/** q-restart-p2a：'interrupted' = 安全点暂停（run.paused；重启后 auto-resume 续同一 run）。 */
+export type TurnOutcome = 'completed' | 'failed' | 'cancelled' | 'interrupted';
 
 /** 成员事件（开放字符串；字段 snake_case） */
 export interface AgentEvent {

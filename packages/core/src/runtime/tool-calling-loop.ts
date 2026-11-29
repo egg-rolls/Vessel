@@ -40,6 +40,7 @@ import type { GuardrailRunner } from './guardrail-runner.js';
 import type { HookRunner } from './hook-runner.js';
 import type { PrefixChangeReason, PromptPrefixGuard } from './prompt-prefix-guard.js';
 import type { RunTiming } from './run-timing.js';
+import { SafePointPauseError } from './safepoint-pause.js';
 import type { ToolBlock } from './tool-attachment.js';
 import { isToolCall } from './tool-pipeline.js';
 import { isBridgeCall } from './tool-provenance.js';
@@ -204,6 +205,12 @@ export interface RunControls {
   markLegacyContextSeen(content: string): void;
   /** 每轮工具结果写回后的 durable 安全点；由 Run 实现。 */
   onSafePoint(): Promise<void>;
+  /**
+   * q-restart-p2a：安全点暂停旗标（§11.1）。loop 顶部检查点（abort 检查同位）
+   * 读它：true ⇒ throw SafePointPauseError（上一工具批已完整落盘，无半截配对）。
+   * 缺省实现返回 false（旧 Run 实现零影响）。
+   */
+  safePointPauseRequested?(): boolean;
 }
 
 /** 预处理后的工具调用（0.6.1 P1：安全批次并发） */
@@ -495,11 +502,27 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
   let previousResponseAt: number | undefined;
   let previousToolCalls: number | undefined;
   let previousToolsMs: number | undefined;
+  // q-restart-p2a：上一完整工具批的工具名（boundary.last_completed_tools 同源）。
+  let lastCompletedToolNames: string[] | undefined;
   while (true) {
     round += 1;
     // AbortSignal 中断（Hermes/Claude Code 模式——外部 Esc）
     if (ctx.controls.signal?.aborted) {
       throw new Error(ctx.controls.signal.reason ?? 'Run cancelled');
+    }
+
+    // q-restart-p2a（§11.1）：安全点暂停检查点——与 abort 检查同位（onSafePoint 后、
+    // 下一请求前）。上一轮 assistant/tool 配对完整且已落盘，无半截配对；在途工具
+    // 绝不取消（整批 = checkpoint 原子单位），暂停只在这里生效。
+    if (ctx.controls.safePointPauseRequested?.() === true) {
+      throw new SafePointPauseError({
+        kind: 'tool_batch',
+        in_flight_tools: [],
+        ...(lastCompletedToolNames !== undefined
+          ? { last_completed_tools: lastCompletedToolNames }
+          : {}),
+        paused_at_iteration: round,
+      });
     }
 
     // 权限等待不计入 max_runtime（ADR-084 Errata）：每轮同步累计暂停时长。
@@ -1157,6 +1180,7 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
       // 0.57：本轮的「工具账」留给下一轮的 gap 行（gap 覆盖的正是这段时间）。
       previousToolsMs = Date.now() - toolsStartedAt;
       previousToolCalls = effectiveCalls.length;
+      lastCompletedToolNames = effectiveCalls.map((call) => call.function.name);
       ctx.timing?.note('tools', previousToolsMs);
     } else {
       // 其他完成原因（如 length），直接返回当前内容

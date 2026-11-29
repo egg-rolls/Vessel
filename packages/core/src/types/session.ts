@@ -195,6 +195,26 @@ export interface ResumeAfterRestart {
   intent?: 'stop' | 'restart';
   /** auto-resume 尝试次数（崩溃循环防护，缺省 0；上限后降级卡片路径）。 */
   resume_attempts?: number;
+  /**
+   * 安全点暂停边界事实（q-restart-p2a，additive，旧代码忽略）。
+   * 暂停时即 arm：后续即便显式 force，已暂停 run 的无疤资格已保全。
+   */
+  boundary?: SafePointBoundary;
+}
+
+/**
+ * 安全点暂停的边界形状（restart-native-semantics §11.1）。
+ * `in_flight_tools` 恒空——arm 前断言，写脏拒写报卡点（整批 = checkpoint 原子单位，
+ * 在途工具绝不取消）。`permission_wait` 准安全点归 P3，本批不产出。
+ */
+export interface SafePointBoundary {
+  kind: 'tool_batch' | 'llm_cancelled';
+  /** 恒 []：暂停点上没有任何在途工具（写脏拒写）。 */
+  in_flight_tools: string[];
+  /** 上一完整工具批的工具名（首轮即暂停时缺省）。 */
+  last_completed_tools?: string[];
+  /** 暂停发生时的轮次（loop round，1 起）。 */
+  paused_at_iteration: number;
 }
 
 /**
