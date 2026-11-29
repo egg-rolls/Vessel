@@ -7,10 +7,13 @@
  *
  * 约束：
  * - 内置命令优先；插件 id 不得占用内置命令名（manifest 复检带 `reservedCliNames`）；
- * - `handler` 必须是 manifest `contributes.rpc` 声明的裸名；
- * - 只支持 JSON Schema 子集；未知 key / 类型错误 / 缺必填 → exit 2；
- * - 要求 gateway 已在运行；不可用时 stderr 输出 `gateway_unavailable`
+ * - `execution:'rpc'`（缺省）：`handler` 必须是 manifest `contributes.rpc` 声明的裸名，
+ *   要求 gateway 已在运行；不可用时 stderr 输出 `gateway_unavailable`
  *   并提示 `vessel gateway start`；
+ * - `execution:'local'`（fleet-compose C1，K1=B/K2）：仅 builtin（repo 源）插件，
+ *   `handler` 是 `entry` 模块导出函数名（缺省 'run'），CLI 进程内执行，无需 gateway
+ *   （见 plugin-cli-local.ts / CONTRACT-plugin-local-cli）；
+ * - 只支持 JSON Schema 子集（含位置参/短旗标加法，D-2(a)）；未知 key / 类型错误 / 缺必填 → exit 2；
  * - 不 shell 执行；stdout 只放结果（截断），诊断与审计走 stderr；
  * - `<plugin> --help` 由宿主渲染，不需要 gateway。
  *
@@ -48,6 +51,7 @@ import {
   resolveControlPlaneTarget,
 } from '../../control-plane-target';
 import { ui } from '../../output';
+import { runLocalCliCommand } from './plugin-cli-local';
 
 /** stdout 结果上限（字节）；超出后截断并附提示 */
 export const PLUGIN_CLI_MAX_STDOUT_BYTES = 64 * 1024;
@@ -726,6 +730,22 @@ export async function runPluginCliCommand(
     writeErr(ui.err(`Invalid arguments: ${parsed.error}`));
     writeErr(`Run \`vessel ${command.path.join(' ')} --help\` for usage.`);
     return { handled: true, exitCode: 2 };
+  }
+
+  // fleet-compose C1：local 执行后端（builtin-only，manifest 校验层已 fail-closed）——
+  // 跳过 rpc 成员校验与控制面解析，在 CLI 进程内执行 entry（冷启动悖论解除）。
+  if (command.execution === 'local') {
+    return runLocalCliCommand({
+      pluginId: entry.manifest.id,
+      pluginDir: entry.descriptor.dir,
+      source: entry.descriptor.source,
+      command,
+      args: parsed.value,
+      env,
+      writeOut,
+      writeErr,
+      tenantId,
+    });
   }
 
   const rpcNames = new Set((entry.manifest.contributes?.rpc ?? []).map((rpc) => rpc.name));
