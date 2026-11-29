@@ -281,8 +281,8 @@ async function fleetGatewayUp(fleet: ComposeFleet, ctx: LocalCliContext): Promis
       env: fleet.env,
       json: true,
     });
-    const report = JSON.parse(result.stdout) as { gateway?: Array<{ status?: string }> };
-    return (report.gateway ?? []).some((entry) => entry.status === 'up');
+    const report = JSON.parse(result.stdout) as { gateway?: Array<{ running?: boolean }> };
+    return (report.gateway ?? []).some((entry) => entry.running === true);
   } catch {
     return false; // 预检失败不阻塞启动（实际态权威在舰队层）
   }
