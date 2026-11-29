@@ -134,6 +134,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   // 交互的唯一真相源：本 Provider 只写 store，面板直接或经 context 读同一份数据。
   const permissions = useInteractionStore((state) => state.permissions);
   const asks = useInteractionStore((state) => state.asks);
+  const notices = useInteractionStore((state) => state.notices);
   const responding = useInteractionStore((state) => state.responding);
   const [connectSeq, setConnectSeq] = useState(0);
   const submitGuard = useRef(new SubmitGuard());
@@ -490,7 +491,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     legacyTokenRef,
   });
 
-  const { respondPermission, respondAsk } = useInteractionResponses({
+  const { respondPermission, respondAsk, ackNotify } = useInteractionResponses({
     client,
     hydrateInteractions,
     recordSettled,
@@ -539,6 +540,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       closeCode: client.closedWithCode,
       permissions,
       asks,
+      notices,
       pendingFetch,
       sessionInvalid: sessionInvalid.block,
       relogin: sessionInvalid.relogin,
@@ -553,6 +555,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       clearTokenError: () => setTokenError(null),
       respondPermission,
       respondAsk,
+      ackNotify,
     }),
     [
       client,
@@ -581,6 +584,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       epoch,
       permissions,
       asks,
+      notices,
       pendingFetch,
       sessionInvalid.block,
       sessionInvalid.relogin,
@@ -592,6 +596,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       retry,
       respondPermission,
       respondAsk,
+      ackNotify,
     ],
   );
 

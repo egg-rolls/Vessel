@@ -9,6 +9,7 @@ import type {
   AskUserAnswer,
   AskUserRequest,
   HelloInfo,
+  NotifyRequest,
   PermissionRequest,
   PermissionScope,
 } from './types';
@@ -74,6 +75,8 @@ export interface ConnectionContextValue {
   closeCode: number | null;
   permissions: readonly PermissionRequest[];
   asks: readonly AskUserRequest[];
+  /** q-human-notify P1：未读通知（消息页下半区）。 */
+  notices: readonly NotifyRequest[];
   /**
    * 最近一次 `interactions.list` 的结果（0.59）：`failed` 时界面必须明说
    * 「待批列表拉取失败」，不能拿空列表冒充「没有待批」。
@@ -116,6 +119,8 @@ export interface ConnectionContextValue {
    * 同批的多个应答带同一个 batchId 发出去，gateway 会合并成一条消息 + 一次 run。
    */
   respondAsk: (requestId: string, answers: AskUserAnswer[], batchId?: string) => Promise<void>;
+  /** q-human-notify P1：确认一条通知已读（移出未读；不回流模型）。 */
+  ackNotify: (requestId: string) => Promise<void>;
 }
 
 export const ConnectionContext = createContext<ConnectionContextValue | null>(null);

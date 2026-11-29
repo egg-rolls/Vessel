@@ -200,4 +200,12 @@ export abstract class SessionsClient extends RpcClient {
     });
     return body ?? {};
   }
+
+  /**
+   * q-human-notify P1：确认一条通知已读（notify.ack）。幂等；纯人类侧记账，不回流模型。
+   * 旧 gateway 无此方法时由调用方按 not_found / unsupported 收敛。
+   */
+  async ackNotify(requestId: string): Promise<void> {
+    await this.request('notify.ack', { request_id: requestId });
+  }
 }

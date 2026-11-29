@@ -18,7 +18,7 @@ import { logEvent } from './log-event.js';
 export type StoredInteractionStatus = 'pending' | 'answered' | 'orphaned';
 
 /** 交互类别；旧文件没有该字段时读成 `permission`。 */
-export type StoredInteractionKind = 'permission' | 'ask';
+export type StoredInteractionKind = 'permission' | 'ask' | 'notify';
 
 /** 已应答结果（幂等重放）；`answered_at` 是唯一通用必填字段。 */
 export interface StoredInteractionAnswer {
@@ -219,7 +219,7 @@ function parseRecord(value: unknown): StoredInteraction | null {
   return {
     requestId,
     run_id,
-    kind: kind === 'ask' ? 'ask' : 'permission',
+    kind: kind === 'ask' ? 'ask' : kind === 'notify' ? 'notify' : 'permission',
     ...(agentId !== undefined ? { agent_id: agentId } : {}),
     ...(teamId !== undefined ? { team_id: teamId } : {}),
     ...(sessionId !== undefined ? { session_id: sessionId } : {}),

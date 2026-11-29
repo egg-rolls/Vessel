@@ -21,6 +21,7 @@ import { PageFrame } from '../settings/PageFrame';
 import { useAskDraftPrune } from './ask-draft-store';
 import { rosterAttributionIndex } from './attribution';
 import { groupPending, itemsForSession } from './cluster';
+import { NotifySection } from './NotifySection';
 import { PendingClusterCard } from './PendingClusterCard';
 
 /** 空串表示「用户手动收起了默认展开项」，与「未操作」区分开。 */
@@ -31,6 +32,7 @@ export function PendingView({ sessionId }: { sessionId?: string }) {
   const {
     permissions,
     asks,
+    notices,
     connectionState,
     hasToken,
     pendingFetch,
@@ -102,22 +104,28 @@ export function PendingView({ sessionId }: { sessionId?: string }) {
           />
         </div>
       )}
-      {clusters.length === 0 && !fetchFailed ? (
+      {clusters.length === 0 && notices.length === 0 && !fetchFailed ? (
         // 空态：水平居中由 EmptyState 自身提供（居中空态，用户裁定）；
         // 外壳只负责页内垂直居中，`min-h-60` 给出高度基准
         // （与 `NotEnabledState variant="page"` 同一口径）。
+        // q-human-notify P1：上半区空但下半区有通知时不显空态（additive 认 notices）。
         <div className="flex min-h-60 flex-col justify-center">
           <EmptyState title={t('pending.empty')} description={t('pending.empty.hint')} />
         </div>
       ) : (
-        clusters.map((cluster) => (
-          <PendingClusterCard
-            key={cluster.key}
-            cluster={cluster}
-            expanded={cluster.key === expandedKey}
-            onToggle={() => setOverride(expandedKey === cluster.key ? COLLAPSED : cluster.key)}
-          />
-        ))
+        <>
+          {/* 上半区：需答/需批（permission + ask），现态聚簇/裁决/逐题回复逐字不变。 */}
+          {clusters.map((cluster) => (
+            <PendingClusterCard
+              key={cluster.key}
+              cluster={cluster}
+              expanded={cluster.key === expandedKey}
+              onToggle={() => setOverride(expandedKey === cluster.key ? COLLAPSED : cluster.key)}
+            />
+          ))}
+          {/* 下半区：通知（无需答，查看/确认已读）；无通知时自渲染 null。 */}
+          <NotifySection />
+        </>
       )}
     </PageFrame>
   );

@@ -2854,6 +2854,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
         interactions.respondPermission(requestId, decision, remember, scope, actor),
       respondAsk: (requestId, answers, actor, context) =>
         interactions.respondAsk(requestId, answers, actor, context),
+      // q-human-notify P1：notify.ack（幂等收口为已读；不回流模型）。
+      ackNotify: (requestId, actor) => interactions.ackNotify(requestId, actor),
       interactions: {
         interactionRecords: interactions.interactionRecords,
         pendingPermissions: interactions.pendingPermissions,

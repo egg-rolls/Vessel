@@ -66,6 +66,7 @@ export function useInteractionHydration({
     const localIds = [
       ...useInteractionStore.getState().permissions.map((item) => item.requestId),
       ...useInteractionStore.getState().asks.map((item) => item.requestId),
+      ...useInteractionStore.getState().notices.map((item) => item.requestId),
     ];
 
     const [pendingResult, orphanedResult] = await Promise.allSettled([

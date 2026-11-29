@@ -50,6 +50,7 @@ const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
   // q-retired-session-toggle：会话卡片列表是否显示退休会话（缺省 false = 隐藏）。
   'ui.showRetiredSessions',
   'ui.askUser',
+  'ui.notify',
   'ui.expandCards',
   'observability.showProcessErrors',
   // q-empty-response：空响应兜底总开关（缺省 true）。

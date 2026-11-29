@@ -257,6 +257,7 @@ const CONTROL_SCOPE_METHODS: ReadonlySet<string> = new Set([
   'interactions.list',
   'permission.respond',
   'ask.respond',
+  'notify.ack',
 ]);
 
 /** scope 的方法白名单；返回 null 表示沿用 rank 检查（admin / 缺省）。 */

@@ -43,6 +43,7 @@ ui:
   error_level: user            # user | all；all 追加 internal/process 级错误
   address_style: name          # name | compact | full；地址显示三档（q-addr-display）
   ask_user: true               # 入口默认；显式 false 关闭 ask 工具
+  notify: true                 # 缺省 allow；显式 false 关闭 notify 工具（q-human-notify P1）
   expand_cards: false          # Web 时间线卡片默认展开；可操作卡片始终展开
   show_archived: false         # 列表展示已归档 Team / 已停用 agent
   show_retired_sessions: false # 会话卡片列表展示退休会话（默认隐藏；搜索/直链仍可访问）
@@ -71,6 +72,8 @@ observability:
 - `ui.ask_user`（键名未随工具改名，工具现名 `ask`）：交互 REPL（TTY）或 gateway/serve 才注册；
   headless/管道不注册，显式 true 也不能让无客户端入口注册。提问卡默认无限等待（见
   [config-permission](config-permission.md)）。
+- `ui.notify`（q-human-notify P1）：镜像 `ui.ask_user`，缺省 allow（注册），显式 false 整面关闭
+  `notify` 工具（「通知」形，fire-and-forget，无需答）。复用同一客户端入口信号；权限缺省 allow。
 - 枚举/布尔非法由 validator 拒绝，不静默回退；以上键都支持 `vessel config set`。
 
 ## 深度配色（`ui.depth_color`，Web 会话卡树）

@@ -5,7 +5,13 @@
  * 缺失回退收到时间），不再有过期字段 / TTL。
  */
 import { t } from '../i18n';
-import type { AskUserRequest, PermissionRequest, PermissionScope, RunEvent } from './types';
+import type {
+  AskUserRequest,
+  NotifyRequest,
+  PermissionRequest,
+  PermissionScope,
+  RunEvent,
+} from './types';
 
 function validTimestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -133,6 +139,51 @@ export function askFromEvent(event: RunEvent, now = Date.now()): AskUserRequest 
     ...(agentId !== undefined ? { agentId } : {}),
     // 0.52：async ask 的 run 在工具返回后就结束了，卡片不能跟着 run 终态消失。
     ...(data.mode === 'async' ? { mode: 'async' as const } : {}),
+  };
+}
+
+/**
+ * `notify.user.requested` → 前端通知模型（q-human-notify P1）。
+ *
+ * 与 askFromEvent 同一套归属映射；title/body 缺失则丢弃整条。通知无需答、不随 run
+ * 终态消失（fire-and-forget），由 `notify.user.acked` / hydration 收口。
+ */
+export function notifyFromEvent(event: RunEvent, now = Date.now()): NotifyRequest | null {
+  const data = event.data as {
+    requestId?: unknown;
+    request_id?: unknown;
+    title?: unknown;
+    body?: unknown;
+    refs?: unknown;
+    salience?: unknown;
+    session_id?: unknown;
+    parent_agent_id?: unknown;
+    team_id?: unknown;
+  };
+  const rawId = data.requestId ?? data.request_id;
+  if (typeof rawId !== 'string' || rawId.length === 0) return null;
+  if (typeof data.title !== 'string' || typeof data.body !== 'string') return null;
+  const agentId = interactionAgentId(event.data);
+  return {
+    requestId: rawId,
+    title: data.title,
+    body: data.body,
+    ...(Array.isArray(data.refs)
+      ? { refs: data.refs.filter((r): r is string => typeof r === 'string') }
+      : {}),
+    ...(data.salience === 'high' ? { salience: 'high' as const } : {}),
+    runId: event.run_id,
+    requestedAt: validTimestamp(event.ts) ? event.ts : now,
+    ...(typeof data.session_id === 'string' && data.session_id.length > 0
+      ? { sessionId: data.session_id }
+      : {}),
+    ...(typeof data.parent_agent_id === 'string' && data.parent_agent_id.length > 0
+      ? { parentAgentId: data.parent_agent_id }
+      : {}),
+    ...(typeof data.team_id === 'string' && data.team_id.length > 0
+      ? { teamId: data.team_id }
+      : {}),
+    ...(agentId !== undefined ? { agentId } : {}),
   };
 }
 

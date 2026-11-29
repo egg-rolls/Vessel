@@ -5,7 +5,12 @@ import { useInteractionStore } from '../stores/interactionStore';
 import { nextReconnectDelay } from './backoff';
 import type { ConnectionState, GatewayClient } from './client';
 import { rememberExpiredRequestId } from './expired-interactions';
-import { askFromEvent, interactionExpiredMessage, permissionFromEvent } from './interactions';
+import {
+  askFromEvent,
+  interactionExpiredMessage,
+  notifyFromEvent,
+  permissionFromEvent,
+} from './interactions';
 import { afterConnectionHello, createReconnectDetector } from './link-status';
 import { classifyCloseCode, probeThenConnect } from './reconnect';
 import { beginRpcEpoch } from './session-invalid';
@@ -173,6 +178,22 @@ export function createConnectionHandlers(deps: ConnectionHandlerDeps): () => voi
     useInteractionStore.getState().dispatch({ type: 'settle', requestId });
   };
 
+  const addNotice = (event: RunEvent) => {
+    const request = notifyFromEvent(event);
+    if (!request) return;
+    if (settledRef.current.has(request.requestId)) return;
+    useInteractionStore.getState().dispatch({ type: 'notice-request', request });
+  };
+
+  /** 其他端确认已读（notify.user.acked）：静默收起对应通知（移出未读）。 */
+  const removeNoticeByEvent = (event: RunEvent) => {
+    const data = event.data as { requestId?: unknown; request_id?: unknown };
+    const requestId = data.requestId ?? data.request_id;
+    if (typeof requestId !== 'string' || requestId.length === 0) return;
+    recordSettled(requestId);
+    useInteractionStore.getState().dispatch({ type: 'settle', requestId });
+  };
+
   const offEvent = client.onEvent((event, meta) => {
     if (!eventStore.push(event, meta)) return;
     if (event.type === 'session.rewound') {
@@ -193,6 +214,8 @@ export function createConnectionHandlers(deps: ConnectionHandlerDeps): () => voi
     if (event.type === 'tool.permission.expired') removeByEvent(event, true);
     if (event.type === 'ask.user.requested') addAsk(event);
     if (event.type === 'ask.user.answered') removeAskByEvent(event);
+    if (event.type === 'notify.user.requested') addNotice(event);
+    if (event.type === 'notify.user.acked') removeNoticeByEvent(event);
     if (
       event.type === 'run.completed' ||
       event.type === 'run.failed' ||

@@ -1409,9 +1409,14 @@ export class MemberExecutionHost implements MemberExecutionPort {
           // 成员 run 与 owner run 一样并入 tenant 事件流：Web 会话窗口 / trace /
           // 观测都靠这条流看到 llm、tool 与 run 生命周期事件（session_id 已在 payload 内）。
           // 终态事件额外补成员归属，Team 侧才能把 reply / 失败写进团队日志。
+          // q-human-notify P1：成员 notify 请求并入父流时补成员归属（agent_id/team_id/
+          // parent_agent_id），注册表据此建 kind:'notify' 记录。notify 无需答，不进 bridge
+          // 的 pending/waiting/deny-after 机器（fire-and-forget），只走这条通用并入路径。
           const forwarded: RunEvent = RUN_TERMINAL_EVENTS.has(event.type)
             ? withMemberIdentity(event, member)
-            : event;
+            : event.type === 'notify.user.requested'
+              ? { ...event, data: bridgeRequestData(event, member) }
+              : event;
           parentEvents.publish(forwarded);
         }),
       );

@@ -40,6 +40,7 @@ export function useInteractionResponses({
     scope?: PermissionScope,
   ) => Promise<void>;
   respondAsk: (requestId: string, answers: AskUserAnswer[], batchId?: string) => Promise<void>;
+  ackNotify: (requestId: string) => Promise<void>;
 } {
   const updateResponding = useCallback((requestId: string, active: boolean) => {
     useInteractionStore.getState().setResponding(requestId, active);
@@ -123,5 +124,32 @@ export function useInteractionResponses({
     [client, hydrateInteractions, recordSettled, toast, updateResponding],
   );
 
-  return { respondPermission, respondAsk };
+  // q-human-notify P1：确认通知已读。与权限应答同形（单次在途 + 失败按服务端收敛），
+  // 但通知无「部分已答」概念 —— ack 成功即整条收口（移出未读）。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: submitGuard 与 useRef 一样稳定
+  const ackNotify = useCallback(
+    async (requestId: string) => {
+      if (!submitGuard.current.begin(requestId)) return;
+      updateResponding(requestId, true);
+      try {
+        await client.ackNotify(requestId);
+        recordSettled(requestId);
+        useInteractionStore.getState().dispatch({ type: 'settle', requestId });
+      } catch (error) {
+        if (isRunEndedError(error) || isNotFoundError(error) || isExpiredError(error)) {
+          recordSettled(requestId);
+          useInteractionStore.getState().dispatch({ type: 'settle', requestId });
+          return;
+        }
+        void hydrateInteractions();
+        toast.error(errorMessage(error));
+      } finally {
+        submitGuard.current.end(requestId);
+        updateResponding(requestId, false);
+      }
+    },
+    [client, hydrateInteractions, recordSettled, toast, updateResponding],
+  );
+
+  return { respondPermission, respondAsk, ackNotify };
 }

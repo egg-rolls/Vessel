@@ -57,6 +57,7 @@ paths: [packages/core/src/types/event.ts, packages/core/src/events/**]
 |---|---|---|
 | `tool.permission.request` / `tool.permission.response` | 工具 → TUI → 工具 | 执行期权限确认（默认不超时） |
 | `ask.user.requested` / `ask.user.answered` | 工具 → TUI → 工具 | ask 交互暂停（题级协议见下） |
+| `notify.user.requested` / `notify.user.acked` | 工具 → 注册表 → 消息页 | notify 通知（q-human-notify P1，observe 档）：无需答、fire-and-forget；`requested` 建 `kind:'notify'` 记录（payload `{title,body,refs?,salience?}` 装 `input`），`acked` 收口为已读（`status:'answered'`，kind 分流）。不随 run 终态孤儿化、跨重启保持 pending；ack 不回流模型 |
 | `mcp.server.connected` / `mcp.server.failed` / `mcp.server.disconnected` | MCP 插件 → 观测 | server 生命周期（失败隔离） |
 | `mcp.tool.called` / `mcp.tool.failed` | MCP 插件 → 观测 | MCP 工具调用 |
 | `channel.feishu.connected` / `.disconnected` / `.message.received` / `.reply.sent` / `.error` | 飞书插件 → 观测 | 渠道生命周期与消息 |

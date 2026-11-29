@@ -258,6 +258,9 @@ export const EVENT_TIERS: Readonly<Record<string, EventSpec>> = {
   'ask.user.requested': { tier: 'observe', live: true, 承接: 'card' },
   'ask.user.answered': { tier: 'observe', live: true, 承接: 'card' },
   'ask.user.timeout': { tier: 'observe', live: true, 承接: 'card' },
+  // q-human-notify P1：通知事件对（observe：消息页下半区承接，恒不进聊天时间线）。
+  'notify.user.requested': { tier: 'observe', live: true, 承接: 'card' },
+  'notify.user.acked': { tier: 'observe', live: true, 承接: 'card' },
 
   // ── 装配 / 插件 / 联邦 / 观测（observe：不在会话叙事里）
   'config.loaded': { tier: 'observe', live: true },

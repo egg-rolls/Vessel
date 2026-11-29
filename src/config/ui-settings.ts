@@ -164,6 +164,7 @@ export type SettableConfigKey =
   // settings-registry 早已登记，asm 写面漏登记 ⇒ config.set 在写回层被拒（白名单缺口）。
   | 'ui.addressStyle'
   | 'ui.askUser'
+  | 'ui.notify'
   | 'ui.expandCards'
   | 'observability.showProcessErrors'
   | 'observability.log.level'
@@ -256,6 +257,7 @@ const CONFIG_SET_TARGETS: Readonly<Record<string, ConfigSetTarget>> = {
   'ui.errorLevel': { block: 'ui', yamlKey: 'error_level' },
   'ui.addressStyle': { block: 'ui', yamlKey: 'address_style' },
   'ui.askUser': { block: 'ui', yamlKey: 'ask_user' },
+  'ui.notify': { block: 'ui', yamlKey: 'notify' },
   'ui.expandCards': { block: 'ui', yamlKey: 'expand_cards' },
   'observability.showProcessErrors': {
     block: 'observability',
@@ -321,6 +323,7 @@ export async function setUserConfigValue(
   if (
     (key === 'ui.showReasoning' ||
       key === 'ui.askUser' ||
+      key === 'ui.notify' ||
       key === 'ui.expandCards' ||
       key === 'ui.showArchived' ||
       key === 'ui.showRetiredSessions') &&
