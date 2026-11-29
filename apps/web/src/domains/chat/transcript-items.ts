@@ -2460,6 +2460,10 @@ export function oneShotClaims(
  * 3. `sessionId` 变（切会话）；
  * 4. 出现**新 run**（新的一轮必须能认领它自己的消息）；
  * 5. run **一次性**转终态 / 第一次拿到输入（这两个转换各只发生一次，不是内容抖动）。
+ *
+ * 失效（1~3）同时归零 `seen/settled/fed` 三本一次性台账：结论作废后触发器必须能再次
+ * 触发 —— 切回会话时重判发生在回填完成**之前**（facts 不全），若台账留着旧 run，
+ * facts 补齐后 `needsRunRerun` 恒假，让位结论永远补不回来（live + 历史双渲）。
  */
 export class ClaimLedger {
   private identity: ClaimIdentity | null = null;
@@ -2476,6 +2480,15 @@ export class ClaimLedger {
 
   decide(identity: ClaimIdentity, input: ClaimDecideInput): ClaimDecision {
     const invalidated = this.identity === null || !sameClaimIdentity(this.identity, identity);
+    // 失效 = 结论作废 ⇒ 一次性触发台账必须随之归零。否则「失效那一刻重判（切回会话时
+    // 回填还在途、facts 不全）+ run 已在 seen/settled/fed」会把 facts 补齐后的唯一重判
+    // 机会吞掉：让位结论缺失，live 与历史各渲一份（q-transcript-dup-render）。
+    // 同一身份内每个 run 仍只触发一次（粘住防抖动的口径不变）；失效后最多补一次重判。
+    if (invalidated) {
+      this.seen.clear();
+      this.settled.clear();
+      this.fed.clear();
+    }
     const rerun = invalidated || this.needsRunRerun(input.facts);
     if (!rerun && this.decision !== null) return this.decision;
     this.counters.decisions += 1;
