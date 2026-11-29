@@ -1359,11 +1359,12 @@ export const messages = {
   'chat.pendingSend.queued': '已排队，前面还有一轮',
   'chat.pendingSend.queuedLong': '已排队 {minutes} 分钟，前面还有一轮',
   'chat.pendingSend.queueTimeout': '已排队超时',
-  // 0.57：服务端收下了但这一轮没起跑（deferred）。{reason} 是三种原因的人话 ——
+  // 0.57：服务端收下了但这一轮没起跑（deferred）。{reason} 是原因的人话 ——
   // 每句都必须**字面为真**（不要把「进了收件箱等模型读」说成「自动继续」）。
+  // draining（节点重启）静默（q-restart-silent，用户裁定）：无专属文案、无提示，
+  // 消息按普通 inbox 条目留在条带上（见 PendingStrip.deferredLabel / useChatSubmit）。
   'chat.pendingSend.deferred': '服务端已收下 · {reason}',
   'chat.pendingSend.deferredLong': '服务端已收下 · {reason} · 已等 {minutes} 分钟',
-  'chat.pendingSend.deferred.draining': '节点正在重启，消息已留在收件箱',
   'chat.pendingSend.deferred.rotate': '会话正在换代，消息已落在收件箱',
   'chat.pendingSend.deferred.stopped': '被硬错误闸住，解闸后自动继续',
   'chat.pendingSend.deferred.other': '等待服务端接单',

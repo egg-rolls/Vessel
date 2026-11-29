@@ -1425,9 +1425,10 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.pendingSend.queueTimeout': 'Queued too long — not sent',
   // 0.57: the server accepted it but this round will not start (deferred).
   // Each reason must be literally true (an inbox archive is not "continues automatically").
+  // draining (node restart) is silent (q-restart-silent, user ruling): no dedicated copy,
+  // no notice — the message stays on the strip as a plain inbox entry.
   'chat.pendingSend.deferred': 'Accepted · {reason}',
   'chat.pendingSend.deferredLong': 'Accepted · {reason} · waiting {minutes} min',
-  'chat.pendingSend.deferred.draining': 'node is restarting, the message is in the inbox',
   'chat.pendingSend.deferred.rotate': 'session is rotating, the message is in the inbox',
   'chat.pendingSend.deferred.stopped': 'blocked by a hard error, continues after unblocking',
   'chat.pendingSend.deferred.other': 'waiting for the server to pick it up',

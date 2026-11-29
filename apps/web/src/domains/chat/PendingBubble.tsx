@@ -127,14 +127,14 @@ export function PendingBubble({
  */
 function waitingStatusText(pending: PendingSend, minutes: number): string {
   if (pending.state === 'deferred') {
+    // draining（节点重启）静默（q-restart-silent，用户裁定）：不再有重启专属文案，
+    // 预览宿主落到通用那句（生产会话流只画 sending，这一支本就到不了这里）。
     const reason =
-      pending.deferredReason === 'draining'
-        ? t('chat.pendingSend.deferred.draining')
-        : pending.deferredReason === 'rotate'
-          ? t('chat.pendingSend.deferred.rotate')
-          : pending.deferredReason === 'stopped'
-            ? t('chat.pendingSend.deferred.stopped')
-            : t('chat.pendingSend.deferred.other');
+      pending.deferredReason === 'rotate'
+        ? t('chat.pendingSend.deferred.rotate')
+        : pending.deferredReason === 'stopped'
+          ? t('chat.pendingSend.deferred.stopped')
+          : t('chat.pendingSend.deferred.other');
     return minutes >= 1
       ? t('chat.pendingSend.deferredLong', { reason, minutes })
       : t('chat.pendingSend.deferred', { reason });

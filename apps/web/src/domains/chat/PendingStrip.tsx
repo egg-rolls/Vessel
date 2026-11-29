@@ -331,16 +331,23 @@ function failureLabel(pending: PendingSend): string {
  * `deferred` pending 的卡头：`服务端已收下 · <为什么还没跑>`（0.57）。
  *
  * 为什么不能沿用「等待中」：`deferred` 与 `queued` 的用户动作不同 —— `stopped` 要人去
- * 处理（重试 / 换 body），`draining` / `rotate` 只要等。用同一句话会把「等」和「需要你动手」
+ * 处理（重试 / 换 body），`rotate` 只要等。用同一句话会把「等」和「需要你动手」
  * 混成一档。未知 reason（服务端加了新的）走通用那句，不崩、也不谎称知道原因。
+ *
+ * **`draining`（节点重启）静默**（q-restart-silent，用户裁定）：返回 `undefined` ——
+ * 卡头回到普通 inbox 卡（身份 + 正文，无结论句），toast 也不发（见 `useChatSubmit`）。
+ * 消息照常落 durable inbox、node 回来由恢复链路重投；屏上不再出现重启提示。
  */
-function deferredLabel(pending: PendingSend): string {
+function deferredLabel(pending: PendingSend): string | undefined {
+  if (pending.deferredReason === 'draining') return undefined;
   return t('chat.pendingSend.deferred', { reason: deferReasonText(pending.deferredReason) });
 }
 
-/** 服务端 reason 码 → 人话；未知码落到「等待服务端接单」。 */
+/**
+ * 服务端 reason 码 → 人话；未知码落到「等待服务端接单」。
+ * `draining` 已被 `deferredLabel` 上游静默；即便走到这里也落通用句，不再有重启专属文案。
+ */
 export function deferReasonText(reason: string | undefined): string {
-  if (reason === 'draining') return t('chat.pendingSend.deferred.draining');
   if (reason === 'rotate') return t('chat.pendingSend.deferred.rotate');
   if (reason === 'stopped') return t('chat.pendingSend.deferred.stopped');
   return t('chat.pendingSend.deferred.other');
@@ -1043,8 +1050,8 @@ export function PendingStrip({
   const unholdRow = (id: string) => void handleUnhold(id);
 
   /**
-   * 行的卡头文案：失败的客户端行说「未发送 · 原因」，`deferred` 说「已收下 · 为什么还没跑」，
-   * 其余照旧「等待中」。
+   * 行的卡头文案：失败的客户端行说「未发送 · 原因」，`deferred` 说「已收下 · 为什么还没跑」
+   * （`draining` 例外：静默，无结论句，见 `deferredLabel`），其余照旧普通 inbox 卡。
    */
   const labelOf = (row: StripRow): string | undefined =>
     row.pending?.state === 'failed'

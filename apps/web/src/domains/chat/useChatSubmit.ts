@@ -261,7 +261,12 @@ export function useChatSubmit({
       if (run.status === 'queued') toast.info(t('chat.toast.queued'));
       // deferred：收下了、还没有 run。给一句「不是失败」的提示 —— 消息已经在服务端队列里，
       // 用户在这里该做的是等（或去条带撤回），不是重发。
-      if (run.status === 'deferred') toast.info(t('chat.toast.deferred'));
+      // **draining（节点重启）静默**（q-restart-silent，用户裁定）：不发 toast，条带卡头
+      // 也不给结论句（见 PendingStrip.deferredLabel）—— 消息按普通 inbox 条目留在条带上，
+      // node 回来由恢复链路重投，屏上无重启提示。
+      if (run.status === 'deferred' && run.reason !== 'draining') {
+        toast.info(t('chat.toast.deferred'));
+      }
       void loadSessions(client, { epoch, force: true });
       // 新会话建了新 agent：roster（会话行的 agent 地址）要立刻反映它。
       if (!targetSessionId) void loadRoster(nodes, teamControl);
