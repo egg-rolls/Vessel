@@ -272,13 +272,13 @@ export interface BootstrapResult {
    */
   beginDrain?: () => Promise<void>;
   /**
-   * 自重启 Option A：`node.restart.self` 的预约受理（写 continuation 标记后立即返回）。
+   * 自重启 Option A：`node.restart.self` 的预约受理（写 restart intent 标记后立即返回）。
    * 没有本地执行面（connect 模式 / agent 关闭）时不提供。
    */
   selfRestart?: (input: SelfRestartInput) => Promise<SelfRestartResult>;
   /**
    * q-restart-tool：`gateway.restart` 的完整预约（标记 + handoff + detached 编排者）。
-   * vessel 工具面经 op=rpc 触达；prompt 可选（缺省 = 请求级续作）。
+   * vessel 工具面经 op=rpc 触达；prompt 可选（缺省纯 auto-resume，显式留话普通 inbox 投递）。
    */
   gatewayRestart?: (input: GatewayRestartInput) => Promise<GatewayRestartResult>;
   cleanup: () => void;

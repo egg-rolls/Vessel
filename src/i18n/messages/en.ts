@@ -39,7 +39,7 @@ export const en: Record<MessageKey, string> = {
   'help.cmd.stop':
     'stop the fleet gracefully (waits for active runs to finish, unlimited + progress; --force cuts runs with audit); --connect for remote stop',
   'help.cmd.restart':
-    'fleet cold restart (stops nodes; default waits for runs to finish); for platform code updates prefer vessel gateway restart (keeps nodes, runs uninterrupted); [name] targets an instance or registered node (default: whole fleet); --force propagates to stop; --self reserves a self-restart (returns immediately; orchestrator restarts after the triggering run finishes; --prompt carries the continuation)',
+    'fleet cold restart (stops nodes; default waits for runs to finish); for platform code updates prefer vessel gateway restart (keeps nodes, runs uninterrupted); [name] targets an instance or registered node (default: whole fleet); --force propagates to stop; --self reserves a self-restart (returns immediately; orchestrator restarts after the triggering run finishes; interrupted runs auto-resume and unread inbox redelivers; --prompt leaves an optional inbox note)',
   'help.cmd.agents': 'list agents via agents.list (local gateway or --connect)',
   'help.cmd.errors':
     'recent run/tool errors (diagnostics in errorLevel: all; --id drill-down / --run by seq)',
@@ -277,7 +277,7 @@ export const en: Record<MessageKey, string> = {
     'self-restart orchestrator budget to wait for the triggering run (e.g. 120s; aborts on timeout)',
   'flag.self':
     'reserve a self-restart: returns immediately; orchestrator restarts gracefully after the triggering run finishes',
-  'flag.prompt': 'self-restart continuation prompt (delivered as the first input after restart)',
+  'flag.prompt': 'optional self-restart note (delivered to your inbox at reservation; redelivered as unread after restart)',
   'flag.session': 'triggering session id (defaults to VESSEL_SESSION_ID)',
   'flag.run': 'triggering run id (defaults to VESSEL_RUN_ID)',
   'flag.scope': 'reload scope (comma separated: config,plugins)',

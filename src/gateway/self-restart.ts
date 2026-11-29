@@ -25,11 +25,11 @@ export interface SelfRestartHandoff {
   /** 预约时刻（epoch ms）。 */
   requested_at: number;
   ttl_ms: number;
-  /** 触发者会话 / run（续作标记同口径）。 */
+  /** 触发者会话 / run（restart intent 标记同口径）。 */
   session_id: string;
   run_id: string;
-  /** 续作嘱托（已写进 continuation 标记；这里留档供编排者日志核对）。 */
-  prompt: string;
+  /** 可选留话（受理时已普通 inbox 投递；这里留档供编排者日志核对）。 */
+  prompt?: string;
   /** 编排者等触发者 run 终态的预算（毫秒）。 */
   wait_timeout_ms: number;
   /** 触发者 node（等待阶段轮询它的 runs.get）。 */
@@ -54,7 +54,6 @@ export function parseSelfRestartHandoff(raw: unknown): SelfRestartHandoff | unde
   }
   if (typeof record.session_id !== 'string' || record.session_id === '') return undefined;
   if (typeof record.run_id !== 'string' || record.run_id === '') return undefined;
-  if (typeof record.prompt !== 'string') return undefined;
   const node = record.node;
   if (node === null || typeof node !== 'object') return undefined;
   const nodeRecord = node as Record<string, unknown>;
@@ -78,7 +77,7 @@ export function parseSelfRestartHandoff(raw: unknown): SelfRestartHandoff | unde
     ttl_ms: typeof record.ttl_ms === 'number' ? record.ttl_ms : SELF_RESTART_HANDOFF_TTL_MS,
     session_id: record.session_id,
     run_id: record.run_id,
-    prompt: record.prompt,
+    ...(typeof record.prompt === 'string' ? { prompt: record.prompt } : {}),
     wait_timeout_ms:
       typeof record.wait_timeout_ms === 'number' ? record.wait_timeout_ms : SELF_RESTART_WAIT_MS,
     node: { data_dir: nodeRecord.data_dir, pid: nodeRecord.pid },

@@ -312,9 +312,7 @@ export interface AgentMessage {
    * TUI 的人类可读投影跳过它；`rotate:handoff:<epoch>`（rotate 交接）是**发起 rotate
    * 的 agent 写的交接书**（通常是上一具身体；`service.ts` 的
    * `ROTATE_HANDOFF_INPUT_NAME`），Web 渲成交接卡、TUI 渲成可读标题，两边都不再把它
-   * 画成「坐在键盘前的人打的字」；`tool:system`（restart --self 跨进程续作，
-   * `service.ts` 的 `CONTINUATION_INPUT_NAME`）是上一具身体写的嘱托，Web 渲成
-   * 「来自 system」卡（`tool:` 卡族，与 `tool:bash` 同形）。
+   * 画成「坐在键盘前的人打的字」。
    * A2A 投递不走这里（`agent:<alias>` 由 `source` + `from_name` 推导，见
    * `runtime.ts` 的 `agentInputName`）。
    *
@@ -2019,15 +2017,6 @@ export interface AgentService {
    * 等下次启动再判（幂等）；唯一例外见装配层的僵尸标记清理判据。
    */
   announceEnvironmentCard(sessionId: string, text: string): Promise<EnvironmentCardAnnouncement>;
-  /**
-   * 自重启 Option A：跨进程续作投递（continuation 标记 → startup:true 首轮输入）。
-   * 判据与 announceEnvironmentCard 同口径；`{delivered:false, reason}` 供装配层
-   * 清僵尸标记 / 降级 / 保留重试。见 AgentServiceImpl.deliverContinuationPrompt。
-   */
-  deliverContinuationPrompt(
-    sessionId: string,
-    prompt: string,
-  ): Promise<{ delivered: boolean; reason?: string }>;
   /**
    * 更新名字 / model / systemPrompt；名字立即生效且保持同 Team（unbound 为 tenant）
    * 内 present 成员唯一。model / systemPrompt 只影响下一次 spawn 的 ExecutionUnit。

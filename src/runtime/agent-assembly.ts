@@ -41,7 +41,6 @@ import type { FederationRuntimeOptions } from '../federation/federation-config';
 import { loadFederationPeerSecrets } from '../federation/federation-secrets';
 import { createFederationSendPort } from '../federation/federation-send-port';
 import { createHubRuntime } from '../hub/hub-wiring';
-import { resumeContinuations } from '../node/node-continuation';
 import { createNodeResumer } from '../node/node-resume';
 import { markStartup } from '../observability/startup-timing';
 import { declarativePluginEntries, pluginConfigFor } from '../plugin/plugin-config';
@@ -448,8 +447,8 @@ export async function finishAgentAssembly(
   wiring: AgentServiceWiring,
   owner: MemberStatus,
 ): Promise<BootstrapResult['agent']> {
-  const { headless, logger, dataDir, nodeName, tenantId, updateResumeMarker } = ctx;
-  const { session, sessionControl, runtimeEvents, runStore, eventLog, journalFactory } = ctx.bundle;
+  const { headless, logger, dataDir, nodeName, tenantId } = ctx;
+  const { session, sessionControl, runtimeEvents, eventLog, journalFactory } = ctx.bundle;
   // 0.53：**启动即扫**。gateway / 本地 dispatcher 开始收 RPC 之前，把「进程死亡时还没
   // 变成 run input 的 human 输入」重新投递一次（判据、幂等、上限 8 会话见
   // `AgentService.recoverPendingInputs`：unread + 未 held + 有 session_id + human 源）。
@@ -465,8 +464,8 @@ export async function finishAgentAssembly(
   // 4) 卡片落成消息且随请求进了模型上下文之后才清标记（清标记走 RunJournal 单写口）。
   // 任何一步失败都不阻断启动：标记与 unread 条目都还在，下次启动再判（幂等）。
   //
-  // 自重启 Option A：continuation 标记的无感续作在发卡**之前**投递（node-continuation）；
-  // 降级出来的普通标记恰好被随后的 node-resume 发卡。node-resume 跳过 continuation 标记。
+  // q-restart-p1：intent='restart' 标记的 auto-resume（续同一 run）在发卡**之前**提交；
+  // 降级出来的普通标记恰好被随后的 node-resume 发卡。node-resume 跳过 intent='restart' 标记。
   // （标记单写口更新 updateResumeMarker 是函数声明，提升在本函数作用域，见 selfRestart 旁。）
   if (!headless) {
     // q-async-job-reconcile：先对账孤儿异步作业占位卡，再走队列恢复。作业注册表是
@@ -492,29 +491,6 @@ export async function finishAgentAssembly(
           logger.info('agent.inbox.recover_done', { ...recovered });
         }
       } else {
-        // 自重启 Option A（件 3）：无感续作先行——触发者 run 已 completed 的
-        // continuation 标记经 startup:true 通道投递（新 run 起跑），成功即清标记；
-        // 非 completed / attempts 超限降级普通标记，由下面 node-resume 发卡。
-        if (runStore !== undefined) {
-          try {
-            const continuation = await resumeContinuations({
-              session,
-              runStatus: async (runId) => (await runStore.load(runId))?.status,
-              deliver: (sid, prompt) => wiring.service.deliverContinuationPrompt(sid, prompt),
-              updateMarker: updateResumeMarker,
-              warn: (event, meta) => logger.warn(event, meta),
-              info: (event, meta) => logger.info(event, meta),
-            });
-            if (continuation.found > 0) {
-              logger.info('node.continuation.done', { ...continuation });
-            }
-          } catch (error) {
-            // 续作扫描失败不阻断启动：标记仍在盘上，下次启动再试。
-            logger.warn('node.continuation.failed', {
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
         const restarted = createNodeResumer({
           session,
           eventLog,
