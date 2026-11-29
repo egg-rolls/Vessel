@@ -190,30 +190,50 @@ function formatValue(value: unknown): string {
 }
 
 function optionLabel(name: string, schema: PluginCliArgsSchema): string {
+  let label: string;
   switch (schema.type) {
     case 'boolean':
-      return `--${name}`;
+      label = `--${name}`;
+      break;
     case 'string':
-      return `--${name} <string>`;
+      label = `--${name} <string>`;
+      break;
     case 'number':
-      return `--${name} <number>`;
+      label = `--${name} <number>`;
+      break;
     case 'integer':
-      return `--${name} <integer>`;
+      label = `--${name} <integer>`;
+      break;
     case 'array':
-      return `--${name} <value>...`;
+      label = `--${name} <value>...`;
+      break;
     case 'object':
-      return `--${name} <json>`;
+      label = `--${name} <json>`;
+      break;
     default:
-      return `--${name} <value>`;
+      label = `--${name} <value>`;
   }
+  // fleet-compose D-2(a)：已声明短旗标别名显示（-f, --file <string>）。
+  return schema.short !== undefined ? `-${schema.short}, ${label}` : label;
 }
 
 function renderOptions(schema: PluginCliArgsSchema | undefined): string[] {
   if (schema === undefined) return [];
   const properties = schema.properties ?? {};
   const required = new Set(schema.required ?? []);
-  const rows: Array<[string, string]> = Object.entries(properties).map(
-    ([name, property]): [string, string] => {
+  const rows: Array<[string, string]> = [];
+  // fleet-compose D-2(a)：位置参说明行（未声明者零变化）。
+  if (schema.positional !== undefined) {
+    const positional = schema.positional;
+    const extras: string[] = [];
+    if (positional.required === true) extras.push('required');
+    if (positional.minItems !== undefined) extras.push(`min: ${positional.minItems}`);
+    if (positional.maxItems !== undefined) extras.push(`max: ${positional.maxItems}`);
+    const suffix = extras.length > 0 ? ` (${extras.join('; ')})` : '';
+    rows.push([`${positional.name}...`, `${positional.description ?? ''}${suffix}`.trim()]);
+  }
+  rows.push(
+    ...Object.entries(properties).map(([name, property]): [string, string] => {
       const extras: string[] = [];
       if (required.has(name)) extras.push('required');
       if (property.default !== undefined) extras.push(`default: ${formatValue(property.default)}`);
@@ -223,7 +243,7 @@ function renderOptions(schema: PluginCliArgsSchema | undefined): string[] {
       const description = property.description ?? '';
       const suffix = extras.length > 0 ? ` (${extras.join('; ')})` : '';
       return [optionLabel(name, property), `${description}${suffix}`.trim()];
-    },
+    }),
   );
   rows.push(['--help, -h', 'Show this help.']);
   const width = Math.max(...rows.map(([label]) => label.length));
@@ -231,7 +251,10 @@ function renderOptions(schema: PluginCliArgsSchema | undefined): string[] {
 }
 
 function renderCommandHelp(command: PluginCliContribution): string {
-  const lines = [`Usage: vessel ${command.path.join(' ')} [options]`];
+  // fleet-compose D-2(a)：位置参声明入 usage 行（[fleets...]）。
+  const positionalSuffix =
+    command.args?.positional !== undefined ? ` [${command.args.positional.name}...]` : '';
+  const lines = [`Usage: vessel ${command.path.join(' ')} [options]${positionalSuffix}`];
   if (command.description !== undefined && command.description !== '') {
     lines.push('', command.description);
   }
@@ -456,10 +479,34 @@ function parseCliArgs(schema: PluginCliArgsSchema | undefined, argv: string[]): 
   }
   const properties = root.properties ?? {};
   const value: Record<string, unknown> = {};
+  // fleet-compose D-2(a)：短旗标映射与位置参声明（未声明者走原路径，逐字不变）。
+  const shortMap = new Map<string, string>();
+  for (const [name, property] of Object.entries(properties)) {
+    if (property.short !== undefined) shortMap.set(property.short, name);
+  }
+  const positional = root.positional;
+  const positionalValues: unknown[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index] ?? '';
-    if (!token.startsWith('--')) return { ok: false, error: `Unexpected argument: ${token}` };
+    let token = argv[index] ?? '';
+    // 短旗标归一化：-f value / -f=value → --file value / --file=value（仅已声明映射）。
+    if (!token.startsWith('--') && token.startsWith('-') && token.length >= 2) {
+      const mapped = shortMap.get(token[1] ?? '');
+      const tail = token.slice(2);
+      if (mapped !== undefined && (tail === '' || tail.startsWith('='))) {
+        token = `--${mapped}${tail}`;
+      }
+    }
+    if (!token.startsWith('--')) {
+      if (positional !== undefined && !token.startsWith('-')) {
+        const itemSchema = positional.items ?? { type: 'string' };
+        const coerced = coerceFromText(positional.name, itemSchema, token);
+        if (!coerced.ok) return coerced;
+        positionalValues.push(coerced.value);
+        continue;
+      }
+      return { ok: false, error: `Unexpected argument: ${token}` };
+    }
     const equals = token.indexOf('=');
     const name = equals >= 0 ? token.slice(2, equals) : token.slice(2);
     if (name === '') return { ok: false, error: `Invalid option: ${token}` };
@@ -528,6 +575,34 @@ function parseCliArgs(schema: PluginCliArgsSchema | undefined, argv: string[]): 
 
   const violation = validateArgsValue({ ...root, type: 'object' }, value, '');
   if (violation !== null) return { ok: false, error: violation };
+  // fleet-compose D-2(a)：位置参独立校验（required/minItems/maxItems/逐值子集），非空才落键。
+  if (positional !== undefined) {
+    if (positional.required === true && positionalValues.length === 0) {
+      return { ok: false, error: `${positional.name} is required` };
+    }
+    if (positional.minItems !== undefined && positionalValues.length < positional.minItems) {
+      return {
+        ok: false,
+        error: `${positional.name} needs at least ${positional.minItems} item(s)`,
+      };
+    }
+    if (positional.maxItems !== undefined && positionalValues.length > positional.maxItems) {
+      return {
+        ok: false,
+        error: `${positional.name} allows at most ${positional.maxItems} item(s)`,
+      };
+    }
+    const itemSchema = positional.items ?? { type: 'string' };
+    for (let i = 0; i < positionalValues.length; i += 1) {
+      const itemViolation = validateArgsValue(
+        itemSchema,
+        positionalValues[i],
+        `${positional.name}[${i}]`,
+      );
+      if (itemViolation !== null) return { ok: false, error: itemViolation };
+    }
+    if (positionalValues.length > 0) value[positional.name] = positionalValues;
+  }
   return { ok: true, value };
 }
 

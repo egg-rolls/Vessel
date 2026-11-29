@@ -270,6 +270,23 @@ export interface PluginCliArgsSchema {
   maxLength?: number;
   minItems?: number;
   maxItems?: number;
+  /** fleet-compose D-2(a)：单字符短旗标别名（仅 property 级；如 short:'f' → -f） */
+  short?: string;
+  /** fleet-compose D-2(a)：位置参声明（仅 root 级；如 up [fleet...]） */
+  positional?: PluginCliPositionalSpec;
+}
+
+/** fleet-compose D-2(a)：位置参规格——非 dash token 按声明顺序累积为数组 */
+export interface PluginCliPositionalSpec {
+  /** 解析结果键名（不得与 properties 键冲突） */
+  name: string;
+  description?: string;
+  /** 逐值 coerce/校验子集（缺省 string） */
+  items?: PluginCliArgsSchema;
+  minItems?: number;
+  maxItems?: number;
+  /** true = 至少一个位置参必填 */
+  required?: boolean;
 }
 
 /**
@@ -1087,6 +1104,8 @@ const CLI_ARG_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'maxLength',
   'minItems',
   'maxItems',
+  'short',
+  'positional',
 ]);
 const CLI_ARG_RESERVED_NAMES: ReadonlySet<string> = new Set(['help', 'version', '__proto__']);
 const CLI_ARG_MAX_DEPTH = 8;
@@ -1347,6 +1366,41 @@ function validateCliArgName(name: string, field: string): void {
   }
 }
 
+/** fleet-compose D-2(a)：位置参规格校验（root 级；name 不得与 properties 键冲突） */
+function readCliPositional(
+  value: unknown,
+  field: string,
+  properties: Record<string, PluginCliArgsSchema> | undefined,
+): PluginCliPositionalSpec {
+  if (!isRecord(value)) fail('plugin_manifest_invalid', `${field} must be an object`);
+  const name = requireString(value.name, `${field}.name`);
+  validateCliArgName(name, `${field}.name`);
+  if (properties !== undefined && Object.hasOwn(properties, name)) {
+    fail('plugin_manifest_invalid', `${field}.name "${name}" collides with a property`);
+  }
+  const out: PluginCliPositionalSpec = { name };
+  if (value.description !== undefined) {
+    out.description = requireString(value.description, `${field}.description`);
+  }
+  if (value.items !== undefined) {
+    out.items = readCliArgsSchema(value.items, `${field}.items`, 1);
+  }
+  const minItems = optionalNonNegativeInteger(value.minItems, `${field}.minItems`);
+  const maxItems = optionalNonNegativeInteger(value.maxItems, `${field}.maxItems`);
+  if (minItems !== undefined && maxItems !== undefined && minItems > maxItems) {
+    fail('plugin_manifest_invalid', `${field}.minItems must not exceed maxItems`);
+  }
+  if (minItems !== undefined) out.minItems = minItems;
+  if (maxItems !== undefined) out.maxItems = maxItems;
+  if (value.required !== undefined) {
+    if (typeof value.required !== 'boolean') {
+      fail('plugin_manifest_invalid', `${field}.required must be a boolean`);
+    }
+    out.required = value.required;
+  }
+  return out;
+}
+
 /** 校验 CLI args 的 JSON Schema 子集；越界关键字 / 类型一律 fail-closed */
 function readCliArgsSchema(value: unknown, field: string, depth = 0): PluginCliArgsSchema {
   if (depth > CLI_ARG_MAX_DEPTH) {
@@ -1403,11 +1457,30 @@ function readCliArgsSchema(value: unknown, field: string, depth = 0): PluginCliA
       fail('plugin_manifest_invalid', `${field}.properties must be an object`);
     }
     const properties: Record<string, PluginCliArgsSchema> = {};
+    const seenShorts = new Set<string>();
     for (const [name, schema] of Object.entries(value.properties)) {
       validateCliArgName(name, `${field}.properties`);
-      properties[name] = readCliArgsSchema(schema, `${field}.properties.${name}`, depth + 1);
+      const property = readCliArgsSchema(schema, `${field}.properties.${name}`, depth + 1);
+      if (property.short !== undefined) {
+        if (seenShorts.has(property.short)) {
+          fail(
+            'plugin_manifest_invalid',
+            `${field}.properties duplicate short flag "-${property.short}"`,
+          );
+        }
+        seenShorts.add(property.short);
+      }
+      properties[name] = property;
     }
     out.properties = properties;
+  }
+
+  // fleet-compose D-2(a)：位置参仅 root 级；键名不得与 properties 冲突。
+  if (value.positional !== undefined) {
+    if (depth !== 0) {
+      fail('plugin_manifest_invalid', `${field}.positional is only allowed at the args root`);
+    }
+    out.positional = readCliPositional(value.positional, `${field}.positional`, out.properties);
   }
 
   if (value.additionalProperties !== undefined) {
@@ -1415,6 +1488,17 @@ function readCliArgsSchema(value: unknown, field: string, depth = 0): PluginCliA
       fail('plugin_manifest_invalid', `${field}.additionalProperties must be a boolean`);
     }
     out.additionalProperties = value.additionalProperties;
+  }
+
+  // fleet-compose D-2(a)：短旗标仅 property 级（depth>=1），单字符字母。
+  if (value.short !== undefined) {
+    if (depth === 0) {
+      fail('plugin_manifest_invalid', `${field}.short is only allowed on properties`);
+    }
+    if (typeof value.short !== 'string' || !/^[a-zA-Z]$/.test(value.short)) {
+      fail('plugin_manifest_invalid', `${field}.short must be a single letter`);
+    }
+    out.short = value.short;
   }
 
   if (value.items !== undefined) {
