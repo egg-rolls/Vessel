@@ -53,6 +53,11 @@ export interface NodeAutoResumeSources {
   armRegistry(sessionId: string, marker: ResumeAfterRestart): void;
   /** 尝试上限（缺省 AUTO_RESUME_MAX_ATTEMPTS）。 */
   maxAttempts?: number;
+  /**
+   * q-restart-p2b：auto-resume 逃生门（node.drain.auto_resume，缺省 true）。
+   * false ⇒ 本扫描不接管任何标记（found=0），全部留给 node-resume 有疤卡片。
+   */
+  autoResume?: boolean;
   warn?(event: string, meta?: Record<string, unknown>): void;
   info?(event: string, meta?: Record<string, unknown>): void;
 }
@@ -92,10 +97,29 @@ async function mapBounded<T, R>(
   return results;
 }
 
-/** 降级：去掉 intent/resume_attempts，保留普通 shutdown 标记（卡片路径）。 */
+/** 降级：去掉 intent/resume_attempts/boundary，保留普通 shutdown 标记（卡片路径）。 */
 function downgradeMarker(marker: ResumeAfterRestart): ResumeAfterRestart {
-  const { intent: _i, resume_attempts: _a, ...rest } = marker;
+  const { intent: _i, resume_attempts: _a, boundary: _b, ...rest } = marker;
   return rest;
+}
+
+/**
+ * q-restart-p2b：auto-resume 通用资格（marker 级判据，restart-native-semantics §11.3 裁定⑩）。
+ *
+ * 两类标记都归 auto-resume 管（续同一 run，无疤）：
+ * - `intent==='restart'`：自重启预约（P1 已落）；
+ * - `boundary.kind ∈ {tool_batch, llm_cancelled}`：stop 侧 safepoint 暂停（P2b 扩）。
+ *   boundary 在暂停时即 arm（I-SP1 断言 in_flight 恒空），故 boundary 存在即干净边界证据，
+ *   无需重载 transcript 校验悬空 tool_use（实现期裁决：信任 arm 前断言）。
+ *
+ * `background_stopped===true`（有 live async job 被杀）⇒ 有疤，不自动续（Pa adopt 前的降级）。
+ * 真正的 status/attempts/hardStop 判定在扫描内做（不合格降级卡片）。
+ */
+export function isAutoResumeEligibleMarker(marker: ResumeAfterRestart): boolean {
+  if (marker.background_stopped === true) return false;
+  if (marker.intent === 'restart') return true;
+  const kind = marker.boundary?.kind;
+  return kind === 'tool_batch' || kind === 'llm_cancelled';
 }
 
 /**
@@ -116,7 +140,11 @@ export async function resumeInterruptedRuns(
     kept: [],
   };
 
-  // 1. 扫出 intent='restart' 的会话（只读落盘状态）。
+  // q-restart-p2b：逃生门（node.drain.auto_resume=false）——不接管任何标记，
+  // 全部留给随后的 node-resume 有疤卡片（运维一次启动关自动续）。
+  if (sources.autoResume === false) return report;
+
+  // 1. 扫出 auto-resume 通用资格的会话（intent='restart' 或干净 boundary；只读落盘状态）。
   const ids = await sources.session.list();
   const loaded = await mapBounded(ids, AUTO_RESUME_SCAN_CONCURRENCY, async (id) => {
     try {
@@ -133,7 +161,7 @@ export async function resumeInterruptedRuns(
   for (const state of loaded) {
     if (state === null) continue;
     const marker = state.resume_after_restart;
-    if (marker === undefined || marker.intent !== 'restart') continue;
+    if (marker === undefined || !isAutoResumeEligibleMarker(marker)) continue;
     if (typeof marker.run_id !== 'string' || marker.run_id === '') continue;
     candidates.push({ session_id: state.session_id, marker });
   }

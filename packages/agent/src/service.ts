@@ -4751,7 +4751,9 @@ export class AgentServiceImpl implements AgentService {
    * turn），不能让「崩溃恢复」变成「一开机所有 agent 一起跑」；其余记
    * `agent.inbox.recover_deferred`，条目仍是 unread，下次启动顺延。
    */
-  async recoverPendingInputs(options: { maxSessions?: number } = {}): Promise<AgentRecoverResult> {
+  async recoverPendingInputs(
+    options: { maxSessions?: number; skipSessions?: ReadonlySet<string> } = {},
+  ): Promise<AgentRecoverResult> {
     await this.ready;
     const empty: AgentRecoverResult = { recovered: 0, sessions: 0, deferred: 0, failed: 0 };
     const store = this.inbox;
@@ -4764,6 +4766,9 @@ export class AgentServiceImpl implements AgentService {
       options.maxSessions > 0
         ? options.maxSessions
         : RECOVER_MAX_SESSIONS;
+    // q-restart-p2b：auto-resume 接管的会话跳过重放（防与续跑 run 抢单 run 守卫 / 双点火）。
+    // 输入留 inbox，由续跑 run 的 inbox notice hook + 后续 dispatch 拾取。
+    const skipSessions = options.skipSessions;
 
     // 1. 候选：枚举 registry 的成员（**不扫 inbox/ 目录**：不给不在册的 agent 起 body），
     //    每个成员 `inbox.list()` 是纯读盘、不 spawn。`includeHeld: false` 已经满足
@@ -4780,6 +4785,7 @@ export class AgentServiceImpl implements AgentService {
       for (const entry of listed.messages) {
         const sessionId = entry.session_id;
         if (sessionId === undefined) continue;
+        if (skipSessions?.has(sessionId)) continue;
         const bucket = bySession.get(sessionId) ?? { record, entries: [] };
         bucket.entries.push({ id: entry.id, ts: entry.ts });
         bySession.set(sessionId, bucket);

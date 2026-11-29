@@ -458,7 +458,11 @@ export interface AgentService {
    * 上限 `maxSessions`（缺省 8）个会话，其余顺延（避免「崩溃恢复」变成「一开机所有 agent
    * 一起跑」）。每进程只扫一次。
    */
-  recoverPendingInputs(options?: { maxSessions?: number }): Promise<AgentRecoverResult>;
+  recoverPendingInputs(options?: {
+    maxSessions?: number;
+    /** q-restart-p2b：auto-resume 接管的会话跳过重放（防双投）；输入留 inbox 由续跑 run 拾取。 */
+    skipSessions?: ReadonlySet<string>;
+  }): Promise<AgentRecoverResult>;
   /**
    * 启动 dispatch sweep（审计 §5.1，补 G5/G6/G7）：重建 noticeDirty + 有界主动投递，
    * 让「有 pending 可直投条目」的成员无需人类消息点火。冷成员特许 spawn（allowSpawn

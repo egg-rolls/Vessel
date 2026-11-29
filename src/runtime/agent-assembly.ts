@@ -585,6 +585,9 @@ export async function finishAgentAssembly(
         // 才清标记）；completed 静默清；failed/cancelled/缺失/hardStop/attempts 超限
         // 降级普通标记，由下面 node-resume 发卡。先 submit 后重放（recoverPendingInputs），
         // scheduler 串行消化；headless 不进此分支（一次性进程不替别的会话续跑）。
+        // q-restart-p2b：auto-resume 接管的会话集合——recoverPendingInputs 跳过这些会话
+        // 的重放（防与续跑 run 抢单 run 守卫 / 双点火）；输入留 inbox 由续跑 run 拾取。
+        let autoResumedSessions: ReadonlySet<string> = new Set();
         if (runStore !== undefined) {
           try {
             const autoResume = await resumeInterruptedRuns({
@@ -597,9 +600,12 @@ export async function finishAgentAssembly(
               armRegistry: (sessionId, marker) => {
                 ctx.bundle.resumeMarkers.arm(sessionId, marker);
               },
+              // q-restart-p2b：逃生门（node.drain.auto_resume，缺省 true）。
+              autoResume: ctx.config.node?.drain?.auto_resume !== false,
               warn: (event, meta) => logger.warn(event, meta),
               info: (event, meta) => logger.info(event, meta),
             });
+            autoResumedSessions = new Set(autoResume.resumed);
             if (autoResume.found > 0) {
               logger.info('node.auto_resume.done', { ...autoResume });
             }
@@ -619,6 +625,8 @@ export async function finishAgentAssembly(
             command: record.command,
             ...(record.sessionId !== undefined ? { session_id: record.sessionId } : {}),
           })),
+          // q-restart-p2b：逃生门同口径——auto_resume=false 时不跳过任何标记（全发卡）。
+          autoResume: ctx.config.node?.drain?.auto_resume !== false,
           announce: (sessionId, text) => wiring.service.announceEnvironmentCard(sessionId, text),
           // 清标记：只清「还是同一份标记」的那一个；拷贝里去掉该字段，
           // 落盘仍走 RunJournal（`saveSessionState` 是 SessionState 的唯一写口）。
@@ -636,7 +644,9 @@ export async function finishAgentAssembly(
             return true;
           },
           replay: async () => {
-            const recovered = await wiring.service.recoverPendingInputs();
+            const recovered = await wiring.service.recoverPendingInputs({
+              skipSessions: autoResumedSessions,
+            });
             return { recovered: recovered.recovered, sessions: recovered.sessions };
           },
           // P0-run-stops P3 僵尸标记判据的另一半：会话已完成。与 announce 的
