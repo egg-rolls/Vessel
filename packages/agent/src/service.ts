@@ -3147,6 +3147,8 @@ export class AgentServiceImpl implements AgentService {
    * 占位卡随 inbox 落盘。所以**本进程启动时**盘上任何 running 占位卡都必然属于上一个
    * 进程 —— 它的子进程已被 exit sweep 停掉（killLiveAsyncJobs），结果不可能再回来。
    * 不需要 pid 探活 / 超时猜测：running 本身就是孤儿证明。
+   * q-restart-pa 例外：重启退出时 detached 作业被刻意留下（a 案），启动重 attach 扫描
+   * 先行，活作业的 jobId 经 adoptedJobIds 传入 ⇒ 跳过（不是孤儿）；其余仍按孤儿标 lost。
    *
    * 只改卡片视觉：updateAsyncJob 原位回写 failed（quiet 条目保持 quiet，inputHead
    * 跳过 ⇒ 不会被 startupDispatchSweep 误点火），不起 run、不另插结果条目（结果已丢，
@@ -3156,7 +3158,9 @@ export class AgentServiceImpl implements AgentService {
    * history 是唯一不过滤 running 占位的只读口（list / read 都把 running 排除在外）。
    * 逐卡失败不阻断（保持 running，下次启动再试）；每进程一次（幂等闸）。
    */
-  async reconcileAsyncJobs(): Promise<AgentAsyncJobReconcileResult> {
+  async reconcileAsyncJobs(options?: {
+    adoptedJobIds?: ReadonlySet<string>;
+  }): Promise<AgentAsyncJobReconcileResult> {
     await this.ready;
     const empty: AgentAsyncJobReconcileResult = { reconciled: 0, failed: 0 };
     const store = this.inbox;
@@ -3183,12 +3187,17 @@ export class AgentServiceImpl implements AgentService {
       for (const message of orphans) {
         const meta = message.async_job;
         if (meta === undefined) continue;
+        // q-restart-pa：重 attach 成功的作业占位卡保持 running（完成时经唤醒投递链收口）。
+        if (options?.adoptedJobIds?.has(meta.job_id) === true) {
+          result.adopted = (result.adopted ?? 0) + 1;
+          continue;
+        }
         const logPath =
           typeof meta.payload?.log_path === 'string' ? meta.payload.log_path : undefined;
-        // kind 无关措辞（机制层不解释 kind）：进程退出 ⇒ 作业被停、结果丢失。
+        // kind 无关措辞（机制层不解释 kind）：进程退出 ⇒ 作业没活下来、结果丢失（lost）。
         const text =
-          `[${meta.kind} job ${meta.job_id}] failed — the host process exited before this job finished; ` +
-          `the job process was stopped at exit and its result is lost.` +
+          `[${meta.kind} job ${meta.job_id}] lost — the host process exited before this job finished; ` +
+          `the job process did not survive the exit (stopped by the exit sweep or died with the host) and its result is lost.` +
           (logPath !== undefined ? ` Partial log: ${logPath}` : '');
         try {
           const updated = store.updateAsyncJob(record.id, meta.job_id, {
@@ -3196,7 +3205,7 @@ export class AgentServiceImpl implements AgentService {
             text,
             // 真实退出时刻不可知（上一进程没留）：ended_at 记对账时刻，payload 标明成因。
             ended_at: this.now(),
-            payload: { swept_by: 'exit', reconciled_at: this.now() },
+            payload: { swept_by: 'exit', outcome: 'lost', reconciled_at: this.now() },
           });
           if (!updated) continue;
           result.reconciled += 1;

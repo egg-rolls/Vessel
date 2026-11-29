@@ -336,11 +336,17 @@ export interface AgentService {
    * q-async-job-reconcile：启动对账 —— 异步作业注册表是**进程内存**（basic-tools 的
    * asyncJobs），占位卡却随 inbox 落盘：进程退出时子进程被 exit sweep 停掉，running
    * 占位卡却留在盘上；重启后 recoverPendingInputs / startupDispatchSweep 都跳过 quiet
-   * 条目，没有任何路径回写它 ⇒ 恒 running 的孤儿卡。本方法在启动时把盘上所有仍在
-   * running 的占位卡原位回写成 failed（作业进程已随上次退出被停，结果丢失），只改
-   * 卡片视觉（quiet 留档），不起 run、不投消息。每进程一次（幂等闸）。
+   * 条目，没有任何路径回写它 ⇒ 恒 running 的孤儿卡。本方法在启动时把盘上仍在 running
+   * 的占位卡原位回写成 failed（lost 语义：作业进程已随上次退出被停 / 崩溃后死亡，结果
+   * 丢失），只改卡片视觉（quiet 留档），不起 run、不投消息。每进程一次（幂等闸）。
+   *
+   * q-restart-pa：语义从「标 failed」扩为「重 attach 或标 lost」—— 启动重 attach 扫描
+   * （adoptBackgroundJobs）先跑，活过重启的作业 jobId 经 `adoptedJobIds` 传入，本方法
+   * 跳过它们（占位卡保持 running，完成时经既有唤醒投递链原位收口）。
    */
-  reconcileAsyncJobs(): Promise<AgentAsyncJobReconcileResult>;
+  reconcileAsyncJobs(options?: {
+    adoptedJobIds?: ReadonlySet<string>;
+  }): Promise<AgentAsyncJobReconcileResult>;
   /** 某 agent 的 live ExecutionUnit 状态（primary 优先） */
   bodies(agentId: string): Promise<ExecutionUnitStatus[]>;
   /**

@@ -6,8 +6,18 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { closeSync, openSync, readSync, statSync, unlinkSync } from 'node:fs';
-import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import {
+  appendFileSync,
+  closeSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Hook, HookContext, RunEvent, ToolContext } from '@vessel-agent/core';
 import {
@@ -19,6 +29,20 @@ import {
   safeSegment,
   toolOutputRoot,
 } from '@vessel-agent/core';
+// q-restart-pa B'：WMI 干净父系 spawn 原样复用（句柄防护 / ShowWindow=0 不绕不新造）。
+import { spawnDetachedClean } from '../../../../../src/gateway/clean-spawn';
+import {
+  type BackgroundJobRecord,
+  backgroundJobsDataDir,
+  isPidAlive,
+  isRestartExitSync,
+  loadBackgroundJobs,
+  markBackgroundJobsKilledSync,
+  probeChildPid,
+  probeProcessStartTime,
+  removeBackgroundJob,
+  upsertBackgroundJob,
+} from '../background-jobs.js';
 import {
   ASYNC_NOTICE_MESSAGE_NAME,
   createSink,
@@ -32,11 +56,14 @@ import {
 import {
   bashWriteWarning,
   formatBashResult,
+  isWslBashLauncher,
   killProcessTree,
   persistBashOutputAt,
   runIdentityEnv,
+  shellSingleQuote,
   spawnBash,
   waitAtMost,
+  windowsToWslPath,
 } from './bash-exec.js';
 
 // ── 异步作业的预算（0.55）────────────────────────
@@ -113,6 +140,34 @@ export const ASYNC_BASH_NOTICE_HOOK = 'bash-async-notice';
  */
 const ASYNC_RECORD_TTL_MS = 60 * 60_000;
 
+/**
+ * q-restart-pa B'：按 pid 杀进程树（fileBased 作业无 proc 对象）。
+ * Windows taskkill /T /F；POSIX 进程组（detached spawn 时 pid 即 pgid）。
+ * 真退出语义转移（lead 条件④）：WMI 父系下 detached 不再随父级联死，
+ * exit sweep 必须显式按 registry 里的 workload pid 杀，绝不漏。
+ */
+function killPidTree(pid: number): void {
+  if (!Number.isFinite(pid) || pid <= 0) return;
+  if (process.platform === 'win32') {
+    try {
+      Bun.spawnSync({
+        cmd: ['taskkill', '/PID', String(pid), '/T', '/F'],
+        stdout: 'ignore',
+        stderr: 'ignore',
+        windowsHide: true,
+      });
+    } catch {
+      // taskkill 不可用：仍尝试直接 kill
+    }
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGTERM');
+  } catch {
+    // 进程组已不存在
+  }
+}
+
 // ── bash 异步作业（0.55，显式 opt-in）──────────────────
 //
 // 触发场景：`git worktree add` 这类命令要 30–90 秒（实测还有超 120 秒的），同步 bash 会把
@@ -136,7 +191,9 @@ const ASYNC_RECORD_TTL_MS = 60 * 60_000;
 //   false（缺省）= 只「断连接」：立即收口通知、释放并发额度，进程继续跑，
 //   管道泵改向追加进日志文件（子进程不会因管道写满而阻塞），进程退出时补记 exit 行；
 // - 插件 dispose 刻意不杀作业（见文件末尾 dispose 注释）；
-// - 进程退出时（`process.once('exit')`）兜底杀全部在跑作业与 detached 进程，best-effort；
+// - 进程退出时（`process.once('exit')`）兜底杀在跑作业，best-effort；q-restart-pa 分叉：
+//   重启退出（self-restart-handoff 三判命中）跳过 detached 作业（活过重启，启动重 attach），
+//   真退出仍全杀含 detached（防孤儿硬约束）；
 // - 刻意**不**挂 run 的 AbortSignal：异步作业的全部意义就是活过这次工具调用，跟着 run
 //   一起死等于把异步退化成同步。要停它，靠显式超时（kill_on_timeout=true）或进程退出。
 
@@ -148,9 +205,24 @@ interface AsyncBashJob {
   readonly startedAt: number;
   readonly timeoutMs: number;
   readonly logPath: string;
-  readonly proc: ReturnType<typeof spawnBash>;
-  readonly pumps: { stdout: Pump; stderr: Pump };
-  readonly sinks: { stdout: OutputSink; stderr: OutputSink };
+  /** POSIX / 回退路：Bun.spawn 子进程（管道泵）。Windows B' 主路缺省（fileBased）。 */
+  readonly proc?: ReturnType<typeof spawnBash>;
+  readonly pumps?: { stdout: Pump; stderr: Pump };
+  readonly sinks?: { stdout: OutputSink; stderr: OutputSink };
+  /**
+   * q-restart-pa B'（Windows 主路）：WMI 干净父系 + 文件输出。
+   * workloadPid = 实际 bash workload（cmd.exe wrapper 的子进程，WSL 时是桥接进程）；
+   * exitPath = wrapper 最后写的退出码文件；scriptPath = 命令脚本（收口清）。
+   * 无管道 ⇒ 无泵：输出直落 logPath，收口由 pid 看门狗驱动（与重 attach 同机制）。
+   */
+  readonly fileBased?: {
+    workloadPid: number;
+    wrapperPid: number;
+    exitPath: string;
+    scriptPath: string;
+    /** workload 启动时间指纹（persist 探针回填；看门狗周期复核防 pid 复用）。 */
+    startTime?: string;
+  };
   /** 发起它的会话；缺省 = 无会话（CLI 单会话），任何会话的下一轮都可注入 */
   sessionId?: string;
   /** 发起它的 run（q-async-bash-viz：时间线事实事件 / 注册表元数据用）。 */
@@ -282,19 +354,52 @@ function pruneAsyncJobs(): void {
   for (const job of delivered.slice(0, excess)) asyncJobs.delete(job.id);
 }
 
-/** 杀掉全部在跑作业与 detached 进程（进程退出时收口）。 */
-function killLiveAsyncJobs(reason: 'exit'): void {
+/** q-restart-pa：杀一条作业（fileBased 按 workload pid；管道路按 proc 树）。 */
+function killAsyncJob(job: AsyncBashJob): void {
+  if (job.fileBased !== undefined) {
+    killPidTree(job.fileBased.workloadPid);
+  } else if (job.proc !== undefined) {
+    killProcessTree(job.proc);
+  }
+}
+
+/**
+ * 杀掉在跑作业（进程退出时收口）。
+ * q-restart-pa 分叉：`restartExit=true`（self-restart-handoff 三判命中）跳过 detached
+ * 作业 —— 它们活过重启，新进程重 attach 恢复通知槽；在跑（未 detach）作业仍杀（泵在
+ * 本进程内存里，父退出即断，留着只会丢输出）。真退出（restartExit=false）全杀防孤儿。
+ * 被杀的 live job 同步标进 background-jobs.json（killed_at_exit）：新进程据此诚实化
+ * background_stopped + 有疤卡清单。
+ */
+function killLiveAsyncJobs(reason: 'exit', restartExit: boolean): void {
+  const dataDir = backgroundJobsDataDir();
+  const killed: string[] = [];
   for (const job of asyncJobs.values()) {
     if (job.notice !== undefined) continue;
     job.sweptBy ??= reason;
     // 收口留一条 stderr：事后能解释「这条作业为什么没了」
     console.error(`[vessel] basic-tools: stopping bash job ${job.id} (${reason})`);
-    killProcessTree(job.proc);
+    killAsyncJob(job);
+    killed.push(job.id);
   }
-  // detach 的作业通知已发（notice 有值），但进程还在跑 —— 同样不留孤儿。
   for (const job of detachedAsyncProcs.values()) {
+    if (restartExit) {
+      // 重启退出：detached 作业活过重启（a 案）——不杀，新进程按元数据重 attach。
+      console.error(
+        `[vessel] basic-tools: detached bash job ${job.id} survives restart (re-attach on startup)`,
+      );
+      continue;
+    }
     console.error(`[vessel] basic-tools: stopping detached bash job ${job.id} (${reason})`);
-    killProcessTree(job.proc);
+    killAsyncJob(job);
+    killed.push(job.id);
+  }
+  if (dataDir !== undefined) {
+    try {
+      markBackgroundJobsKilledSync(dataDir, killed);
+    } catch {
+      // 退出路径不抛错
+    }
   }
 }
 
@@ -304,17 +409,361 @@ function killLiveAsyncJobs(reason: 'exit'): void {
  * 为什么必须有：`bash -c` 的子进程在父进程退出后会被 init 收养（POSIX 不级联杀），
  * 一次 `vessel` 一次性运行结束就会留下一条还在跑的长命令 —— 那正是「孤儿」。
  * 这里只做 best-effort（Windows 的 taskkill 走 `Bun.spawnSync`），失败不报错。
+ *
+ * q-restart-pa：退出那一刻同步读重启意图（handoff 三判）——命中 ⇒ 重启退出，
+ * detached 作业跳过；未命中 ⇒ 真退出全杀（硬约束：真退出绝不漏杀）。
  */
 function installAsyncExitSweep(): void {
   if (asyncExitSweepInstalled) return;
   asyncExitSweepInstalled = true;
   process.once('exit', () => {
     try {
-      killLiveAsyncJobs('exit');
+      killLiveAsyncJobs('exit', isRestartExitSync(backgroundJobsDataDir()));
     } catch {
       // 退出路径不抛错
     }
   });
+}
+
+/** q-restart-pa：起作业落盘（pid + 启动时间指纹双判的第二判在探针里取）；返回指纹。 */
+async function persistBackgroundJobStart(job: AsyncBashJob): Promise<string | undefined> {
+  const dataDir = backgroundJobsDataDir();
+  if (dataDir === undefined || job.pid === undefined) return undefined;
+  const procStartTime = await probeProcessStartTime(job.pid);
+  const record: BackgroundJobRecord = {
+    jobId: job.id,
+    pid: job.pid,
+    ...(procStartTime !== undefined ? { procStartTime } : {}),
+    command: job.command,
+    cwd: job.cwd,
+    logPath: job.logPath,
+    ...(job.sessionId !== undefined ? { sessionId: job.sessionId } : {}),
+    createdAt: job.startedAt,
+    timeoutMs: job.timeoutMs,
+    status: 'running',
+  };
+  await upsertBackgroundJob(dataDir, record);
+  return procStartTime;
+}
+
+/** q-restart-pa：detach 时更新盘上清单（重启退出 sweep 跳过 detached 的盘上依据）。 */
+function persistBackgroundJobDetached(job: AsyncBashJob): void {
+  const dataDir = backgroundJobsDataDir();
+  if (dataDir === undefined || job.pid === undefined) return;
+  void (async () => {
+    const jobs = await loadBackgroundJobs(dataDir);
+    const existing = jobs.find((record) => record.jobId === job.id);
+    const record: BackgroundJobRecord = existing ?? {
+      jobId: job.id,
+      pid: job.pid as number,
+      command: job.command,
+      cwd: job.cwd,
+      logPath: job.logPath,
+      ...(job.sessionId !== undefined ? { sessionId: job.sessionId } : {}),
+      createdAt: job.startedAt,
+      timeoutMs: job.timeoutMs,
+      status: 'running',
+    };
+    await upsertBackgroundJob(dataDir, { ...record, detached: true });
+  })().catch(() => {}); // benign: 持久化失败不阻断 detach（退回现态语义）
+}
+
+/** q-restart-pa：收口清盘上清单（完成 / 失败 / detach 后真退出都算收口）。 */
+function clearBackgroundJobRecord(jobId: string): void {
+  const dataDir = backgroundJobsDataDir();
+  if (dataDir === undefined) return;
+  void removeBackgroundJob(dataDir, jobId).catch(() => {}); // benign: 清不掉 ⇒ 下次启动对账兜底
+}
+
+// ── q-restart-pa B'：Windows 干净父系 fileBased 异步作业 ──────────────────
+//
+// 为什么（canary 实锤）：Bun.spawn 子进程被 job object 绑死父进程寿命 —— node 退出
+// 即内核级联杀，exit sweep 分叉救不了。B' 经 spawnDetachedClean（WMI Win32_Process.Create，
+// 父=WmiPrvSE，跳出 node job object）spawn，输出直落文件（WMI 无管道），收口由 pid
+// 看门狗驱动（与启动重 attach 同机制）。pid 追踪认实际 workload（cmd.exe wrapper 的
+// bash 子进程），非 wrapper pid（lead 条件③）。POSIX 逐字不动（条件⑤）。
+// 真退出语义转移（条件④）：detached 不再级联死 ⇒ exit sweep 显式按 workload pid 杀。
+
+/** 读 wrapper 最后写的退出码文件（wrapper 退出时序竞态：短重试，缺省 null）。 */
+async function readJobExitCode(exitPath: string): Promise<number | null> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      const raw = (await readFile(exitPath, 'utf-8')).trim();
+      const code = Number.parseInt(raw, 10);
+      if (Number.isFinite(code)) return code;
+    } catch {
+      // 还没写：重试
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return null;
+}
+
+/** fileBased 作业收口（看门狗驱动）：退出码文件 + 日志尾 → 既有通知链。 */
+async function finalizeFileBasedJob(job: AsyncBashJob): Promise<void> {
+  const fb = job.fileBased;
+  if (fb === undefined) return;
+  const exitCode = await readJobExitCode(fb.exitPath);
+  job.exitCode = exitCode;
+  job.finishedAt = Date.now();
+  try {
+    appendFileSync(job.logPath, `\n# process_exited: ${exitCode ?? 'null'}\n`, 'utf-8');
+  } catch {
+    // benign: 日志追加失败不阻断收口
+  }
+  for (const file of [fb.scriptPath, fb.exitPath]) {
+    try {
+      unlinkSync(file);
+    } catch {
+      // benign: 临时文件清理尽力而为
+    }
+  }
+  if (job.detached === true) {
+    // 超时通知已在 detach 时发过：这里只做真正退出的收口，绝不发第二条通知。
+    detachedAsyncProcs.delete(job.id);
+    clearBackgroundJobRecord(job.id);
+    jobLog.debug('basic_tools.bash_job.detached_exited', { job_id: job.id, exit_code: exitCode });
+    return;
+  }
+  let output = '';
+  try {
+    output = await readFile(job.logPath, 'utf-8');
+  } catch {
+    // 日志读不到：通知里只留路径
+  }
+  const elapsed = Math.max(0, Math.round((job.finishedAt - job.startedAt) / 1000));
+  const outcome = job.timedOut
+    ? `timed out after ${job.timeoutMs}ms`
+    : `exit ${exitCode ?? 'null (killed by signal)'}${job.sweptBy === 'exit' ? ' · stopped by process exit' : ''}`;
+  const head = [
+    `[runtime] bash job ${job.id} finished — ${outcome} · ${elapsed}s`,
+    `${ASYNC_NOTICE_DETAIL_MARK}cmd: ${oneLineText(job.command)}`,
+    `${ASYNC_NOTICE_DETAIL_MARK}cwd: ${job.cwd}`,
+    `${ASYNC_NOTICE_DETAIL_MARK}log: ${job.logPath} (full output; stdout/stderr interleaved)`,
+    `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail; the log path has all of it):`,
+  ].join('\n');
+  const cut = cutToTokenBudget(output, MAX_ASYNC_PREVIEW_TOKENS);
+  const preview =
+    cut.omittedChars === 0 ? output : `${cut.head}\n${omitMarker(cut, job.logPath)}\n${cut.tail}`;
+  job.notice = (
+    await boundToolResult(`${head}\n${preview}`, { persist: async () => job.logPath })
+  ).content;
+  await deliverAsyncNotice(job, job.notice, exitCode, job.logPath);
+  const failed = job.timedOut || job.sweptBy !== undefined || (exitCode !== null && exitCode !== 0);
+  emitBashJobFact(job, failed ? 'bash.job.failed' : 'bash.job.completed', {
+    status: failed ? 'failed' : 'done',
+    exit_code: exitCode,
+    timed_out: job.timedOut,
+    elapsed_ms: job.finishedAt - job.startedAt,
+    log_path: job.logPath,
+    ended_at: job.finishedAt,
+  });
+  clearBackgroundJobRecord(job.id);
+  pruneAsyncJobs();
+}
+
+/** fileBased 看门狗：ref'd 轮询撑住进程；workload pid 退出即收口（与重 attach 同机制）。 */
+function watchFileBasedJob(job: AsyncBashJob): void {
+  const fb = job.fileBased;
+  if (fb === undefined) return;
+  let ticks = 0;
+  const timer = setInterval(() => {
+    ticks += 1;
+    if (!isPidAlive(fb.workloadPid)) {
+      clearInterval(timer);
+      void finalizeFileBasedJob(job).catch(() => {
+        clearBackgroundJobRecord(job.id);
+      });
+      return;
+    }
+    // 周期指纹复核（~30s）：workload 退出后 pid 被复用 ⇒ 按退出收口，不误等。
+    if (ticks % 15 === 0 && fb.startTime !== undefined) {
+      void probeProcessStartTime(fb.workloadPid).then((current) => {
+        if (current !== fb.startTime) {
+          clearInterval(timer);
+          void finalizeFileBasedJob(job).catch(() => {
+            clearBackgroundJobRecord(job.id);
+          });
+        }
+      });
+    }
+  }, ADOPT_POLL_INTERVAL_MS);
+}
+
+/** fileBased 超时断连接（kill_on_timeout=false）：输出本就在文件，无泵可换向。 */
+function detachFileBasedJob(job: AsyncBashJob): void {
+  job.detached = true;
+  detachedAsyncProcs.set(job.id, job);
+  persistBackgroundJobDetached(job);
+  job.finishedAt = Date.now();
+  jobLog.debug('basic_tools.bash_job.detached', { job_id: job.id, timeout_ms: job.timeoutMs });
+  void (async () => {
+    let output = '';
+    try {
+      output = await readFile(job.logPath, 'utf-8');
+    } catch {
+      // benign
+    }
+    const elapsed = Math.max(
+      0,
+      Math.round(((job.finishedAt ?? Date.now()) - job.startedAt) / 1000),
+    );
+    const head = [
+      `[runtime] bash job ${job.id} finished — timed out after ${job.timeoutMs}ms · process left running (kill_on_timeout=false) · ${elapsed}s`,
+      `${ASYNC_NOTICE_DETAIL_MARK}cmd: ${oneLineText(job.command)}`,
+      `${ASYNC_NOTICE_DETAIL_MARK}cwd: ${job.cwd}`,
+      `${ASYNC_NOTICE_DETAIL_MARK}log: ${job.logPath} (live output keeps appending)`,
+      `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail at timeout; the log path has all of it):`,
+    ].join('\n');
+    const cut = cutToTokenBudget(output, MAX_ASYNC_PREVIEW_TOKENS);
+    const preview =
+      cut.omittedChars === 0 ? output : `${cut.head}\n${omitMarker(cut, job.logPath)}\n${cut.tail}`;
+    job.notice = (
+      await boundToolResult(`${head}\n${preview}`, { persist: async () => job.logPath })
+    ).content;
+    await deliverAsyncNotice(job, job.notice, null, job.logPath);
+    emitBashJobFact(job, 'bash.job.failed', {
+      status: 'failed',
+      exit_code: null,
+      timed_out: true,
+      detached: true,
+      elapsed_ms: (job.finishedAt ?? Date.now()) - job.startedAt,
+      log_path: job.logPath,
+      ended_at: job.finishedAt,
+    });
+    pruneAsyncJobs();
+  })().catch(() => {
+    job.notice = `[runtime] bash job ${job.id} timed out after ${job.timeoutMs}ms; process left running, but its output could not be collected. See ${job.logPath}.`;
+    void deliverAsyncNotice(job, job.notice, null, job.logPath);
+    pruneAsyncJobs();
+  });
+}
+
+/**
+ * Windows B' 主路：WMI 干净父系 spawn + 文件输出 + pid 看门狗。
+ * 返回 undefined = 形状不支持（WSL 路径转换失败）⇒ 调用方回退旧 Bun.spawn 路。
+ */
+async function startFileBasedAsyncBash(options: {
+  command: string;
+  cwd: string;
+  timeoutMs: number;
+  ctx: ToolContext;
+  id: string;
+  logPath: string;
+}): Promise<string | undefined> {
+  const { id, logPath } = options;
+  const wsl = isWslBashLauncher();
+  const exitPath = `${logPath}.exit`;
+  const scriptPath = path.join(os.tmpdir(), `vessel-bash-job-${id}.sh`);
+  const exitBash = wsl ? windowsToWslPath(exitPath) : exitPath;
+  const scriptBash = wsl ? windowsToWslPath(scriptPath) : scriptPath;
+  if (exitBash === undefined || scriptBash === undefined) return undefined;
+  // 命令脚本：命令文本 + 退出码文件最后写。输出重定向由 cmd.exe wrapper（>> logPath）
+  // 统一持有 —— 内层再定向同一文件会撞 Windows sharing 冲突（Permission denied 实锤）。
+  const script = `${options.command}\nprintf '%s' "$?" > ${shellSingleQuote(exitBash)}\n`;
+  try {
+    writeFileSync(scriptPath, script, { encoding: 'utf-8', mode: 0o600 });
+  } catch (error) {
+    return `错误：无法写入作业脚本：${String(error)}`;
+  }
+  // WSL 启动器对脚本路径参数走已验证的 source 形状（与 buildBashTransport 长命令路同口径）。
+  const argv = wsl
+    ? ['bash', '-c', `source ${shellSingleQuote(scriptBash)}`]
+    : ['bash', scriptPath];
+  let spawned: Awaited<ReturnType<typeof spawnDetachedClean>>;
+  try {
+    spawned = await spawnDetachedClean({
+      argv,
+      cwd: options.cwd,
+      logPath,
+      env: { ...process.env, ...runIdentityEnv(options.ctx) },
+      warn: (message) =>
+        jobLog.debug('basic_tools.bash_job.clean_spawn_fallback', { job_id: id, message }),
+    });
+  } catch (error) {
+    try {
+      unlinkSync(scriptPath);
+    } catch {
+      // benign
+    }
+    return `错误：无法启动 bash：${String(error)}`;
+  }
+  // workload pid 追踪（lead 条件③）：WMI 路 = cmd.exe wrapper 的 bash 子进程（WSL 时
+  // 是桥接进程）；回退路（bun-detached）= detached bash 自身。
+  let workloadPid: number | undefined;
+  if (spawned.via === 'wmi') {
+    for (let attempt = 0; attempt < 10 && workloadPid === undefined; attempt += 1) {
+      workloadPid = await probeChildPid(spawned.pid);
+      if (workloadPid === undefined) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
+  } else {
+    workloadPid = spawned.pid;
+  }
+  if (workloadPid === undefined) {
+    let detail = '';
+    try {
+      detail = readFileSync(logPath, 'utf-8').slice(-400);
+    } catch {
+      // benign
+    }
+    try {
+      unlinkSync(scriptPath);
+    } catch {
+      // benign
+    }
+    return `错误：无法启动 bash workload（wrapper pid ${spawned.pid}）。${detail}`;
+  }
+  const job: AsyncBashJob = {
+    id,
+    command: options.command,
+    cwd: options.cwd,
+    startedAt: Date.now(),
+    timeoutMs: options.timeoutMs,
+    logPath,
+    fileBased: { workloadPid, wrapperPid: spawned.pid, exitPath, scriptPath },
+    timedOut: false,
+    killOnTimeout: asyncLimits.killOnTimeout,
+    ...(options.ctx.session_id !== undefined ? { sessionId: options.ctx.session_id } : {}),
+    ...(options.ctx.run_id !== undefined ? { runId: options.ctx.run_id } : {}),
+    pid: workloadPid,
+    ...(options.ctx.emitFact !== undefined ? { emitFact: options.ctx.emitFact } : {}),
+  };
+  asyncJobs.set(id, job);
+  installAsyncExitSweep();
+  void persistBackgroundJobStart(job).then((startTime) => {
+    if (startTime !== undefined && job.fileBased !== undefined) job.fileBased.startTime = startTime;
+  });
+  notifyAsyncBashStarted(job);
+  emitBashJobFact(job, 'bash.job.started', {
+    status: 'running',
+    command: oneLineText(job.command),
+    pid: job.pid,
+    log_path: job.logPath,
+    started_at: job.startedAt,
+  });
+  jobLog.debug('basic_tools.bash_job.started', {
+    job_id: id,
+    delivery: asyncSinkSlot().sink === undefined ? 'hook-only' : 'wired',
+    timeout_ms: options.timeoutMs,
+    kill_on_timeout: job.killOnTimeout,
+    file_based: true,
+    via: spawned.via,
+  });
+  if (options.timeoutMs > 0) {
+    job.timer = setTimeout(() => {
+      job.timedOut = true;
+      job.sweptBy ??= 'timeout';
+      if (job.killOnTimeout) {
+        killPidTree(workloadPid);
+      } else {
+        detachFileBasedJob(job);
+      }
+    }, options.timeoutMs);
+  }
+  watchFileBasedJob(job);
+  return asyncBashStartText(job);
 }
 
 /** 起一条后台命令（校验已在 `runBash` 里做完）；返回给模型的「已启动」文本。 */
@@ -343,13 +792,20 @@ export async function startAsyncBash(options: {
         `# command: ${options.command}`,
         `# cwd: ${options.cwd}`,
         `# started_at: ${Date.now()}`,
-        '# status: running（命令结束后本文件被完整输出覆盖）',
+        '# status: running（输出实时追加；结束后补记退出码行）',
         '',
       ].join('\n'),
       'utf-8',
     );
   } catch {
     // 落盘不可用：作业照跑，通知里会带输出预览（只是没有全文）
+  }
+
+  // q-restart-pa B'：Windows 主路走 WMI 干净父系 + 文件输出（作业活过重启）；
+  // 形状不支持（WSL 路径转换失败）回退下方旧 Bun.spawn 路（POSIX 逐字不动）。
+  if (process.platform === 'win32') {
+    const started = await startFileBasedAsyncBash({ ...options, id, logPath });
+    if (started !== undefined) return started;
   }
 
   let proc: ReturnType<typeof spawnBash>;
@@ -391,6 +847,9 @@ export async function startAsyncBash(options: {
   };
   asyncJobs.set(id, job);
   installAsyncExitSweep();
+  // q-restart-pa：作业元数据持久化（起作业时机）。启动时间指纹探针是异步的（WMI / proc），
+  // fire-and-forget：探针失败也落盘（缺指纹 ⇒ 重启后保守标 lost，不误 attach）。
+  void persistBackgroundJobStart(job);
   // q-async-bash-viz：通知装配层起了一条作业（往 inbox 插 running 占位卡）。fire-and-forget：
   // 没装出口（CLI / TUI / 嵌入方）= 不插占位，完成退回 hook 通知，零回归。
   notifyAsyncBashStarted(job);
@@ -446,27 +905,35 @@ export async function startAsyncBash(options: {
       log_path: logPath,
       ended_at: job.finishedAt,
     });
+    clearBackgroundJobRecord(job.id);
     pruneAsyncJobs();
   });
 
   // 写文件警告只挂在**起步文本**上：这是模型还能改主意的时刻；收口通知是「结果」，
   // 同一条命令的同一句提醒不重复塞两遍。
-  const asyncWriteWarning = bashWriteWarning(options.command);
+  return asyncBashStartText(job);
+}
+
+/** 异步起步文本（两路共享：POSIX 管道路 / Windows fileBased 路）。 */
+function asyncBashStartText(job: AsyncBashJob): string {
+  // 写文件警告只挂在**起步文本**上：这是模型还能改主意的时刻；收口通知是「结果」，
+  // 同一条命令的同一句提醒不重复塞两遍。
+  const asyncWriteWarning = bashWriteWarning(job.command);
   return [
-    `已启动（异步）：job ${id}`,
-    `命令：${oneLineText(options.command, 400)}`,
-    `cwd：${options.cwd}`,
-    `超时：${options.timeoutMs > 0 ? `${options.timeoutMs}ms` : '无（不限时）'}`,
-    ...(options.timeoutMs > 0 && !job.killOnTimeout
+    `已启动（异步）：job ${job.id}`,
+    `命令：${oneLineText(job.command, 400)}`,
+    `cwd：${job.cwd}`,
+    `超时：${job.timeoutMs > 0 ? `${job.timeoutMs}ms` : '无（不限时）'}`,
+    ...(job.timeoutMs > 0 && !job.killOnTimeout
       ? [
           '超时行为：到点不杀进程（kill_on_timeout=false）——立即回报超时，进程继续跑，输出继续追加进日志。',
         ]
       : []),
-    `日志：${logPath}（运行中只有一行 started 标记，命令结束后写入完整输出）`,
+    `日志：${job.logPath}（输出实时追加，中途可 read；结束后补记退出码行）`,
     '本轮不等待：继续做别的事，不要轮询、不要重复启动同一条命令。',
     '命令结束时会有一条 runtime 消息（退出码 + 头尾输出 + 日志路径）注入你这个会话的下一轮上下文；',
     '若本轮已结束，它在该会话下一次 run 的第一轮到达。中途想看进度就直接 read 上面的日志文件。',
-    '注意：本进程退出时仍在跑的后台命令会被一并终止。',
+    '注意：本进程真退出时仍在跑的后台命令会被一并终止；已超时 detach 的作业（kill_on_timeout=false）活过重启，重启后自动重 attach。',
     ...(asyncWriteWarning === undefined ? [] : [asyncWriteWarning]),
   ].join('\n');
 }
@@ -474,9 +941,20 @@ export async function startAsyncBash(options: {
 /**
  * 唤醒投递（finalize / detach 共用，单实现）：装了出口就试一次，成功标 announced
  * （hook 永不再注入）；失败 / 没装不标，hook 兜底。任何异常收敛成「未投递」，不抛。
+ * q-restart-pa：参数窄化成通知所需最小字段 —— 重 attach 的 adopted 作业（无 proc/pumps）
+ * 复用同一条投递链。
  */
+type AsyncNoticeJob = {
+  id: string;
+  sessionId?: string;
+  timedOut: boolean;
+  startedAt: number;
+  finishedAt?: number;
+  announced?: boolean;
+};
+
 async function deliverAsyncNotice(
-  job: AsyncBashJob,
+  job: AsyncNoticeJob,
   content: string,
   exitCode: number | null,
   logPath: string,
@@ -550,6 +1028,11 @@ function createLogAppender(target: string): { push: (text: string) => void; open
  * 16 MiB 预算，超了只读不存）。进程真正退出时 finalizeAsyncBash 的 detached 分支补记 exit 行。
  */
 function detachAsyncJob(job: AsyncBashJob): void {
+  // fileBased 作业输出本就在文件，走 detachFileBasedJob（无泵可换向）。
+  if (job.sinks === undefined) {
+    detachFileBasedJob(job);
+    return;
+  }
   // ── 同步段：快照 + 泵换向（无 await，泵插不进来，输出零丢失）──
   const stdout = job.sinks.stdout.chunks.join('');
   const stderr = job.sinks.stderr.chunks.join('');
@@ -567,6 +1050,7 @@ function detachAsyncJob(job: AsyncBashJob): void {
   );
   job.detached = true;
   detachedAsyncProcs.set(job.id, job);
+  persistBackgroundJobDetached(job);
   // detach 后仍要撑住进程（原定时器已触发；不限时作业本就有 keepAlive）
   job.keepAlive ??= setInterval(() => {
     // 空转保活（见 ASYNC_KEEPALIVE_INTERVAL_MS）
@@ -655,6 +1139,8 @@ function detachAsyncJob(job: AsyncBashJob): void {
 
 /** 作业收口（只跑一次）：等退出 → 排空管道 → 落盘全文 → 收口通知正文。 */
 async function finalizeAsyncBash(job: AsyncBashJob): Promise<void> {
+  // fileBased 作业由看门狗收口（finalizeFileBasedJob），不走管道路。
+  if (job.proc === undefined || job.pumps === undefined || job.sinks === undefined) return;
   let exitCode: number | null = null;
   try {
     exitCode = await job.proc.exited;
@@ -672,6 +1158,7 @@ async function finalizeAsyncBash(job: AsyncBashJob): Promise<void> {
     job.pumps.stderr.cancel();
     // exit 行走同一追加队列：与仍在落盘的追加输出保证顺序
     job.tailAppend?.(`\n# process_exited: ${exitCode ?? 'null'} (after timeout detach)\n`);
+    clearBackgroundJobRecord(job.id);
     jobLog.debug('basic_tools.bash_job.detached_exited', { job_id: job.id, exit_code: exitCode });
     return;
   }
@@ -756,7 +1243,177 @@ async function finalizeAsyncBash(job: AsyncBashJob): Promise<void> {
   // 输出缓冲释放：完成态只留元数据与通知文本（否则一条 16 MiB 的输出会被一直攥着）
   job.sinks.stdout.chunks.length = 0;
   job.sinks.stderr.chunks.length = 0;
+  clearBackgroundJobRecord(job.id);
   pruneAsyncJobs();
+}
+
+// ── q-restart-pa：启动重 attach 扫描（a 案：作业活过重启）──────────────────
+//
+// 上一进程重启退出时 sweep 跳过了 detached 作业（handoff 三判命中），它们的元数据在
+// background-jobs.json 里。本进程启动时（auto-resume 之前）逐条双判：pid 存活 + 进程
+// 启动时间指纹逐字节相同 ⇒ 重 attach（轮询存活，退出后经既有唤醒投递链送完成通知）；
+// pid 死 / 指纹不符（pid 复用）/ 缺指纹 ⇒ 标 lost（占位卡由 reconcileAsyncJobs 对账）。
+// 崩溃孤儿同路治理：kill -9 父进程时 sweep 没跑，detached 子进程成孤儿 —— 启动扫描
+// 要么重 attach 收编，要么标 lost，绝不留无人管的活进程。
+
+/** 重 attach 轮询间隔（存活探针是 kill(pid,0)，廉价；2s 足够及时收口）。 */
+const ADOPT_POLL_INTERVAL_MS = 2_000;
+
+/** adopt 扫描结果：adopted 的 jobId 交给 reconcileAsyncJobs 跳过（占位卡保持 running）。 */
+export interface BackgroundJobAdoptResult {
+  adopted: string[];
+  /** 没活下来的作业（pid 死 / 指纹不符 / 缺指纹）——与 killedAtExit 同入诚实化清单。 */
+  lost: BackgroundJobRecord[];
+  /** 上一进程 exit sweep 杀掉的 live job 清单（background_stopped 诚实化 + 有疤卡用）。 */
+  killedAtExit: BackgroundJobRecord[];
+}
+
+/**
+ * 重 attach 看门狗的待注入通知（sink 投递失败时的 hook 兜底槽，与 asyncJobs 同口径：
+ * 进程级、takeAsyncNotices 排空、announced 一次性）。
+ */
+const adoptedNotices = new Map<
+  string,
+  { sessionId?: string; notice: string; finishedAt: number; announced?: boolean }
+>();
+
+export async function adoptBackgroundJobs(): Promise<BackgroundJobAdoptResult> {
+  const result: BackgroundJobAdoptResult = { adopted: [], lost: [], killedAtExit: [] };
+  const dataDir = backgroundJobsDataDir();
+  if (dataDir === undefined) return result;
+  const records = await loadBackgroundJobs(dataDir);
+  for (const record of records) {
+    if (record.status === 'killed_at_exit') {
+      // 上一进程真退出 / 重启杀掉的 live job：清单交给装配层诚实化，盘上条目消费即清。
+      result.killedAtExit.push(record);
+      await removeBackgroundJob(dataDir, record.jobId);
+      continue;
+    }
+    if (!isPidAlive(record.pid)) {
+      result.lost.push(record);
+      await removeBackgroundJob(dataDir, record.jobId);
+      jobLog.debug('basic_tools.bash_job.adopt_lost', { job_id: record.jobId, reason: 'pid_dead' });
+      continue;
+    }
+    // 双判第二判：启动时间指纹。缺指纹（上一进程探针失败）保守标 lost —— 宁误报不误 attach。
+    const current = await probeProcessStartTime(record.pid);
+    if (
+      record.procStartTime === undefined ||
+      current === undefined ||
+      current !== record.procStartTime
+    ) {
+      result.lost.push(record);
+      await removeBackgroundJob(dataDir, record.jobId);
+      jobLog.debug('basic_tools.bash_job.adopt_lost', {
+        job_id: record.jobId,
+        reason: 'start_time_mismatch',
+      });
+      continue;
+    }
+    result.adopted.push(record.jobId);
+    watchAdoptedBackgroundJob(record);
+    jobLog.debug('basic_tools.bash_job.adopted', {
+      job_id: record.jobId,
+      pid: record.pid,
+      session_id: record.sessionId,
+    });
+  }
+  return result;
+}
+
+/** 重 attach 看门狗：ref'd 轮询撑住进程（与 detached keepAlive 同语义），pid 退出即收口。 */
+function watchAdoptedBackgroundJob(record: BackgroundJobRecord): void {
+  let ticks = 0;
+  const stop = (): void => {
+    clearInterval(timer);
+    void finalizeAdoptedBackgroundJob(record).catch(() => {
+      // 收口失败也要清盘上清单（结果在日志文件里，占位卡由下次启动对账解释）
+      const dataDir = backgroundJobsDataDir();
+      if (dataDir !== undefined) void removeBackgroundJob(dataDir, record.jobId).catch(() => {});
+    });
+  };
+  const timer = setInterval(() => {
+    ticks += 1;
+    if (!isPidAlive(record.pid)) {
+      stop();
+      return;
+    }
+    // 周期指纹复核（每 ~30s）：作业退出后 pid 被复用 ⇒ 指纹不符，按退出收口，不误等。
+    if (ticks % 15 === 0 && record.procStartTime !== undefined) {
+      void probeProcessStartTime(record.pid).then((current) => {
+        if (current !== record.procStartTime) stop();
+      });
+    }
+  }, ADOPT_POLL_INTERVAL_MS);
+}
+
+/** adopted 作业收口：B' fileBased 作业有退出码文件（wrapper 写）；旧管道路退出码不可知。 */
+async function finalizeAdoptedBackgroundJob(record: BackgroundJobRecord): Promise<void> {
+  const finishedAt = Date.now();
+  // 退出码文件（logPath.exit）：wrapper 在 workload 退出后最后写 —— 短重试容竞态。
+  const exitPath = `${record.logPath}.exit`;
+  let exitCode: number | null = null;
+  for (let attempt = 0; attempt < 5 && exitCode === null; attempt += 1) {
+    try {
+      const code = Number.parseInt((await readFile(exitPath, 'utf-8')).trim(), 10);
+      if (Number.isFinite(code)) exitCode = code;
+    } catch {
+      // 还没写 / 旧管道路无此文件
+    }
+    if (exitCode === null) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  try {
+    unlinkSync(exitPath);
+  } catch {
+    // benign
+  }
+  try {
+    unlinkSync(path.join(os.tmpdir(), `vessel-bash-job-${record.jobId}.sh`));
+  } catch {
+    // benign: 旧管道路无此文件
+  }
+  let tail = '';
+  try {
+    tail = readFileSync(record.logPath, 'utf-8').slice(-4000);
+  } catch {
+    // 日志读不到：通知里只留路径
+  }
+  const elapsed = Math.max(0, Math.round((finishedAt - record.createdAt) / 1000));
+  const outcome =
+    exitCode !== null
+      ? `exit ${exitCode}`
+      : 'exit code unknown (legacy pipe job; output after host exit was lost with the pipe)';
+  const content = [
+    `[runtime] bash job ${record.jobId} finished — survived host restart; exit observed by re-attach watcher · ${outcome} · ${elapsed}s`,
+    `${ASYNC_NOTICE_DETAIL_MARK}cmd: ${oneLineText(record.command)}`,
+    `${ASYNC_NOTICE_DETAIL_MARK}cwd: ${record.cwd}`,
+    `${ASYNC_NOTICE_DETAIL_MARK}log: ${record.logPath}`,
+    `${ASYNC_NOTICE_DETAIL_MARK}log tail:`,
+    tail,
+  ].join('\n');
+  const noticeJob: AsyncNoticeJob = {
+    id: record.jobId,
+    ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
+    timedOut: false,
+    startedAt: record.createdAt,
+    finishedAt,
+  };
+  // 既有唤醒投递链（bash-job-delivery）：占位卡原位更新 + 可消费条目起 run。
+  await deliverAsyncNotice(noticeJob, content, exitCode, record.logPath);
+  if (noticeJob.announced !== true && record.sessionId !== undefined) {
+    // sink 未投递（没装 / 失败）：hook 兜底槽留一份，下一次模型请求前注入（宁可晚到不可不到）。
+    adoptedNotices.set(record.jobId, {
+      sessionId: record.sessionId,
+      notice: content,
+      finishedAt,
+    });
+  }
+  const dataDir = backgroundJobsDataDir();
+  if (dataDir !== undefined) await removeBackgroundJob(dataDir, record.jobId);
+  jobLog.debug('basic_tools.bash_job.adopted_exited', {
+    job_id: record.jobId,
+    delivered: noticeJob.announced === true,
+  });
 }
 
 /**
@@ -773,6 +1430,15 @@ function takeAsyncNotices(sessionId: string | undefined): string[] {
     if (job.notice === undefined) continue;
     job.announced = true;
     texts.push(job.notice);
+  }
+  // q-restart-pa：adopted 作业 sink 投递失败时的兜底槽（同口径：会话过滤 + 一次性）。
+  for (const [jobId, entry] of adoptedNotices) {
+    if (texts.length >= asyncLimits.maxAsyncJobs) break;
+    if (entry.announced === true) continue;
+    if (entry.sessionId !== undefined && entry.sessionId !== sessionId) continue;
+    entry.announced = true;
+    texts.push(entry.notice);
+    adoptedNotices.delete(jobId);
   }
   if (texts.length > 0) pruneAsyncJobs();
   return texts;

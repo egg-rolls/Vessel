@@ -127,6 +127,11 @@ export interface NodeResumeSources {
   replay(): Promise<NodeResumeReplay>;
   /** 卡片文案的语言（缺省＝进程当前语言）；文案本身两边同源，不在这里分叉 */
   locale?: Locale;
+  /**
+   * q-restart-pa（additive）：上一进程 exit sweep 杀掉的 live job 清单
+   * （background-jobs.json 的 killed_at_exit 条目，装配层传入）。有疤卡按会话过滤渲染。
+   */
+  backgroundJobs?: readonly { job_id: string; command: string; session_id?: string }[];
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   settleBudgetMs?: number;
@@ -185,7 +190,12 @@ export interface NodeResumer {
  */
 export function restartCardText(
   marker: RestartCandidate['marker'],
-  ctx: { pending_inputs: number; background_stopped?: boolean },
+  ctx: {
+    pending_inputs: number;
+    background_stopped?: boolean;
+    /** q-restart-pa：上一进程 exit sweep 杀掉的 live job 清单（有疤卡明细，additive）。 */
+    background_jobs?: readonly { job_id: string; command: string }[];
+  },
   locale: Locale = getLocale(),
 ): string {
   const time = restartInterruptedIso(marker);
@@ -196,6 +206,12 @@ export function restartCardText(
   ];
   if (marker.background_stopped === true || ctx.background_stopped === true) {
     details.push(tIn(locale, 'resume.card.background_stopped'));
+    // 清单明细（事实行：jobId + 命令）；上界 8 条，超出折 +N more（与写协调卡同口径）。
+    const jobs = ctx.background_jobs ?? [];
+    for (const job of jobs.slice(0, 8)) {
+      details.push(`job ${job.job_id}: ${job.command}`);
+    }
+    if (jobs.length > 8) details.push(`+${jobs.length - 8} more`);
   }
   details.push(
     ctx.pending_inputs > 0
@@ -313,7 +329,19 @@ export function createNodeResumer(sources: NodeResumeSources): NodeResumer {
         mark.card = 'deduped';
         continue;
       }
-      const text = restartCardText(marker, { pending_inputs: pendingInputs }, sources.locale);
+      const text = restartCardText(
+        marker,
+        {
+          pending_inputs: pendingInputs,
+          // 清单按会话过滤（无会话归属的条目进每张卡——CLI 单会话遗留，宁多报不漏报）。
+          background_jobs: (sources.backgroundJobs ?? [])
+            .filter(
+              (job) => job.session_id === undefined || job.session_id === candidate.session_id,
+            )
+            .map((job) => ({ job_id: job.job_id, command: job.command })),
+        },
+        sources.locale,
+      );
       let announced = false;
       try {
         const outcome = await sources.announce(candidate.session_id, text);

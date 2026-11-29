@@ -36,6 +36,7 @@ import {
   type ShutdownStepEmit,
   startPlatformGateway,
 } from '../../../../packages/serve/src/index';
+import { killBackgroundJobsForExit } from '../../../../plugins/tools/basic-tools/src/index';
 import { formatConfigErrors } from '../../../config/config-error-format';
 import { expandHome, resolveDataDir } from '../../../data/data-paths';
 import { gatewayLogPath, startGatewayDaemon } from '../../../gateway/daemon';
@@ -111,6 +112,7 @@ import {
   type ShutdownGatewayResult,
   shutdownGateway,
 } from '../../../gateway/reload';
+import { isRestartStopExempt } from '../../../gateway/restart-stop-exemption';
 import {
   installService,
   resolveServiceTarget,
@@ -233,16 +235,34 @@ async function resolveContext(deps: GatewayCommandDeps): Promise<ResolvedContext
 }
 
 /** stop 的平台终止方式（Windows 没有 POSIX 信号语义）。force = POSIX SIGKILL（§5.4）。 */
-function terminateProcess(pid: number, platform: NodeJS.Platform, force = false): void {
+async function terminateProcess(
+  pid: number,
+  platform: NodeJS.Platform,
+  force = false,
+  dataDir?: string,
+): Promise<void> {
   if (platform === 'win32') {
     // TP-1：Windows process.kill 是无条件 TerminateProcess，只杀主进程 —— 子进程成
     // 孤儿（与 node-supervisor terminateChild / web-dist killBuildTreeByPid 同口径）。
     // 无条件 taskkill /PID /T /F 整棵子树；进程已不在时 taskkill 非零退出，由调用方
     // kill-confirm 等死确认兜底（与旧 ESRCH 语义同效）。force 与非 force 同口径。
-    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], {
-      stdio: 'ignore',
-      windowsHide: true,
-    });
+    // q-restart-pa 外科豁免（lead 裁定 A 案）：非 force + handoff 三判命中 ⇒ 只杀主
+    // 进程不带 /T（detached 作业活过重启；attached 由 exit sweep / 启动 adopt 收口）。
+    const exempt = !force && dataDir !== undefined && (await isRestartStopExempt(dataDir, pid));
+    console.error(
+      `[vessel] gateway-stop: terminateProcess pid=${pid} force=${force} restart_exempt=${exempt}`,
+    );
+    spawnSync(
+      'taskkill',
+      exempt ? ['/PID', String(pid), '/F'] : ['/PID', String(pid), '/T', '/F'],
+      {
+        stdio: 'ignore',
+        windowsHide: true,
+      },
+    );
+    // q-restart-pa B'：非重启停止 ⇒ 显式杀 registry 作业（WMI 父系在树外，/T 够不着；
+    // force / 回退路 sweep 没跑，停止方补杀，真退出绝不漏）。
+    if (!exempt) killBackgroundJobsForExit(dataDir);
     return;
   }
   process.kill(pid, force ? 'SIGKILL' : 'SIGTERM');
@@ -1276,7 +1296,7 @@ export async function stopGateway(
             formatForcedAuditEvent(stateKind, entry.instance, pid, runs, snapshotUnavailable),
           );
         }
-        terminateProcess(pid, context.platform, true);
+        await terminateProcess(pid, context.platform, true, context.dataDir);
       } else {
         // 优雅（默认）：进程内 drain + 不限时等死 + 5s 进度（用户裁定 #5 / §5.3）。
         // legacy node 走 node 链 token；platform 走 /platform/rpc + 平台链 token（Q4-C）。
@@ -1407,7 +1427,7 @@ export async function stopGateway(
                   'quiesce_exit_timeout',
                 ),
               );
-              terminateProcess(pid, context.platform, true);
+              await terminateProcess(pid, context.platform, true, context.dataDir);
               // 进入既有 kill-confirm + 条件清理（与 force 分支同口径）。
               drained = true;
             }
@@ -1445,7 +1465,7 @@ export async function stopGateway(
             gatewayLogPath(context.dataDir, entry.instance),
             formatEventLine(skippedEvent, skippedFields),
           );
-          terminateProcess(pid, context.platform);
+          await terminateProcess(pid, context.platform, false, context.dataDir);
         }
       }
     } catch (error) {
