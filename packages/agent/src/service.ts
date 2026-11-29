@@ -3069,13 +3069,17 @@ export class AgentServiceImpl implements AgentService {
   /**
    * q-inbox-admit-restore（用户裁示：恢复正文 admit 投递，废 synthetic wake）：
    * 异步作业完成 —— 按 jobId **原位更新占位**（running→done/failed + 填结果正文 +
-   * 合并 kind 专属 payload），占位卡自此**只管卡片视觉**（quiet 留档，模型可 read）。
-   *
-   * **结果投递与占位卡解耦**：结果另落一条正常可消费条目（wake 模式，origin 随条目
-   * 落盘），走 {@link dispatchInbox} 收口链 —— idle → 队头直投成正文 run（正文 = 作业
-   * 结果，不是「去 inbox 读」的 synthetic 唤醒）；busy → 留队列 + noticeDirty，
+   * 合并 kind 专属 payload），再另落一条正常可消费的结果条目（wake 模式，origin 随
+   * 条目落盘），走 {@link dispatchInbox} 收口链 —— idle → 队头直投成正文 run（正文 =
+   * 作业结果，不是「去 inbox 读」的 synthetic 唤醒）；busy → 留队列 + noticeDirty，
    * run 收口由 settleHandle 补投（既有链条，无上界延迟）。预算拒绝同样留队列
    * （dispatchInbox 不再点火兜底），预算允许时再投。
+   *
+   * q-bash-job-dup-notify（单路单卡）：结果条目 append 成功后，占位卡即 markConsumed
+   * 退场（consumed 留档于 history）—— 可见通知只剩结果条目这一条「来自 bash」。
+   * 此前占位 done/failed 后仍 quiet 可读，与结果条目同文双现（list/read 各两条、Web
+   * 一张 AsyncJobCard + 一条普通消息），即用户实证的重复通知。静音（quiet=true）与
+   * inbox 满（append 被拒）两档不投结果条目，占位仍是唯一记录，保持可读、不退场。
    *
    * 返回是否更新成功（无占位 = false ⇒ 调用方退回 admit 旧路径）。
    */
@@ -3134,6 +3138,12 @@ export class AgentServiceImpl implements AgentService {
       });
       return true;
     }
+    // q-bash-job-dup-notify：结果条目已是唯一可见通知 —— 占位卡退场（consumed 留档）。
+    // 否则 done/failed 占位（quiet 但可读）与结果条目同文双现：list / read 各两条、
+    // Web 条带一张 AsyncJobCard + 一条普通 bash 消息（用户实证的「同一件事通知两遍」）。
+    // 复用既有消费口 markConsumed（不另造去重）；静音 / inbox 满档不走这里 —— 占位仍是
+    // 唯一记录，保持可读。占位正文已含完整结果，consumed 后仍在 history 留档，不丢信息。
+    await inbox.markConsumed(record.id, [`async-job-${meta.jobId}`], meta.sessionId);
     this.noticeDirty.add(record.id);
     // benign: 补投递 fire-and-forget；投递失败内部 deliver_failed warn + redelivery 留队列重试。
     void this.dispatchInbox(record.id).catch(() => {});
