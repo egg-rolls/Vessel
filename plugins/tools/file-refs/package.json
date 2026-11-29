@@ -97,6 +97,7 @@
           "id": "attach",
           "label": "Reference files",
           "titleKey": "attach.label",
+          "icon": "attach",
           "action": "onAttachClick",
           "order": 10
         }

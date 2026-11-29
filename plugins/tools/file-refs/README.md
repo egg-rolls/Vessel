@@ -18,9 +18,11 @@
 
 ## P3 入口链路（G9/G10 + GAP-1 裁 (a)）
 
-- toolbar 贡献：`contributes.toolbar[{slot:composer, id:attach, action:onAttachClick}]`
+- toolbar 贡献：`contributes.toolbar[{slot:composer, id:attach, icon:attach, action:onAttachClick}]`
   （0.51 declarative 闭集的 additive `action` 档：embed 具名导出，宿主点击时注入
   `ComposerEditorPort` + `VesselPluginHost`；无导出 / 无端口 ⇒ 不渲染死按钮）。
+  GAP-4 图标对等：`icon:attach` = 回形针图标按钮（宿主 `Icon` 字形，读屏名 / 悬浮
+  说明仍是 `attach.label` 文案）；无 icon 的条目照旧文本按钮。
 - 上传档：原生选择框（`showOpenFilePicker` 能力探测，非 Chromium / 非安全上下文
   降级 `input[type=file]`；AbortError 静默、取消不留占位卡）→ 共享暂存链路
   `staging.ts`（与 drop 槽同一条：瞬态占位卡 → `port.stage` → `addRef` → token 落定），
