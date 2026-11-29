@@ -149,7 +149,11 @@
                 "description": "Machine-readable JSON output"
               }
             },
-            "additionalProperties": false
+            "additionalProperties": false,
+            "positional": {
+              "name": "fleets",
+              "description": "Fleet key subset (default: all declared fleets)"
+            }
           }
         }
       ]

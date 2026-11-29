@@ -372,13 +372,16 @@ if (args.userConfigArg !== null) process.env.VESSEL_USER_CONFIG = args.userConfi
 // 显式给了用户配置却读不到 → 立刻报错退出（解析层就拦住）。
 // 放到这里而不是只靠 loader：`gateway list` 这类命令根本不加载配置，若只靠 loader
 // 校验，打错的路径会被静默忽略 —— 那正是「以为验了隔离配置」的假绿来源。
-if (args.userConfigArg !== null) {
-  const userConfigPath = path.resolve(expandHome(args.userConfigArg));
+// env-set（VESSEL_USER_CONFIG）与 flag 同为显式指定，走同一守卫；trim 语义对齐 loader。
+const explicitUserConfig = args.userConfigArg ?? (process.env.VESSEL_USER_CONFIG ?? '').trim();
+if (explicitUserConfig !== '') {
+  const userConfigPath = path.resolve(expandHome(explicitUserConfig));
   if (!existsSync(userConfigPath)) {
     console.error(
       `user config not found: ${userConfigPath}\n` +
-        'It was given explicitly (--user-config), so it must exist: refusing to fall back ' +
-        'to ~/.vessel/config.yaml. Create the file (an empty one is fine: {}) or drop the flag.',
+        'It was given explicitly (--user-config or VESSEL_USER_CONFIG), so it must exist: ' +
+        'refusing to fall back to ~/.vessel/config.yaml. Create the file (an empty one is ' +
+        'fine: {}) or drop the flag/env.',
     );
     process.exit(2);
   }
