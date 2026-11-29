@@ -365,3 +365,70 @@ export interface ComposerLinkCardProps {
   text: string;
   host: VesselPluginHost;
 }
+// ── fleet-compose C1：local CLI 执行面投影类型（纯类型，零运行时）─────────────
+// 权威签名冻结在 src/cli/commands/fleet/*；此处为 compose 面向投影（D-4/D-5 裁决），
+// 宿主适配器（src/cli/commands/plugin/plugin-cli-local.ts）编译期互锁，漂移 = 编译红。
+// 先例：CliHelpCommand 投影；插件只 import workspace 包（CONTRACT-plugin-local-cli）。
+
+/** start 投影：compose 面向形状（userConfigPath 由适配器 loadConfig → config 注入）。 */
+export interface FleetStartOptions {
+  /** 舰队 config 路径（显式注入，不继承编排进程 env） */
+  userConfigPath?: string;
+  /** 显式 dataDir（缺省由 config/env 解析） */
+  dataDir?: string;
+  /** K7 代码隔离：目标 checkout 根 → entryPath=<codeDir>/src/cli.ts + 当前 execPath */
+  codeDir?: string;
+  /** 逐舰队显式 env（边界变量由适配器镜像，spawn 层防线） */
+  env?: Record<string, string | undefined>;
+  /** 健康确认可选上限；缺省沿用组件 daemon 预算 */
+  timeoutMs?: number;
+}
+
+/** stop 投影：本地子集（D-6：不暴露 connectUrl/connectToken/caFile 远程面）。 */
+export interface FleetStopOptions {
+  yes?: boolean;
+  selector?: { instance?: string; port?: number; all?: boolean };
+  /** 缺省 undefined = 不限时 drain（用户裁定 #5） */
+  timeoutMs?: number;
+  force?: boolean;
+  userConfigPath?: string;
+  dataDir?: string;
+  env?: Record<string, string | undefined>;
+}
+
+/** status 投影：只读盘点。 */
+export interface FleetStatusOptions {
+  userConfigPath?: string;
+  dataDir?: string;
+  env?: Record<string, string | undefined>;
+  json?: boolean;
+}
+
+/** CommandResult 投影（fleet-status-command.ts 现态形状，D-4）。 */
+export interface FleetCommandResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** 舰队生命周期客户端投影：start/stop 返回退出码，status 返回 CommandResult。 */
+export interface FleetClient {
+  start(options: FleetStartOptions): Promise<number>;
+  stop(options: FleetStopOptions): Promise<number>;
+  status(options: FleetStatusOptions): Promise<FleetCommandResult>;
+}
+
+/** local CLI 执行上下文（宿主注入；插件零 spawn/零状态文件）。 */
+export interface LocalCliContext {
+  /** 编排进程 env 只读快照（边界变量以 fleet 注入为准） */
+  env: Record<string, string | undefined>;
+  print(line: string): void;
+  printErr(line: string): void;
+  fleet: FleetClient;
+}
+
+/** local entry 导出函数签名：handler 缺省 'run'；返回退出码（0/1/2）。 */
+export type LocalCliHandler = (
+  args: Record<string, unknown>,
+  ctx: LocalCliContext,
+) => Promise<number> | number;

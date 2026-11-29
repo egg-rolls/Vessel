@@ -7,10 +7,13 @@
  *
  * 约束：
  * - 内置命令优先；插件 id 不得占用内置命令名（manifest 复检带 `reservedCliNames`）；
- * - `handler` 必须是 manifest `contributes.rpc` 声明的裸名；
- * - 只支持 JSON Schema 子集；未知 key / 类型错误 / 缺必填 → exit 2；
- * - 要求 gateway 已在运行；不可用时 stderr 输出 `gateway_unavailable`
+ * - `execution:'rpc'`（缺省）：`handler` 必须是 manifest `contributes.rpc` 声明的裸名，
+ *   要求 gateway 已在运行；不可用时 stderr 输出 `gateway_unavailable`
  *   并提示 `vessel gateway start`；
+ * - `execution:'local'`（fleet-compose C1，K1=B/K2）：仅 builtin（repo 源）插件，
+ *   `handler` 是 `entry` 模块导出函数名（缺省 'run'），CLI 进程内执行，无需 gateway
+ *   （见 plugin-cli-local.ts / CONTRACT-plugin-local-cli）；
+ * - 只支持 JSON Schema 子集（含位置参/短旗标加法，D-2(a)）；未知 key / 类型错误 / 缺必填 → exit 2；
  * - 不 shell 执行；stdout 只放结果（截断），诊断与审计走 stderr；
  * - `<plugin> --help` 由宿主渲染，不需要 gateway。
  *
@@ -48,6 +51,7 @@ import {
   resolveControlPlaneTarget,
 } from '../../control-plane-target';
 import { ui } from '../../output';
+import { runLocalCliCommand } from './plugin-cli-local';
 
 /** stdout 结果上限（字节）；超出后截断并附提示 */
 export const PLUGIN_CLI_MAX_STDOUT_BYTES = 64 * 1024;
@@ -190,30 +194,50 @@ function formatValue(value: unknown): string {
 }
 
 function optionLabel(name: string, schema: PluginCliArgsSchema): string {
+  let label: string;
   switch (schema.type) {
     case 'boolean':
-      return `--${name}`;
+      label = `--${name}`;
+      break;
     case 'string':
-      return `--${name} <string>`;
+      label = `--${name} <string>`;
+      break;
     case 'number':
-      return `--${name} <number>`;
+      label = `--${name} <number>`;
+      break;
     case 'integer':
-      return `--${name} <integer>`;
+      label = `--${name} <integer>`;
+      break;
     case 'array':
-      return `--${name} <value>...`;
+      label = `--${name} <value>...`;
+      break;
     case 'object':
-      return `--${name} <json>`;
+      label = `--${name} <json>`;
+      break;
     default:
-      return `--${name} <value>`;
+      label = `--${name} <value>`;
   }
+  // fleet-compose D-2(a)：已声明短旗标别名显示（-f, --file <string>）。
+  return schema.short !== undefined ? `-${schema.short}, ${label}` : label;
 }
 
 function renderOptions(schema: PluginCliArgsSchema | undefined): string[] {
   if (schema === undefined) return [];
   const properties = schema.properties ?? {};
   const required = new Set(schema.required ?? []);
-  const rows: Array<[string, string]> = Object.entries(properties).map(
-    ([name, property]): [string, string] => {
+  const rows: Array<[string, string]> = [];
+  // fleet-compose D-2(a)：位置参说明行（未声明者零变化）。
+  if (schema.positional !== undefined) {
+    const positional = schema.positional;
+    const extras: string[] = [];
+    if (positional.required === true) extras.push('required');
+    if (positional.minItems !== undefined) extras.push(`min: ${positional.minItems}`);
+    if (positional.maxItems !== undefined) extras.push(`max: ${positional.maxItems}`);
+    const suffix = extras.length > 0 ? ` (${extras.join('; ')})` : '';
+    rows.push([`${positional.name}...`, `${positional.description ?? ''}${suffix}`.trim()]);
+  }
+  rows.push(
+    ...Object.entries(properties).map(([name, property]): [string, string] => {
       const extras: string[] = [];
       if (required.has(name)) extras.push('required');
       if (property.default !== undefined) extras.push(`default: ${formatValue(property.default)}`);
@@ -223,7 +247,7 @@ function renderOptions(schema: PluginCliArgsSchema | undefined): string[] {
       const description = property.description ?? '';
       const suffix = extras.length > 0 ? ` (${extras.join('; ')})` : '';
       return [optionLabel(name, property), `${description}${suffix}`.trim()];
-    },
+    }),
   );
   rows.push(['--help, -h', 'Show this help.']);
   const width = Math.max(...rows.map(([label]) => label.length));
@@ -231,7 +255,10 @@ function renderOptions(schema: PluginCliArgsSchema | undefined): string[] {
 }
 
 function renderCommandHelp(command: PluginCliContribution): string {
-  const lines = [`Usage: vessel ${command.path.join(' ')} [options]`];
+  // fleet-compose D-2(a)：位置参声明入 usage 行（[fleets...]）。
+  const positionalSuffix =
+    command.args?.positional !== undefined ? ` [${command.args.positional.name}...]` : '';
+  const lines = [`Usage: vessel ${command.path.join(' ')} [options]${positionalSuffix}`];
   if (command.description !== undefined && command.description !== '') {
     lines.push('', command.description);
   }
@@ -456,10 +483,34 @@ function parseCliArgs(schema: PluginCliArgsSchema | undefined, argv: string[]): 
   }
   const properties = root.properties ?? {};
   const value: Record<string, unknown> = {};
+  // fleet-compose D-2(a)：短旗标映射与位置参声明（未声明者走原路径，逐字不变）。
+  const shortMap = new Map<string, string>();
+  for (const [name, property] of Object.entries(properties)) {
+    if (property.short !== undefined) shortMap.set(property.short, name);
+  }
+  const positional = root.positional;
+  const positionalValues: unknown[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index] ?? '';
-    if (!token.startsWith('--')) return { ok: false, error: `Unexpected argument: ${token}` };
+    let token = argv[index] ?? '';
+    // 短旗标归一化：-f value / -f=value → --file value / --file=value（仅已声明映射）。
+    if (!token.startsWith('--') && token.startsWith('-') && token.length >= 2) {
+      const mapped = shortMap.get(token[1] ?? '');
+      const tail = token.slice(2);
+      if (mapped !== undefined && (tail === '' || tail.startsWith('='))) {
+        token = `--${mapped}${tail}`;
+      }
+    }
+    if (!token.startsWith('--')) {
+      if (positional !== undefined && !token.startsWith('-')) {
+        const itemSchema = positional.items ?? { type: 'string' };
+        const coerced = coerceFromText(positional.name, itemSchema, token);
+        if (!coerced.ok) return coerced;
+        positionalValues.push(coerced.value);
+        continue;
+      }
+      return { ok: false, error: `Unexpected argument: ${token}` };
+    }
     const equals = token.indexOf('=');
     const name = equals >= 0 ? token.slice(2, equals) : token.slice(2);
     if (name === '') return { ok: false, error: `Invalid option: ${token}` };
@@ -528,6 +579,34 @@ function parseCliArgs(schema: PluginCliArgsSchema | undefined, argv: string[]): 
 
   const violation = validateArgsValue({ ...root, type: 'object' }, value, '');
   if (violation !== null) return { ok: false, error: violation };
+  // fleet-compose D-2(a)：位置参独立校验（required/minItems/maxItems/逐值子集），非空才落键。
+  if (positional !== undefined) {
+    if (positional.required === true && positionalValues.length === 0) {
+      return { ok: false, error: `${positional.name} is required` };
+    }
+    if (positional.minItems !== undefined && positionalValues.length < positional.minItems) {
+      return {
+        ok: false,
+        error: `${positional.name} needs at least ${positional.minItems} item(s)`,
+      };
+    }
+    if (positional.maxItems !== undefined && positionalValues.length > positional.maxItems) {
+      return {
+        ok: false,
+        error: `${positional.name} allows at most ${positional.maxItems} item(s)`,
+      };
+    }
+    const itemSchema = positional.items ?? { type: 'string' };
+    for (let i = 0; i < positionalValues.length; i += 1) {
+      const itemViolation = validateArgsValue(
+        itemSchema,
+        positionalValues[i],
+        `${positional.name}[${i}]`,
+      );
+      if (itemViolation !== null) return { ok: false, error: itemViolation };
+    }
+    if (positionalValues.length > 0) value[positional.name] = positionalValues;
+  }
   return { ok: true, value };
 }
 
@@ -621,7 +700,23 @@ export async function runPluginCliCommand(
 
   const { tail, rest } = splitCommandPath(argv.slice(1));
   const wantsHelp = rest.includes('--help') || rest.includes('-h');
-  const command = commands.find((candidate) => samePath(candidate.path.slice(1), tail));
+  let command = commands.find((candidate) => samePath(candidate.path.slice(1), tail));
+  let argsTokens = rest;
+  // fleet-compose D-2(a)：位置参回退——完整路径未命中时按最长已声明路径前缀匹配，
+  // 仅当该命令声明 positional；剩余非 flag token 并入 args 解析。
+  // 未声明 positional 的 schema 走原路径（Unknown command 文案逐字不变）。
+  if (command === undefined && tail.length > 1) {
+    for (let len = tail.length - 1; len >= 1; len -= 1) {
+      const candidate = commands.find((candidate) =>
+        samePath(candidate.path.slice(1), tail.slice(0, len)),
+      );
+      if (candidate !== undefined && candidate.args?.positional !== undefined) {
+        command = candidate;
+        argsTokens = [...tail.slice(len), ...rest];
+        break;
+      }
+    }
+  }
 
   if (wantsHelp) {
     if (command !== undefined) {
@@ -646,11 +741,27 @@ export async function runPluginCliCommand(
     return { handled: true, exitCode: 2 };
   }
 
-  const parsed = parseCliArgs(command.args, rest);
+  const parsed = parseCliArgs(command.args, argsTokens);
   if (!parsed.ok) {
     writeErr(ui.err(`Invalid arguments: ${parsed.error}`));
     writeErr(`Run \`vessel ${command.path.join(' ')} --help\` for usage.`);
     return { handled: true, exitCode: 2 };
+  }
+
+  // fleet-compose C1：local 执行后端（builtin-only，manifest 校验层已 fail-closed）——
+  // 跳过 rpc 成员校验与控制面解析，在 CLI 进程内执行 entry（冷启动悖论解除）。
+  if (command.execution === 'local') {
+    return runLocalCliCommand({
+      pluginId: entry.manifest.id,
+      pluginDir: entry.descriptor.dir,
+      source: entry.descriptor.source,
+      command,
+      args: parsed.value,
+      env,
+      writeOut,
+      writeErr,
+      tenantId,
+    });
   }
 
   const rpcNames = new Set((entry.manifest.contributes?.rpc ?? []).map((rpc) => rpc.name));
