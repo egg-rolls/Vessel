@@ -264,6 +264,43 @@ export async function probeChildPid(parentPid: number): Promise<number | undefin
 }
 
 /**
+ * q-restart-pa B'（lead 条件④真退出语义转移）：非重启停止时显式按 registry 杀全部
+ * 在跑作业。WMI 干净父系下作业不在 node 进程树内，taskkill /T 够不着；优雅退出有
+ * exit sweep 兜底，force / 回退强杀路（sweep 没跑）由停止方调本函数补杀，绝不漏。
+ * 同步（停止方等死确认前调）；杀完标 killed_at_exit（新进程诚实化 + 对账用）。
+ */
+export function killBackgroundJobsForExit(dataDir: string | undefined): void {
+  if (dataDir === undefined) return;
+  const jobs = loadBackgroundJobsSync(dataDir).filter((job) => job.status === 'running');
+  if (jobs.length === 0) return;
+  for (const job of jobs) {
+    if (!isPidAlive(job.pid)) continue;
+    if (process.platform === 'win32') {
+      try {
+        Bun.spawnSync({
+          cmd: ['taskkill', '/PID', String(job.pid), '/T', '/F'],
+          stdout: 'ignore',
+          stderr: 'ignore',
+          windowsHide: true,
+        });
+      } catch {
+        // best-effort：失败由启动 adopt 对账兜底（死→lost）
+      }
+    } else {
+      try {
+        process.kill(-job.pid, 'SIGTERM');
+      } catch {
+        // 进程组已不存在
+      }
+    }
+  }
+  markBackgroundJobsKilledSync(
+    dataDir,
+    jobs.map((job) => job.jobId),
+  );
+}
+
+/**
  * 重启退出意图（同步，exit 路专用）：self-restart-handoff 三判 —— 形状合法 + TTL 新鲜 +
  * node.pid === process.pid。任一不过 ⇒ false（真退出，sweep 全杀，绝不漏）。
  */

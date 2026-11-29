@@ -84,7 +84,7 @@ import { createWriteTool } from './tools/write.js';
 import { createWriteCoordNoticeHook, WRITE_COORD_NOTICE_HOOK } from './write-coord.js';
 
 // q-restart-pa：装配层注入权威 dataDir（作业元数据持久化 / 重启意图判据同根）。
-export { configureBackgroundJobsDataDir } from './background-jobs.js';
+export { configureBackgroundJobsDataDir, killBackgroundJobsForExit } from './background-jobs.js';
 export {
   type BasicToolsCallScope,
   deserializeBoundary,

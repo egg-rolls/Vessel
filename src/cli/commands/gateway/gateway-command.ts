@@ -36,6 +36,7 @@ import {
   type ShutdownStepEmit,
   startPlatformGateway,
 } from '../../../../packages/serve/src/index';
+import { killBackgroundJobsForExit } from '../../../../plugins/tools/basic-tools/src/index';
 import { formatConfigErrors } from '../../../config/config-error-format';
 import { expandHome, resolveDataDir } from '../../../data/data-paths';
 import { gatewayLogPath, startGatewayDaemon } from '../../../gateway/daemon';
@@ -248,6 +249,9 @@ async function terminateProcess(
     // q-restart-pa 外科豁免（lead 裁定 A 案）：非 force + handoff 三判命中 ⇒ 只杀主
     // 进程不带 /T（detached 作业活过重启；attached 由 exit sweep / 启动 adopt 收口）。
     const exempt = !force && dataDir !== undefined && (await isRestartStopExempt(dataDir, pid));
+    console.error(
+      `[vessel] gateway-stop: terminateProcess pid=${pid} force=${force} restart_exempt=${exempt}`,
+    );
     spawnSync(
       'taskkill',
       exempt ? ['/PID', String(pid), '/F'] : ['/PID', String(pid), '/T', '/F'],
@@ -256,6 +260,9 @@ async function terminateProcess(
         windowsHide: true,
       },
     );
+    // q-restart-pa B'：非重启停止 ⇒ 显式杀 registry 作业（WMI 父系在树外，/T 够不着；
+    // force / 回退路 sweep 没跑，停止方补杀，真退出绝不漏）。
+    if (!exempt) killBackgroundJobsForExit(dataDir);
     return;
   }
   process.kill(pid, force ? 'SIGKILL' : 'SIGTERM');

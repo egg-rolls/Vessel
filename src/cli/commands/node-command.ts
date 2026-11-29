@@ -20,6 +20,7 @@ import {
   type VesselConfig,
 } from '../../../packages/config/src/index';
 import { formatEventLine } from '../../../packages/serve/src/index';
+import { killBackgroundJobsForExit } from '../../../plugins/tools/basic-tools/src/index';
 import { expandHome, resolveDataDir } from '../../data/data-paths';
 import { gatewayLogPath, startGatewayDaemon } from '../../gateway/daemon';
 import { loadNodeRegistry } from '../../gateway/node-registry';
@@ -587,11 +588,16 @@ async function killNodeTree(
       posixSignal === 'SIGTERM' &&
       dataDir !== undefined &&
       (await isRestartStopExempt(dataDir, pid));
+    console.error(
+      `[vessel] node-stop: killNodeTree pid=${pid} signal=${posixSignal} restart_exempt=${exempt}`,
+    );
     await defaultCommandRunner(
       exempt
         ? ['taskkill', '/PID', String(pid), '/F']
         : ['taskkill', '/PID', String(pid), '/T', '/F'],
     );
+    // q-restart-pa B'：非重启停止 ⇒ 显式杀 registry 作业（WMI 父系在树外，真退出绝不漏）。
+    if (!exempt) killBackgroundJobsForExit(dataDir);
     return;
   }
   process.kill(pid, posixSignal);

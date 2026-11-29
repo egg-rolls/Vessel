@@ -29,6 +29,7 @@ import {
   type VesselConfig,
 } from '@vessel-agent/config';
 import { atomicWrite, withDeadline } from '@vessel-agent/core';
+import { killBackgroundJobsForExit } from '../../plugins/tools/basic-tools/src/index';
 import { readHubLockFile } from '../hub/runtime';
 import { effectiveNodeToken } from '../node/token-derive';
 import { sanitizeToolOutputEnv } from '../runtime/tool-output-env';
@@ -722,11 +723,16 @@ async function terminateChild(
       options.force !== true &&
       options.dataDir !== undefined &&
       (await isRestartStopExempt(options.dataDir, pid));
+    console.error(
+      `[vessel] supervisor: terminateChild pid=${pid} force=${options.force === true} restart_exempt=${exempt}`,
+    );
     await options.runCommand(
       exempt
         ? ['taskkill', '/PID', String(pid), '/F']
         : ['taskkill', '/PID', String(pid), '/T', '/F'],
     );
+    // q-restart-pa B'：非重启停止 ⇒ 显式杀 registry 作业（WMI 父系在树外，真退出绝不漏）。
+    if (!exempt) killBackgroundJobsForExit(options.dataDir);
     return waitUntilDead(pid, options.timeoutMs, options.sleep);
   }
   try {

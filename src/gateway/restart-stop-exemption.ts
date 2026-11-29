@@ -19,12 +19,25 @@
  * @module vessel/restart-stop-exemption
  */
 
+import { readGatewayPidRecord } from './pid';
 import { isSelfRestartHandoffStale, readSelfRestartHandoff } from './self-restart';
 
-/** 被停 pid 是否正处于一次有效的自重启编排中（⇒ 树杀豁免，只杀主进程）。 */
+/**
+ * 被停 pid 是否正处于一次有效的自重启编排中（⇒ 树杀豁免，只杀主进程）。
+ *
+ * pid 匹配范围 = 本 dataDir 重启链上的进程：handoff.node.pid（触发者 node）+
+ * 本 dataDir 的 platform / node pid record 持有者。为什么不止 node.pid：平台进程
+ * 的 taskkill /T 会穿过已退出的 node（ParentProcessId 链）杀到 detached 作业孙进程
+ * （canary 实锤），所以平台收口同样要豁免。范围仍限本 dataDir + TTL 新鲜窗口——
+ * 真退出（无 handoff / 陈旧）一律回退原树杀，绝不漏杀。
+ */
 export async function isRestartStopExempt(dataDir: string, pid: number): Promise<boolean> {
   const handoff = await readSelfRestartHandoff(dataDir);
   if (handoff === null) return false;
   if (isSelfRestartHandoffStale(handoff)) return false;
-  return handoff.node.pid === pid;
+  if (handoff.node.pid === pid) return true;
+  const platform = await readGatewayPidRecord(dataDir, undefined, 'platform').catch(() => null);
+  if (platform !== null && platform.pid === pid) return true;
+  const node = await readGatewayPidRecord(dataDir).catch(() => null);
+  return node !== null && node.pid === pid;
 }
