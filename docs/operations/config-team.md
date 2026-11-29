@@ -2,7 +2,7 @@
 title: teams 块与 Team policy
 kind: current
 triggers: [teams, team policy, workspace, budget, max_hops, max_turns, cycle, cooldown, deny-after, unattended, allow_auto_create, team.json, 默认 Team, team create, team freeze, spawnFrozen]
-paths: [packages/config/src/team-policy.ts, packages/config/src/validator.ts]
+paths: [packages/config/src/team-policy.ts, packages/config/src/validator.ts, packages/config/src/validator/models.ts]
 ---
 
 # teams 块与 Team policy
