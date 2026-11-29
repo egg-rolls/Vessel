@@ -46,7 +46,8 @@ export interface GatewayShutdownResult {
 
 /**
  * `node.restart.self` 入参（自重启 Option A，runlost-graceful-restart-audit §4.2）。
- * cancel=true 时只需 session_id（编排者等待超时后撤销 continuation 标记）。
+ * cancel=true 时只需 session_id（编排者等待超时后撤销 restart intent 标记）。
+ * prompt 可选：显式留话在受理时经普通 inbox 投递（q-restart-p1）。
  */
 export interface SelfRestartInput {
   session_id: string;
@@ -68,8 +69,8 @@ export interface SelfRestartResult {
  *
  * 与 node.restart.self（admin，CLI 专用）的差别：
  * - permission 'write' ⇒ 可经 vessel 工具 op=rpc 触达（admin 被桥硬 deny）；
- * - **prompt 可选**：缺省 = 请求级重启——装配层以系统固定的请求级恢复指令替代
- *   续作点火（模型无需给自己写启动提示词），走既有 continuation 投递通道；
+ * - **prompt 可选**：缺省纯 auto-resume——重启后 interrupted run 自动续段 +
+ *   unread inbox 重投（模型无需给自己写启动提示词）；显式留话经普通 inbox 投递；
  * - 预约受理后由装配层复用 CLI 的 selfRestartReserveCommand 完成
  *   handoff + detached 编排者 spawn（编排者机制与 CLI 完全一致）。
  * session_id / run_id 经 vessel 桥调用时由 ToolContext 自动补注（可显式覆盖）。
@@ -100,13 +101,13 @@ export interface AdminMethodsDeps {
    */
   shutdown?: () => Promise<void>;
   /**
-   * asm 注入的自重启预约（Option A）：写 continuation 标记（RunJournal 单写口）
+   * asm 注入的自重启预约（Option A）：写 restart intent 标记（RunJournal 单写口）
    * 并立即返回——触发者 run 自然完成后由 detached 编排者执行 stop/start。
    * 缺省 → `not_supported`。
    */
   selfRestart?: (input: SelfRestartInput) => Promise<SelfRestartResult>;
   /**
-   * asm 注入的完整自重启预约（q-restart-tool）：写 continuation 标记 + handoff +
+   * asm 注入的完整自重启预约（q-restart-tool）：写 restart intent 标记 + handoff +
    * spawn detached 编排者后立即返回。缺省 → `not_supported`。
    */
   restart?: (input: GatewayRestartInput) => Promise<GatewayRestartResult>;
@@ -223,8 +224,8 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
     {
       // 自重启 Option A（用户裁定）：预约即返回「调用成功，正在重启」——工具调用
       // 不跨进程死亡（避 run lost）。触发者 run 自然完成 → detached 编排者等 quiesce
-      // → 优雅 stop/start → 新进程按 continuation 标记续作。与 gateway.shutdown 同级
-      // （admin）；模型面经 bash CLI `vessel restart --self` 触达。
+      // → 优雅 stop/start → 新进程 auto-resume 续 interrupted run + inbox 重投。
+      // 与 gateway.shutdown 同级（admin）；模型面经 bash CLI `vessel restart --self` 触达。
       name: 'node.restart.self',
       permission: 'admin',
       params_schema: {
@@ -256,16 +257,21 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           throw new RpcError('invalid_params', 'session_id must be a non-empty string');
         }
         const cancel = params.cancel === true;
-        const prompt = typeof params.prompt === 'string' ? params.prompt : '';
-        if (!cancel && prompt.trim() === '') {
-          throw new RpcError('invalid_params', 'prompt must be a non-empty string (continuation)');
+        // q-restart-p1：prompt 可选（显式留话 → 普通 inbox 投递）；缺省纯 auto-resume。
+        // 显式传入则必须非空（空串歧义拒绝）。
+        let prompt: string | undefined;
+        if (params.prompt !== undefined) {
+          if (typeof params.prompt !== 'string' || params.prompt.trim() === '') {
+            throw new RpcError('invalid_params', 'prompt must be a non-empty string when provided');
+          }
+          prompt = params.prompt;
         }
         const runId =
           typeof params.run_id === 'string' && params.run_id !== '' ? params.run_id : undefined;
         return selfRestart({
           session_id: sessionId,
           ...(runId !== undefined ? { run_id: runId } : {}),
-          ...(cancel ? { cancel: true } : { prompt }),
+          ...(cancel ? { cancel: true } : prompt !== undefined ? { prompt } : {}),
         });
       },
     },
@@ -273,9 +279,10 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
       // q-restart-tool（用户裁定）：self-restart 的 vessel 工具面入口。平台级操作
       // 影响整个 gateway+node，故放 vessel RPC 层而非 agent 工具；permission 'write'
       // ⇒ vessel op=rpc 可达（write→ask 确认卡，与 bash 危险操作同口径；admin 被桥
-      // 硬 deny，所以 node.restart.self 保持 CLI 专用）。prompt 可选：缺省 = 请求级
-      // 重启（装配层以系统恢复指令点火续作）；编排者 / fail-safe / 续作投递与 CLI
-      // `vessel restart --self` 完全同一份实现（selfRestartReserveCommand）。
+      // 硬 deny，所以 node.restart.self 保持 CLI 专用）。prompt 可选：缺省纯
+      // auto-resume（重启后续 interrupted run + inbox 重投）；显式留话经普通 inbox
+      // 投递。编排者 / fail-safe 与 CLI `vessel restart --self` 完全同一份实现
+      // （selfRestartReserveCommand）。
       name: 'gateway.restart',
       permission: 'write',
       params_schema: {
@@ -308,13 +315,13 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
         if (sessionId === '') {
           throw new RpcError('invalid_params', 'session_id must be a non-empty string');
         }
-        // prompt 可选（请求级重启）；显式传入则必须非空（空串歧义拒绝）。
+        // prompt 可选（缺省纯 auto-resume）；显式传入则必须非空（空串歧义拒绝）。
         let prompt: string | undefined;
         if (params.prompt !== undefined) {
           if (typeof params.prompt !== 'string' || params.prompt.trim() === '') {
             throw new RpcError(
               'invalid_params',
-              'prompt must be a non-empty string when provided (omit it for request-level resume)',
+              'prompt must be a non-empty string when provided (omit it for automatic resume)',
             );
           }
           prompt = params.prompt;

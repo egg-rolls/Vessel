@@ -68,7 +68,7 @@ export interface RestartFleetOptions extends GatewayCommandDeps {
   selector?: GatewaySelector;
   /** 自重启 Option A：预约即返回「正在重启」，detached 编排者等触发者 run 终态后执行。 */
   self?: boolean;
-  /** --self 的续作嘱托（重启后首轮输入）。 */
+  /** --self 的可选留话（受理时普通 inbox 投递，重启后 unread 重投）。 */
   prompt?: string;
   /** 触发者会话（缺省 env VESSEL_SESSION_ID）。 */
   session?: string;
@@ -121,7 +121,7 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
       env,
       config,
       dataDir,
-      prompt: options.prompt ?? '',
+      ...(options.prompt !== undefined ? { prompt: options.prompt } : {}),
       ...(options.session !== undefined ? { session: options.session } : {}),
       ...(options.run !== undefined ? { run: options.run } : {}),
       ...(options.waitTimeoutMs !== undefined ? { waitTimeoutMs: options.waitTimeoutMs } : {}),
@@ -294,7 +294,7 @@ async function confirmRestart(
 // ── 自重启 Option A（runlost-graceful-restart-audit §4.2）──────────────
 //
 // 等待方向反转（I2）：restart 等触发者 run 到终态，触发者 run 不等 restart。
-// `--self` 受理（写 continuation 标记）+ spawn detached 编排者后**立即返回**，
+// `--self` 受理（写 restart intent 标记）+ spawn detached 编排者后**立即返回**，
 // 模型收尾本回合 → run 自然完成 → 编排者才动手 stop（drain 集合里没有触发者，
 // 编排者悖论从根上不存在）。编排者不是被杀进程的后代（I1）：POSIX detached
 // 自成进程组、CLI 退出后 reparent；Windows/WSL 在 VM 内，不在 Windows 进程树。
@@ -310,7 +310,8 @@ export interface SelfRestartReserveInput {
   env: Record<string, string | undefined>;
   config: VesselConfig;
   dataDir: string;
-  prompt: string;
+  /** 可选留话（q-restart-p1：受理时普通 inbox 投递）；CLI --prompt 必填校验在旗标面。 */
+  prompt?: string;
   session?: string;
   run?: string;
   waitTimeoutMs?: number;
@@ -350,11 +351,12 @@ function nodeTokenFor(
 }
 
 /**
- * `vessel restart --self --prompt <嘱托>`：预约自重启，**立即返回**。
+ * `vessel restart --self [--prompt <留话>]`：预约自重启，**立即返回**。
  *
  * 序列：认触发者（flags > env VESSEL_SESSION_ID/VESSEL_RUN_ID，bash 工具注入）
- * → node RPC 写 continuation 标记（RunJournal 单写口）→ 写交接文件 →
- * spawn detached 编排者 → 回填编排者 pid → 返回「正在重启，请收尾本回合」。
+ * → node RPC 写 restart intent 标记（RunJournal 单写口；prompt 有值时同时普通
+ * inbox 投递）→ 写交接文件 → spawn detached 编排者 → 回填编排者 pid → 返回
+ * 「正在重启，请收尾本回合」。
  */
 export async function selfRestartReserveCommand(input: SelfRestartReserveInput): Promise<number> {
   const { deps, env, config, dataDir, print, printErr } = input;
@@ -369,11 +371,6 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
     );
     return 1;
   }
-  if (input.prompt.trim() === '') {
-    printErr(ui.err('restart --self: --prompt must be non-empty (continuation after restart)'));
-    return 1;
-  }
-
   // 触发者 node 的监听记录（隐式拓扑 node dataDir == 舰队 dataDir）。
   const nodeRecord = await readGatewayPidRecord(dataDir);
   if (nodeRecord === null || !isProcessAlive(nodeRecord.pid)) {
@@ -387,7 +384,7 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
     accepted = (await client.request('node.restart.self', {
       session_id: sessionId,
       ...(runId !== undefined && runId !== '' ? { run_id: runId } : {}),
-      prompt: input.prompt,
+      ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
     })) as { run_id?: string };
   } catch (error) {
     printErr(ui.err(`restart --self: reservation rejected: ${String(error)}`));
@@ -429,7 +426,7 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
     ttl_ms: 10 * 60_000,
     session_id: sessionId,
     run_id: triggeringRunId,
-    prompt: input.prompt,
+    ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
     wait_timeout_ms: input.waitTimeoutMs ?? SELF_RESTART_WAIT_MS,
     node: { data_dir: dataDir, pid: nodeRecord.pid },
     targets: targets.entries.map((entry) => ({
@@ -481,8 +478,8 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
     ui.ok(
       `restart reserved (orchestrator pid ${orchestratorPid}): it will wait for your run ` +
         `(${triggeringRunId}) to finish, then gracefully stop and start the fleet. ` +
-        'Finish this turn now — your continuation prompt is persisted and will be delivered ' +
-        'as the first input after restart. Inbox notes are supplementary only.',
+        'Finish this turn now — after restart, interrupted runs resume automatically and ' +
+        'unread inbox messages (including your --prompt note) are redelivered.',
     ),
   );
   return 0;
@@ -517,7 +514,7 @@ function isTerminalRunStatus(status: unknown): boolean {
  * `vessel restart --orchestrate`（内部）：读交接文件 → 等触发者 run 终态（有界）
  * → 优雅 stop（drain-to-quiesce，触发者已终态不在等待集）→ start → 清交接文件。
  *
- * fail-safe（审计 §4.2）：等待超时 ⇒ 撤销 continuation 标记 + 不重启，旧进程继续跑；
+ * fail-safe（审计 §4.2）：等待超时 ⇒ 撤销 restart intent 标记 + 不重启，旧进程继续跑；
  * 触发者 node 已死（崩溃）⇒ 照样 stop/start（启动恢复走有疤路径）。
  */
 async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promise<number> {
@@ -580,7 +577,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
       }
     }
     if (Date.now() >= deadline) {
-      // fail-safe：撤销预约（清 continuation 标记），不重启，旧进程继续服务。
+      // fail-safe：撤销预约（清 restart intent 标记），不重启，旧进程继续服务。
       if (record !== null) {
         const client = nodeRpcClient(record, nodeToken, config.node?.tls !== undefined);
         try {
@@ -589,7 +586,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
             cancel: true,
           });
         } catch {
-          // 撤销失败不阻断退出：标记留着，下次启动续作投递仍会判终态。
+          // 撤销失败不阻断退出：标记留着，下次启动 auto-resume 仍会判 run 终态。
         } finally {
           await client.close().catch(() => undefined); // benign: 探针客户端关闭，失败不掩盖结果。
         }
@@ -703,7 +700,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
   print(
     ui.ok(
       'self-restart orchestrator: restart complete (platform + node health confirmed); ' +
-        'continuation will be delivered at startup',
+        'interrupted runs auto-resume and unread inbox messages redeliver at startup',
     ),
   );
   return 0;

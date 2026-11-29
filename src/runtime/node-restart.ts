@@ -50,6 +50,13 @@ export interface DurableResumeContext {
   logger: Logger;
   eventLog: TenantRuntimeBundle['eventLog'];
   resolveAgentControl: () => BootstrapResult['agent'];
+  /**
+   * q-restart-p1：成员 service 早绑定解析（优先于 resolveAgentControl）。
+   * 启动 auto-resume 跑在 finishAgentAssembly 内——trunk agentControl 尚未回填，
+   * 只靠 resolveAgentControl 会落 tenant 路（绕过 scheduler + EU 无 agentId ⇒
+   * 后续成员准入 binding_conflict）。装配期以 wiring.service 早绑定兜底。
+   */
+  resolveMemberService?: () => NonNullable<BootstrapResult['agent']>['service'] | undefined;
 }
 
 export function createDurableResumeSurface(ctx: DurableResumeContext) {
@@ -118,7 +125,7 @@ export function createDurableResumeSurface(ctx: DurableResumeContext) {
     const resumeOptions = { ...opts, signal: controller.signal };
     // Stage 4：成员 run 有 agent_id，回到 AgentService（scheduler 串行 / active run
     // 记账 / lease 续租都复用）；tenant run 直接按 session 取 EU 恢复。不新增 RPC。
-    const memberService = resolveAgentControl()?.service;
+    const memberService = ctx.resolveMemberService?.() ?? resolveAgentControl()?.service;
     const promise =
       checkpoint.agent_id !== undefined && memberService !== undefined
         ? memberService.resumeRun(runId, resumeOptions)
@@ -197,7 +204,9 @@ export function createDurableResumeSurface(ctx: DurableResumeContext) {
       mode: started.mode,
     };
   };
-  return { runs, resumeRun };
+  // q-restart-p1：startResume 暴露给启动 auto-resume 接线（agent-assembly），
+  // 续接走同一 durable 面（run 锁 + ask 注入 + scheduler 串行），不另造路径。
+  return { runs, resumeRun, startResume };
 }
 
 /** 重启预约面输入：trunk 稳定引用 + agentControl 活引用 getter。 */
@@ -214,9 +223,9 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
   const { bundle, executionRuntime, config, dataDir, logger, resolveAgentControl } = ctx;
   const { session, journalFactory, runtimeEvents } = bundle;
   // ── 自重启 Option A：预约受理（node.restart.self 的 asm 实现）─────────
-  // 写 continuation 标记（RunJournal 单写口 + 注册表竞态防护）后**立即返回**：
+  // 写 restart intent 标记（RunJournal 单写口 + 注册表竞态防护）后**立即返回**：
   // 工具调用不跨进程死亡（避 run lost）。触发者 run 自然完成 → detached 编排者
-  // 等 quiesce → 优雅 stop/start → 新进程按标记续作（node-continuation）。
+  // 等 quiesce → 优雅 stop/start → 新进程 auto-resume 续 interrupted run + inbox 重投。
 
   /**
    * 标记单写口更新（函数声明，提升供启动恢复段与本实现共用）：只更新「还是同一份
@@ -256,7 +265,7 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
       bundle.resumeMarkers.clear(sessionId);
       const state = await session.load(sessionId);
       const marker = state?.resume_after_restart;
-      if (state === null || marker === undefined || marker.continuation === undefined) {
+      if (state === null || marker === undefined || marker.intent !== 'restart') {
         return { cancelled: false, session_id: sessionId };
       }
       const cancelled = await updateResumeMarker(
@@ -291,6 +300,23 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
         `run_id ${input.run_id} is not the active run of the session`,
       );
     }
+    // q-restart-p1（§3.3 用户裁定）：显式留话 → 普通 inbox 投递（unread/durable，
+    // 无 startup:true）。先投递再 arm 标记：投递失败直接拒绝预约（无标记残留），
+    // 必填即有效，绝不静默丢弃；重启后 recoverPendingInputs 原样重投起新 run。
+    if (input.prompt !== undefined && input.prompt.trim() !== '') {
+      const service = resolveAgentControl()?.service;
+      if (service === undefined) {
+        throw new RpcError('prompt_delivery_failed', 'agent service unavailable for restart note');
+      }
+      try {
+        await service.deliverRestartNote(sessionId, input.prompt);
+      } catch (error) {
+        throw new RpcError(
+          'prompt_delivery_failed',
+          `restart note delivery failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     const requestedAt = Date.now();
     const marker: ResumeAfterRestart = {
       run_id: activeRunId,
@@ -301,39 +327,28 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
       ],
       background_stopped: false,
       intent: 'restart',
-      continuation: { prompt: input.prompt ?? '', requested_at: requestedAt },
     };
     // 先登记竞态保护再落盘：run 终态保存会重建会话状态，注册表让它别把标记冲掉。
     bundle.resumeMarkers.arm(sessionId, marker);
     const persisted = await unit.armResumeAfterRestart(sessionId, marker);
     if (!persisted) {
       bundle.resumeMarkers.clear(sessionId);
-      throw new RpcError('marker_failed', 'failed to persist the continuation marker');
+      throw new RpcError('marker_failed', 'failed to persist the restart intent marker');
     }
     logger.info('node.self_restart.accepted', { session_id: sessionId, run_id: activeRunId });
     return { accepted: true, run_id: activeRunId, session_id: sessionId };
   };
 
   /**
-   * q-restart-tool：请求级重启的缺省续作点火文本（用户裁定 B）。
-   * prompt 缺省时替代模型嘱托写入 continuation.prompt——重启后新 run 自动起跑，
-   * 模型无需给自己写启动提示词；投递仍走既有 resumeContinuations startup:true 通道。
-   */
-  const REQUEST_LEVEL_CONTINUATION_PROMPT =
-    '【系统·请求级重启恢复】节点刚完成一次请求边界重启（gateway.restart）；你上一回合的 run 已正常结束，' +
-    '重启不是故障。请检查对话上下文、inbox 与待办事项，从断点继续未完成的工作；' +
-    '若没有待办，简要确认状态后正常收尾。';
-
-  /**
    * q-restart-tool：`gateway.restart` 的完整预约（vessel 工具面 op=rpc 入口）。
    * 整体复用 CLI 的 selfRestartReserveCommand：认触发者 → loopback node.restart.self
-   * 写 continuation 标记 → handoff → spawn detached 编排者（windowsHide）→ 回填 pid
-   * → 立即返回。编排者等 run 终态 / fail-safe 超时不重启 / 续作投递全部不变。
+   * 写 restart intent 标记 → handoff → spawn detached 编排者（windowsHide）→ 回填 pid
+   * → 立即返回。编排者等 run 终态 / fail-safe 超时不重启不变；重启后由新进程
+   * auto-resume + inbox 重投自治续接（q-restart-p1，无 crafted 续作投递）。
+   * prompt 可选：显式留话经普通 inbox 投递（见 selfRestart），缺省纯 auto-resume。
    * config 用启动快照（token/TLS 判定与 CLI loadConfig 同口径；热应用极少改 node 段）。
    */
   const gatewayRestart = async (input: GatewayRestartInput): Promise<GatewayRestartResult> => {
-    const requestLevel = input.prompt === undefined || input.prompt.trim() === '';
-    const prompt = requestLevel ? REQUEST_LEVEL_CONTINUATION_PROMPT : (input.prompt as string);
     let reserved:
       | { session_id: string; run_id: string; orchestrator_pid: number; wait_timeout_ms: number }
       | undefined;
@@ -343,7 +358,7 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
       env: process.env,
       config,
       dataDir,
-      prompt,
+      ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
       session: input.session_id,
       ...(input.run_id !== undefined ? { run: input.run_id } : {}),
       ...(input.wait_timeout_ms !== undefined ? { waitTimeoutMs: input.wait_timeout_ms } : {}),
@@ -363,7 +378,6 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
       session_id: reserved.session_id,
       run_id: reserved.run_id,
       orchestrator_pid: reserved.orchestrator_pid,
-      request_level: requestLevel,
     });
     return { accepted: true, ...reserved };
   };

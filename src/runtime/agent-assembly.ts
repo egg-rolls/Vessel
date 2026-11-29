@@ -42,10 +42,11 @@ import type { FederationRuntimeOptions } from '../federation/federation-config';
 import { loadFederationPeerSecrets } from '../federation/federation-secrets';
 import { createFederationSendPort } from '../federation/federation-send-port';
 import { createHubRuntime } from '../hub/hub-wiring';
-import { resumeContinuations } from '../node/node-continuation';
+import { resumeInterruptedRuns } from '../node/node-auto-resume';
 import { createNodeResumer } from '../node/node-resume';
 import { markStartup } from '../observability/startup-timing';
 import { declarativePluginEntries, pluginConfigFor } from '../plugin/plugin-config';
+import type { DurableRunHandleLike } from '../run/durable-wiring';
 import { callbackRoute } from '../tools-engine/wiring';
 import { type AgentActivityWatch, createAgentActivityWatch } from './agent-activity-watch';
 import { bindAgentEventsService } from './agent-events-bridge';
@@ -90,6 +91,8 @@ export interface AgentAssemblyContext {
     key: { run_id: string; interrupted_at: number },
     transform: (marker: ResumeAfterRestart) => ResumeAfterRestart | undefined,
   ) => Promise<boolean>;
+  /** q-restart-p1：durable resume 面（run 锁 + ask 注入）；启动 auto-resume 接线用。 */
+  startResume: (runId: string) => Promise<DurableRunHandleLike>;
   /** notice router flush 时读 trunk 的 noticeAgentService 活引用（shutdown 会清它）。 */
   resolveNoticeAgentService: () => AgentService | undefined;
 }
@@ -472,7 +475,7 @@ export async function finishAgentAssembly(
   wiring: AgentServiceWiring,
   owner: MemberStatus,
 ): Promise<BootstrapResult['agent']> {
-  const { headless, logger, dataDir, nodeName, tenantId, updateResumeMarker } = ctx;
+  const { headless, logger, dataDir, nodeName, tenantId, updateResumeMarker, startResume } = ctx;
   const { session, sessionControl, runtimeEvents, runStore, eventLog, journalFactory } = ctx.bundle;
   // 0.53：**启动即扫**。gateway / 本地 dispatcher 开始收 RPC 之前，把「进程死亡时还没
   // 变成 run input 的 human 输入」重新投递一次（判据、幂等、上限 8 会话见
@@ -489,8 +492,8 @@ export async function finishAgentAssembly(
   // 4) 卡片落成消息且随请求进了模型上下文之后才清标记（清标记走 RunJournal 单写口）。
   // 任何一步失败都不阻断启动：标记与 unread 条目都还在，下次启动再判（幂等）。
   //
-  // 自重启 Option A：continuation 标记的无感续作在发卡**之前**投递（node-continuation）；
-  // 降级出来的普通标记恰好被随后的 node-resume 发卡。node-resume 跳过 continuation 标记。
+  // q-restart-p1：intent='restart' 标记的 auto-resume（续同一 run）在发卡**之前**提交；
+  // 降级出来的普通标记恰好被随后的 node-resume 发卡。node-resume 跳过 intent='restart' 标记。
   // （标记单写口更新 updateResumeMarker 是函数声明，提升在本函数作用域，见 selfRestart 旁。）
   if (!headless) {
     // q-async-job-reconcile：先对账孤儿异步作业占位卡，再走队列恢复。作业注册表是
@@ -516,25 +519,32 @@ export async function finishAgentAssembly(
           logger.info('agent.inbox.recover_done', { ...recovered });
         }
       } else {
-        // 自重启 Option A（件 3）：无感续作先行——触发者 run 已 completed 的
-        // continuation 标记经 startup:true 通道投递（新 run 起跑），成功即清标记；
-        // 非 completed / attempts 超限降级普通标记，由下面 node-resume 发卡。
+        // q-restart-p1（§3.2）：auto-resume 先行——intent='restart' 标记的 run 仍
+        // interrupted/running 时经 durable 面续**同一 run**（fire-and-forget，收口后
+        // 才清标记）；completed 静默清；failed/cancelled/缺失/hardStop/attempts 超限
+        // 降级普通标记，由下面 node-resume 发卡。先 submit 后重放（recoverPendingInputs），
+        // scheduler 串行消化；headless 不进此分支（一次性进程不替别的会话续跑）。
         if (runStore !== undefined) {
           try {
-            const continuation = await resumeContinuations({
+            const autoResume = await resumeInterruptedRuns({
               session,
               runStatus: async (runId) => (await runStore.load(runId))?.status,
-              deliver: (sid, prompt) => wiring.service.deliverContinuationPrompt(sid, prompt),
+              startResume,
+              hardStop: (sessionId) => wiring.service.sessionHardStop(sessionId) !== undefined,
               updateMarker: updateResumeMarker,
+              clearRegistry: (sessionId) => ctx.bundle.resumeMarkers.clear(sessionId),
+              armRegistry: (sessionId, marker) => {
+                ctx.bundle.resumeMarkers.arm(sessionId, marker);
+              },
               warn: (event, meta) => logger.warn(event, meta),
               info: (event, meta) => logger.info(event, meta),
             });
-            if (continuation.found > 0) {
-              logger.info('node.continuation.done', { ...continuation });
+            if (autoResume.found > 0) {
+              logger.info('node.auto_resume.done', { ...autoResume });
             }
           } catch (error) {
-            // 续作扫描失败不阻断启动：标记仍在盘上，下次启动再试。
-            logger.warn('node.continuation.failed', {
+            // auto-resume 扫描失败不阻断启动：标记仍在盘上，下次启动再试。
+            logger.warn('node.auto_resume.failed', {
               error: error instanceof Error ? error.message : String(error),
             });
           }

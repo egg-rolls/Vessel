@@ -1689,7 +1689,7 @@ async function runWithConfig(result: BootstrapResult) {
         }
         process.exit(0);
       },
-      // 自重启 Option A：预约受理（写 continuation 标记后立即返回「正在重启」）。
+      // 自重启 Option A：预约受理（写 restart intent 标记后立即返回「正在重启」）。
       // 触发者 run 自然完成后由 detached 编排者执行 stop/start（vessel restart --self）。
       ...(result.selfRestart ? { selfRestart: result.selfRestart } : {}),
       // q-restart-tool：gateway.restart 已迁 P2 收集器（src/assembly/features/restart.ts，
@@ -1955,8 +1955,8 @@ async function runWithConfig(result: BootstrapResult) {
       await pluginHostManager?.stopAll();
       pluginHostManager = undefined;
       if (isAddressInUse(error)) {
-        // R-5②：bind 失败 —— 先 interrupt 已起跑的 run（含启动恢复投递的
-        // continuation run；'shutdown' → interrupted checkpoint 可恢复），再退出。
+        // R-5②：bind 失败 —— 先 interrupt 已起跑的 run（含启动 auto-resume
+        // 续起的 run；'shutdown' → interrupted checkpoint 可恢复），再退出。
         // 否则 drain-to-quiesce 不限时等失败 node 上的 LLM 循环自然跑完
         // （probe 实测 160-176s 半态），R-3 重试/健康闸无法及时介入。
         for (const unit of result.executionRuntime.listExecutionUnits()) {

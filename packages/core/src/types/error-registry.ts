@@ -44,10 +44,12 @@ export const FROZEN_RPC_ERROR_CODES = [
   // 客户端按「稍后重试」处理，不要当终态错误展示。
   'gateway_restarting',
   // 自重启 Option A（node.restart.self）：触发者会话此刻没有活跃 run /
-  // run_id 与活跃 run 不符 / continuation 标记落盘失败。
+  // run_id 与活跃 run 不符 / restart intent 标记落盘失败。
   'no_active_run',
   'run_mismatch',
   'marker_failed',
+  // q-restart-p1（§3.3）：显式留话普通 inbox 投递失败 ⇒ 预约拒绝（无标记残留）。
+  'prompt_delivery_failed',
   // q-restart-tool（gateway.restart）：预约段失败（无运行中 node / 无平台 gateway /
   // 编排者 spawn 失败等）；message 携 CLI selfRestartReserveCommand 同款原因。
   'restart_reserve_failed',

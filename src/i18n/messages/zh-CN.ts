@@ -37,7 +37,7 @@ export const zhCN = {
   'help.cmd.stop':
     '优雅停止舰队（等活跃 run 自然跑完，不限时 + 进度；--force 切断 run 并审计）；--connect 远程停',
   'help.cmd.restart':
-    '舰队冷重启（停 node，缺省等 run 跑完再停）；平台代码更新优先 vessel gateway restart（保 node、run 不断）；[name] 定向实例或登记 node（缺省整舰队）；--force 传播到 stop 段；--self 预约自重启（立即返回，编排者等触发 run 完成后重启，--prompt 续作嘱托）',
+    '舰队冷重启（停 node，缺省等 run 跑完再停）；平台代码更新优先 vessel gateway restart（保 node、run 不断）；[name] 定向实例或登记 node（缺省整舰队）；--force 传播到 stop 段；--self 预约自重启（立即返回，编排者等触发 run 完成后重启，重启后自动续段 + inbox 重投，--prompt 可选留话）',
   'help.cmd.agents': '经 agents.list 列出 agent（本地 gateway 或 --connect）',
   'help.cmd.errors': '最近 run/tool 错误（errorLevel: all 时含诊断；--id 下钻 / --run 按 seq）',
   'help.cmd.rpcList': '列出 RPC 方法 + 参数/返回 schema 摘要（--node 经平台代理定向）',
@@ -256,8 +256,8 @@ export const zhCN = {
   'flag.log': '后台日志路径',
   'flag.timeout': '等待上限（如 10s / 500ms）',
   'flag.waitTimeout': '自重启编排者等触发 run 完成的预算（如 120s；超时不重启）',
-  'flag.self': '预约自重启：立即返回，编排者等触发 run 完成后优雅重启并续作',
-  'flag.prompt': '自重启续作嘱托（重启后作为首轮输入投递）',
+  'flag.self': '预约自重启：立即返回，编排者等触发 run 完成后优雅重启，重启后自动续接',
+  'flag.prompt': '自重启可选留话（受理时投进 inbox，重启后 unread 重投）',
   'flag.session': '触发者会话 id（缺省读 VESSEL_SESSION_ID）',
   'flag.run': '触发者 run id（缺省读 VESSEL_RUN_ID）',
   'flag.scope': '重载范围（逗号分隔：config,plugins）',
