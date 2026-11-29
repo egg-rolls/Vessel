@@ -2,7 +2,7 @@
 title: gateway 块配置项
 kind: current
 triggers: [gateway, supervise, 看门狗, watchdog, proxy_nodes, 平台代理, remote_shutdown, web_dist, VESSEL_STATIC_DIR, VESSEL_GATEWAY_SUPERVISE, stall_restart, node_unreachable, proxy_busy]
-paths: [packages/config/src/gateway.ts, packages/config/src/validator.ts, src/shared/port-in-use.ts]
+paths: [packages/config/src/gateway.ts, packages/config/src/validator.ts, packages/config/src/validator/serve.ts, src/shared/port-in-use.ts]
 ---
 
 # gateway 块配置项

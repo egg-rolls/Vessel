@@ -2,7 +2,7 @@
 title: Gateway / RPC / 远程约定
 kind: advisory
 triggers: [gateway, serve, rpc, remote, tls, origin, hub, attention, node, node_id, event stream, shutdown, permission, answer, interactions, only human, websocket, plugin http, 网关, 服务, 远程, 权限应答, 事件流, 关闭, 节点, 交互]
-paths: [packages/serve/src/gateway.ts, packages/serve/src/rpc.ts, packages/serve/src/gateway/methods/sessions.ts, packages/serve/src/plugin-host/http.ts, packages/serve/src/plugin-host/ws-proxy.ts, packages/serve/src/plugin-host/manager.ts, packages/serve/src/interactions-registry.ts, packages/serve/src/shutdown-step.ts, src/rpc/types.ts, src/rpc/http-client.ts, src/session/context-usage.ts, src/gateway/stop-drain.ts, src/gateway/reload.ts, src/node/node-identity.ts]
+paths: [packages/serve/src/gateway.ts, packages/serve/src/rpc.ts, packages/serve/src/gateway/methods/sessions.ts, packages/serve/src/plugin-host/http.ts, packages/serve/src/plugin-host/ws-proxy.ts, packages/serve/src/plugin-host/manager.ts, packages/serve/src/interactions-registry.ts, packages/serve/src/shutdown-step.ts, packages/config/src/validator/serve.ts, src/rpc/types.ts, src/rpc/http-client.ts, src/session/context-usage.ts, src/gateway/stop-drain.ts, src/gateway/reload.ts, src/node/node-identity.ts]
 applies_to: [N, M]
 ---
 
