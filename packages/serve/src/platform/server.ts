@@ -9,6 +9,7 @@
 
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { guardListenerInheritance } from '@vessel-agent/core/socket-inherit-guard';
 import { type AuthRequestContext, AuthService } from '../auth/index.js';
 import {
   buildContentSecurityPolicy,
@@ -1070,6 +1071,12 @@ export function startPlatformGateway(opts: PlatformGatewayOptions): PlatformGate
       return errorJson('not_found', `Not found: ${path}`, 404, extra);
     },
   });
+
+  // R-5 残余面根治（q-spawn-hardening）：platform 主监听建立即清 HANDLE_FLAG_INHERIT。
+  // node-supervisor 运行期重 spawn（R-3 退避重试 / node 崩溃补员）发生在本监听
+  // 之后，未防护即继承本端口，平台非优雅死亡留僵尸端口。「spawn 先于监听」顺序
+  // 缓解只覆盖首生 node，覆盖不到运行期重生。与 hub/server.ts 接线同形。
+  guardListenerInheritance(server.port ?? opts.port, server);
 
   return {
     // Bun 对 unix socket 返回 undefined；平台只走 TCP，回退到请求端口。

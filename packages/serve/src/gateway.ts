@@ -23,6 +23,7 @@ import type {
   WorkingContext,
 } from '@vessel-agent/core';
 import { createDefaultTraceRedactor } from '@vessel-agent/core';
+import { guardListenerInheritance } from '@vessel-agent/core/socket-inherit-guard';
 import { createAgentRegistry } from './agents-registry.js';
 import { ClientBackpressure } from './backpressure.js';
 import {
@@ -4778,6 +4779,13 @@ export function startGateway(opts: GatewayOptions): Gateway {
   }
 
   const actualPort = server?.port ?? (localOnly ? 0 : (opts.port ?? DEFAULT_PORT));
+
+  // R-5 残余面根治（q-spawn-hardening）：node 主监听建立即清 HANDLE_FLAG_INHERIT。
+  // 此前仅 hub/engine 池/agent-owner 接线，node 主监听漏网：WMI 失败回退路
+  // （spawnDetachedClean → Bun.spawn detached）与运行期懒激活 plugin-host /
+  // bash async 子进程都出生在本监听之后，未防护即继承本端口，node 非优雅死亡
+  // 留僵尸端口。与 hub/server.ts 接线同形；localOnly 无监听（port 0）为 no-op。
+  guardListenerInheritance(actualPort, server);
 
   // 心跳：WS 发 ping（客户端回 pong 或 {kind:'pong'}），SSE 发注释行。
   // 本地 dispatcher 无连接，不启动心跳。
