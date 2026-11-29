@@ -6,6 +6,7 @@
 import type { Message } from '../types/provider.js';
 import type {
   ResumeAfterRestart,
+  SafePointBoundary,
   SessionInfo,
   SessionState,
   SessionStore,
@@ -105,6 +106,35 @@ export function isPlaceholderTitle(title: string | null | undefined): boolean {
  *
  * 唯一实现：file / sqlite 两个后端共用，口径不会分叉。
  */
+/**
+ * 读侧归一化 `boundary`（q-restart-p2b fix：P2a→P2b 集成缺口）。
+ *
+ * P2a 把 boundary 加进类型 + 写/合并路（copyMarker/arm），但读侧唯一出口
+ * normalizeResumeAfterRestart 漏保留它 ⇒ 盘上有 boundary、session.load() 读回无 ⇒
+ * stop 路（无 intent 仅 boundary）auto-resume 资格恒 false（canary W4c 实证）。
+ * 这里按 SafePointBoundary 形状校验：非法整字段丢弃（不连累基础标记，同 intent/attempts
+ * 口径）；合法则**新对象防污染**（mirror copyMarker/copyBoundary，不共享 raw 引用）。
+ */
+function normalizeSafePointBoundary(value: unknown): SafePointBoundary | undefined {
+  if (value === null || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  if (raw.kind !== 'tool_batch' && raw.kind !== 'llm_cancelled') return undefined;
+  if (!Array.isArray(raw.in_flight_tools)) return undefined;
+  if (typeof raw.paused_at_iteration !== 'number' || !Number.isFinite(raw.paused_at_iteration)) {
+    return undefined;
+  }
+  const inFlight = raw.in_flight_tools.filter((tool): tool is string => typeof tool === 'string');
+  const lastCompleted = Array.isArray(raw.last_completed_tools)
+    ? raw.last_completed_tools.filter((tool): tool is string => typeof tool === 'string')
+    : undefined;
+  return {
+    kind: raw.kind,
+    in_flight_tools: inFlight,
+    paused_at_iteration: raw.paused_at_iteration,
+    ...(lastCompleted !== undefined ? { last_completed_tools: lastCompleted } : {}),
+  };
+}
+
 export function normalizeResumeAfterRestart(value: unknown): ResumeAfterRestart | undefined {
   if (value === null || typeof value !== 'object') return undefined;
   const raw = value as Record<string, unknown>;
@@ -123,6 +153,8 @@ export function normalizeResumeAfterRestart(value: unknown): ResumeAfterRestart 
     typeof raw.resume_attempts === 'number' && Number.isFinite(raw.resume_attempts)
       ? raw.resume_attempts
       : undefined;
+  // q-restart-p2b fix：读侧补 boundary 保留（写/合并路已保，读侧漏 ⇒ stop 路资格读回修复）。
+  const boundary = normalizeSafePointBoundary(raw.boundary);
   return {
     run_id: raw.run_id,
     interrupted_at: raw.interrupted_at,
@@ -131,6 +163,7 @@ export function normalizeResumeAfterRestart(value: unknown): ResumeAfterRestart 
     background_stopped: raw.background_stopped === true,
     ...(intent !== undefined ? { intent } : {}),
     ...(attempts !== undefined ? { resume_attempts: attempts } : {}),
+    ...(boundary !== undefined ? { boundary } : {}),
   };
 }
 
