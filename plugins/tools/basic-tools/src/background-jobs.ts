@@ -31,8 +31,9 @@ export interface BackgroundJobRecord {
   jobId: string;
   pid: number;
   /**
-   * 进程启动时间指纹（防 pid 复用）：win32 = CIM CreationDate 原样字符串（微秒精度，
-   * 同进程两次读取逐字节相同）；linux = /proc/<pid>/stat 第 22 域 starttime（boot 起 ticks）。
+   * 进程启动时间指纹（防 pid 复用）：win32 = CIM CreationDate 经不变文化格式化
+   * （yyyyMMddHHmmss.ffffff，微秒精度，同进程两次读取逐字节相同）；linux =
+   * /proc/<pid>/stat 第 22 域 starttime（boot 起 ticks）。
    * 探针失败缺省 ⇒ 重 attach 保守标 lost（宁可误报丢失，不可误 attach 复用 pid）。
    */
   procStartTime?: string;
@@ -175,7 +176,9 @@ export async function probeProcessStartTime(pid: number): Promise<string | undef
           'powershell',
           '-NoProfile',
           '-Command',
-          `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate`,
+          // ToString 不变文化 + 微秒精度：缺省控制台输出按 locale 格式化（秒级、
+          // 非 ASCII），同秒启动的不同进程会撞指纹 —— pid 复用双判必须逐字节稳定。
+          `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate.ToString('yyyyMMddHHmmss.ffffff')`,
         ],
         stdout: 'pipe',
         stderr: 'ignore',
