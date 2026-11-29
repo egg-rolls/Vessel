@@ -27,6 +27,7 @@ import { type AgentOwnerServer, startAgentOwnerServer } from '../agent/agent-own
 import { createAgentServiceWiring } from '../agent/agent-service-wiring';
 import type { MemberPermissionMode, resolveAgentWiring } from '../agent/agent-wiring';
 import { createPeerNoticeRouter, type PeerNoticeRouter } from '../agent/peer-notices';
+import { peerSource } from '../agent/peer-source';
 import {
   createTeamHumanDelivery,
   createTeamLocalMemberDelivery,
@@ -51,9 +52,18 @@ import { bindAgentEventsService } from './agent-events-bridge';
 import { registerBashJobDelivery } from './bash-job-delivery';
 import { resolveDefaultTeamAnchor, resolveDefaultTeamWorkspace } from './bootstrap-connect';
 import type { BootstrapResult } from './bootstrap-types';
+import { busSource } from './bus-source';
 import { createNodeHealthWatch, type NodeHealthWatch } from './node-health-watch';
 import { createRuntimeNoticeBus, type RuntimeNoticeBus } from './runtime-notice';
+import { isSubscriptionMuted, warmSubscriptionMuteMirror } from './subscription-mute-bridge';
+import { bindTeamLogService } from './team-log-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
+
+// q-sub-unify-p2 M4（D-2）：固定推送源 facade 装配期复核（各模块加载已自断言，
+// 此处显式引用保证装配路径加载 + 投递族不变量可见）：bus/peer 走 ambient 注入族。
+if (busSource.delivery !== 'ambient' || peerSource.delivery !== 'ambient') {
+  throw new Error('source-module invariant: bus/peer facades must be ambient');
+}
 
 /** 装配输入：全部为 trunk 的稳定 const 引用（destructure 后移动体逐字节不变）。 */
 export interface AgentAssemblyContext {
@@ -223,6 +233,8 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     // P2：off 在 publish 入口丢（live getter）；诊断日志走中枢。
     envInjection: () => liveConfigRef.current.envInjection,
     logger,
+    // q-sub-unify-p2 M3b（§4.3）：bus:<scope> 静音闸——游标照常推进内容丢弃。
+    isMuted: (sessionId, scope) => isSubscriptionMuted(sessionId, `bus:${scope}`),
   });
   registerRuntimeNoticeHook(
     finalPluginHost,
@@ -251,6 +263,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     // live resolver：report / schedule / flush 实时求值 ⇒ 热改即时生效。
     // request（内置缺省）= mid-run 可发；run = hold 到父 run 收口 + 一轮一条；off = 静默。
     cadence: () => resolveEnvCadence('peer', liveConfigRef.current.envInjection),
+    // q-sub-unify-p2 M3c（D-4）：agent:<child> 静音闸——report 入口 + flush 复查。
+    isMuted: (parentSessionId, childAgentId) =>
+      isSubscriptionMuted(parentSessionId, `agent:${childAgentId}`),
   });
   const wiring = await createAgentServiceWiring({
     // 来源行的 node 段与 federation 端口共用 nodeIdentity：federation 关掉时
@@ -264,6 +279,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     dataDir,
     sessionId: currentSessionId,
     pluginHost: finalPluginHost,
+    // q-sub-unify-p2 M3a（§4.3）：inbox 计数静音闸——镜像桥同步查询（session 键）。
+    isSourceMuted: (sessionId, source, target) =>
+      isSubscriptionMuted(sessionId, `${source}:${target}`),
     // Stage 4：成员 EU 经同一 Runtime 的 getOrCreateExecutionUnit 取得；
     // agentId 绑定保证同 session 不会被 tenant / 成员两条路径静默复用。
     runtime: executionRuntime,
@@ -404,6 +422,12 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
   agentActivityWatch.start();
   // q-sub-unify-p1 M6：好友边事件桥接上真实 service（install 时注册的 listener 即刻生效）。
   bindAgentEventsService(wiring.service);
+  // q-sub-unify-p2 M2（D-1）：静音镜像 warm——逐成员当前 primary session load 入镜像，
+  // 覆盖重启后首 run 前窗口（best-effort，空镜像=on fail-open；hook 每 run 兜底 refresh）。
+  void warmSubscriptionMuteMirror(wiring.service);
+  // q-sub-unify-p2 M6：team-log 端口桥接上真实 service / dataDir / tenantId
+  // （install 时插件已拿端口；canRead fail-closed 只订本 team）。
+  bindTeamLogService(wiring.service, ctx.dataDir, ctx.tenantId);
   registerBashJobDelivery({ service: wiring.service, logger });
   logger.debug('agent.bash_job.delivery_ready', {});
   finalPluginHost.registerTool(wiring.tool);

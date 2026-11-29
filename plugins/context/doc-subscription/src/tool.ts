@@ -41,6 +41,16 @@ import {
   readHealthSnapshot,
 } from './health.js';
 import { observeEntry } from './hook.js';
+import {
+  BUS_SUBSCRIPTION_SCOPES,
+  busSubscriptionKey,
+  implicitSubscriptionKey,
+  isValidBusScope,
+  isValidImplicitTarget,
+  isValidTeamLogTarget,
+  SOURCE_LEVEL_IMPLICIT_SOURCES,
+  teamLogSubscriptionKey,
+} from './implicit.js';
 import { type ScriptRunner, scriptFlightKey, scriptSubscriptionKey } from './script.js';
 import {
   type ChangeOrigin,
@@ -50,6 +60,7 @@ import {
   type SubscriptionStore,
   subscriptionId,
 } from './store.js';
+import { describeTeamLogRev, observeTeamLogEntry, type TeamLogPort } from './team-log.js';
 
 /** 与 read 工具同口径 */
 export const MAX_SUBSCRIBE_BYTES = 8 * 1024 * 1024;
@@ -66,6 +77,8 @@ export interface SubscribeToolDeps {
   liveConfig?: () => DocSubscriptionConfig;
   /** script 执行器（inspect 诊断 peek 用）；缺省 ⇒ 无在飞诊断 */
   runner?: ScriptRunner;
+  /** team-log 源端口（q-sub-unify-p2 M6，装配注入）；缺省 ⇒ 不可订（fail-closed） */
+  teamLog?: TeamLogPort;
 }
 
 /** add 的单个路径结果 */
@@ -242,8 +255,108 @@ function formatRemove(
   if (key === undefined || state.subscriptions[key] === undefined) {
     return `not_found: ${rawPath ?? rawNode ?? rawTarget ?? rawName ?? id}`;
   }
+  // q-sub-unify-p2 M5（D-4，§6.2）：friend / implicit agent 条目 remove ⇒ 写 muted
+  // 保留条目（取关≠删好友）；纯显式订阅条目 ⇒ 删除（P1 现态语义不变）。
+  const entry = state.subscriptions[key];
+  if (
+    entry !== undefined &&
+    entry.source === 'agent' &&
+    (entry.friend !== undefined || entry.origin === 'implicit')
+  ) {
+    if (entry.muted === true) return `muted: ${key} (already)`;
+    entry.muted = true;
+    return `muted: ${key}`;
+  }
   delete state.subscriptions[key];
   return `removed: ${key}`;
+}
+
+/**
+ * 隐式源 remove = 静音（q-sub-unify-p2 M5，§4.4，D3）：无条目=on，muted 才物化
+ * 条目（origin implicit）。幂等：已 muted 不重复写盘。bus 按 scope 词校验。
+ */
+async function muteImplicitSource(
+  state: SessionSubscriptionState,
+  source: 'inbox' | 'bash-job' | 'bus',
+  args: Record<string, unknown>,
+  deps: SubscribeToolDeps,
+): Promise<string> {
+  let target: string;
+  let key: string;
+  if (source === 'bus') {
+    const raw = typeof args.target === 'string' ? args.target.trim() : '';
+    if (!isValidBusScope(raw)) {
+      return '错误：source:bus remove 需要 target 为 scope 词（config/permission/tools/mcp/update）。';
+    }
+    target = raw;
+    key = busSubscriptionKey(raw);
+  } else {
+    const raw =
+      typeof args.target === 'string' && args.target.trim() !== '' ? args.target.trim() : '*';
+    if (!isValidImplicitTarget(raw)) return `错误：source:${source} target 恒 '*'。`;
+    target = raw;
+    key = implicitSubscriptionKey(source);
+  }
+  const existing = state.subscriptions[key];
+  if (existing?.muted === true) return `muted: ${key} (already)`;
+  state.subscriptions[key] = {
+    ...(existing ?? {
+      id: subscriptionId(key),
+      path: target,
+      input: target,
+      source,
+      rev: '',
+      notified_rev: '',
+      seen_rev: '',
+      size: 0,
+      mtime_ms: 0,
+      notified_at: 0,
+      seen_at: 0,
+      origin: 'implicit' as const,
+      reads: [],
+    }),
+    muted: true,
+  };
+  try {
+    await deps.store.save(state);
+  } catch {
+    return '错误：保存订阅状态失败。';
+  }
+  return `muted: ${key}`;
+}
+
+/**
+ * 隐式源 add = 复订（q-sub-unify-p2 M5，§4.4，D3）：muted 条目删除恢复无条目=on
+ * 静息态（零物化）；本就无条目 ⇒ 默认开，不写盘。
+ */
+async function unmuteImplicitSource(
+  state: SessionSubscriptionState,
+  source: 'inbox' | 'bash-job' | 'bus',
+  args: Record<string, unknown>,
+  deps: SubscribeToolDeps,
+): Promise<string> {
+  let key: string;
+  if (source === 'bus') {
+    const raw = typeof args.target === 'string' ? args.target.trim() : '';
+    if (!isValidBusScope(raw)) {
+      return '错误：source:bus add 需要 target 为 scope 词（config/permission/tools/mcp/update）。';
+    }
+    key = busSubscriptionKey(raw);
+  } else {
+    const raw =
+      typeof args.target === 'string' && args.target.trim() !== '' ? args.target.trim() : '*';
+    if (!isValidImplicitTarget(raw)) return `错误：source:${source} target 恒 '*'。`;
+    key = implicitSubscriptionKey(source);
+  }
+  const existing = state.subscriptions[key];
+  if (existing === undefined || existing.muted !== true) return `on: ${key} (default)`;
+  delete state.subscriptions[key];
+  try {
+    await deps.store.save(state);
+  } catch {
+    return '错误：保存订阅状态失败。';
+  }
+  return `unmuted: ${key}`;
 }
 
 /** rev 的展示形态 */
@@ -262,11 +375,15 @@ function formatList(state: SessionSubscriptionState): string {
   const entries = Object.values(state.subscriptions).sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
   );
-  if (entries.length === 0) return 'no subscriptions';
-  const lines = [`subscribed ${entries.length}:`];
+  const lines = entries.length === 0 ? ['no subscriptions'] : [`subscribed ${entries.length}:`];
   for (const entry of entries) {
     const changeLabel =
       entry.rev === '' ? 'pending' : entry.rev !== entry.notified_rev ? 'changed' : 'notified';
+    // 隐式源条目（q-sub-unify-p2 M5，additive）：只在 muted 时物化，独立展示行。
+    if (entry.source === 'inbox' || entry.source === 'bash-job' || entry.source === 'bus') {
+      lines.push(`  ${entry.path} id=${entry.id} source=${entry.source} muted`);
+      continue;
+    }
     // health 条目（additive）：独立展示行；file 条目输出逐字节不变（零回归）。
     if (entry.source === 'health') {
       lines.push(
@@ -279,6 +396,14 @@ function formatList(state: SessionSubscriptionState): string {
       const marks = `${entry.muted === true ? ' muted' : ''}${entry.friend !== undefined ? ` friend=${entry.friend.origin}` : ''}`;
       lines.push(
         `  ${entry.path} id=${entry.id} source=agent rev=${describeAgentRev(entry.rev)}${marks} ${changeLabel}`,
+      );
+      continue;
+    }
+    // team-log 条目（q-sub-unify-p2 M6，additive）：offset 游标展示行。
+    if (entry.source === 'team-log') {
+      const marks = entry.muted === true ? ' muted' : '';
+      lines.push(
+        `  ${entry.path} id=${entry.id} source=team-log rev=${describeTeamLogRev(entry.rev)}${marks} ${changeLabel}`,
       );
       continue;
     }
@@ -310,7 +435,23 @@ function formatList(state: SessionSubscriptionState): string {
         `${changeLabel} ${unread ? 'unread' : 'read'}`,
     );
   }
+  // q-sub-unify-p2 M5（§8 P2 项 3）：隐式源默认开/已静音投影（纯读注册表，不物化）。
+  lines.push(...implicitSourceProjection(state));
   return lines.join('\n');
+}
+
+/** 隐式固定推送源状态投影（lazy default-on D3：无条目=on；muted 条目才显式落盘） */
+function implicitSourceProjection(state: SessionSubscriptionState): string[] {
+  const muted = (key: string): boolean => state.subscriptions[key]?.muted === true;
+  const lines = ['implicit fixed-push sources (default on; remove=mute, add=unmute):'];
+  for (const source of SOURCE_LEVEL_IMPLICIT_SOURCES) {
+    lines.push(`  ${source}:* ${muted(implicitSubscriptionKey(source)) ? 'muted' : 'on'}`);
+  }
+  const mutedScopes = BUS_SUBSCRIPTION_SCOPES.filter((scope) => muted(busSubscriptionKey(scope)));
+  lines.push(
+    `  bus ${mutedScopes.length === 0 ? 'on (all scopes)' : `muted: ${mutedScopes.join(',')}`}`,
+  );
+  return lines;
 }
 
 /** 找到 inspect 的条目 key；id 优先于 node / path */
@@ -724,7 +865,8 @@ async function prepareAgentEntry(
       seen_at: existing?.seen_at ?? 0,
       origin: existing?.origin ?? 'manual',
       reads: [],
-      ...(existing?.muted === true ? { muted: true } : {}),
+      // q-sub-unify-p2 M5（D-4）：add = 复订 ⇒ 清 muted（取关的逆操作；
+      // friend 边保留——取关≠删好友，复订≠重建好友）。
       ...(existing?.friend !== undefined ? { friend: existing.friend } : {}),
     },
   };
@@ -742,6 +884,53 @@ function agentInspectEnvelope(
     ...Object.entries(attrs).map(([key, value]) => `${key}="${escapeXmlAttr(value)}"`),
   ].join(' ');
   return `<subscription-inspect ${attrText}>\n${body}\n</subscription-inspect>`;
+}
+
+/**
+ * team-log inspect（q-sub-unify-p2 M6）：有界尾窗口回放近期条目（≤8MiB / ≤50 条素材），
+ * 只推进 seen_rev 读标记，不动 notified_rev 通知游标。端口缺省 / 文件缺失 ⇒ 无观察。
+ */
+async function inspectTeamLog(
+  state: SessionSubscriptionState,
+  args: Record<string, unknown>,
+  deps: SubscribeToolDeps,
+  sessionId: string,
+  now: number,
+): Promise<InspectOutcome> {
+  const id = typeof args.id === 'string' && args.id.trim() !== '' ? args.id.trim() : undefined;
+  const rawTarget =
+    typeof args.target === 'string' && args.target.trim() !== '' ? args.target.trim() : undefined;
+  const key =
+    id !== undefined
+      ? Object.keys(state.subscriptions).find((k) => state.subscriptions[k]?.id === id)
+      : rawTarget !== undefined
+        ? teamLogSubscriptionKey(rawTarget)
+        : undefined;
+  const entry = key !== undefined ? state.subscriptions[key] : undefined;
+  if (key === undefined || entry === undefined || entry.source !== 'team-log') {
+    return { output: 'not_found: inspect 需要已订阅的 team-log 或 id。', changed: false };
+  }
+  let observation: Awaited<ReturnType<typeof observeTeamLogEntry>>;
+  try {
+    observation = await observeTeamLogEntry({ ...entry, rev: '0:' }, deps.teamLog, sessionId);
+  } catch {
+    observation = undefined;
+  }
+  if (observation === undefined) {
+    return { output: 'no observation: team-log 端口 / 文件不可用。', changed: false };
+  }
+  const lines = observation.entries.map(
+    (item) =>
+      `  <entry from="${escapeXmlAttr(item.from)}" kind="${item.kind}" ` +
+      `ts="${new Date(item.ts).toISOString()}" /> ${item.preview}`,
+  );
+  if (observation.truncated) lines.push('  … older entries skipped (8MiB window)');
+  const body = lines.length > 0 ? lines.join('\n') : '  (no entries yet)';
+  const output =
+    `<subscription-inspect teamlog="${escapeXmlAttr(entry.path)}" id="${escapeXmlAttr(entry.id)}" ` +
+    `entries="${observation.entries.length}">\n${body}\n</subscription-inspect>`;
+  state.subscriptions[key] = { ...entry, seen_rev: entry.rev, seen_at: now };
+  return { output, changed: true };
 }
 
 /**
@@ -1011,8 +1200,11 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         },
         source: {
           type: 'string',
-          enum: ['file', 'health', 'script', 'agent'],
-          description: 'Subscription source type (add only; default file)',
+          enum: ['file', 'health', 'script', 'agent', 'inbox', 'bash-job', 'bus', 'team-log'],
+          description:
+            'Subscription source type (default file). inbox/bash-job/bus are implicit fixed-push ' +
+            'sources (default on): remove = mute reminders, add = unmute. bus target = scope word ' +
+            '(config/permission/tools/mcp/update); inbox/bash-job target = "*".',
         },
         path: { type: 'string', description: 'Single file path (add / remove / inspect)' },
         paths: {
@@ -1087,9 +1279,11 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
             ? await inspectHealth(state, args, effectiveDeps, Date.now())
             : inspectSource === 'agent'
               ? await inspectAgent(state, args, effectiveDeps, Date.now())
-              : inspectSource === 'script'
-                ? inspectScript(state, args, effectiveDeps, config, Date.now())
-                : await inspectSubscription(state, args, effectiveDeps, Date.now());
+              : inspectSource === 'team-log'
+                ? await inspectTeamLog(state, args, effectiveDeps, sessionId, Date.now())
+                : inspectSource === 'script'
+                  ? inspectScript(state, args, effectiveDeps, config, Date.now())
+                  : await inspectSubscription(state, args, effectiveDeps, Date.now());
         if (outcome.changed) {
           try {
             await deps.store.save(state);
@@ -1101,6 +1295,27 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
       }
 
       if (action === 'remove') {
+        // q-sub-unify-p2 M6：team-log 显式订阅 ⇒ remove 删除条目（P1 语义；id 路径走 formatRemove）。
+        if (args.source === 'team-log' && typeof args.target === 'string') {
+          const raw = args.target.trim();
+          const key = raw !== '' ? teamLogSubscriptionKey(raw) : undefined;
+          if (key === undefined || state.subscriptions[key] === undefined) {
+            return `not_found: ${raw}`;
+          }
+          delete state.subscriptions[key];
+          try {
+            await deps.store.save(state);
+          } catch {
+            return '错误：保存订阅状态失败。';
+          }
+          return `removed: ${key}`;
+        }
+        // q-sub-unify-p2 M5（§4.4）：隐式源 remove = 写 muted（退订提醒；lazy
+        // default-on D3——无条目=on，静音才落条目）。bus 按 scope 词，inbox/bash-job 源级 '*'。
+        const removeSource = args.source;
+        if (removeSource === 'inbox' || removeSource === 'bash-job' || removeSource === 'bus') {
+          return await muteImplicitSource(state, removeSource, args, deps);
+        }
         if (
           (typeof args.path !== 'string' || args.path.trim() === '') &&
           (typeof args.node !== 'string' || args.node.trim() === '') &&
@@ -1111,7 +1326,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
           return '错误：remove 需要 path、node、target、name 或 id。';
         }
         const result = formatRemove(state, args, (input) => resolveInput(config, input));
-        if (result.startsWith('removed:')) {
+        if (result.startsWith('removed:') || result.startsWith('muted:')) {
           // script 源 remove ⇒ disarm interval 真 timer（q-subscription-script-p1；
           // 在飞进程不杀，受各自超时闸约束，结果丢一次可接受——订阅已删不再 drain）。
           const removedKey = result.slice('removed: '.length);
@@ -1132,8 +1347,100 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
       // add：source 泛化（q-health-subscription / q-subscription-script / q-sub-unify-p1）——
       // 缺省 'file'（零回归）；'health' 走 node/nodes；'script' 走 name/names；'agent' 走 target/targets。
       const source = args.source ?? 'file';
-      if (source !== 'file' && source !== 'health' && source !== 'script' && source !== 'agent') {
-        return '错误：source 必须是 file / health / script / agent。';
+      if (
+        source !== 'file' &&
+        source !== 'health' &&
+        source !== 'script' &&
+        source !== 'agent' &&
+        source !== 'inbox' &&
+        source !== 'bash-job' &&
+        source !== 'bus' &&
+        source !== 'team-log'
+      ) {
+        return '错误：source 必须是 file / health / script / agent / inbox / bash-job / bus / team-log。';
+      }
+
+      // q-sub-unify-p2 M6：team-log 活动订阅（显式条目，offset 游标；canRead fail-closed
+      // 只订本 team；端口缺省 ⇒ 不可订）。add 设基线 = 当前文件 size（不补历史）。
+      if (source === 'team-log') {
+        const inputs = collectAgentInputs(args);
+        if (inputs.length === 0) return '错误：source:team-log add 需要 target 或 targets。';
+        const port = deps.teamLog;
+        if (port === undefined) return '错误：team-log 端口未装配，无法订阅。';
+        const added: SubscriptionEntry[] = [];
+        const rejected: Array<{ input: string; reason: string }> = [];
+        const seen = new Set<string>();
+        for (const input of inputs) {
+          const target = input.trim();
+          if (seen.has(target)) continue;
+          seen.add(target);
+          if (!isValidTeamLogTarget(target)) {
+            rejected.push({ input, reason: 'invalid_team_target' });
+            continue;
+          }
+          if (!(await port.canRead(target, sessionId))) {
+            rejected.push({ input: target, reason: 'not_your_team' });
+            continue;
+          }
+          const filePath = port.pathFor(target);
+          if (filePath === undefined) {
+            rejected.push({ input: target, reason: 'team_log_unavailable' });
+            continue;
+          }
+          let baseline = 0;
+          try {
+            baseline = (await stat(filePath)).size;
+          } catch {
+            // 日志尚未创建 ⇒ 基线 0（首条追加即通知）。
+          }
+          const key = teamLogSubscriptionKey(target);
+          const existing = state.subscriptions[key];
+          const entry: SubscriptionEntry = {
+            id: subscriptionId(key),
+            path: target,
+            input: target,
+            source: 'team-log',
+            rev: existing?.rev ?? `${baseline}:`,
+            notified_rev: existing?.notified_rev ?? `${baseline}:`,
+            seen_rev: existing?.seen_rev ?? '',
+            size: 0,
+            mtime_ms: existing?.mtime_ms ?? 0,
+            notified_at: existing?.notified_at ?? 0,
+            seen_at: existing?.seen_at ?? 0,
+            origin: existing?.origin ?? 'manual',
+            reads: [],
+            ...(existing?.friend !== undefined ? { friend: existing.friend } : {}),
+          };
+          state.subscriptions[key] = entry;
+          added.push(entry);
+        }
+        if (added.length > 0) {
+          try {
+            await deps.store.save(state);
+          } catch {
+            return '错误：保存订阅状态失败。';
+          }
+        }
+        const lines: string[] = [];
+        if (added.length > 0) {
+          lines.push(`added ${added.length}:`);
+          for (const entry of added) lines.push(`  ${entry.path} (team-log)`);
+          lines.push(
+            'New team log entries will produce a short notice; ' +
+              'use action "inspect" to view recent entries.',
+          );
+        }
+        if (rejected.length > 0) {
+          lines.push(`rejected ${rejected.length}:`);
+          for (const item of rejected) lines.push(`  ${item.reason}: ${item.input}`);
+        }
+        return lines.join('\n');
+      }
+
+      // q-sub-unify-p2 M5（§4.4）：隐式源 add = 清 muted（复订；lazy D3——解静音
+      // 删除条目恢复无条目=on 静息态，零物化）。
+      if (source === 'inbox' || source === 'bash-job' || source === 'bus') {
+        return await unmuteImplicitSource(state, source, args, deps);
       }
 
       if (source === 'agent') {

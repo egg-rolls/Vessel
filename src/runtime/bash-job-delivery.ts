@@ -30,8 +30,10 @@ import {
   type AsyncBashJobStart,
   getAsyncBashLimits,
   registerAsyncBashCompletionSink,
+  registerAsyncBashMuteGate,
   registerAsyncBashStartSink,
 } from '../../plugins/tools/basic-tools/src/index';
+import { isSubscriptionMuted } from './subscription-mute-bridge';
 
 /**
  * 同时在途的投递上限：与插件侧生效的并发上限（`getAsyncBashLimits().maxAsyncJobs`，
@@ -58,6 +60,11 @@ export type BashJobDeliveryDeps = {
  *   无占位（未起过 / 已被裁 / 无 inbox）时退回既有 admit 投递（结果不丢）。
  */
 export function registerBashJobDelivery(deps: BashJobDeliveryDeps): () => void {
+  // q-sub-unify-p2 M3d（D10）：bash-job:* 静音闸——与投递同生命周期注册/注销。
+  // 镜像桥同步查询（空镜像=on fail-open）；插件侧 deliverAsyncNotice / hook 兜底同查。
+  const unregisterMuteGate = registerAsyncBashMuteGate((sessionId) =>
+    isSubscriptionMuted(sessionId, 'bash-job:*'),
+  );
   // 起作业占位（fire-and-forget）：插入失败只记日志，完成时退回 admit 旧路径。
   const unregisterStart = registerAsyncBashStartSink(async (start: AsyncBashJobStart) => {
     try {
@@ -100,6 +107,29 @@ export function registerBashJobDelivery(deps: BashJobDeliveryDeps): () => void {
       }
       inflight += 1;
       try {
+        // q-sub-unify-p2 M3d（D10）：静音 ⇒ 占位卡照旧原位更新（quiet 留档），不 wake
+        // 不 dispatch；无论有无占位都返回 true（标 announced，hook 永不注入；无占位时
+        // 结果只留日志文件，不 admit）。作业本身/日志/预算闸语义零变化。
+        if (completion.muted === true) {
+          const filled = await deps.service.completeAsyncJob({
+            jobId: completion.jobId,
+            sessionId: completion.sessionId,
+            status:
+              completion.timedOut || (completion.exitCode !== null && completion.exitCode !== 0)
+                ? 'failed'
+                : 'done',
+            content: completion.content,
+            endedAt: Date.now(),
+            payload: { exit_code: completion.exitCode },
+            quiet: true,
+          });
+          deps.logger?.debug('agent.bash_job.muted_archived', {
+            job_id: completion.jobId,
+            session_id: completion.sessionId,
+            placeholder_filled: filled,
+          });
+          return true;
+        }
         // 先试原位更新占位 + 结果独立条目投递（completeAsyncJob 内收口）：
         // 成功 = 结果已落 inbox（占位卡视觉 + 可消费投递条目），标 announced。
         const filled = await deps.service.completeAsyncJob({
@@ -142,6 +172,7 @@ export function registerBashJobDelivery(deps: BashJobDeliveryDeps): () => void {
   return () => {
     unregisterStart();
     unregisterCompletion();
+    unregisterMuteGate();
   };
 }
 

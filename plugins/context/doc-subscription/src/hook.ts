@@ -52,12 +52,14 @@ import {
   healthSubscriptionKey,
   readHealthSnapshot,
 } from './health.js';
+import { teamLogSubscriptionKey } from './implicit.js';
 import { consumeClearedToolResults } from './lifecycle.js';
 import {
   formatAgentNotice,
   formatHealthNotice,
   formatScriptNotice,
   formatSubscriptionNotice,
+  formatTeamLogNotice,
   type ScriptNoticeEntry,
   SUBSCRIPTION_NOTICE_DETAILS_MAX,
   SUBSCRIPTION_NOTICE_MESSAGE_NAME,
@@ -71,6 +73,7 @@ import type {
   SubscriptionEntry,
   SubscriptionStore,
 } from './store.js';
+import { observeTeamLogEntry, type TeamLogPort } from './team-log.js';
 
 /** 与 read 工具同口径的单文件上限 */
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -94,6 +97,8 @@ export interface BeforeLlmHookDeps {
   liveConfig?: () => DocSubscriptionConfig;
   /** script 源执行器（q-subscription-script）；缺省 ⇒ 本 hook 自建一份 */
   runner?: ScriptRunner;
+  /** team-log 源端口（q-sub-unify-p2 M6，装配注入）；缺省 ⇒ 无观察（零回归） */
+  teamLog?: TeamLogPort;
 }
 
 /** 一次观察结果 */
@@ -524,6 +529,8 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
   const processedHealthRuns = new Set<string>();
   // agent 源独立 run gate（q-sub-unify-p1）：与 files / health 节奏互不拖累。
   const processedAgentRuns = new Set<string>();
+  // team-log 源（q-sub-unify-p2 M6）：独立 run gate（同 health / agent 框架）。
+  const processedTeamLogRuns = new Set<string>();
   // script 源独立 run gate（q-subscription-script）：schedule='run' 的 kickoff 时机。
   const processedScriptRuns = new Set<string>();
   // 执行器：装配层注入（dispose 可达）；裸宿主缺省自建。
@@ -586,6 +593,8 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       const healthCadence = config.envGranularity?.health ?? 'run';
       // agent 检测节奏（q-sub-unify-p1，同框架）：缺省 'run'；与 files / health 独立 gate。
       const agentCadence = config.envGranularity?.agent ?? 'run';
+      // team-log 检测节奏（q-sub-unify-p2 M6，同框架）：缺省 'run'；独立 gate。
+      const teamLogCadence = config.envGranularity?.['team-log'] ?? 'run';
       // script 检测节奏（同框架）：per-scope（通用兜底词 script + 内置专词 doc-lag /
       // code-heaviness，案 B 注册制，q-subscription-script-p1），缺省 'run'；某词 off ⇒
       // 该词下订阅整段静默（不 kickoff / drain / 出卡），词与词互不拖累。
@@ -598,6 +607,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
         filesCadence === 'off' &&
         healthCadence === 'off' &&
         agentCadence === 'off' &&
+        teamLogCadence === 'off' &&
         !scriptAnyActive
       )
         return;
@@ -612,6 +622,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       const filesDue = runGate(filesCadence, processedRuns);
       const healthDue = runGate(healthCadence, processedHealthRuns);
       const agentDue = runGate(agentCadence, processedAgentRuns);
+      const teamLogDue = runGate(teamLogCadence, processedTeamLogRuns);
       // script 段：drain 每请求（结果完成即投递，ambient）；kickoff 时机另按 schedule gate。
       // 便宜路径：run 边界必查；mid-run 只在 runner 有工作（drain）或 allowlist 声明了
       // request 调度（需每请求检查）时才 load —— 无脚本订阅时零额外开销。
@@ -622,7 +633,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       );
       const scriptHasWork =
         scriptAnyActive && (scriptRunDue || runner.hasWork() || scriptNeedsRequestCheck);
-      if (!filesDue && !healthDue && !agentDue && !scriptHasWork) return;
+      if (!filesDue && !healthDue && !agentDue && !teamLogDue && !scriptHasWork) return;
 
       const sessionId = ctx.session_id ?? 'default';
 
@@ -672,6 +683,8 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       // agent 源（q-sub-unify-p1）：独立清单 / 计数，第三张卡（同 vessel:notice 通道）。
       const agentLines: string[] = [];
       let agentChangedCount = 0;
+      // team-log 源（q-sub-unify-p2 M6）：按 team 分组各一张卡（同 script scope 分组范式）。
+      const teamLogGroups = new Map<string, { lines: string[]; total: number }>();
       // script 源（q-subscription-script）：按 scope 分组（案 B 专词 vs 通用兜底词），
       // 同 scope 折叠一条消息，不同 scope 各一张卡（q-subscription-script-p1）。
       const scriptNoticeGroups = new Map<string, { entries: ScriptNoticeEntry[]; total: number }>();
@@ -680,6 +693,11 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       const scriptFirstOfRun = scriptRunDue;
 
       for (const entry of entries) {
+        // 隐式固定推送源条目（q-sub-unify-p2 M5）：inbox/bash-job/bus 是静音-only
+        // 账本（lazy D3），观察事实由生产者自身机器承载，hook 不观察（防落 file 兜底）。
+        if (entry.source === 'inbox' || entry.source === 'bash-job' || entry.source === 'bus') {
+          continue;
+        }
         // health 分支：读快照 → 签名比对 → 游标推进；无自改抑制 / reads 机器。
         if (entry.source === 'health') {
           if (!healthDue) continue;
@@ -731,6 +749,53 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             notified_rev: agentObservation.rev,
             notified_at: now,
             mtime_ms: agentObservation.snapshot.checked_at,
+          };
+          dirty = true;
+          continue;
+        }
+        // team-log 分支（q-sub-unify-p2 M6）：offset 游标尾增量；照抄 agent 分支
+        // （muted ⇒ 观察推进但不出卡）。按 team 分组各一张卡；截断重置 / 窗口跳过有标记行。
+        if (entry.source === 'team-log') {
+          if (!teamLogDue) continue;
+          let teamLogObservation: Awaited<ReturnType<typeof observeTeamLogEntry>>;
+          try {
+            teamLogObservation = await observeTeamLogEntry(entry, effectiveDeps.teamLog, sessionId);
+          } catch {
+            teamLogObservation = undefined;
+          }
+          if (teamLogObservation === undefined) continue;
+          if (teamLogObservation.rev === entry.notified_rev) continue;
+          if (entry.muted !== true) {
+            const group = teamLogGroups.get(entry.path) ?? { lines: [], total: 0 };
+            group.total += teamLogObservation.entries.length;
+            if (teamLogObservation.reset) {
+              if (group.lines.length < MAX_NOTICE_ENTRIES) {
+                group.lines.push(
+                  `<entry team="${escapeXmlAttr(entry.path)}" reset="truncated" /> baseline reset (log truncated/rotated)`,
+                );
+              }
+            } else {
+              for (const item of teamLogObservation.entries) {
+                if (group.lines.length >= MAX_NOTICE_ENTRIES) break;
+                group.lines.push(
+                  `<entry team="${escapeXmlAttr(entry.path)}" from="${escapeXmlAttr(item.from)}" ` +
+                    `kind="${item.kind}" ts="${new Date(item.ts).toISOString()}" /> ${item.preview}`,
+                );
+              }
+              if (teamLogObservation.truncated && group.lines.length < MAX_NOTICE_ENTRIES) {
+                group.lines.push(
+                  `<entry team="${escapeXmlAttr(entry.path)}" truncated="window" /> older entries skipped (8MiB window)`,
+                );
+              }
+            }
+            teamLogGroups.set(entry.path, group);
+          }
+          state.subscriptions[teamLogSubscriptionKey(entry.path)] = {
+            ...entry,
+            rev: teamLogObservation.rev,
+            notified_rev: teamLogObservation.rev,
+            notified_at: now,
+            mtime_ms: now,
           };
           dirty = true;
           continue;
@@ -956,6 +1021,35 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
               run_id: runId,
               session_id: ctx.session_id,
               message: { ...message, message_id: `${runId}:agent-notice:${String(now)}` },
+            },
+            ts: now,
+          });
+        } else {
+          ctx.messages = [...(ctx.messages ?? []), message];
+        }
+      }
+
+      // team-log 通知（q-sub-unify-p2 M6）：同一 vessel:notice 通道，scope 词 'team-log'
+      // 决定卡头标签；按 team 分组各一条消息（channel per-scope 热改同口径）。
+      for (const [teamId, group] of teamLogGroups) {
+        if (group.lines.length === 0) continue;
+        const message = {
+          role: 'user' as const,
+          name: SUBSCRIPTION_NOTICE_MESSAGE_NAME,
+          content: formatTeamLogNotice(group.lines, group.total, teamId),
+          timestamp: now,
+        };
+        if (config.envChannels?.['team-log'] === 'ui-only' && ctx.emitFact !== undefined) {
+          ctx.emitFact({
+            type: 'message.injected',
+            run_id: runId,
+            data: {
+              run_id: runId,
+              session_id: ctx.session_id,
+              message: {
+                ...message,
+                message_id: `${runId}:team-log-notice:${teamId}:${String(now)}`,
+              },
             },
             ts: now,
           });

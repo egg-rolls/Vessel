@@ -23,8 +23,10 @@ import { createAutoSubscribeHook } from './auto-sub.js';
 import { type DocSubscriptionConfig, parseDocSubscriptionConfig } from './config.js';
 import { type AgentEventsPort, registerFriendEdges } from './friend-edges.js';
 import { createBeforeLlmHook } from './hook.js';
+import type { SubscriptionMutePort } from './mute.js';
 import { ScriptRunner } from './script.js';
 import { SubscriptionStore } from './store.js';
+import type { TeamLogPort } from './team-log.js';
 import { createSubscribeTool } from './tool.js';
 
 export { AUTO_SUBSCRIBE_HOOK, createAutoSubscribeHook } from './auto-sub.js';
@@ -54,7 +56,21 @@ export {
   readHealthSnapshot,
 } from './health.js';
 export { type BeforeLlmHookDeps, createBeforeLlmHook, MAX_FILE_BYTES } from './hook.js';
+export {
+  BUS_SUBSCRIPTION_SCOPES,
+  type BusSubscriptionScope,
+  busSubscriptionKey,
+  IMPLICIT_TARGET_ALL,
+  implicitSubscriptionKey,
+  isValidBusScope,
+  isValidImplicitTarget,
+  isValidTeamLogTarget,
+  SOURCE_LEVEL_IMPLICIT_SOURCES,
+  type SourceLevelImplicitSource,
+  teamLogSubscriptionKey,
+} from './implicit.js';
 export { consumeClearedToolResults } from './lifecycle.js';
+export { mutedKeysOf, type SubscriptionMutePort } from './mute.js';
 export {
   CODE_HEAVINESS_NOTICE_SCOPE,
   DOC_LAG_NOTICE_SCOPE,
@@ -90,6 +106,15 @@ export {
   subscriptionId,
 } from './store.js';
 export {
+  describeTeamLogRev,
+  MAX_TEAM_LOG_WINDOW,
+  observeTeamLogEntry,
+  type TeamLogNoticeEntry,
+  type TeamLogObservation,
+  type TeamLogPort,
+  teamLogOffsetOf,
+} from './team-log.js';
+export {
   autoSubscribePath,
   createSubscribeTool,
   MAX_SUBSCRIBE_BYTES,
@@ -112,6 +137,26 @@ function isAgentEventsPort(value: unknown): value is AgentEventsPort {
     value !== null &&
     typeof (value as AgentEventsPort).subscribe === 'function' &&
     typeof (value as AgentEventsPort).sessionOf === 'function'
+  );
+}
+
+/** mutePort 端口形状守卫（q-sub-unify-p2 M2；缺省 / 非法 ⇒ 不接镜像，零回归）。 */
+function isSubscriptionMutePort(value: unknown): value is SubscriptionMutePort {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as SubscriptionMutePort).refresh === 'function' &&
+    typeof (value as SubscriptionMutePort).attach === 'function'
+  );
+}
+
+/** teamLog 端口形状守卫（q-sub-unify-p2 M6；缺省 / 非法 ⇒ 无观察不可订，零回归）。 */
+function isTeamLogPort(value: unknown): value is TeamLogPort {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as TeamLogPort).pathFor === 'function' &&
+    typeof (value as TeamLogPort).canRead === 'function'
   );
 }
 
@@ -157,9 +202,29 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
         denyPaths: config.denyPaths,
         cwd: config.cwd,
       });
-      const store = new SubscriptionStore(config.stateDir);
+      // 静音镜像端口（q-sub-unify-p2 M2，D-1）：装配层注入 subscriptionMutePort
+      // （晚绑定桥）；store onState 观察口每次 load/save/mutate/adopt 后 refresh 镜像，
+      // attach 把本实例 store 交给桥（RPC 控制面复用同一写者）。缺省 ⇒ 不接（零回归）。
+      const rawMute =
+        typeof rawConfig === 'object' && rawConfig !== null
+          ? (rawConfig as Record<string, unknown>).mutePort
+          : undefined;
+      const mutePort = isSubscriptionMutePort(rawMute) ? rawMute : undefined;
+      const store = new SubscriptionStore(
+        config.stateDir,
+        mutePort === undefined ? undefined : (state) => mutePort.refresh(state),
+      );
+      if (mutePort !== undefined) mutePort.attach(store);
       // script 执行器：每实例一份（成员共享 hook 引用 ⇒ 单飞按 session+name 键控）。
       const runner = new ScriptRunner();
+
+      // team-log 源端口（q-sub-unify-p2 M6）：装配层注入宿主知识（pathFor + canRead
+      // fail-closed 只订本 team）；缺省 / 非法 ⇒ 无观察不可订（零回归）。
+      const rawTeamLog =
+        typeof rawConfig === 'object' && rawConfig !== null
+          ? (rawConfig as Record<string, unknown>).teamLog
+          : undefined;
+      const teamLog = isTeamLogPort(rawTeamLog) ? rawTeamLog : undefined;
 
       // 好友边自动互记（q-sub-unify-p1 M6）：装配层注入 agentEvents 端口（晚绑定
       // fan-out bridge）；缺省 ⇒ 不记边（裸宿主 / 旧装配零回归）。写入走本实例 store
@@ -172,8 +237,12 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
         unsubscribeFriendEdges = registerFriendEdges(store, rawEvents);
       }
 
-      host.registerTool(createSubscribeTool({ boundary, store, config, liveConfig, runner }));
-      host.registerHook(createBeforeLlmHook({ boundary, store, config, liveConfig, runner }));
+      host.registerTool(
+        createSubscribeTool({ boundary, store, config, liveConfig, runner, teamLog }),
+      );
+      host.registerHook(
+        createBeforeLlmHook({ boundary, store, config, liveConfig, runner, teamLog }),
+      );
       // auto-sub 同注入 live getter（q-doc-subscription-hot-gate 残留修复）：edit/write/read
       // 自动订阅的 cwd / maxFullBytes 热改即时生效，与手动 add / BeforeLlm 同一份活配置。
       host.registerHook(createAutoSubscribeHook({ boundary, store, config, liveConfig }));

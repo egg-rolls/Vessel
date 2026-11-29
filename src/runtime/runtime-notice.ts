@@ -97,6 +97,13 @@ export interface RuntimeNoticeBusOptions {
   envInjection?: () => EnvInjectionConfig | undefined;
   /** 诊断日志（off 丢弃时记一条 debug）；缺省静默。 */
   logger?: Logger;
+  /**
+   * 订阅静音查询（q-sub-unify-p2 M3b，设计 §4.3，additive）：装配层注入静音镜像桥。
+   * take/takeStored 选中后按 scope 过滤 muted 内容——**游标照常推进**（静音=不想看，
+   * 不是延迟；解静音不洪水）。publish/broadcast 不动（UI 事件流照发）。
+   * 缺省 ⇒ 不过滤（零回归）。peer scope 无 bus 条目恒 on（peer 闸在 router，D-4）。
+   */
+  isMuted?: (sessionId: string, scope: string) => boolean;
 }
 
 /** 把任意输入裁剪成契约形状（防御 applier / 调用方传半成品）。 */
@@ -196,6 +203,12 @@ export function createRuntimeNoticeBus(options: RuntimeNoticeBusOptions = {}): R
     if (last !== undefined) {
       cursors.set(key, last.id);
       trimCursors(cursors);
+    }
+    // q-sub-unify-p2 M3b（§4.3）：静音闸——游标已推进，muted scope 内容丢弃
+    // （take/takeStored 共用此实现，两口径一致；缺省 port ⇒ 原样返回零回归）。
+    if (options.isMuted !== undefined && sessionId !== undefined && sessionId !== '') {
+      const isMuted = options.isMuted;
+      return selected.filter((entry) => !isMuted(sessionId, entry.notice.scope));
     }
     return selected;
   };

@@ -216,6 +216,11 @@ export interface AgentServiceWiringOptions {
    * engine-client wireTool + 喂账本）。缺省 = 不接线（in-process 直执行）。
    */
   wireInboxTool?: MemberExecutionHostOptions['wireInboxTool'];
+  /**
+   * q-sub-unify-p2 M3a（§4.3）：订阅静音查询透传（装配层注入静音镜像桥）。
+   * 缺省 = 不接线（恒不静音，零回归）。
+   */
+  isSourceMuted?: MemberExecutionHostOptions['isSourceMuted'];
 }
 
 export interface AgentServiceWiring {
@@ -303,6 +308,7 @@ export function buildMemberExecutionOptions(
       : {}),
     ...(options.envInjection !== undefined ? { envInjection: options.envInjection } : {}),
     ...(options.getEnvInjection !== undefined ? { getEnvInjection: options.getEnvInjection } : {}),
+    ...(options.isSourceMuted !== undefined ? { isSourceMuted: options.isSourceMuted } : {}),
     ...(options.summarizer !== undefined ? { summarizer: options.summarizer } : {}),
     ...(options.summarizerForSession !== undefined
       ? { summarizerForSession: options.summarizerForSession }

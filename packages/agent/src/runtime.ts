@@ -467,6 +467,13 @@ export interface MemberExecutionHostOptions {
    * 缺省 ⇒ 读 envInjection 快照（旧 caller 零回归）。
    */
   getEnvInjection?: () => EnvInjectionConfig | undefined;
+  /**
+   * 订阅静音查询（q-sub-unify-p2 M3a，设计 §4.3，additive）：装配层注入静音镜像桥
+   * （session 键；source/target 拼注册表条目键）。inbox 计数 hook 的 isEnabled 组合
+   * `!isSourceMuted(bodySession,'inbox','*')`——静音不注入计数行，消息层投递不动。
+   * 缺省 ⇒ 恒不静音（旧 caller 零回归）。
+   */
+  isSourceMuted?: (sessionId: string, source: string, target: string) => boolean;
   /** 成员上下文的真实摘要器；缺省时压缩退回占位摘要。 */
   summarizer?: ContextSummarizer;
   /**
@@ -1082,6 +1089,10 @@ export class MemberExecutionHost implements MemberExecutionPort {
   private readonly contextToolResultWhitelist: readonly ToolResultWhitelistRule[] | undefined;
   private readonly envInjection: EnvInjectionConfig | undefined;
   private readonly getEnvInjection: (() => EnvInjectionConfig | undefined) | undefined;
+  /** q-sub-unify-p2 M3a：订阅静音查询（装配注入；缺省恒不静音） */
+  private readonly isSourceMuted:
+    | ((sessionId: string, source: string, target: string) => boolean)
+    | undefined;
   private readonly summarizer: ContextSummarizer | undefined;
   private readonly summarizerForSession: ((sessionId: string) => ContextSummarizer) | undefined;
   private readonly depth: number;
@@ -1128,6 +1139,7 @@ export class MemberExecutionHost implements MemberExecutionPort {
     this.contextToolResultWhitelist = options.contextToolResultWhitelist;
     this.envInjection = options.envInjection;
     this.getEnvInjection = options.getEnvInjection;
+    this.isSourceMuted = options.isSourceMuted;
     this.summarizer = options.summarizer;
     this.summarizerForSession = options.summarizerForSession;
     this.depth = options.depth ?? 1;
@@ -1245,7 +1257,10 @@ export class MemberExecutionHost implements MemberExecutionPort {
         createInboxNoticeHook({
           inbox,
           agentId: member.id,
-          isEnabled: () => inboxState.enabled,
+          // q-sub-unify-p2 M3a（§4.3）：组合订阅静音闸——inbox:* muted ⇒ 不注入计数行
+          // （消息层 input/wake/quiet 投递不动；onNotified 事实通道在 run 内，闸同位生效）。
+          isEnabled: () =>
+            inboxState.enabled && !(this.isSourceMuted?.(member.session_id, 'inbox', '*') ?? false),
           onNotified: ({ runId, unread, pending }) => {
             // 人类可见的提示：模型侧另有一条 `vessel:notice` 尾消息（不含正文）。
             // 事实通道为主（q-card-robust P-A 同构）：经 EU.emitFact → publishEvent →

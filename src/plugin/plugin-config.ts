@@ -33,6 +33,8 @@ import type {
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { agentEventsPort } from '../runtime/agent-events-bridge';
+import { subscriptionMutePort } from '../runtime/subscription-mute-bridge';
+import { teamLogPort } from '../runtime/team-log-bridge';
 
 /** core 0.6.1 的 install 形状；旧签名只用第一个参数也能工作 */
 export type PluginInstallOptions = { config?: Record<string, unknown> };
@@ -289,9 +291,13 @@ export function buildPluginConfigMap(
   // 好友边事件端口（q-sub-unify-p1 M6）：晚绑定 bridge，install 时注册 listener，
   // wiring 后 bindAgentEventsService 接上真实 service。JSON.stringify 丢函数值 ⇒
   // 热应用键比较不受影响（与 liveConfig 同口径）。
+  // mutePort（q-sub-unify-p2 M2，D-1）：静音镜像桥同范式——store onState refresh
+  // 镜像 + attach store（RPC 控制面复用同一写者）；函数值同口径不影响热应用键比较。
   map['doc-subscription'] = {
     ...(map['doc-subscription'] ?? {}),
     agentEvents: agentEventsPort,
+    mutePort: subscriptionMutePort,
+    teamLog: teamLogPort,
   };
   return map;
 }
@@ -338,7 +344,15 @@ function applySkillsLibraryIsolation(
  * basic-tools → lock / conflict（写协调 producer）。
  */
 const ENV_GRANULARITY_SCOPES: Readonly<Record<string, readonly string[]>> = {
-  'doc-subscription': ['files', 'health', 'agent', 'script', 'doc-lag', 'code-heaviness'],
+  'doc-subscription': [
+    'files',
+    'health',
+    'agent',
+    'script',
+    'doc-lag',
+    'code-heaviness',
+    'team-log',
+  ],
   'basic-tools': ['lock', 'conflict'],
 };
 

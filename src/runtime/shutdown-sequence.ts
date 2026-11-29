@@ -28,6 +28,8 @@ import type { AgentActivityWatch } from './agent-activity-watch';
 import { unbindAgentEventsService } from './agent-events-bridge';
 import type { BootstrapResult } from './bootstrap-types';
 import type { NodeHealthWatch } from './node-health-watch';
+import { unbindSubscriptionMute } from './subscription-mute-bridge';
+import { unbindTeamLog } from './team-log-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
 
 /** 关闭序列输入：稳定引用 + trunk 晚绑定 let 的 getter/setter 对。 */
@@ -191,6 +193,18 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
     // q-sub-unify-p1 M6：好友边事件桥断链（best-effort）。
     try {
       unbindAgentEventsService();
+    } catch {
+      // 断链是 best-effort
+    }
+    // q-sub-unify-p2 M2：静音镜像桥断链（清镜像 + store 引用，best-effort）。
+    try {
+      unbindSubscriptionMute();
+    } catch {
+      // 断链是 best-effort
+    }
+    // q-sub-unify-p2 M6：team-log 端口桥断链（best-effort）。
+    try {
+      unbindTeamLog();
     } catch {
       // 断链是 best-effort
     }

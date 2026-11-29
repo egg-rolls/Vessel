@@ -1802,6 +1802,9 @@ async function deliverAsyncNotice(
 ): Promise<void> {
   const sink = asyncSinkSlot().sink;
   if (sink === undefined || job.sessionId === undefined) return;
+  // q-sub-unify-p2 M3d（D10）：静音 ⇒ 带旗标走 sink（占位卡照旧原位更新，quiet 不 wake）；
+  // sink 返回 true 标 announced ⇒ hook 永不注入。无 sink 时 hook 兜底闸同查（消费丢弃）。
+  const muted = await isAsyncBashMuted(job.sessionId);
   let delivered = false;
   try {
     delivered = await sink({
@@ -1812,6 +1815,7 @@ async function deliverAsyncNotice(
       timedOut: job.timedOut,
       elapsedMs: (job.finishedAt ?? Date.now()) - job.startedAt,
       logPath,
+      ...(muted ? { muted: true } : {}),
     });
   } catch {
     delivered = false;
@@ -2118,6 +2122,12 @@ export interface AsyncBashCompletion {
   timedOut: boolean;
   elapsedMs: number;
   logPath: string;
+  /**
+   * 订阅静音旗标（q-sub-unify-p2 M3d，D10，additive）：bash-job:* muted ⇒ 出口仍
+   * 原位更新占位卡（quiet 留档），但不 wake 不 dispatch；sink 返回 true 标 announced
+   * （hook 永不注入）。缺省 false ⇒ 现态逐字节。
+   */
+  muted?: boolean;
 }
 
 export type AsyncBashCompletionSink = (completion: AsyncBashCompletion) => Promise<boolean>;
@@ -2148,6 +2158,46 @@ export function registerAsyncBashCompletionSink(sink: AsyncBashCompletionSink): 
     const slot = asyncSinkSlot();
     if (slot.sink === sink) slot.sink = undefined;
   };
+}
+
+/**
+ * 订阅静音闸（q-sub-unify-p2 M3d，设计 §4.3 / D10，additive）：装配层注入镜像桥查询
+ * （bash-job:* 条目）。与出口槽同范式——进程级单槽挂 globalThis + Symbol.for
+ * （插件双模块实例看到同一个槽）。缺省 ⇒ 恒不静音（零回归）。
+ * 查询可异步（镜像桥本身同步；留 Promise 口不绑实现）。失败收敛成不静音（fail-open）。
+ */
+export type AsyncBashMuteGate = (sessionId: string) => boolean | Promise<boolean>;
+
+const ASYNC_MUTE_GATE_SLOT = Symbol.for('vessel.basic-tools.async-bash-mute-gate');
+
+function asyncBashMuteGateSlot(): { gate?: AsyncBashMuteGate } {
+  const host = globalThis as unknown as Record<symbol, { gate?: AsyncBashMuteGate }>;
+  const existing = host[ASYNC_MUTE_GATE_SLOT];
+  if (existing !== undefined) return existing;
+  const created: { gate?: AsyncBashMuteGate } = {};
+  host[ASYNC_MUTE_GATE_SLOT] = created;
+  return created;
+}
+
+/** 注册静音闸（进程级单槽，最后一次注册生效）。返回注销函数。 */
+export function registerAsyncBashMuteGate(gate: AsyncBashMuteGate): () => void {
+  asyncBashMuteGateSlot().gate = gate;
+  return () => {
+    const slot = asyncBashMuteGateSlot();
+    if (slot.gate === gate) slot.gate = undefined;
+  };
+}
+
+/** 查静音（失败收敛 false，fail-open 零回归方向）。 */
+async function isAsyncBashMuted(sessionId: string | undefined): Promise<boolean> {
+  if (sessionId === undefined) return false;
+  const gate = asyncBashMuteGateSlot().gate;
+  if (gate === undefined) return false;
+  try {
+    return (await gate(sessionId)) === true;
+  } catch {
+    return false;
+  }
 }
 
 // ── q-async-bash-viz：起作业通知 + 注册表快照 + 时间线事实 ──────────────
@@ -2334,8 +2384,11 @@ export function createAsyncBashNoticeHook(): Hook {
     // 排在 doc-subscription（150）之后：命令完成是「刚发生的事实」，晚一点挂上去更靠近本轮请求
     priority: 160,
     run: async (ctx: HookContext): Promise<void> => {
+      // q-sub-unify-p2 M3d（D10）：静音 ⇒ 照常消费（标 announced 丢弃，防解静音洪水，
+      // bus 同语义）但不注入。sink 在时 muted 已标 announced，此闸兜无 sink / sink 失败档。
+      const muted = await isAsyncBashMuted(ctx.session_id);
       const texts = takeAsyncNotices(ctx.session_id);
-      if (texts.length === 0) return;
+      if (texts.length === 0 || muted) return;
       ctx.messages = [
         ...(ctx.messages ?? []),
         {
@@ -4189,5 +4242,7 @@ export const basicToolsPlugin: Plugin = {
     // 见上：不杀作业，也不清表（进程还活着，别的会话可能还要它）。
   },
 };
+
+export { bashJobSource } from './bash-source.js';
 
 export default basicToolsPlugin;

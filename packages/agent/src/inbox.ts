@@ -1460,7 +1460,11 @@ export class AgentInboxStore implements AgentInboxPort {
  * `pending` 就是「已被某具 body 接管、会自动作为下一轮 run input 到达」的条数，
  * 与 held 是同一集合（I1–I4：`hold` 只作用于未消费消息），所以不另写 `(N held)`。
  */
-function noticeContent(unread: number, pending: number): string {
+/**
+ * inbox 计数行现态格式（q-sub-unify-p2 M4 additive export：inboxSource facade
+ * 纯委托此函数，hook 仍直调——内部机器不改道，线格式逐字保留）。
+ */
+export function noticeContent(unread: number, pending: number): string {
   if (pending > 0 && unread > 0) return `[inbox] ${pending} pending · ${unread} unread`;
   if (pending > 0) return `[inbox] ${pending} pending`;
   return `[inbox] ${unread} unread`;
