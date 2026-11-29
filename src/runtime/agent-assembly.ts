@@ -27,6 +27,7 @@ import { type AgentOwnerServer, startAgentOwnerServer } from '../agent/agent-own
 import { createAgentServiceWiring } from '../agent/agent-service-wiring';
 import type { MemberPermissionMode, resolveAgentWiring } from '../agent/agent-wiring';
 import { createPeerNoticeRouter, type PeerNoticeRouter } from '../agent/peer-notices';
+import { peerSource } from '../agent/peer-source';
 import {
   createTeamHumanDelivery,
   createTeamLocalMemberDelivery,
@@ -51,10 +52,17 @@ import { bindAgentEventsService } from './agent-events-bridge';
 import { registerBashJobDelivery } from './bash-job-delivery';
 import { resolveDefaultTeamAnchor, resolveDefaultTeamWorkspace } from './bootstrap-connect';
 import type { BootstrapResult } from './bootstrap-types';
+import { busSource } from './bus-source';
 import { createNodeHealthWatch, type NodeHealthWatch } from './node-health-watch';
 import { createRuntimeNoticeBus, type RuntimeNoticeBus } from './runtime-notice';
 import { isSubscriptionMuted, warmSubscriptionMuteMirror } from './subscription-mute-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
+
+// q-sub-unify-p2 M4（D-2）：固定推送源 facade 装配期复核（各模块加载已自断言，
+// 此处显式引用保证装配路径加载 + 投递族不变量可见）：bus/peer 走 ambient 注入族。
+if (busSource.delivery !== 'ambient' || peerSource.delivery !== 'ambient') {
+  throw new Error('source-module invariant: bus/peer facades must be ambient');
+}
 
 /** 装配输入：全部为 trunk 的稳定 const 引用（destructure 后移动体逐字节不变）。 */
 export interface AgentAssemblyContext {

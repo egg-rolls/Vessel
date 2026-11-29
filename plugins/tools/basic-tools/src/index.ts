@@ -4243,4 +4243,6 @@ export const basicToolsPlugin: Plugin = {
   },
 };
 
+export { bashJobSource } from './bash-source.js';
+
 export default basicToolsPlugin;

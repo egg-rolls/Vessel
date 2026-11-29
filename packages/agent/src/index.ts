@@ -59,6 +59,7 @@ export {
   inboxPath,
   type StoredInboxMessage,
 } from './inbox.js';
+export { type InboxCounts, type InboxSourceContext, inboxSource } from './inbox-source.js';
 export {
   isAnchorWorkspace,
   isUsableDirectory,
