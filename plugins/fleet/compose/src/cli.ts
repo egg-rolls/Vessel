@@ -7,6 +7,7 @@
  */
 
 import type { LocalCliContext } from '@vessel-agent/plugin-sdk';
+import { createT, type T } from './i18n';
 import {
   type ComposeFleet,
   type ComposeManifest,
@@ -120,6 +121,7 @@ export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
 
 /** up：逐舰队幂等启动（声明顺序串行；失败继续不回滚；聚合 0/1/2）。 */
 export async function up(args: Args, ctx: LocalCliContext): Promise<number> {
+  const t = createT(ctx.env);
   let manifest: ComposeManifest;
   let fleets: ComposeFleet[];
   let timeoutMs: number | undefined;
@@ -132,19 +134,17 @@ export async function up(args: Args, ctx: LocalCliContext): Promise<number> {
     return 2;
   }
   if (fleets.length === 0) {
-    ctx.print('compose up: no fleets selected');
+    ctx.print(t('up.noFleets'));
     return 0;
   }
-  ctx.print(`compose up: ${manifest.path} (${fleets.length} fleet(s), declaration order)`);
-  const interrupt = createInterruptGuard(ctx);
+  ctx.print(t('up.header', { path: manifest.path, n: fleets.length }));
+  const interrupt = createInterruptGuard(ctx, t);
   let ok = 0;
   let failed = 0;
   try {
     for (const fleet of fleets) {
       if (interrupt.count() >= 2) {
-        ctx.printErr(
-          'compose up: orchestration interrupted; started components keep running (re-check with vessel compose ps)',
-        );
+        ctx.printErr(t('interrupt.upExit'));
         return 130;
       }
       // 预检（只读）：区分 started / skipped 摘要标签；实际态判定权威在舰队层四拍。
@@ -157,30 +157,27 @@ export async function up(args: Args, ctx: LocalCliContext): Promise<number> {
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       });
       if (code === 0) {
-        ctx.print(`fleet ${fleet.key}: ${wasUp ? 'skipped (already running)' : 'started'}`);
+        ctx.print(t(wasUp ? 'up.skipped' : 'up.started', { key: fleet.key }));
         ok += 1;
       } else {
-        ctx.printErr(`fleet ${fleet.key}: failed (exit ${code}; see fleet output above)`);
+        ctx.printErr(t('up.failed', { key: fleet.key, code }));
         failed += 1;
       }
     }
   } finally {
     interrupt.dispose();
   }
-  ctx.print(`compose up: ${ok} ok, ${failed} failed`);
+  ctx.print(t('up.summary', { ok, failed }));
   if (failed > 0) {
-    ctx.printErr(
-      'compose up: fix and re-run — running fleets skip, failed fleets converge (no rollback).',
-    );
-    ctx.printErr(
-      'Note: idempotent skip does NOT apply code changes; use down+up (cold restart) for that.',
-    );
+    ctx.printErr(t('up.fixHint'));
+    ctx.printErr(t('up.codeHint'));
   }
   return failed > 0 ? 1 : 0;
 }
 
 /** down：逐舰队优雅停止（声明逆序串行；起始一次 S3 确认；--force 显式升级）。 */
 export async function down(args: Args, ctx: LocalCliContext): Promise<number> {
+  const t = createT(ctx.env);
   let manifest: ComposeManifest;
   let fleets: ComposeFleet[];
   let timeoutMs: number | undefined;
@@ -193,7 +190,7 @@ export async function down(args: Args, ctx: LocalCliContext): Promise<number> {
     return 2;
   }
   if (fleets.length === 0) {
-    ctx.print('compose down: no fleets selected');
+    ctx.print(t('down.noFleets'));
     return 0;
   }
   const targets = [...fleets].reverse();
@@ -201,30 +198,28 @@ export async function down(args: Args, ctx: LocalCliContext): Promise<number> {
   // S3：起始一次确认，列全部目标舰队 + dataDir（破坏性操作清单化）；--yes 跳过。
   if (args.yes !== true) {
     if (process.stdin.isTTY !== true) {
-      ctx.printErr('compose down is destructive: non-interactive use requires --yes');
+      ctx.printErr(t('down.nonInteractive'));
       return 1;
     }
-    ctx.print('compose down will gracefully stop these fleets (reverse declaration order):');
+    ctx.print(t('down.confirmTitle'));
     for (const fleet of targets) {
       ctx.print(`  ${fleet.key}  data_dir: ${fleet.dataDir}`);
     }
-    if (force) ctx.print('  --force: components will be force-stopped (audited)');
-    const answer = await askConfirm('Proceed? [y/N] ');
+    if (force) ctx.print(t('down.forceLine'));
+    const answer = await askConfirm(t('down.proceed'));
     if (answer !== 'y' && answer !== 'yes') {
-      ctx.print('compose down: cancelled');
+      ctx.print(t('down.cancelled'));
       return 0;
     }
   }
-  ctx.print(`compose down: ${manifest.path} (${targets.length} fleet(s), reverse order)`);
-  const interrupt = createInterruptGuard(ctx);
+  ctx.print(t('down.header', { path: manifest.path, n: targets.length }));
+  const interrupt = createInterruptGuard(ctx, t);
   let ok = 0;
   let failed = 0;
   try {
     for (const fleet of targets) {
       if (interrupt.count() >= 2) {
-        ctx.printErr(
-          'compose down: orchestration interrupted; server-side drain continues autonomously (re-check with vessel compose ps)',
-        );
+        ctx.printErr(t('interrupt.downExit'));
         return 130;
       }
       const code = await ctx.fleet.stop({
@@ -236,14 +231,12 @@ export async function down(args: Args, ctx: LocalCliContext): Promise<number> {
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       });
       if (code === 0) {
-        ctx.print(`fleet ${fleet.key}: stopped`);
+        ctx.print(t('down.stopped', { key: fleet.key }));
         ok += 1;
       } else {
-        ctx.printErr(`fleet ${fleet.key}: failed (exit ${code}; see fleet output above)`);
+        ctx.printErr(t('down.failed', { key: fleet.key, code }));
         if (timeoutMs !== undefined) {
-          ctx.printErr(
-            `hint: drain budget ${timeoutMs}ms elapsed — re-run with --force to escalate explicitly (never automatic).`,
-          );
+          ctx.printErr(t('down.drainHint', { ms: timeoutMs }));
         }
         failed += 1;
       }
@@ -251,21 +244,22 @@ export async function down(args: Args, ctx: LocalCliContext): Promise<number> {
   } finally {
     interrupt.dispose();
   }
-  ctx.print(`compose down: ${ok} ok, ${failed} failed`);
+  ctx.print(t('down.summary', { ok, failed }));
   return failed > 0 ? 1 : 0;
 }
 
 // ── 编排辅助 ─────────────────────────────────────
 
 /** Ctrl-C 守卫（L-053 镜像 topology §5.3）：首次提示，再次退出编排；不杀组件、不取消 drain。 */
-function createInterruptGuard(ctx: LocalCliContext): { count: () => number; dispose: () => void } {
+function createInterruptGuard(
+  ctx: LocalCliContext,
+  t: T,
+): { count: () => number; dispose: () => void } {
   let count = 0;
   const onSigint = (): void => {
     count += 1;
     if (count === 1) {
-      ctx.printErr(
-        'interrupt: current fleet operation still in progress (drain is server-side autonomous); re-check with vessel compose ps. Press Ctrl-C again to exit orchestration.',
-      );
+      ctx.printErr(t('interrupt.first'));
     }
   };
   process.on('SIGINT', onSigint);
