@@ -196,6 +196,13 @@ export interface BootstrapResult {
      * 第 6 修：`model` = 缺省 ref，`wireModel` = 配套展示 wire。
      */
     applyDefaultModel: (model: string, wireModel?: string) => void;
+    /**
+     * q-restart-p2b 启动序终定（restart-native-semantics §11.1）：恢复链
+     * （auto-resume→node-resume 有疤卡→recoverPendingInputs）延迟执行入口。
+     * cli.ts 在 liveness sweep **之后**调用，保证 sweep 先修 stale running 再判标记。
+     * headless / 未启用 agent 时不提供。重 attach 扫描 / 对账已在装配内先行。
+     */
+    runStartupRecovery?: () => Promise<void>;
     dispose: () => Promise<void>;
   };
   /**

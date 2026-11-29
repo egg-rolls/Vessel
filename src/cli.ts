@@ -1113,8 +1113,9 @@ async function runWithConfig(result: BootstrapResult) {
     // 1) sweep 修复过的会话（force/崩溃无标记）发有疤恢复卡——至少「说得清」；
     // 2) 启动 dispatch sweep：重建 noticeDirty + 有界主动投递，有 pending 可直投条目
     //    的成员无需人类消息点火（冷成员特许 spawn，预算/cycle/hardStop 闸原样）。
-    // 顺序在 recoverPendingInputs（bootstrap 内）与 liveness sweep 之后：孤儿已重放/held，
-    // sweep 只点剩下的队头；失败不阻断启动（条目仍 unread，下次再试）。
+    // 顺序（q-restart-p2b §11.1 终定）：liveness sweep → 有疤卡 → runStartupRecovery
+    // （auto-resume→node-resume→recoverPendingInputs）→ dispatch sweep。recover 之后孤儿已
+    // 重放/held，dispatch sweep 只点剩下的队头；失败不阻断启动（条目仍 unread，下次再试）。
     if (result.agent !== undefined) {
       for (const sessionId of sweep.repaired) {
         try {
@@ -1125,6 +1126,17 @@ async function runWithConfig(result: BootstrapResult) {
             error: error instanceof Error ? error.message : String(error),
           });
         }
+      }
+      // q-restart-p2b 启动序终定（§11.1）：恢复链在 liveness sweep **之后**执行——
+      // sweep 已把硬崩 stale running 修成 interrupted，auto-resume 再判 boundary/intent
+      // 标记（重 attach 扫描 / 对账已在 bootstrap 装配内先行）。顺序：auto-resume →
+      // node-resume 有疤卡 → recoverPendingInputs（skipSessions 防双投）。失败不阻断。
+      try {
+        await result.agent.runStartupRecovery?.();
+      } catch (error) {
+        logger.warn('agent.startup_recovery.failed', {
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
       try {
         const dispatchSweep = await result.agent.service.startupDispatchSweep();
