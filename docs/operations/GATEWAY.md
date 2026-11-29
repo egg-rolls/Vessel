@@ -95,7 +95,7 @@ vessel gateway nodes list [--json]
 | 症状 | 原因 | 处置 |
 |---|---|---|
 | `Is port 18642 in use?` / `port in use` | 端口被占（另一实例、或强杀后 socket 未释放） | `vessel gateway status` 看谁在跑；`--instance`/`--port` 换实例 |
-| 平台重启后 8642 仍旧 pid LISTEN，杀子进程也不释放 | Windows 句柄继承（监听 socket 被 detached 子进程继承） | 不变量「监听必须晚于 spawn」已修；遗留现场连持有句柄的子进程一起杀（`taskkill /PID <pid> /T /F`） |
+| 平台重启后 8642 仍旧 pid LISTEN，杀子进程也不释放 | Windows 句柄继承（监听 socket 被 detached 子进程继承） | 不变量「监听必须晚于 spawn」+ 主监听句柄级防继承（socket-inherit-guard 逐监听接线，node/platform/hub/engine 池/agent-owner 均已接）已修；遗留现场连持有句柄的子进程一起杀（`taskkill /PID <pid> /T /F`） |
 | `node_identity_mismatch` | `gateway.pid` / `/health` 的 `node_id` 与 registry 不一致 | registry 条目与 `host.nodeId` 对齐；不要手工搬 `data_dir` |
 | `node_unreachable` | `data_dir` 有活进程但 `/health` 不通过 | `vessel node stop` 后再 `gateway start`；gateway 不会替你杀它 |
 | `implicit_node_conflict` | 隐式单节点与平台共用 `dataDir` 的 pid/锁，同目录另一实例在跑 | 停掉那个实例，或改用显式 registry |
