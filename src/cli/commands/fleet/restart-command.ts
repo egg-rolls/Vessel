@@ -481,8 +481,8 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
     ui.ok(
       `restart reserved (orchestrator pid ${orchestratorPid}): it will wait for your run ` +
         `(${triggeringRunId}) to finish, then gracefully stop and start the fleet. ` +
-        'Finish this turn now — your continuation prompt is persisted and will be delivered ' +
-        'as the first input after restart. Inbox notes are supplementary only.',
+        'Finish this turn now — after restart, interrupted runs resume automatically and ' +
+        'unread inbox messages (including your --prompt note) are redelivered.',
     ),
   );
   return 0;
@@ -517,7 +517,7 @@ function isTerminalRunStatus(status: unknown): boolean {
  * `vessel restart --orchestrate`（内部）：读交接文件 → 等触发者 run 终态（有界）
  * → 优雅 stop（drain-to-quiesce，触发者已终态不在等待集）→ start → 清交接文件。
  *
- * fail-safe（审计 §4.2）：等待超时 ⇒ 撤销 continuation 标记 + 不重启，旧进程继续跑；
+ * fail-safe（审计 §4.2）：等待超时 ⇒ 撤销 restart intent 标记 + 不重启，旧进程继续跑；
  * 触发者 node 已死（崩溃）⇒ 照样 stop/start（启动恢复走有疤路径）。
  */
 async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promise<number> {
@@ -580,7 +580,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
       }
     }
     if (Date.now() >= deadline) {
-      // fail-safe：撤销预约（清 continuation 标记），不重启，旧进程继续服务。
+      // fail-safe：撤销预约（清 restart intent 标记），不重启，旧进程继续服务。
       if (record !== null) {
         const client = nodeRpcClient(record, nodeToken, config.node?.tls !== undefined);
         try {
@@ -589,7 +589,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
             cancel: true,
           });
         } catch {
-          // 撤销失败不阻断退出：标记留着，下次启动续作投递仍会判终态。
+          // 撤销失败不阻断退出：标记留着，下次启动 auto-resume 仍会判 run 终态。
         } finally {
           await client.close().catch(() => undefined); // benign: 探针客户端关闭，失败不掩盖结果。
         }
@@ -703,7 +703,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
   print(
     ui.ok(
       'self-restart orchestrator: restart complete (platform + node health confirmed); ' +
-        'continuation will be delivered at startup',
+        'interrupted runs auto-resume and unread inbox messages redeliver at startup',
     ),
   );
   return 0;

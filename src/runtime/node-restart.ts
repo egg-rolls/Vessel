@@ -256,7 +256,7 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
       bundle.resumeMarkers.clear(sessionId);
       const state = await session.load(sessionId);
       const marker = state?.resume_after_restart;
-      if (state === null || marker === undefined || marker.continuation === undefined) {
+      if (state === null || marker === undefined || marker.intent !== 'restart') {
         return { cancelled: false, session_id: sessionId };
       }
       const cancelled = await updateResumeMarker(
