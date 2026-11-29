@@ -136,6 +136,10 @@ import {
   type SessionSystemContextPort,
   type SessionTimelineHeadsPort,
 } from './gateway/methods/sessions.js';
+import {
+  createSubscriptionMethods,
+  type SubscriptionPort,
+} from './gateway/methods/subscription.js';
 import { createTeamMethods } from './gateway/methods/teams.js';
 import {
   pumpSseReplay,
@@ -358,6 +362,11 @@ export interface GatewayOptions {
    * `not_supported`。
    */
   jobs?: JobsPort;
+  /**
+   * 订阅注册表控制面端口（q-sub-unify-p2 M7；缺省 ⇒ subscription.* 返回 not_supported）。
+   * 本地面经 feature collector 注入同一实现（单源 GatewayOptions，两面同表）。
+   */
+  subscription?: SubscriptionPort;
   /**
    * 0.25：canonical agent 生命周期控制面（app 注入 AgentService 适配器）。
    * 缺省 = `agents.create|update|close` 仍进 manifest，但 handler 返回 `not_supported`（q-error-e1 D4）。
@@ -2883,6 +2892,9 @@ export function startGateway(opts: GatewayOptions): Gateway {
     ...createKanbanMethods(opts.kanban ?? {}),
     // q-async-bash-viz：异步 bash 作业只读观察面（canonical jobs.*；additive，排在表尾）。
     ...createJobMethods({ ...(opts.jobs !== undefined ? { jobs: opts.jobs } : {}) }),
+    ...createSubscriptionMethods({
+      ...(opts.subscription !== undefined ? { subscription: opts.subscription } : {}),
+    }),
     // CONTRACT-hot-apply §7：permissions.setToolPolicy（additive，排在表尾）。
     ...createPermissionsMethods({
       ...(opts.permissions !== undefined ? { permissions: opts.permissions } : {}),
