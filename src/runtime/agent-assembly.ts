@@ -22,6 +22,10 @@ import {
   parseDocSubscriptionConfig,
   SubscriptionStore,
 } from '../../plugins/context/doc-subscription/src/index';
+import {
+  adoptBackgroundJobs,
+  configureBackgroundJobsDataDir,
+} from '../../plugins/tools/basic-tools/src/index';
 import { createAgentControl } from '../agent/agent-control';
 import { type AgentOwnerServer, startAgentOwnerServer } from '../agent/agent-owner-server';
 import { createAgentServiceWiring } from '../agent/agent-service-wiring';
@@ -431,6 +435,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
   // q-sub-unify-p2 M6：team-log 端口桥接上真实 service / dataDir / tenantId
   // （install 时插件已拿端口；canRead fail-closed 只订本 team）。
   bindTeamLogService(wiring.service, ctx.dataDir, ctx.tenantId);
+  // q-restart-pa：作业元数据持久化 / 重启意图判据的权威 dataDir（进程级单槽，先于任何
+  // 作业起步注入；缺省回退 env VESSEL_DATA_DIR）。
+  configureBackgroundJobsDataDir(ctx.dataDir);
   registerBashJobDelivery({ service: wiring.service, logger });
   logger.debug('agent.bash_job.delivery_ready', {});
   finalPluginHost.registerTool(wiring.tool);
@@ -496,12 +503,64 @@ export async function finishAgentAssembly(
   // 降级出来的普通标记恰好被随后的 node-resume 发卡。node-resume 跳过 intent='restart' 标记。
   // （标记单写口更新 updateResumeMarker 是函数声明，提升在本函数作用域，见 selfRestart 旁。）
   if (!headless) {
-    // q-async-job-reconcile：先对账孤儿异步作业占位卡，再走队列恢复。作业注册表是
-    // 进程内存、占位卡随 inbox 落盘 ⇒ 启动时盘上的 running 卡必属上一进程（子进程已
-    // 被 exit sweep 停掉），原位回写 failed；quiet 留档不起 run，与恢复链互不干扰。
-    // 失败不阻断启动（卡保持 running，下次启动再试）。
+    // q-restart-pa：重 attach 扫描置于对账 / auto-resume **之前**（作业先重 attach 再续 run，
+    // 通知流正确）：活过重启的 detached 作业恢复通知槽（完成投递复用 bash-job-delivery 链），
+    // 死作业 / pid 复用标 lost；上一进程 exit sweep 杀掉的 live job 清单用于诚实化。
+    // 失败不阻断启动（盘上清单还在，下次启动再判）。
+    let adoptedJobIds: ReadonlySet<string> | undefined;
+    let killedAtExit: Awaited<ReturnType<typeof adoptBackgroundJobs>>['killedAtExit'] = [];
     try {
-      const reconciled = await wiring.service.reconcileAsyncJobs();
+      const adopt = await adoptBackgroundJobs();
+      adoptedJobIds = new Set(adopt.adopted);
+      killedAtExit = adopt.killedAtExit;
+      if (adopt.adopted.length > 0 || adopt.lost.length > 0 || adopt.killedAtExit.length > 0) {
+        logger.info('agent.bash_job.adopt_done', {
+          adopted: adopt.adopted.length,
+          lost: adopt.lost.length,
+          killed_at_exit: adopt.killedAtExit.length,
+        });
+      }
+    } catch (error) {
+      logger.warn('agent.bash_job.adopt_failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    // background_stopped 诚实化（lead 裁定替代路）：有 live job 被上一进程 exit sweep 杀掉
+    // ⇒ 经既有 marker 单写口把 background_stopped 置 true（marker 不加新字段；清单单一
+    // 真相源在 background-jobs.json，发卡时渲染进有疤卡）。新进程注册表为空，journal
+    // 合并不会把旧值带回来。失败不阻断（卡仍按盘上 marker 渲染）。
+    if (killedAtExit.length > 0) {
+      const sessions = new Set(
+        killedAtExit
+          .map((record) => record.sessionId)
+          .filter((sessionId): sessionId is string => sessionId !== undefined),
+      );
+      for (const sessionId of sessions) {
+        try {
+          const state = await session.load(sessionId);
+          const marker = state?.resume_after_restart;
+          if (state === null || marker === undefined) continue;
+          await updateResumeMarker(
+            sessionId,
+            { run_id: marker.run_id, interrupted_at: marker.interrupted_at },
+            (current) => ({ ...current, background_stopped: true }),
+          );
+        } catch (error) {
+          logger.warn('node.resume_marker.background_stopped_failed', {
+            session_id: sessionId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    }
+    // q-async-job-reconcile：对账孤儿异步作业占位卡，再走队列恢复。作业注册表是
+    // 进程内存、占位卡随 inbox 落盘 ⇒ 启动时盘上的 running 卡必属上一进程；重 attach
+    // 成功的 jobId 跳过（占位卡保持 running），其余原位回写 lost；quiet 留档不起 run，
+    // 与恢复链互不干扰。失败不阻断启动（卡保持 running，下次启动再试）。
+    try {
+      const reconciled = await wiring.service.reconcileAsyncJobs(
+        adoptedJobIds !== undefined ? { adoptedJobIds } : undefined,
+      );
       if (reconciled.reconciled > 0 || reconciled.failed > 0) {
         logger.info('agent.async_job.reconcile_done', { ...reconciled });
       }
@@ -552,6 +611,12 @@ export async function finishAgentAssembly(
         const restarted = createNodeResumer({
           session,
           eventLog,
+          // q-restart-pa：被杀 live job 清单入有疤卡（background_stopped 诚实化的明细面）。
+          backgroundJobs: killedAtExit.map((record) => ({
+            job_id: record.jobId,
+            command: record.command,
+            ...(record.sessionId !== undefined ? { session_id: record.sessionId } : {}),
+          })),
           announce: (sessionId, text) => wiring.service.announceEnvironmentCard(sessionId, text),
           // 清标记：只清「还是同一份标记」的那一个；拷贝里去掉该字段，
           // 落盘仍走 RunJournal（`saveSessionState` 是 SessionState 的唯一写口）。
