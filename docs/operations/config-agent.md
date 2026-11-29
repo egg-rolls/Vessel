@@ -2,7 +2,7 @@
 title: agent 块配置项
 kind: current
 triggers: [agent, 成员, agent.enabled, owner_id, default_visibility, permission_mode, read_only_tools, follow_replies, temporary_ttl, inbox_max_messages, team_member_limit, agent.cwd, 成员配置]
-paths: [packages/config/src/types.ts, packages/config/src/validator.ts, src/cli/commands/agent/agent-command.ts, src/cli/commands/agent/agent-inbox-command.ts]
+paths: [packages/config/src/types.ts, packages/config/src/types/**, packages/config/src/validator.ts, src/cli/commands/agent/agent-command.ts, src/cli/commands/agent/agent-inbox-command.ts]
 ---
 
 # agent 块配置项

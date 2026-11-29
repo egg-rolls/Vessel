@@ -2,7 +2,7 @@
 title: models 块配置项与校验
 kind: current
 triggers: [models, 模型注册表, credentials, entries, 凭证, 别称, alias, wire, model list, model set, credential-set, models-validation, models-disk, provider 兼容, param, pricing, 模型价格]
-paths: [packages/config/src/models-validation.ts, packages/config/src/models-disk.ts, packages/config/src/types.ts, src/cli/commands/model.ts]
+paths: [packages/config/src/models-validation.ts, packages/config/src/models-disk.ts, packages/config/src/types.ts, packages/config/src/types/**, src/cli/commands/model.ts]
 ---
 
 # models 块配置项与校验

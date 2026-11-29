@@ -2,7 +2,7 @@
 title: 限额、价格与压缩配置
 kind: current
 triggers: [limits, termination, pricing, 限额, 成本, total_cost, max_iterations, max_runtime, request_limit, 压缩, compact_threshold, auto_compact, toolResultWhitelist, compositionRecord, context.composition]
-paths: [src/observability/usage-pricing.ts, packages/config/src/types.ts, packages/config/src/validator.ts]
+paths: [src/observability/usage-pricing.ts, packages/config/src/types.ts, packages/config/src/types/**, packages/config/src/validator.ts]
 ---
 
 # 限额、价格与压缩配置
