@@ -17,6 +17,7 @@ import type {
   VisionConfig,
 } from './types/agent.js';
 import type { AuthConfig } from './types/auth.js';
+import type { ConnectConfig, TransportConfig } from './types/connect.js';
 import type {
   GuardrailConfig,
   HookConfig,
@@ -41,28 +42,12 @@ import type {
 
 export * from './types/agent.js';
 export * from './types/auth.js';
+export * from './types/connect.js';
 export * from './types/models.js';
 export * from './types/node.js';
 export * from './types/observability.js';
 export * from './types/runtime.js';
 export * from './types/serve.js';
-
-/** Transport 配置（0.2；0.22.1 只剩 in-process） */
-export interface TransportConfig {
-  kind?: 'in-process';
-  /** 缺省复用 VESSEL_GATEWAY_TOKEN / gateway token */
-  token?: string;
-}
-
-/** 0.6：`--connect` 客户端配置（token/CA；URL 仍走 CLI/env） */
-export interface ConnectConfig {
-  /** gateway token；建议改用 tokenEnv */
-  token?: string;
-  /** 从该环境变量读取 token */
-  tokenEnv?: string;
-  /** 自签/私有 CA 文件（PEM） */
-  caFile?: string;
-}
 
 /**
  * 多节点 attention 的节点（S9.4）。
