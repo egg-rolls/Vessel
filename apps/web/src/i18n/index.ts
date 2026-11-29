@@ -7,6 +7,8 @@ import { messages as zhCN } from './messages/zh-CN';
  *
  * - locale 只影响壳层 / Settings 文案；未收录的 key 回退 zh-CN，再回退 key 本身。
  * - 初始值：`localStorage['vessel.ui.language']` > `navigator.language`（`en*` → en，其余 zh-CN）。
+ * - config 快照到达后 `hydrateLocaleFromConfig` 补充：无本地偏好时应用服务端
+ *   `ui.language`（不写存储），优先级 localStorage > config.ui.language > navigator。
  * - `setLocale` 同步写 localStorage 与 `<html lang>`，并通知订阅者立即重渲染。
  */
 export type Locale = 'zh-CN' | 'en';
@@ -70,14 +72,16 @@ export function getLocale(): Locale {
 }
 
 /** 切换语言：持久化（best-effort）+ 同步 `<html lang>` + 通知订阅者。 */
-export function setLocale(next: Locale): void {
+export function setLocale(next: Locale, options?: { persist?: boolean }): void {
   if (next !== 'zh-CN' && next !== 'en') return;
   const changed = getLocale() !== next;
   current = next;
-  try {
-    readStorage()?.setItem(LOCALE_STORAGE_KEY, next);
-  } catch {
-    // 隐私模式 / 配额满：语言仍在本会话内生效。
+  if (options?.persist !== false) {
+    try {
+      readStorage()?.setItem(LOCALE_STORAGE_KEY, next);
+    } catch {
+      // 隐私模式 / 配额满：语言仍在本会话内生效。
+    }
   }
   try {
     // 不依赖 DOM lib：根 tsconfig 的 typecheck 也会编译本文件（门禁脚本 import 了
@@ -94,6 +98,25 @@ export function setLocale(next: Locale): void {
   }
   if (!changed) return;
   for (const listener of [...listeners]) listener();
+}
+
+/**
+ * config.ui.language 到达时补充 hydrate（q-settings-lang-persist）：
+ * 本地存储已有有效偏好 → 不覆盖（localStorage 仍最高优先）；否则应用服务端值，
+ * 且**不写本地存储**——服务端值只是兜底，不固化成本地偏好，配置更新仍可随快照生效。
+ * 非法 / 缺失 → no-op（保留 navigator.language / zh-CN 回退）。
+ */
+export function hydrateLocaleFromConfig(raw: string | null | undefined): void {
+  const parsed = parseLocale(raw);
+  if (parsed === null) return;
+  let stored: string | null = null;
+  try {
+    stored = readStorage()?.getItem(LOCALE_STORAGE_KEY) ?? null;
+  } catch {
+    stored = null;
+  }
+  if (parseLocale(stored) !== null) return;
+  setLocale(parsed, { persist: false });
 }
 
 export function subscribeLocale(listener: () => void): () => void {
