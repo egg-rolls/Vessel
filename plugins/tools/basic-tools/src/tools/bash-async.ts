@@ -359,7 +359,7 @@ function killAsyncJob(job: AsyncBashJob): void {
   if (job.fileBased !== undefined) {
     killPidTree(job.fileBased.workloadPid);
   } else if (job.proc !== undefined) {
-    killAsyncJob(job);
+    killProcessTree(job.proc);
   }
 }
 
