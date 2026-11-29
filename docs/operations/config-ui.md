@@ -2,7 +2,7 @@
 title: UI 与可见性配置项
 kind: current
 triggers: [ui, 语言, VESSEL_LANG, language, showReasoning, status_bars, verbosity, showInternalEvents, showArchived, errorLevel, addressStyle, address_style, 地址显示, askUser, expandCards, messageVisibility, depthColor, 深度配色, indicator, clearOnStart, 状态栏, 可见性]
-paths: [packages/config/src/types.ts, packages/config/src/validator.ts, packages/config/src/validator/models.ts, src/config/ui-settings.ts]
+paths: [packages/config/src/types.ts, packages/config/src/types/**, packages/config/src/validator.ts, packages/config/src/validator/models.ts, src/config/ui-settings.ts]
 ---
 
 # UI 与可见性配置项

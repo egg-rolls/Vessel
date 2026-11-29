@@ -2,7 +2,7 @@
 title: 运行期配置项（空响应 / 看板 / 视觉 / engine 双开关）
 kind: current
 triggers: [empty_response, 空响应, seamless, nudge, kanban, board_path, 看板, vision, 视觉, 图片预算, imageTokenBudgetRatio, blobGc, tools_engine, engine_pool, 双开关, 池]
-paths: [src/config/empty-response-settings.ts, src/config/hot-apply-appliers.ts, packages/config/src/types.ts, packages/config/src/validator.ts, packages/config/src/validator/settings.ts]
+paths: [src/config/empty-response-settings.ts, src/config/hot-apply-appliers.ts, packages/config/src/types.ts, packages/config/src/types/**, packages/config/src/validator.ts, packages/config/src/validator/settings.ts]
 ---
 
 # 运行期配置项
