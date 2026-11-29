@@ -13,6 +13,7 @@ import type { ComposerEditorPort } from '@vessel-agent/plugin-sdk';
 import type { ComposerToolbarAction } from '@vessel-agent/plugin-ui';
 import { createElement, useEffect, useMemo, useState } from 'react';
 import { DomainIcon } from '../../components/DomainIcon';
+import { cn } from '../../components/ui/cn';
 import { Icon } from '../../components/ui/Icon';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import type { PluginI18n } from '../../gateway/types';
@@ -27,6 +28,7 @@ import {
   pluginT,
 } from '../plugins/plugin-contributions';
 import { toolbarForSlot, usePluginContributions } from '../plugins/usePluginContributions';
+import { composerIconControlClass, composerQuietIconTone } from './composer-controls';
 
 /** 宿主回调表：条目 id → 动作（点击时调用）。 */
 export type ComposerToolbarHostActions = Readonly<Record<string, (() => void) | undefined>>;
@@ -37,10 +39,18 @@ export type ComposerToolbarHostActions = Readonly<Record<string, (() => void) | 
  * 这里造好经 {@link ComposerToolbarAction.icon} 传入。
  */
 function toolbarIconNode(icon: PluginToolbarIcon) {
+  // size 14：与旧回形针键 / 发送键同一「墨迹占地」（见 composer-controls.ts 头注）。
   return icon === 'attach'
-    ? createElement(Icon, { name: 'attach' })
+    ? createElement(Icon, { name: 'attach', size: 14 })
     : createElement(DomainIcon, { domain: icon });
 }
+
+/**
+ * 图标按钮档的外观：与旧回形针键 / 发送键同一份共享形状层 + 次要色调
+ * （composer-controls.ts 唯一事实源，32px 正圆灰 border + quiet 墨色），
+ * 经 ComposerToolbarAction.className 注入 plugin-ui —— 不在这里复制类字符串。
+ */
+const toolbarIconActionClass = cn(composerIconControlClass, composerQuietIconTone);
 
 /**
  * 插件贡献项 + 宿主回调表 → toolbar 组件认识的 declarative 动作。
@@ -73,7 +83,7 @@ export function composerToolbarActions(
         id: fullId,
         label,
         text: label,
-        ...(icon !== undefined ? { icon } : {}),
+        ...(icon !== undefined ? { icon, className: toolbarIconActionClass } : {}),
         onSelect: () => {
           void handler(editorPort, host);
         },
@@ -86,7 +96,7 @@ export function composerToolbarActions(
       id: fullId,
       label,
       text: label,
-      ...(icon !== undefined ? { icon } : {}),
+      ...(icon !== undefined ? { icon, className: toolbarIconActionClass } : {}),
       onSelect,
     });
   }
