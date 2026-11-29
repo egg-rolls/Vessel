@@ -12,7 +12,7 @@ export const messages = {
   'entity.details': '详情',
   'entity.unnamed': '未命名',
   'nav.domain.chat': '会话',
-  'nav.domain.pending': '待批',
+  'nav.domain.pending': '消息',
   'nav.domain.runs': '运行',
   'nav.domain.integrations': '能力',
   'nav.domain.capabilities': '能力清单',
@@ -519,11 +519,20 @@ export const messages = {
   'ask.customPlaceholder.options': '或输入自定义回答',
   'ask.customPlaceholder.open': '输入回答',
   // 待批（permission + ask 汇集页）：来源 / 聚类 / 逐条裁决 / 逐题回复
-  'pending.title': '待批',
+  'pending.title': '消息',
   'pending.subtitle':
-    '所有待裁决的权限审批与待回答的 ask 提问汇集在这里；同一个 Agent 的请求聚在一起。权限逐条裁决，提问每题独立作答，可以只回复其中几题。',
-  'pending.empty': '没有待批的请求',
-  'pending.empty.hint': 'Agent 一请求权限或提问，这里就会出现。',
+    '上半区是待裁决的权限审批与待回答的 ask 提问（同一个 Agent 聚在一起，权限逐条裁决、提问每题独立作答）；下半区是无需回答、只需查看/确认的通知。',
+  'pending.empty': '没有待处理的请求',
+  'pending.empty.hint': 'Agent 一请求权限、提问或发通知，这里就会出现。',
+  // q-human-notify P1：消息页下半区（通知）。
+  'pending.notice.section': '通知',
+  'pending.notice.sectionHint': '无需回答，查看后确认已读即可。',
+  'pending.notice.empty': '没有未读通知',
+  'pending.notice.ack': '确认已读',
+  'pending.notice.ackAll': '全部标记已读',
+  'pending.notice.high': '重要',
+  'pending.notice.count': '{count} 条未读',
+  'pending.notice.refs': '附件',
   // 0.59：拉不到列表时必须说出来（空 ≠ 没有待批）
   'pending.fetch.failed': '待批列表拉取失败：{detail}',
   'pending.fetch.failedHint':

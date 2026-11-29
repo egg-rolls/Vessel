@@ -7,6 +7,7 @@
 import type { HubTeamScopeLike } from '../../hub-control.js';
 import type {
   AskRespondContext,
+  NotifyAckResult,
   PendingAsk,
   PendingPermission,
   PermissionRespondResult,
@@ -60,6 +61,17 @@ export interface InteractionMethodsDeps {
     },
     context?: AskRespondContext,
   ): unknown;
+  /**
+   * q-human-notify P1：把一条未读通知标记为已读（ack）。幂等；纯人类侧记账，不回流模型。
+   * 缺失 = 不支持 notify.ack（旧装配）。
+   */
+  ackNotify?: (
+    requestId: string,
+    actor?: {
+      answered_by: 'human' | 'policy';
+      answered_via?: 'tui' | 'rpc' | 'cli' | 'policy';
+    },
+  ) => NotifyAckResult;
   interactions: InteractionSources;
   /**
    * S5：control token 的 session → team 归属映射。
@@ -92,7 +104,7 @@ export interface InteractionMethodsDeps {
 
 /** `interactions.list` 的单条结果（Web 端消费契约）。 */
 export interface ListedInteraction {
-  kind: 'permission' | 'ask';
+  kind: 'permission' | 'ask' | 'notify';
   request_id: string;
   run_id: string;
   agent_id?: string;
@@ -145,7 +157,7 @@ const interactionItemSchema = {
   type: 'object',
   required: ['kind', 'request_id', 'run_id', 'created_at', 'status'],
   properties: {
-    kind: { type: 'string', enum: ['permission', 'ask'] },
+    kind: { type: 'string', enum: ['permission', 'ask', 'notify'] },
     request_id: { type: 'string' },
     run_id: { type: 'string' },
     agent_id: { type: 'string' },
@@ -342,6 +354,7 @@ export function createInteractionMethods(deps: InteractionMethodsDeps): RpcMetho
   const {
     respondPermission,
     respondAsk,
+    ackNotify,
     interactions,
     teamScope,
     resumeSuspendedAsk,
@@ -552,6 +565,44 @@ export function createInteractionMethods(deps: InteractionMethodsDeps): RpcMetho
           : { ok: true, resumed };
       },
     },
+    // q-human-notify P1：notify.ack（write，幂等，复用 respond 内核；team 归属检查同 ask.respond）。
+    // 只在装配提供了 ackNotify 时登记（旧装配 / 离线 attention 无此方法）。
+    ...(ackNotify !== undefined
+      ? [
+          {
+            name: 'notify.ack',
+            permission: 'write' as const,
+            params_schema: {
+              type: 'object',
+              required: ['request_id'],
+              properties: {
+                request_id: { type: 'string', minLength: 1 },
+                answered_via: { type: 'string', enum: ['rpc', 'cli'] },
+              },
+            },
+            result_schema: {
+              type: 'object',
+              required: ['ok'],
+              properties: {
+                ok: { type: 'boolean' },
+                duplicate: { type: 'boolean' },
+                answered_by: { type: 'string', enum: ['human', 'policy'] },
+                answered_via: { type: 'string', enum: ['tui', 'rpc', 'cli', 'policy'] },
+                latency_ms: { type: 'number' },
+                team_id: { type: 'string' },
+              },
+            },
+            handler: (params: Record<string, unknown>, ctx: RpcMethodContext) => {
+              const requestId = stringParam(params, 'request_id');
+              assertTeamAccess(requestId, ctx.principal);
+              return ackNotify(requestId, {
+                answered_by: 'human',
+                answered_via: params.answered_via === 'cli' ? 'cli' : 'rpc',
+              });
+            },
+          },
+        ]
+      : []),
     {
       name: 'interactions.list',
       permission: 'read',

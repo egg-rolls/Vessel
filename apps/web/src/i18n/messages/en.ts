@@ -12,7 +12,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'entity.details': 'Details',
   'entity.unnamed': 'Unnamed',
   'nav.domain.chat': 'Sessions',
-  'nav.domain.pending': 'Approvals',
+  'nav.domain.pending': 'Messages',
   'nav.domain.runs': 'Runs',
   'nav.domain.integrations': 'Integrations',
   'nav.domain.capabilities': 'Capabilities',
@@ -537,12 +537,21 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'ask.customPlaceholder.options': 'Or type a custom answer',
   'ask.customPlaceholder.open': 'Type an answer',
   // 待批（permission + ask 汇集页）：来源 / 聚类 / 逐条裁决 / 逐题回复
-  'pending.title': 'Awaiting approval',
+  'pending.title': 'Messages',
   'pending.subtitle':
-    'Every pending permission approval and ask question in one place. Requests from the same agent are grouped. Permissions are decided one by one; each question is answered on its own — reply to just the ones you mean.',
+    'The top section holds pending permission approvals and ask questions (grouped by agent; permissions decided one by one, each question answered on its own). The bottom section holds notices that need no reply — just read and acknowledge.',
   'pending.empty': 'No pending requests',
   'pending.empty.hint':
-    'Permission requests and ask questions show up here as soon as an agent raises them.',
+    'Permission requests, ask questions and notices show up here as soon as an agent raises them.',
+  // q-human-notify P1: messages page bottom section (notices).
+  'pending.notice.section': 'Notices',
+  'pending.notice.sectionHint': 'No reply needed — read and acknowledge.',
+  'pending.notice.empty': 'No unread notices',
+  'pending.notice.ack': 'Acknowledge',
+  'pending.notice.ackAll': 'Mark all read',
+  'pending.notice.high': 'Important',
+  'pending.notice.count': '{count} unread',
+  'pending.notice.refs': 'Attachments',
   // 0.59: a failed fetch must be visible (empty != nothing pending)
   'pending.fetch.failed': 'Could not load the pending list: {detail}',
   'pending.fetch.failedHint':

@@ -523,7 +523,11 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     // 老配置里可能仍写着旧工具名（表见 `src/legacy-tool-names.ts`，换算见
     // `normalizeLegacyToolName`），不换算就等于让用户当年选的「always」静默失效。
     autoApprove: [
-      ...new Set([...(config.permission?.autoApprove ?? []).map(normalizeLegacyToolName), 'ask']),
+      ...new Set([
+        ...(config.permission?.autoApprove ?? []).map(normalizeLegacyToolName),
+        'ask',
+        'notify',
+      ]),
     ],
     // 0.27：配置级保险；用户显式配置时以其值为准（与 autoApprove 语义一致，不合并默认）。
     // perm-F1：缺省名单单一真源 `DEFAULT_NEVER_AUTO_APPROVE`（含 pii_reveal）——

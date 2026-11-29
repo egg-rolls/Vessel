@@ -49,6 +49,9 @@ const OBSERVED_PERSISTED_EVENT_TYPES: ReadonlySet<string> = new Set([
   'tool.permission.response',
   'ask.user.requested',
   'ask.user.answered',
+  // q-human-notify P1：notify 事件对（observe 档），由工具/注册表直接发布、必须落盘。
+  'notify.user.requested',
+  'notify.user.acked',
 ]);
 
 function isRecordValue(value: unknown): value is Record<string, unknown> {

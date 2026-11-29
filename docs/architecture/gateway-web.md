@@ -17,6 +17,7 @@ paths: [apps/web/src/gateway/**, apps/web/src/state/**, apps/web/src/auth/auth-c
 - `ask.user.requested` 同理：`POST /v1/ask/:id` 或 `ask.respond` 发布 `ask.user.answered`；已过期 / 已随 run 取消的请求返回 `expired`（`gateway/interactions.ts`）。
 - 不引入直接回调：工具与 UI 仍只通过事件流沟通（ADR-029）。
 - 客户端 pending 集合唯一来源是 `stores/interactionStore`（ConnectionProvider 唯一写者；`interactions.list` hydration + 纯合并规则 `gateway/interaction-hydration.ts:interactionReducer`）；卡片槽位与收起约定见 [agents/web.md](../agents/web.md)。
+- **notify 通知（q-human-notify P1）**：`notify.user.requested` → `interactionStore.notices`（additive 第三数组，与 permissions/asks 同形）；`notify.user.acked` → 移出未读。原「待批」页改「消息」页（`PendingView` 上下分区）：上半区 permission/ask 聚簇/裁决/逐题回复**逐字不变**，下半区 `NotifySection` 渲染未读通知（salience high 置顶、按 agent 分组、确认已读 / 全部标记已读 → `notify.ack`）。导航徽标 = permissions + asks + 未读 notices。notify 事件 observe 档（恒不进聊天时间线）；不随 run 终态结算、跨重启持久。零新 store / 页面 / 路由 / 传输。
 
 <a id="session-switch"></a>
 

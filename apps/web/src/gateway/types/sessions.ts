@@ -444,6 +444,32 @@ export interface AskUserRequest {
   answeredQuestionIds?: string[];
 }
 
+/**
+ * notify 通知（notify.user.requested，q-human-notify P1）。
+ *
+ * 「通知」形：无需答，人在消息页下半区「确认已读」（notify.ack）收口。不随 run 终态
+ * 消失（fire-and-forget，run 早已收口）；跨重启持久（注册表 hydrate 豁免）。
+ */
+export interface NotifyRequest {
+  requestId: string;
+  /** 短标题（卡头）。 */
+  title: string;
+  /** 通知正文。 */
+  body: string;
+  /** 附件路径（复用 inbox refs 形状）。 */
+  refs?: string[];
+  /** 显著性：high 置顶/强徽标；缺省 normal。 */
+  salience?: 'normal' | 'high';
+  runId: string;
+  /** 事件时间（缺失回退收到时间）；用于排序。 */
+  requestedAt: number;
+  sessionId?: string;
+  parentSessionId?: string;
+  parentAgentId?: string;
+  agentId?: string;
+  teamId?: string;
+}
+
 /** 权限应答范围（DECISION-024 §2.1）。 */
 export type PermissionScope = 'once' | 'session' | 'always';
 

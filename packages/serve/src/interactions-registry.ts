@@ -91,6 +91,16 @@ export interface AskRespondResult {
   final?: boolean;
 }
 
+/** `notify.ack` 的结果（与权限/ask 同一套幂等语义；ack 纯人类侧记账，不回流模型）。 */
+export interface NotifyAckResult {
+  ok: true;
+  duplicate?: true;
+  answered_by: 'human' | 'policy';
+  answered_via?: 'tui' | 'rpc' | 'cli' | 'policy';
+  latency_ms?: number;
+  team_id?: string;
+}
+
 /** 待答 ask 请求（legacy 只读视图，由 interactionRecords 派生）。 */
 export interface PendingAsk {
   run_id: string;
@@ -159,6 +169,14 @@ export interface InteractionsRegistry {
     context?: AskRespondContext,
   ): AskRespondResult;
   /**
+   * q-human-notify P1：把一条未读通知标记为「已读/确认」（ack）。
+   *
+   * 复用三态：`kind:'notify' ∧ status:'answered'` = 已读（不新增 status）。幂等：
+   * 重复 ack 沿用第一次结果，不再发事件。**不回流模型**（fire-and-forget）：不投放、
+   * 不起新 run、不投 inbox —— 只移出未读 + 发 `notify.user.acked` 供各端收卡。
+   */
+  ackNotify(requestId: string, actor?: InteractionActor): NotifyAckResult;
+  /**
    * 0.52：把「答案已投放」写进记录（幂等标记，`answer.delivered_at`）。
    * 返回 false = 记录不存在或还不是 answered。
    */
@@ -176,6 +194,9 @@ export interface InteractionsRegistry {
 
 /** 记录上限（防止长时间进程无界增长）；淘汰只碰非 pending。 */
 const MAX_RECORDS = 2000;
+
+/** q-human-notify P1（D7）：每 agent 未读通知上限；满则拒新（存储有界闸）。 */
+const NOTIFY_UNREAD_CAP = 50;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -513,6 +534,8 @@ export function createInteractionsRegistry(
       const keepPending =
         loaded.status === 'pending' &&
         (pendingStatus === 'pending' ||
+          // q-human-notify P1：未读通知跨重启保持 pending（人稍后仍要看，同 async ask 豁免）。
+          loaded.kind === 'notify' ||
           (loaded.kind === 'ask' &&
             (loaded.suspended === true ||
               loaded.mode === 'async' ||
@@ -696,6 +719,19 @@ export function createInteractionsRegistry(
     persist();
   }
 
+  /**
+   * q-human-notify P1：通知收口（ack）的唯一落记录出口。
+   *
+   * 与权限 {@link settlePermission} 同形（通知没有「部分已答」概念）：复用三态，
+   * `kind:'notify' ∧ status:'answered'` = 已读。幂等：只收 pending，已 answered 不动。
+   * **不通知投放**（fire-and-forget，ack 不回流模型）—— 不调 onAsyncAskAnswered。
+   */
+  function settleNotify(record: StoredInteraction, answer: StoredInteractionAnswer): void {
+    if (record.status !== 'pending') return;
+    rememberRecord({ ...record, status: 'answered' as const, answer });
+    persist();
+  }
+
   function handleEvent(event: RunEvent): void {
     if (event.type === 'tool.permission.request') {
       const data = isRecord(event.data) ? event.data : {};
@@ -805,6 +841,77 @@ export function createInteractionsRegistry(
       }
       return;
     }
+    if (event.type === 'notify.user.requested') {
+      const data = isRecord(event.data) ? event.data : {};
+      const requestId = nonEmptyString(data.requestId);
+      if (requestId !== undefined) {
+        const sessionId = nonEmptyString(data.session_id);
+        const parentAgentId = nonEmptyString(data.parent_agent_id);
+        const agentId = nonEmptyString(data.agent_id);
+        const teamId = nonEmptyString(data.team_id);
+        const toolCallId = nonEmptyString(data.tool_call_id);
+        // D7 预算：每 agent 未读通知 cap 50，满则拒新（不静默丢人的注意力，logEvent 可见）。
+        // 同内容短窗去重 / 每 run 速率闸在生产工具侧（模型可见的显式拒绝）；这里是存储有界闸。
+        let unread = 0;
+        for (const item of interactionRecords.values()) {
+          if (item.kind === 'notify' && item.status === 'pending' && item.agent_id === agentId) {
+            unread += 1;
+          }
+        }
+        if (unread >= NOTIFY_UNREAD_CAP) {
+          logEvent('warn', 'interactions.notify.full', {
+            request_id: requestId,
+            agent_id: agentId,
+            cap: NOTIFY_UNREAD_CAP,
+          });
+          return;
+        }
+        rememberRecord({
+          requestId,
+          run_id: event.run_id,
+          kind: 'notify',
+          ...(agentId !== undefined ? { agent_id: agentId } : {}),
+          ...(teamId !== undefined ? { team_id: teamId } : {}),
+          ...(sessionId !== undefined ? { session_id: sessionId } : {}),
+          ...(parentAgentId !== undefined ? { parent_agent_id: parentAgentId } : {}),
+          ...(toolCallId !== undefined ? { tool_call_id: toolCallId } : {}),
+          tool: typeof data.tool === 'string' && data.tool.length > 0 ? data.tool : 'notify',
+          // 通知 payload 复用 input 装载（零新字段）：title/body/refs/salience。
+          input: {
+            title: typeof data.title === 'string' ? data.title : '',
+            body: typeof data.body === 'string' ? data.body : '',
+            ...(Array.isArray(data.refs) ? { refs: data.refs } : {}),
+            ...(data.salience === 'high' ? { salience: 'high' as const } : {}),
+          },
+          created_at: eventTs(event),
+          status: 'pending',
+        });
+        persist();
+      }
+      return;
+    }
+    if (event.type === 'notify.user.acked') {
+      // 流上回声（RPC ackNotify 发布）：幂等收口为 answered（已读）。重复回声 no-op。
+      const data = isRecord(event.data) ? event.data : {};
+      const requestId = nonEmptyString(data.requestId);
+      if (requestId !== undefined) {
+        const record = interactionRecords.get(requestId);
+        if (record !== undefined && record.kind === 'notify' && record.status === 'pending') {
+          const answeredBy = readAnsweredBy(data.answered_by) ?? 'human';
+          settleNotify(record, {
+            answered_at: eventTs(event),
+            answered_by: answeredBy,
+            ...(data.answered_via === 'tui' ||
+            data.answered_via === 'rpc' ||
+            data.answered_via === 'cli' ||
+            data.answered_via === 'policy'
+              ? { answered_via: data.answered_via }
+              : {}),
+          });
+        }
+      }
+      return;
+    }
     if (event.type === 'ask.user.timeout') {
       // headless 等不到人类：run 即将以 `interrupted` 收口。标住 requestId，
       // 下面的终态清理会保留它以等待迟到的回答；同时把 suspended 写进记录，
@@ -839,6 +946,8 @@ export function createInteractionsRegistry(
       // 迟到应答返回 run_ended，不再假装可以继续。
       for (const [id, record] of interactionRecords) {
         if (record.status !== 'pending' || record.run_id !== event.run_id) continue;
+        // q-human-notify P1：通知不随 run 终态孤儿化（run 早已收口，未读通知仍有效）。
+        if (record.kind === 'notify') continue;
         if ((record.kind ?? 'permission') === 'ask') {
           // headless ask 的 run 以 interrupted 收口：请求仍然有效，保留 pending。
           if (suspendedAskIds.has(id)) continue;
@@ -1107,6 +1216,73 @@ export function createInteractionsRegistry(
     });
   }
 
+  function ackNotify(requestId: string, actor?: InteractionActor): NotifyAckResult {
+    const attribution: InteractionActor = actor ?? { answered_by: 'human' };
+    const record = interactionRecords.get(requestId);
+    if (record === undefined || record.kind !== 'notify') {
+      throw new RpcError('not_found', `Notify request not found: ${requestId}`);
+    }
+    if (record.status === 'answered') {
+      // 幂等：重复 ack 沿用第一次结果，不再发事件。
+      return {
+        ok: true,
+        duplicate: true,
+        answered_by: record.answer?.answered_by ?? 'human',
+        ...(record.answer?.answered_via !== undefined
+          ? { answered_via: record.answer.answered_via }
+          : {}),
+        ...(record.answer?.latency_ms !== undefined
+          ? { latency_ms: record.answer.latency_ms }
+          : {}),
+        ...(record.team_id !== undefined ? { team_id: record.team_id } : {}),
+      };
+    }
+    if (record.status !== 'pending') {
+      throw new RpcError('run_ended', `Notify request is no longer valid: ${requestId}`, {
+        status: record.status,
+        run_id: record.run_id,
+        requestId,
+      });
+    }
+    const now = Date.now();
+    const latency = Math.max(0, now - record.created_at);
+    const answer: StoredInteractionAnswer = {
+      answered_at: now,
+      answered_by: attribution.answered_by,
+      ...(attribution.answered_via !== undefined ? { answered_via: attribution.answered_via } : {}),
+      latency_ms: latency,
+      answers: [],
+    };
+    // 发 `notify.user.acked` 供各端收卡（best-effort：无流时仍落记录，ack 是纯人类记账）。
+    // 流上回声会再走一次 settleNotify，但它按 pending 幂等，回声已落盘时是空操作。
+    const stream = eventsFor();
+    if (stream !== undefined) {
+      stream.publish({
+        type: 'notify.user.acked',
+        run_id: record.run_id,
+        data: {
+          requestId,
+          ...(record.session_id !== undefined ? { session_id: record.session_id } : {}),
+          answered_by: attribution.answered_by,
+          ...(attribution.answered_via !== undefined
+            ? { answered_via: attribution.answered_via }
+            : {}),
+          latency_ms: latency,
+          ...(record.team_id !== undefined ? { team_id: record.team_id } : {}),
+        },
+        ts: now,
+      });
+    }
+    settleNotify(record, answer);
+    return {
+      ok: true,
+      answered_by: attribution.answered_by,
+      ...(attribution.answered_via !== undefined ? { answered_via: attribution.answered_via } : {}),
+      latency_ms: latency,
+      ...(record.team_id !== undefined ? { team_id: record.team_id } : {}),
+    };
+  }
+
   /**
    * 0.52：async 答案投放成功后写幂等标记（`answer.delivered_at`）。
    *
@@ -1176,6 +1352,7 @@ export function createInteractionsRegistry(
     handleEvent,
     respondPermission,
     respondAsk,
+    ackNotify,
     markAnswerDelivered,
     peekPersistedAnswer,
   };

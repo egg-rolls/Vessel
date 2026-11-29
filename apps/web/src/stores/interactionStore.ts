@@ -14,11 +14,12 @@ import {
   type InteractionState,
   interactionReducer,
 } from '../gateway/interaction-hydration';
-import type { AskUserRequest, PermissionRequest } from '../gateway/types';
+import type { AskUserRequest, NotifyRequest, PermissionRequest } from '../gateway/types';
 
 export interface InteractionSnapshotInput {
   permissions?: readonly PermissionRequest[];
   asks?: readonly AskUserRequest[];
+  notices?: readonly NotifyRequest[];
   orphanedIds?: readonly string[];
 }
 
@@ -48,6 +49,7 @@ const EMPTY_ORPHANED: readonly string[] = [];
 export const useInteractionStore = create<InteractionStoreState>()((set, get) => ({
   permissions: [],
   asks: [],
+  notices: [],
   responding: EMPTY_RESPONDING,
   orphanedIds: EMPTY_ORPHANED,
 
@@ -55,6 +57,7 @@ export const useInteractionStore = create<InteractionStoreState>()((set, get) =>
     set((state) => ({
       permissions: input.permissions ?? state.permissions,
       asks: input.asks ?? state.asks,
+      notices: input.notices ?? state.notices,
       orphanedIds: input.orphanedIds ?? state.orphanedIds,
     }));
   },
@@ -89,6 +92,7 @@ export const useInteractionStore = create<InteractionStoreState>()((set, get) =>
     set({
       permissions: [],
       asks: [],
+      notices: [],
       responding: EMPTY_RESPONDING,
       orphanedIds: EMPTY_ORPHANED,
     });

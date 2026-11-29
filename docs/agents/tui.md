@@ -29,6 +29,12 @@ applies_to: [N, M]
 - 注册 / 挂起 / 续跑语义以 [serve.md](serve.md) 为准：交互 REPL、gateway/serve、headless 都注册；headless 无进程内应答者，请求落盘后挂起 run（可 resume），不是「不注册」。`ui.askUser: false` 在 bootstrap 内按入口关闭。
 - TUI 侧渲染在 `packages/tui/src/renderer/ask-user.ts`。
 
+## notify 入口（q-human-notify P1）
+
+- `notify` 工具（「通知」形，与 ask「问」形互补）：薄生产者，发 `notify.user.requested` 即返回成功（同 ask 的 `deliverAsync` 形），**无答案回流**（fire-and-forget）。定义在 `packages/tui/src/renderer/notify-user.ts`。
+- 注册门 `ui.notify`（镜像 `ui.askUser`，缺省 allow）；复用同一客户端入口信号。权限缺省 allow（autoApprove 含 `notify`）。必要性闸：工具描述纪律主闸 + 每 run ≤3 / 同内容短窗去重（工具侧显式拒绝）+ 每 agent 未读 cap 50（注册表侧）。
+- 人在 Web「消息」页下半区查看 + `notify.ack` 确认已读（纯人类侧记账，不起新 run）。语义 / 持久 / 收口以 [serve.md](serve.md) 与 [gateway-rpc.md](../architecture/gateway-rpc.md) 为准。
+
 ## 指针
 
 - [assembly.md](../architecture/assembly.md) · [gateway-web.md](../architecture/gateway-web.md) · [CONFIG.md](../operations/CONFIG.md)。

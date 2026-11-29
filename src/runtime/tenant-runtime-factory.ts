@@ -654,9 +654,13 @@ export function resolveRuntimePermission(
 ): RuntimePermissionConfig {
   return {
     default: headless ? 'allow' : 'ask',
-    // E7：配置持久化的 always 规则 + 运行时始终免确认的 ask。
+    // E7：配置持久化的 always 规则 + 运行时始终免确认的 ask / notify（非阻塞、无副作用）。
     autoApprove: [
-      ...new Set([...(config.permission?.autoApprove ?? []).map(normalizeLegacyToolName), 'ask']),
+      ...new Set([
+        ...(config.permission?.autoApprove ?? []).map(normalizeLegacyToolName),
+        'ask',
+        'notify',
+      ]),
     ],
     // 0.27：配置级保险；用户显式配置时以其值为准（与 autoApprove 语义一致，不合并默认）。
     // perm-F1：缺省名单单一真源 `DEFAULT_NEVER_AUTO_APPROVE`（含 pii_reveal）——
@@ -1012,6 +1016,19 @@ export async function buildTenantRuntime(
       description: 'Ask-user interactive tool (ADR-029)',
       install(host) {
         host.registerTool(createAskUserTool());
+      },
+    });
+  }
+  // q-human-notify P1：notify 工具（「通知」形，fire-and-forget）。复用同一客户端入口信号
+  // （registerAskUser），独立配置开关 ui.notify（镜像 ui.askUser，缺省 allow）。
+  if (options.registerAskUser === true && config.ui?.notify !== false) {
+    const { createNotifyUserTool } = await import('../../packages/tui/src/renderer/notify-user');
+    plugins.push({
+      name: 'notify-user',
+      version: '0.1.0',
+      description: 'Notify-user fire-and-forget tool (q-human-notify P1)',
+      install(host) {
+        host.registerTool(createNotifyUserTool());
       },
     });
   }

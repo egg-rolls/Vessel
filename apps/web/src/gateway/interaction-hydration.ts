@@ -11,7 +11,13 @@ import {
   type GatewayRpcBlockKind,
   isUnsupportedMethodError,
 } from './session-invalid';
-import type { AskUserQuestion, AskUserRequest, PermissionRequest, PermissionScope } from './types';
+import type {
+  AskUserQuestion,
+  AskUserRequest,
+  NotifyRequest,
+  PermissionRequest,
+  PermissionScope,
+} from './types';
 
 /** 镜像 serve `ListedInteraction` 的 answer（packages/serve/src/gateway/methods/interactions.ts）。 */
 export interface ListedInteractionAnswer {
@@ -35,7 +41,7 @@ export interface ListedInteractionAnswer {
 }
 
 export interface ListedInteraction {
-  kind: 'permission' | 'ask';
+  kind: 'permission' | 'ask' | 'notify';
   request_id: string;
   run_id: string;
   /** 0.19 S4 additive：请求所属成员 / Team；缺失时 Web 不反查。 */
@@ -70,11 +76,14 @@ export interface ListedInteractionPage {
 export interface InteractionState {
   permissions: readonly PermissionRequest[];
   asks: readonly AskUserRequest[];
+  /** q-human-notify P1：未读通知（消息页下半区）；与 permissions/asks 同形 additive。 */
+  notices: readonly NotifyRequest[];
 }
 
 export const emptyInteractionState: InteractionState = {
   permissions: [],
   asks: [],
+  notices: [],
 };
 
 /**
@@ -179,6 +188,8 @@ export function resolvePendingFetch(
 export interface HydrationSnapshot {
   permissions: readonly PermissionRequest[];
   asks: readonly AskUserRequest[];
+  /** q-human-notify P1：未读通知补回（kind:'notify' 路由）。 */
+  notices: readonly NotifyRequest[];
   /** orphaned / answered 的终态 id：只用于移除旧卡片，不再渲染本地失效列表。 */
   terminalIds: readonly string[];
   /**
@@ -218,10 +229,31 @@ function listedQuestions(value: unknown): AskUserQuestion[] | null {
  * 终态 id 交给 reducer 移除旧卡片，本地不再渲染 orphaned 列表。
  * 卡片归属只读 list 的 `session_id`；缺失保持 undefined，不做反查 / join。
  */
+/**
+ * q-human-notify P1：从 `interactions.list` 的 `input` 解析通知 payload。
+ * 注册表把 {title,body,refs,salience} 装在 input（零新字段）；title/body 缺失则丢弃整条。
+ */
+function listedNotifyPayload(
+  value: unknown,
+): { title: string; body: string; refs?: string[]; salience?: 'normal' | 'high' } | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const record = value as { title?: unknown; body?: unknown; refs?: unknown; salience?: unknown };
+  if (typeof record.title !== 'string' || typeof record.body !== 'string') return null;
+  return {
+    title: record.title,
+    body: record.body,
+    ...(Array.isArray(record.refs)
+      ? { refs: record.refs.filter((r): r is string => typeof r === 'string') }
+      : {}),
+    ...(record.salience === 'high' ? { salience: 'high' as const } : {}),
+  };
+}
+
 export function buildHydrationSnapshot(sources: HydrationSources): HydrationSnapshot {
   const settled = sources.settled ?? EMPTY_IDS;
   const permissions: PermissionRequest[] = [];
   const asks: AskUserRequest[] = [];
+  const notices: NotifyRequest[] = [];
   const terminalIds: string[] = [];
   const terminal = new Set<string>();
 
@@ -238,6 +270,28 @@ export function buildHydrationSnapshot(sources: HydrationSources): HydrationSnap
     // 同 id 已在 orphaned 终态集合里：pending 不覆盖终态。
     if (seen.has(item.request_id) || settled.has(item.request_id)) continue;
     const sessionId = item.session_id;
+
+    if (item.kind === 'notify') {
+      const payload = listedNotifyPayload(item.input);
+      if (!payload) continue;
+      seen.add(item.request_id);
+      notices.push({
+        requestId: item.request_id,
+        title: payload.title,
+        body: payload.body,
+        ...(payload.refs !== undefined ? { refs: payload.refs } : {}),
+        ...(payload.salience === 'high' ? { salience: 'high' as const } : {}),
+        runId: item.run_id,
+        requestedAt: item.created_at,
+        ...(sessionId !== undefined ? { sessionId } : {}),
+        ...(item.parent_agent_id ? { parentAgentId: item.parent_agent_id } : {}),
+        ...(item.agent_id !== undefined && item.agent_id.length > 0
+          ? { agentId: item.agent_id }
+          : {}),
+        ...(item.team_id !== undefined && item.team_id.length > 0 ? { teamId: item.team_id } : {}),
+      });
+      continue;
+    }
 
     if (item.kind === 'permission') {
       seen.add(item.request_id);
@@ -288,7 +342,7 @@ export function buildHydrationSnapshot(sources: HydrationSources): HydrationSnap
     });
   }
 
-  return { permissions, asks, terminalIds };
+  return { permissions, asks, notices, terminalIds };
 }
 
 /**
@@ -318,6 +372,7 @@ export function stalePendingIds(
 export type InteractionAction =
   | { type: 'permission-request'; request: PermissionRequest }
   | { type: 'ask-request'; request: AskUserRequest }
+  | { type: 'notice-request'; request: NotifyRequest }
   | { type: 'settle'; requestId: string }
   | { type: 'run-finished'; runId: string }
   | { type: 'hydrate'; snapshot: HydrationSnapshot; settled?: ReadonlySet<string> }
@@ -335,7 +390,8 @@ function removeById<T extends { requestId: string }>(
 function hasId(state: InteractionState, requestId: string): boolean {
   return (
     state.permissions.some((item) => item.requestId === requestId) ||
-    state.asks.some((item) => item.requestId === requestId)
+    state.asks.some((item) => item.requestId === requestId) ||
+    state.notices.some((item) => item.requestId === requestId)
   );
 }
 
@@ -365,11 +421,18 @@ export function interactionReducer(
       if (hasId(state, action.request.requestId)) return state;
       return { ...state, asks: [...state.asks, action.request] };
     }
+    case 'notice-request': {
+      if (hasId(state, action.request.requestId)) return state;
+      return { ...state, notices: [...state.notices, action.request] };
+    }
     case 'settle': {
       const permissions = removeById(state.permissions, action.requestId);
       const asks = removeById(state.asks, action.requestId);
-      if (permissions === state.permissions && asks === state.asks) return state;
-      return { permissions, asks };
+      const notices = removeById(state.notices, action.requestId);
+      if (permissions === state.permissions && asks === state.asks && notices === state.notices) {
+        return state;
+      }
+      return { permissions, asks, notices };
     }
     case 'run-finished': {
       const permissions = state.permissions.filter((item) => item.runId !== action.runId);
@@ -408,10 +471,17 @@ export function interactionReducer(
           !terminal.has(item.requestId) &&
           !stale.has(item.requestId),
       );
+      const notices = state.notices.filter(
+        (item) =>
+          !settled.has(item.requestId) &&
+          !terminal.has(item.requestId) &&
+          !stale.has(item.requestId),
+      );
 
       const taken = new Set<string>();
       for (const item of permissions) taken.add(item.requestId);
       for (const item of asks) taken.add(item.requestId);
+      for (const item of notices) taken.add(item.requestId);
 
       const nextPermissions = [...permissions];
       for (const request of action.snapshot.permissions) {
@@ -425,6 +495,13 @@ export function interactionReducer(
         if (settled.has(request.requestId) || taken.has(request.requestId)) continue;
         taken.add(request.requestId);
         nextAsks.push(request);
+      }
+
+      const nextNotices = [...notices];
+      for (const request of action.snapshot.notices) {
+        if (settled.has(request.requestId) || taken.has(request.requestId)) continue;
+        taken.add(request.requestId);
+        nextNotices.push(request);
       }
 
       // 分批：卡片已经在 store 里时，**逐题进度**仍要以服务端为准 —— 本端刚答了 2/3 题、
@@ -441,7 +518,7 @@ export function interactionReducer(
         return { ...request, answeredQuestionIds: next };
       });
 
-      return { permissions: nextPermissions, asks: withProgress };
+      return { permissions: nextPermissions, asks: withProgress, notices: nextNotices };
     }
     default:
       return state;

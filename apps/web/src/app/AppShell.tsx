@@ -60,6 +60,7 @@ export function AppShell() {
     stale,
     permissions,
     asks,
+    notices,
     epoch,
     retry,
     dismissError,
@@ -110,10 +111,10 @@ export function AppShell() {
     [permissions, route],
   );
   const otherAsks = useMemo(() => pendingPermissionsOutsideView(asks, route), [asks, route]);
-  // 侧栏「待批」计数：permission + ask 全算 —— 待批页是两者的总汇集，badge 与页面内容一致。
+  // 侧栏「消息」计数：permission + ask + 未读通知全算 —— 消息页是三者总汇集，badge 与页面内容一致。
   const navCounts = useMemo<Partial<Record<PrimaryDomain, number>>>(
-    () => ({ pending: permissions.length + asks.length }),
-    [permissions, asks],
+    () => ({ pending: permissions.length + asks.length + notices.length }),
+    [permissions, asks, notices],
   );
   // compact bar 只跳会话；应答仍在目标会话的 Composer 槽位完成。
   const openPendingSession = useCallback(

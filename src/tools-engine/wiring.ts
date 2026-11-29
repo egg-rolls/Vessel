@@ -69,7 +69,7 @@ export function syncBasicToolsEngineWiring(
  * 恒 callback；状态/处理留 host（会话 journal / vault / 投放端口在原闭包）。
  * agent 在 bootstrap 注册点单独接；inbox 逐 body 经执行内核端口接（见 runtime.ts）。
  */
-const CALLBACK_TOOLS: readonly string[] = ['ask', 'recall', 'pii_reveal'];
+const CALLBACK_TOOLS: readonly string[] = ['ask', 'notify', 'recall', 'pii_reveal'];
 
 export function syncCallbackToolsEngineWiring(client: EngineClient, host: PluginHost): void {
   for (const name of CALLBACK_TOOLS) {

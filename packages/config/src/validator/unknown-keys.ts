@@ -165,6 +165,7 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
     'showRetiredSessions',
     'errorLevel',
     'askUser',
+    'notify',
     'expandCards',
     'depthColor',
     // q-addr-display / q-addressstyle-config-gap：地址显示三档（值域护栏在 validateUi；

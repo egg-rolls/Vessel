@@ -156,4 +156,11 @@ export interface UiConfig {
    * 无客户端的 headless 入口注册（否则只能等 120s 超时）。
    */
   askUser?: boolean;
+  /**
+   * 是否注册 `notify` 工具（q-human-notify P1；YAML 键 `ui.notify`）。
+   *
+   * 镜像 `ui.askUser`：缺省 allow（注册），显式 `false` 整面关闭。notify 是「通知」形
+   * （fire-and-forget，无需答），与 ask 互补；复用同一客户端入口信号。
+   */
+  notify?: boolean;
 }

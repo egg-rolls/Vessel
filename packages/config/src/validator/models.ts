@@ -1116,6 +1116,13 @@ export function validateUi(ui: Record<string, unknown>, errors: ConfigValidation
       value: ui.askUser,
     });
   }
+  if (ui.notify !== undefined && typeof ui.notify !== 'boolean') {
+    errors.push({
+      path: 'ui.notify',
+      message: 'ui.notify must be a boolean',
+      value: ui.notify,
+    });
+  }
   if (
     ui.addressStyle !== undefined &&
     (typeof ui.addressStyle !== 'string' || !UI_ADDRESS_STYLES.has(ui.addressStyle))
