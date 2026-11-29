@@ -2,7 +2,7 @@
 title: hub 与 attention 配置
 kind: current
 triggers: [hub, attention, direction, join_code, pairing, hub start, hub join, auto_start, public_url, data_plane, attention.nodes, tokenEnv, 联邦, 多节点]
-paths: [packages/config/src/validator.ts, src/federation/attention-client.ts, src/federation/attention-nodes.ts]
+paths: [packages/config/src/validator.ts, packages/config/src/validator/hub.ts, src/federation/attention-client.ts, src/federation/attention-nodes.ts]
 ---
 
 # hub 与 attention 配置
