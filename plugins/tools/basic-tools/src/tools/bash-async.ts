@@ -655,12 +655,12 @@ async function startFileBasedAsyncBash(options: {
   const wsl = isWslBashLauncher();
   const exitPath = `${logPath}.exit`;
   const scriptPath = path.join(os.tmpdir(), `vessel-bash-job-${id}.sh`);
-  const logBash = wsl ? windowsToWslPath(logPath) : logPath;
   const exitBash = wsl ? windowsToWslPath(exitPath) : exitPath;
   const scriptBash = wsl ? windowsToWslPath(scriptPath) : scriptPath;
-  if (logBash === undefined || exitBash === undefined || scriptBash === undefined) return undefined;
-  // 命令脚本：整段命令包组重定向进日志（stdout/stderr 合流），退出码文件最后写。
-  const script = `{\n${options.command}\n} >> ${shellSingleQuote(logBash)} 2>&1\nprintf '%s' "$?" > ${shellSingleQuote(exitBash)}\n`;
+  if (exitBash === undefined || scriptBash === undefined) return undefined;
+  // 命令脚本：命令文本 + 退出码文件最后写。输出重定向由 cmd.exe wrapper（>> logPath）
+  // 统一持有 —— 内层再定向同一文件会撞 Windows sharing 冲突（Permission denied 实锤）。
+  const script = `${options.command}\nprintf '%s' "$?" > ${shellSingleQuote(exitBash)}\n`;
   try {
     writeFileSync(scriptPath, script, { encoding: 'utf-8', mode: 0o600 });
   } catch (error) {
