@@ -4,9 +4,10 @@ import * as JsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
 import * as ReactDOMClient from 'react-dom/client';
 import App from './App';
-import { getLocale } from './i18n';
+import { getLocale, hydrateLocaleFromConfig } from './i18n';
 import './index.css';
 import { applyDepthColorTokens } from './state/depth-color';
+import { readDisplayValue } from './state/display-settings';
 import { applyTheme, readStoredTheme } from './state/theme';
 import { resourceData } from './state/useResource';
 import { useConfigStore } from './stores/configStore';
@@ -30,6 +31,18 @@ useConfigStore.subscribe((state) => {
   if (state.config === lastDepthConfig) return;
   lastDepthConfig = state.config;
   applyDepthColorTokens(resourceData(state.config));
+});
+
+// locale hydrate（q-settings-lang-persist）：首帧只有 localStorage/navigator，
+// 服务端 ui.language（设置弹窗 / TUI / CLI 写入）此前从不被读回——空存储的
+// 英文浏览器因此默认英文。照 depth-color 同款订阅：快照到达即补充应用；
+// 本地已有有效偏好时不覆盖（hydrateLocaleFromConfig 内部判定，且不写存储）。
+let lastLocaleConfig = useConfigStore.getState().config;
+hydrateLocaleFromConfig(readDisplayValue(resourceData(lastLocaleConfig), 'ui.language'));
+useConfigStore.subscribe((state) => {
+  if (state.config === lastLocaleConfig) return;
+  lastLocaleConfig = state.config;
+  hydrateLocaleFromConfig(readDisplayValue(resourceData(state.config), 'ui.language'));
 });
 
 const container = document.getElementById('root');
