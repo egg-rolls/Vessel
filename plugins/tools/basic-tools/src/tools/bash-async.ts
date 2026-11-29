@@ -881,7 +881,8 @@ const ADOPT_POLL_INTERVAL_MS = 2_000;
 /** adopt 扫描结果：adopted 的 jobId 交给 reconcileAsyncJobs 跳过（占位卡保持 running）。 */
 export interface BackgroundJobAdoptResult {
   adopted: string[];
-  lost: string[];
+  /** 没活下来的作业（pid 死 / 指纹不符 / 缺指纹）——与 killedAtExit 同入诚实化清单。 */
+  lost: BackgroundJobRecord[];
   /** 上一进程 exit sweep 杀掉的 live job 清单（background_stopped 诚实化 + 有疤卡用）。 */
   killedAtExit: BackgroundJobRecord[];
 }
@@ -908,7 +909,7 @@ export async function adoptBackgroundJobs(): Promise<BackgroundJobAdoptResult> {
       continue;
     }
     if (!isPidAlive(record.pid)) {
-      result.lost.push(record.jobId);
+      result.lost.push(record);
       await removeBackgroundJob(dataDir, record.jobId);
       jobLog.debug('basic_tools.bash_job.adopt_lost', { job_id: record.jobId, reason: 'pid_dead' });
       continue;
@@ -920,7 +921,7 @@ export async function adoptBackgroundJobs(): Promise<BackgroundJobAdoptResult> {
       current === undefined ||
       current !== record.procStartTime
     ) {
-      result.lost.push(record.jobId);
+      result.lost.push(record);
       await removeBackgroundJob(dataDir, record.jobId);
       jobLog.debug('basic_tools.bash_job.adopt_lost', {
         job_id: record.jobId,

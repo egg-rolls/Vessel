@@ -508,11 +508,13 @@ export async function finishAgentAssembly(
     // 死作业 / pid 复用标 lost；上一进程 exit sweep 杀掉的 live job 清单用于诚实化。
     // 失败不阻断启动（盘上清单还在，下次启动再判）。
     let adoptedJobIds: ReadonlySet<string> | undefined;
-    let killedAtExit: Awaited<ReturnType<typeof adoptBackgroundJobs>>['killedAtExit'] = [];
+    // 诚实化清单 = exit sweep 杀掉的（killed_at_exit）+ 没活下来的（lost：force 杀 /
+    // 崩溃 / pid 复用）——凡没活过重启的作业都入 background_stopped 与有疤卡明细。
+    let stoppedJobs: Awaited<ReturnType<typeof adoptBackgroundJobs>>['killedAtExit'] = [];
     try {
       const adopt = await adoptBackgroundJobs();
       adoptedJobIds = new Set(adopt.adopted);
-      killedAtExit = adopt.killedAtExit;
+      stoppedJobs = [...adopt.killedAtExit, ...adopt.lost];
       if (adopt.adopted.length > 0 || adopt.lost.length > 0 || adopt.killedAtExit.length > 0) {
         logger.info('agent.bash_job.adopt_done', {
           adopted: adopt.adopted.length,
@@ -525,13 +527,13 @@ export async function finishAgentAssembly(
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    // background_stopped 诚实化（lead 裁定替代路）：有 live job 被上一进程 exit sweep 杀掉
-    // ⇒ 经既有 marker 单写口把 background_stopped 置 true（marker 不加新字段；清单单一
-    // 真相源在 background-jobs.json，发卡时渲染进有疤卡）。新进程注册表为空，journal
-    // 合并不会把旧值带回来。失败不阻断（卡仍按盘上 marker 渲染）。
-    if (killedAtExit.length > 0) {
+    // background_stopped 诚实化（lead 裁定替代路）：有 live job 没活过重启（exit sweep
+    // 杀掉 / force 杀 / 崩溃死亡）⇒ 经既有 marker 单写口把 background_stopped 置 true
+    // （marker 不加新字段；清单单一真相源在 background-jobs.json，发卡时渲染进有疤卡）。
+    // 新进程注册表为空，journal 合并不会把旧值带回来。失败不阻断（卡仍按盘上 marker 渲染）。
+    if (stoppedJobs.length > 0) {
       const sessions = new Set(
-        killedAtExit
+        stoppedJobs
           .map((record) => record.sessionId)
           .filter((sessionId): sessionId is string => sessionId !== undefined),
       );
@@ -612,7 +614,7 @@ export async function finishAgentAssembly(
           session,
           eventLog,
           // q-restart-pa：被杀 live job 清单入有疤卡（background_stopped 诚实化的明细面）。
-          backgroundJobs: killedAtExit.map((record) => ({
+          backgroundJobs: stoppedJobs.map((record) => ({
             job_id: record.jobId,
             command: record.command,
             ...(record.sessionId !== undefined ? { session_id: record.sessionId } : {}),
