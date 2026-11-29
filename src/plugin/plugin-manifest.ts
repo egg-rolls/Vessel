@@ -272,13 +272,22 @@ export interface PluginCliArgsSchema {
   maxItems?: number;
 }
 
-/** 0.48 M2：插件 CLI 命令声明；`handler` 必须是 `contributes.rpc` 里的裸名 */
+/**
+ * 0.48 M2：插件 CLI 命令声明。
+ * execution='rpc'（缺省）：`handler` 必须是 `contributes.rpc` 里的裸名，经运行中 gateway 执行。
+ * execution='local'（fleet-compose C1，K1=B/K2）：`handler` 是 `entry` 模块的导出函数名
+ * （缺省 'run'），在 CLI 进程内执行；仅 builtin（repo 源）插件可用，外部插件 fail-closed。
+ */
 export interface PluginCliContribution {
   /** 首段必须等于 plugin id；插件不得覆盖内置命令 */
   path: string[];
   description?: string;
   args?: PluginCliArgsSchema;
   handler: string;
+  /** 执行后端；缺省 'rpc'（既有行为零变化） */
+  execution?: 'rpc' | 'local';
+  /** local 必填：相对插件根的入口模块路径（禁绝对路径/穿越） */
+  entry?: string;
 }
 
 export interface PluginContributions {
@@ -1443,6 +1452,7 @@ function readCli(
   value: unknown,
   pluginId: string,
   rpcNames: ReadonlySet<string>,
+  external: boolean,
 ): PluginCliContribution[] {
   if (!Array.isArray(value)) fail('plugin_manifest_invalid', 'contributes.cli must be an array');
   const seenPaths = new Set<string>();
@@ -1474,14 +1484,41 @@ function readCli(
     seenPaths.add(pathKey);
 
     const description = optionalString(item.description, `${field}.description`);
-    const handler = requireString(item.handler, `${field}.handler`);
+    const execution =
+      item.execution === undefined
+        ? 'rpc'
+        : readEnum(item.execution, ['rpc', 'local'] as const, `${field}.execution`);
+    let entry: string | undefined;
+    if (execution === 'local') {
+      // K2 fail-closed：local 执行面仅 builtin（repo 源）插件可用；外部插件一律拒绝。
+      if (external) {
+        fail(
+          'plugin_manifest_invalid',
+          `${field}.execution "local" is only allowed for builtin (repo) plugins`,
+        );
+      }
+      entry = requireString(item.entry, `${field}.entry`);
+      if (!isSafeRelativePath(entry)) {
+        fail(
+          'plugin_manifest_invalid',
+          `${field}.entry "${entry}" must be a relative path inside the plugin directory`,
+        );
+      }
+    } else if (item.entry !== undefined) {
+      fail('plugin_manifest_invalid', `${field}.entry requires execution "local"`);
+    }
+    // local：handler = entry 导出函数名（缺省 'run'），豁免 rpc 成员校验；rpc：原样必填+成员校验。
+    const handler =
+      execution === 'local' && item.handler === undefined
+        ? 'run'
+        : requireString(item.handler, `${field}.handler`);
     if (!PLUGIN_RPC_NAME_RE.test(handler)) {
       fail(
         'plugin_manifest_invalid',
         `${field}.handler "${handler}" must match ${PLUGIN_RPC_NAME_RE.source}`,
       );
     }
-    if (!rpcNames.has(handler)) {
+    if (execution === 'rpc' && !rpcNames.has(handler)) {
       fail(
         'plugin_manifest_invalid',
         `${field}.handler "${handler}" must have a matching contributes.rpc entry`,
@@ -1495,6 +1532,8 @@ function readCli(
       ...(description !== undefined ? { description } : {}),
       ...(args !== undefined ? { args } : {}),
       handler,
+      ...(item.execution === undefined ? {} : { execution }),
+      ...(entry !== undefined ? { entry } : {}),
     };
   });
 }
@@ -1533,8 +1572,11 @@ function readContributions(
 
   // 命令执行走 rpc：每个 command 必须有同名 rpc 方法（CONTRACT §2.2）。
   const rpcNames = new Set((out.rpc ?? []).map((entry) => entry.name));
-  // CLI 命令也经 rpc 执行：handler 必须是已声明的裸方法名（CONTRACT-0.48 §2）。
-  if (raw.cli !== undefined) out.cli = readCli(raw.cli, pluginId, rpcNames);
+  // CLI 命令：rpc 执行时 handler 必须是已声明的裸方法名（CONTRACT-0.48 §2）；
+  // local 执行（fleet-compose C1）仅 builtin 插件，external fail-closed 在 readCli 内。
+  if (raw.cli !== undefined) {
+    out.cli = readCli(raw.cli, pluginId, rpcNames, options.external === true);
+  }
   for (const command of out.commands ?? []) {
     if (!rpcNames.has(command.name)) {
       fail(
