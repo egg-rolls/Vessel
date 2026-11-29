@@ -12,6 +12,7 @@
     "./policy": "./src/runtime/policy/index.ts",
     "./provider": "./src/provider/index.ts",
     "./session": "./src/session/index.ts",
+    "./socket-inherit-guard": "./src/socket-inherit-guard.ts",
     "./transport": "./src/transport/index.ts",
     "./types": "./src/types/index.ts",
     "./types/env-cadence": "./src/types/env-cadence.ts"
