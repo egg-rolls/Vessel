@@ -80,6 +80,8 @@ export const PLUGIN_ICON_NAMES = [
   'plugins',
   'observe',
   'settings',
+  // GAP-4 图标对等：回形针（toolbar 附件语义；与 src/plugin/plugin-manifest 同口径）。
+  'attach',
 ] as const;
 
 /** 白名单图标名 */

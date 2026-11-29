@@ -79,6 +79,8 @@ export const PLUGIN_ICON_NAMES = [
   'plugins',
   'observe',
   'settings',
+  // GAP-4 图标对等：回形针（toolbar 附件语义；导航侧 Web 不认此名，自然回落）。
+  'attach',
 ] as const;
 export type PluginIconName = (typeof PLUGIN_ICON_NAMES)[number];
 
