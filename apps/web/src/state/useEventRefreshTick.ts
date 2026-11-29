@@ -1,0 +1,105 @@
+/**
+ * 事件触发刷新 tick（SWR 规范 §4「事件驱动 + interval 并存」的 Web 侧共享触发器）。
+ *
+ * 范式照 `domains/inbox/agent-inbox-refresh.ts`：**事件只当触发器，数据永远来自那次 RPC 读**；
+ * seq 单调水位防重连回放 / 回填把同一条事件吃两次；seq 纪元回退时水位退回重扫。
+ * 与 inbox 触发器的两点差异（都是有意的）：
+ * - 直接订阅 EventStore（不经 `useEventSnapshot`）：流式合批（50ms）不会让消费点
+ *   每批重渲染，只有匹配事件真正到达且去抖落地时才重渲染一次
+ *   （与 `useRunsPage` 直订 store 同一形状，避免整页随流式抖动）。
+ * - 去抖（250ms，现口径）内置：事件 burst 只换一次读。消费点把返回的 tick 并入
+ *   `usePolledAction` / `useResource` 的 deps（或 effect reload）即可；
+ *   **interval 基线由消费点自留**（fail-closed：无事件 / 旧 gateway 也照样刷新）。
+ *
+ * 水位初值对齐当前缓冲尾部：挂载 / 切换不额外补读历史（历史由消费点自己的
+ * 基线加载承接），只认切换之后到达的新事件。
+ *
+ * @module
+ */
+import { useEffect, useRef, useState } from 'react';
+import type { EventStoreSnapshot } from './event-store';
+import type { StoredEvent } from './events';
+
+/** 事件 → 重读的去抖（与 agent-inbox-refresh 消费点同款）：burst 只换一次读。 */
+const REFRESH_DEBOUNCE_MS = 250;
+
+/** EventStore 的结构最小集（只用 subscribe + getSnapshot；门禁可注入）。 */
+export interface EventTickSource {
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => EventStoreSnapshot;
+}
+
+/**
+ * roster 失效判据：与 `state/teams.ts#applyTeamEvent` 的 rosterDirty 同口径
+ * （任何 run.* / agent.* 都意味着成员状态 / 结构可能变了，只触发重拉，不派生数据）。
+ */
+export function isRosterInvalidationEvent(event: { type: string }): boolean {
+  return event.type.startsWith('agent.') || event.type.startsWith('run.');
+}
+
+/**
+ * 数「匹配事件到达」的触发器：水位之上每条新事件过 `matches`，命中则去抖后 +1。
+ *
+ * - `resetKey` 变化（会话 / 成员 / epoch 切换）：取消挂起的旧触发，水位对齐当前尾部；
+ * - seq 回退（重连回放 / truncate 换了序号空间）：水位退回重扫，最多多触发一次重读；
+ * - `matches` 经 ref 读取：内联闭包不会导致重订阅。
+ */
+export function useEventRefreshTick(
+  source: EventTickSource,
+  matches: (entry: StoredEvent) => boolean,
+  resetKey: string | number = '',
+): number {
+  const [tick, setTick] = useState(0);
+  const matchesRef = useRef(matches);
+  matchesRef.current = matches;
+  const watermark = useRef(-1);
+  const timer = useRef<number | undefined>(undefined);
+
+  // 切换 / 重连：取消挂起的旧触发，水位对齐当前尾部（只认之后的新事件）。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey 是水位复位的显式触发器，不是 effect 体的输入
+  useEffect(() => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    const { entries } = source.getSnapshot();
+    let maxSeq = -1;
+    for (const entry of entries) {
+      if (entry.seq > maxSeq) maxSeq = entry.seq;
+    }
+    watermark.current = maxSeq;
+  }, [resetKey, source]);
+
+  useEffect(() => {
+    const scan = () => {
+      const { entries } = source.getSnapshot();
+      if (entries.length === 0) return;
+      let maxSeq = -1;
+      for (const entry of entries) {
+        if (entry.seq > maxSeq) maxSeq = entry.seq;
+      }
+      // 重连 / 回填换了 seq 纪元（窗口最大 seq 比水位还小）：退回重扫。
+      if (maxSeq < watermark.current) watermark.current = -1;
+      let next = watermark.current;
+      let hit = false;
+      for (const entry of entries) {
+        if (entry.seq <= watermark.current) continue;
+        if (entry.seq > next) next = entry.seq;
+        if (matchesRef.current(entry)) hit = true;
+      }
+      watermark.current = next;
+      if (!hit) return;
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        timer.current = undefined;
+        setTick((value) => value + 1);
+      }, REFRESH_DEBOUNCE_MS);
+    };
+    const unsubscribe = source.subscribe(scan);
+    return () => {
+      unsubscribe();
+      window.clearTimeout(timer.current);
+      timer.current = undefined;
+    };
+  }, [source]);
+
+  return tick;
+}

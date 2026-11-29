@@ -3,6 +3,7 @@ import { useRefreshSignal } from '../../app/refresh';
 import type { Route } from '../../app/router';
 import { usePaletteEntities } from '../../components/PaletteEntities';
 import { useToast } from '../../components/ToastProvider';
+import { useConnection } from '../../gateway/ConnectionProvider';
 import type { GatewayClient } from '../../gateway/client';
 import type { NodeView } from '../../gateway/NodeProvider';
 import type { TeamControl } from '../../gateway/team-control';
@@ -17,6 +18,7 @@ import {
   sessionTitle,
   takeSessions,
 } from '../../state/sessions';
+import { isRosterInvalidationEvent, useEventRefreshTick } from '../../state/useEventRefreshTick';
 import { resourceData } from '../../state/useResource';
 import { useShowArchived } from '../../state/useShowArchived';
 import { useShowRetiredSessions } from '../../state/useShowRetiredSessions';
@@ -97,6 +99,7 @@ export function useChatSessions({
   pendingNewSessions,
 }: UseChatSessionsOptions) {
   const toast = useToast();
+  const { eventStore } = useConnection();
 
   const [query, setQuery] = useState('');
   // 服务端搜索是「每次停顿一次全量扫会话」，350ms 比 150ms 少发约 2/3 的请求
@@ -227,7 +230,14 @@ export function useChatSessions({
   );
 
   // 会话列表第二行来自 agentStore roster（Agents 域同一份数据）。
+  // 事件触发 + interval 基线并存（SWR §4）：chat 作用域按会话过滤，本会话的
+  // agent.*/run.* 到达即去抖重拉；其余会话 / 跨 node 部分无事件，20s 基线照旧兜底。
   const rosterNodeKeys = nodes.map((node) => node.nodeId ?? node.name).join(',');
+  const rosterTick = useEventRefreshTick(
+    eventStore,
+    (entry) => isRosterInvalidationEvent(entry.event),
+    epoch,
+  );
   usePolledAction(
     () => {
       if (!hasToken) return;
@@ -236,7 +246,7 @@ export function useChatSessions({
     {
       enabled: hasToken && nodes.length > 0,
       pollMs: ROSTER_POLL_MS,
-      deps: [epoch, hasToken, rosterNodeKeys],
+      deps: [epoch, hasToken, rosterNodeKeys, rosterTick],
     },
   );
 

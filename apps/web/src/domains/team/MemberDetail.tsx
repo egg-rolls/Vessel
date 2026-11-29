@@ -21,6 +21,7 @@ import {
 } from '../../components/States';
 import { useToast } from '../../components/ToastProvider';
 import { Button, KeyValueList, Section } from '../../components/ui';
+import { useConnection } from '../../gateway/ConnectionProvider';
 import type { TeamMember } from '../../gateway/types';
 import { t } from '../../i18n';
 import {
@@ -30,6 +31,7 @@ import {
   preferBodyHistory,
   serverBodyHistory,
 } from '../../state/teams';
+import { useEventRefreshTick } from '../../state/useEventRefreshTick';
 import { resourceData } from '../../state/useResource';
 import { teamDetailKey, useTeamStore } from '../../stores/teamStore';
 import { usePolledAction } from '../../stores/usePolledAction';
@@ -81,12 +83,6 @@ export function MemberDetail({
     reloadRef.current();
   }, []);
   useRefreshSignal(refreshFromSignal);
-  usePolledAction(
-    () => {
-      void loadDetail(nodeKey, teamId, client, { limit: 1 }, 'member');
-    },
-    { enabled: hasToken, pollMs: 4_000, deps: [epoch, teamId, nodeKey] },
-  );
 
   // 回退历史只读事件；页面内同步派生，刷新后自然丢弃。
   // `agent.retired` 是 agent 域生命周期事件，仍带 `team_id`。
@@ -112,6 +108,37 @@ export function MemberDetail({
   const history = useMemo(
     () => preferBodyHistory(serverBodyHistory(member), observed),
     [member, observed],
+  );
+
+  // 事件触发 + interval 基线并存（SWR §4）：本成员的 agent.*（agent_id 命中）与
+  // 归属会话（body 集合）的 run.*/agent.* 到达即去抖重拉；10s 基线兜底无事件字段。
+  const { eventStore } = useConnection();
+  const memberSessions = useMemo(() => {
+    const sessions = new Set<string>();
+    if (member?.session_id) sessions.add(member.session_id);
+    for (const body of member?.bodies ?? []) {
+      const id = body.session_id ?? body.body_id;
+      if (id) sessions.add(id);
+    }
+    return sessions;
+  }, [member]);
+  const memberTick = useEventRefreshTick(
+    eventStore,
+    (entry) => {
+      const type = entry.event.type;
+      if (!type.startsWith('agent.') && !type.startsWith('run.')) return false;
+      const data = entry.event.data ?? {};
+      if (data.agent_id === memberId) return true;
+      const owner = typeof data.session_id === 'string' ? data.session_id : entry.sessionId;
+      return owner !== undefined && memberSessions.has(owner);
+    },
+    `${epoch}:${nodeKey}:${teamId}:${memberId}`,
+  );
+  usePolledAction(
+    () => {
+      void loadDetail(nodeKey, teamId, client, { limit: 1 }, 'member');
+    },
+    { enabled: hasToken, pollMs: 10_000, deps: [epoch, teamId, nodeKey, memberTick] },
   );
 
   const toast = useToast();

@@ -31,6 +31,7 @@ import {
   teamCardKey,
   teamsWithRunningMember,
 } from '../../state/team-order';
+import { isRosterInvalidationEvent, useEventRefreshTick } from '../../state/useEventRefreshTick';
 import { resourceData } from '../../state/useResource';
 import { useShowArchived } from '../../state/useShowArchived';
 import { useAgentStore } from '../../stores/agentStore';
@@ -69,7 +70,7 @@ export interface TeamsViewProps {
 export function useTeamsView({ route, navigate }: TeamsViewProps) {
   useLocale();
   const toast = useToast();
-  const { epoch } = useConnection();
+  const { epoch, eventStore } = useConnection();
   const { nodes, teamControl, hasTokenFor } = useNodes();
   const nodeNames = useNodeNames();
   const compact = useViewportWidth() <= RAIL_MAX_WIDTH;
@@ -127,6 +128,13 @@ export function useTeamsView({ route, navigate }: TeamsViewProps) {
   const loadRoster = useAgentStore((state) => state.loadRoster);
 
   // Team 栏常驻：详情路由下也继续轮询列表。
+  // 事件触发 + interval 基线并存（SWR §4）：team 作用域已订阅 run.*/agent.*，
+  // 成员变化即时重拉；跨 node 团队目录无事件源（E9），20s 基线照旧兜底。
+  const teamsTick = useEventRefreshTick(
+    eventStore,
+    (entry) => isRosterInvalidationEvent(entry.event),
+    epoch,
+  );
   usePolledAction(
     () => {
       void loadAllLists(nodes, teamControl);
@@ -134,7 +142,7 @@ export function useTeamsView({ route, navigate }: TeamsViewProps) {
     {
       enabled: anyNodeToken && nodes.length > 0,
       pollMs: TEAMS_POLL_MS,
-      deps: [epoch, nodeKeys],
+      deps: [epoch, nodeKeys, teamsTick],
     },
   );
 

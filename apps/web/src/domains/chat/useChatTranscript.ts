@@ -18,6 +18,7 @@ import {
   type RuntimeVisibility,
   runtimeMessageKind,
 } from '../../state/runtime-visibility';
+import { useEventRefreshTick } from '../../state/useEventRefreshTick';
 import { resourceData, useResource } from '../../state/useResource';
 import { resolveUiVisibility, showsInternalEvents } from '../../state/visibility';
 import type { SessionDetailWindow, SessionLoadOptions } from '../../stores/sessionStore';
@@ -176,8 +177,8 @@ export function useChatTranscript({
 
   // 上下文用量：**live 优先，落盘兜底**。
   //
-  // 1. live：`agents.tree` 主 agent 的 `context_used` / `context_max`（运行中 5s 轮询，
-  //    最新鲜）；
+  // 1. live：`agents.tree` 主 agent 的 `context_used` / `context_max`（context.* 事件
+  //    触发重读 + 运行中 15s 基线，最新鲜）；
   // 2. 落盘：`sessions.get.context_usage`（服务端从该会话**事件日志尾窗**派生）。
   //    历史会话 / rotate 之后 / 进程重启之后 live 注册表是空的，只有这一份能回答
   //    「这个会话用了多少上下文」—— 用量是会话属性，不是身体属性；
@@ -188,6 +189,16 @@ export function useChatTranscript({
       (session) => session.session_id === selectedId && session.status === 'running',
     ) ||
       sessionAgents.some((node) => node.state === 'running'));
+  // 事件触发 + interval 基线并存（SWR §4）：context_used 的唯一真值来源就是
+  // context.changed / context.pressure（agents-registry.ts），context.* 家族到达
+  // 即去抖重读；running 期 15s 基线兜底（无事件 / 旧 gateway 也刷新）。
+  const contextTick = useEventRefreshTick(
+    eventStore,
+    (entry) =>
+      entry.event.type.startsWith('context.') &&
+      (entry.event.data as { session_id?: unknown }).session_id === selectedId,
+    `${epoch}:${selectedId ?? ''}`,
+  );
   const contextResource = useResource<{
     sessionId: string;
     used: number;
@@ -207,8 +218,8 @@ export function useChatTranscript({
       };
     },
     enabled: hasToken && Boolean(selectedId),
-    ...(sessionRunning ? { pollMs: 5000 } : {}),
-    deps: [selectedId, epoch, sessionRunning],
+    ...(sessionRunning ? { pollMs: 15_000 } : {}),
+    deps: [selectedId, epoch, sessionRunning, contextTick],
   });
   const liveContextData = resourceData(contextResource.state);
   // 只认属于当前选中会话的那一份（切会话时旧响应不能串到新会话）。

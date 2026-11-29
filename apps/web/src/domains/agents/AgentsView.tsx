@@ -28,6 +28,7 @@ import {
   hiddenPendingRemovalCount,
   isClosedAgent,
 } from '../../state/archive-visibility';
+import { isRosterInvalidationEvent, useEventRefreshTick } from '../../state/useEventRefreshTick';
 import { resourceData } from '../../state/useResource';
 import { useShowArchived } from '../../state/useShowArchived';
 import { useAgentStore } from '../../stores/agentStore';
@@ -89,7 +90,7 @@ function filterQueryOf(route: AgentRoute): string {
 
 export function AgentsView({ route, navigate }: AgentsViewProps) {
   useLocale();
-  const { epoch } = useConnection();
+  const { epoch, eventStore } = useConnection();
   const { nodes, teamControl, hasTokenFor } = useNodes();
   const nodeNames = useNodeNames();
   const [query, setQuery] = useState('');
@@ -115,6 +116,13 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
   const reloadRoster = () => {
     void loadRoster(nodes, teamControl);
   };
+  // 事件触发 + interval 基线并存（SWR §4）：本 node 的 agent.*/run.* 到达即去抖重拉；
+  // 跨 node roster 无事件源（E9 缺口），20s 基线照旧兜底远端节点。
+  const rosterTick = useEventRefreshTick(
+    eventStore,
+    (entry) => isRosterInvalidationEvent(entry.event),
+    epoch,
+  );
   usePolledAction(
     () => {
       void loadRoster(nodes, teamControl);
@@ -122,7 +130,7 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
     {
       enabled: anyNodeToken && nodes.length > 0,
       pollMs: ROSTER_POLL_MS,
-      deps: [epoch, nodeKeys],
+      deps: [epoch, nodeKeys, rosterTick],
     },
   );
 
