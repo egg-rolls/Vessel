@@ -700,7 +700,23 @@ export async function runPluginCliCommand(
 
   const { tail, rest } = splitCommandPath(argv.slice(1));
   const wantsHelp = rest.includes('--help') || rest.includes('-h');
-  const command = commands.find((candidate) => samePath(candidate.path.slice(1), tail));
+  let command = commands.find((candidate) => samePath(candidate.path.slice(1), tail));
+  let argsTokens = rest;
+  // fleet-compose D-2(a)：位置参回退——完整路径未命中时按最长已声明路径前缀匹配，
+  // 仅当该命令声明 positional；剩余非 flag token 并入 args 解析。
+  // 未声明 positional 的 schema 走原路径（Unknown command 文案逐字不变）。
+  if (command === undefined && tail.length > 1) {
+    for (let len = tail.length - 1; len >= 1; len -= 1) {
+      const candidate = commands.find((candidate) =>
+        samePath(candidate.path.slice(1), tail.slice(0, len)),
+      );
+      if (candidate !== undefined && candidate.args?.positional !== undefined) {
+        command = candidate;
+        argsTokens = [...tail.slice(len), ...rest];
+        break;
+      }
+    }
+  }
 
   if (wantsHelp) {
     if (command !== undefined) {
@@ -725,7 +741,7 @@ export async function runPluginCliCommand(
     return { handled: true, exitCode: 2 };
   }
 
-  const parsed = parseCliArgs(command.args, rest);
+  const parsed = parseCliArgs(command.args, argsTokens);
   if (!parsed.ok) {
     writeErr(ui.err(`Invalid arguments: ${parsed.error}`));
     writeErr(`Run \`vessel ${command.path.join(' ')} --help\` for usage.`);
