@@ -16,6 +16,7 @@ import type {
   UpdateConfig,
   VisionConfig,
 } from './types/agent.js';
+import type { AttentionConfig } from './types/attention.js';
 import type { AuthConfig } from './types/auth.js';
 import type { ConnectConfig, TransportConfig } from './types/connect.js';
 import type {
@@ -41,6 +42,7 @@ import type {
 } from './types/runtime.js';
 
 export * from './types/agent.js';
+export * from './types/attention.js';
 export * from './types/auth.js';
 export * from './types/connect.js';
 export * from './types/models.js';
@@ -48,30 +50,6 @@ export * from './types/node.js';
 export * from './types/observability.js';
 export * from './types/runtime.js';
 export * from './types/serve.js';
-
-/**
- * 多节点 attention 的节点（S9.4）。
- *
- * token 只从 `tokenEnv` 指向的环境变量读取，**不接受内联 token**；
- * 每节点独立凭据，不与 `connect` / `node` 的 token 互相回退。
- */
-export interface AttentionNodeConfig {
-  /** `--node <name>` 选择器；同一配置内唯一 */
-  name: string;
-  /** 节点 gateway URL（非回环必须 https） */
-  url: string;
-  /** 人类 token（gateway / team token）所在环境变量名 */
-  tokenEnv?: string;
-  /** 期望的 node_id；配置后使用前用 `health.get` 校验 */
-  nodeId?: string;
-  /** 自签/私有 CA 文件（PEM） */
-  caFile?: string;
-}
-
-/** 多节点 attention 配置（S9.4） */
-export interface AttentionConfig {
-  nodes?: AttentionNodeConfig[];
-}
 
 /**
  * Team 声明（0.19 S3）。
