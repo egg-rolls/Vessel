@@ -56,7 +56,7 @@ rotate 之后，前三种机制的基准全部归零（新 body ⇒ 新 session 
 
 ## 4. rotate + handoff：唯一不在 core 里的机制
 
-- 触发是 agent 的判断，不是 token 计数。core 在 `ratio ≥ CONTEXT_PRESSURE_WARN_RATIO`(0.5) 时发一条 `[runtime] context_window: …` 尾部消息（同时发 `context.pressure` 事件），hint 建议 `agent(rotate)`，每 run 每 key 只发一次（`publishContextPressureWarning`）。自动压缩开启时超过压缩阈值（缺省 0.85）静默交给 `autoCompactAsync`，所以提示窗口是 50%–85%（恰等于阈值仍提示一次）；**关闭自动压缩时取消上界**——没有压缩把水位降回来，上界会让提示永久静默。预警数用下一次请求视图的上界估算（`currentContextTokens`，应用冻结占位集合），与显示 / 闸同一个数（另见 [context](context.md)）。
+- 触发是 agent 的判断，不是 token 计数。core 在 `ratio ≥ CONTEXT_PRESSURE_WARN_RATIO`(0.5) 时发一张 scope `context` 的环境信息卡（`renderContextPressureNotice`，同时发 `context.pressure` 事件），hint 建议 `agent(rotate)`，每 run 每 key 只发一次（`publishContextPressureWarning`）。q-env-rotate-hint 起提醒走 `vessel:notice` env 卡（此前是 `vessel:limit` 尾消息，Web 默认隐藏）：经 `appendNotice` 遵守 env_injection `context` 档的 off / ui-only，检测节奏经 `envCadenceAllows`（缺省 request，零回归）；off 时事件与卡一起静默。自动压缩开启时超过压缩阈值（缺省 0.85）静默交给 `autoCompactAsync`，所以提示窗口是 50%–85%（恰等于阈值仍提示一次）；**关闭自动压缩时取消上界**——没有压缩把水位降回来，上界会让提示永久静默。预警数用下一次请求视图的上界估算（`currentContextTokens`，应用冻结占位集合），与显示 / 闸同一个数（另见 [context](context.md)）。
 - rotate 换 body ⇒ 换 session（`registry.ts`，`body_id ≡ session_id`），因此它是**唯一能重置 system prompt 与工具集**的机制：同 session 内 base system 变了只发 notice、不开新段（`appendSystemRevisionNotice`）。交接只走 `startup_prompt`（`tool.ts`），人可见。
 - 边界：不以 token 计为触发、不属 core 自动行为、不改旧会话落盘；它与前三种不共享状态。
 
@@ -95,4 +95,4 @@ rotate 之后，前三种机制的基准全部归零（新 body ⇒ 新 session 
 - [env-info-append-only](env-info-append-only.md)：trim / 归档卡的环境信息通道与注入节奏。
 - [ADR-104](../adr/ADR-104-context-projection-policy.md)：四模式词表、D5（两个阈值各管各的）与分期（U1→U2→U3，externalize 本轮不做）。
 - [member-team](member-team.md)：rotate / admit / dispatch 与 body 生命周期。
-- [refresh-gap-design](../specs/refresh-gap-design.md)：相邻但不同层 —— 它讲事件流回放缺口。投射 / 压缩 / 体积阈值的判定大多**不产生正文**，留痕靠事件（`context.compacted`、`context.pressure`、`context.projection_pressure`）；gap 一出现这些事件就永久丢，长会话复盘只能靠消息侧的 `[runtime]` 尾巴。
+- [refresh-gap-design](../specs/refresh-gap-design.md)：相邻但不同层 —— 它讲事件流回放缺口。投射 / 压缩 / 体积阈值的判定大多**不产生正文**，留痕靠事件（`context.compacted`、`context.pressure`、`context.projection_pressure`）；gap 一出现这些事件就永久丢，长会话复盘只能靠消息侧的留痕（limits 的 `[runtime]` 尾巴、压力 / 超限的 scope `context` env 卡）。

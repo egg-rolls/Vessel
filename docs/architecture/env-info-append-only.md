@@ -35,7 +35,7 @@ C0 判据自检、C1 真 core 端到端落盘逐对比、C2 静态钉住（生�
 | `health` | node 健康变更（可达性翻转 / 版本 / 重启 started_at；只报元数据，快照在 inspect） | `doc-subscription` health 源（`health.ts`：读宿主落的快照文件，签名 = reachable/version/started_at/node_id；探测在宿主侧 node-health-watch，插件只消费事实） |
 | `script` | 订阅脚本检测结果（通用兜底词；空输出不出卡，全文在 inspect） | `doc-subscription` script 源（`script.ts`：用户配置 allowlist 的检测命令 argv 无 shell 异步跑，fire-and-forget kickoff + BeforeLlm drain；空抑制 / diff 去重 / 首次全量；调度 run / request / interval **真 timer**（idle 也跑，单飞保持，remove/dispose/删名/off 四路 disarm）；live getter 热改即时生效） |
 | `doc-lag` / `code-heaviness` | 内置检测器专词（案 B 注册制）：文档滞后（doc-sync --quiet）/ 代码厚重（code-size）；精确卡头 + per-scope 节奏/通道 | 同 script 源（`spec.scope` 声明，须 ∈ 已登记词表，未登记回落 `script`）；hook 按 scope 分组出卡（同 scope 折叠一条消息，不同 scope 各一张卡），channel per-scope 解析 |
-| `context` | 系统提示词 / 自卡本身变了；run 内上下文超限卡 | `self-card-delta`、`prompt.system_context` 增量视图、core EU（`appendContextOverflowNotice`） |
+| `context` | 系统提示词 / 自卡本身变了；run 内上下文超限卡；50% 压力提醒卡（q-env-rotate-hint） | `self-card-delta`、`prompt.system_context` 增量视图、core EU（`appendContextOverflowNotice` / 发送前闸 `renderContextWindowExceededNotice` / `publishContextPressureWarning` → `renderContextPressureNotice`，经 `appendNotice` 遵守 off/ui-only，检测节奏走 `envCadenceAllows`） |
 | `trim` | 工具结果被换成占位 / 被归档（只报条数与 call id，不含工具输出正文） | core EU（placeholder 的 trim 卡 `renderContextTrimNotice`；archive_notice 的归档卡 `renderArchiveNotice`，首词同为 `trim`） |
 | `pii` | PII 句柄失效 / 容量耗尽（只列占位符 id + 类别，不含真值） | `packages/core/src/pii/notice.ts`（`ExecutionUnit.appendPiiDeadNotice`） |
 
