@@ -680,6 +680,11 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       const scriptFirstOfRun = scriptRunDue;
 
       for (const entry of entries) {
+        // 隐式固定推送源条目（q-sub-unify-p2 M5）：inbox/bash-job/bus 是静音-only
+        // 账本（lazy D3），观察事实由生产者自身机器承载，hook 不观察（防落 file 兜底）。
+        if (entry.source === 'inbox' || entry.source === 'bash-job' || entry.source === 'bus') {
+          continue;
+        }
         // health 分支：读快照 → 签名比对 → 游标推进；无自改抑制 / reads 机器。
         if (entry.source === 'health') {
           if (!healthDue) continue;
