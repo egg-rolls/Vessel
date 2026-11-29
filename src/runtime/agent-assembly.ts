@@ -509,6 +509,9 @@ export async function finishAgentAssembly(
               hardStop: (sessionId) => wiring.service.sessionHardStop(sessionId) !== undefined,
               updateMarker: updateResumeMarker,
               clearRegistry: (sessionId) => ctx.bundle.resumeMarkers.clear(sessionId),
+              armRegistry: (sessionId, marker) => {
+                ctx.bundle.resumeMarkers.arm(sessionId, marker);
+              },
               warn: (event, meta) => logger.warn(event, meta),
               info: (event, meta) => logger.info(event, meta),
             });

@@ -45,6 +45,12 @@ export interface NodeAutoResumeSources {
   ): Promise<boolean>;
   /** 卸本进程注册表（防 journal 合并把已清标记带回来；cancel 分支同形防护）。 */
   clearRegistry(sessionId: string): void;
+  /**
+   * 武装本进程注册表：resume 的终态会话保存会重建整份 state（读点可能早于标记），
+   * 注册表让 journal 合并把标记带回来——新进程注册表本空，提交 resume 前必须重新
+   * 武装，否则失败收口即冲掉标记（「收口后才清」不变量失守）。
+   */
+  armRegistry(sessionId: string, marker: ResumeAfterRestart): void;
   /** 尝试上限（缺省 AUTO_RESUME_MAX_ATTEMPTS）。 */
   maxAttempts?: number;
   warn?(event: string, meta?: Record<string, unknown>): void;
@@ -192,6 +198,9 @@ export async function resumeInterruptedRuns(
         report.kept.push(sessionId);
         continue;
       }
+      // 重新武装注册表（新进程注册表本空）：resume 失败/收口的终态会话保存会重建
+      // state，journal 合并靠注册表把标记带回来——「收口后才清」由此成立。
+      sources.armRegistry(sessionId, { ...marker, resume_attempts: attempts + 1 });
       // fire-and-forget：收口后才清标记；失败按递增后的 attempts 判降级。
       void sources
         .startResume(marker.run_id)
