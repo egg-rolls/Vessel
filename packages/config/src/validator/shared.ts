@@ -299,3 +299,6 @@ export function closestKey(key: string, candidates: string[]): string | undefine
   }
   return best;
 }
+export function isNonEmptyStringValue(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '';
+}
