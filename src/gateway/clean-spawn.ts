@@ -11,9 +11,11 @@
  * 非 node）——scratch 实验 4 验证 parent 退出端口立即释放。stdio 落日志经
  * `cmd.exe /d /s /c "… >> log 2>&1"` 包装（WMI Create 无 stdio 重定向能力）；
  * 记录的 pid 是 cmd 包装进程（与编排者同生命周期，taskkill /T 语义一致）。
- * WMI 不可用 → 告警并回退旧 Bun.spawn detached。回退路的僵尸风险已由
- * socket-inherit-guard 在句柄级根治（监听 socket 创建即清 HANDLE_FLAG_INHERIT，
- * 任何 spawn 路径都不可继承）；R-3 健康闸仍是兜底。
+ * WMI 不可用 → 告警并回退旧 Bun.spawn detached。回退路的僵尸风险由
+ * socket-inherit-guard 在句柄级防护：**已接线的监听**创建即清 HANDLE_FLAG_INHERIT，
+ * 该监听不可被任何 spawn 路径继承。接线是逐监听的（hub / engine 池 / agent-owner /
+ * node 主监听 / platform 主监听 / doctor / nodes 探针均已接；q-spawn-hardening
+ * 补齐后两大主监听），不是进程级全局开关——新增监听须自行接线；R-3 健康闸仍是兜底。
  * POSIX 无此问题，保留 Bun.spawn detached。
  *
  * 修复③：port_in_use 附 netstat 持有者 pid（含死 pid 归属陷阱提示）；编排者
@@ -110,8 +112,13 @@ export async function spawnDetachedClean(opts: CleanSpawnOptions): Promise<Clean
   }
   const commandLine = buildWindowsCommandLine(opts);
   const cwd = opts.cwd ?? process.cwd();
+  // ShowWindow=0（SW_HIDE）：WMI Create 对控制台程序缺省在交互桌面新建**可见**
+  // 控制台——cmd.exe 包装的编排者会弹分钟级可见窗（probe-bash-restart ①-A 主诉）。
+  // Win32_ProcessStartup ClientOnly 实例经 ProcessStartupInformation 传入，对应
+  // STARTUPINFO.wShowWindow；不动 pid/日志/taskkill 语义。
   const script =
-    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${psQuote(commandLine)}; CurrentDirectory = ${psQuote(cwd)} }; ` +
+    '$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; ' +
+    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${psQuote(commandLine)}; CurrentDirectory = ${psQuote(cwd)}; ProcessStartupInformation = $si }; ` +
     "if ($r.ReturnValue -ne 0) { [Console]::Error.WriteLine('Win32_Process.Create ReturnValue=' + $r.ReturnValue); exit 1 }; " +
     'Write-Output $r.ProcessId';
   try {
@@ -135,8 +142,9 @@ export async function spawnDetachedClean(opts: CleanSpawnOptions): Promise<Clean
   } catch (error) {
     opts.warn?.(
       `WMI clean-parent spawn unavailable (${error instanceof Error ? error.message : String(error)}); ` +
-        'falling back to Bun.spawn detached — listening sockets are guarded non-inheritable at creation ' +
-        '(socket-inherit-guard, R-5); residual zombie risk is covered by the R-3 health gate',
+        'falling back to Bun.spawn detached — wired listeners (hub/engine/agent-owner/node/platform) ' +
+        'are guarded non-inheritable at creation (socket-inherit-guard, R-5; per-listener wiring, ' +
+        'not a process-wide switch); residual zombie risk is covered by the R-3 health gate',
     );
     return spawnBunDetached(opts);
   }
