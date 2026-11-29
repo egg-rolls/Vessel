@@ -35,6 +35,7 @@ import {
   readGatewayPidRecord,
 } from '../../gateway/pid';
 import { gatewayBaseUrl, reloadGateway, shutdownGateway } from '../../gateway/reload';
+import { isRestartStopExempt } from '../../gateway/restart-stop-exemption';
 import {
   type DrainRun,
   drainSkippedHint,
@@ -422,7 +423,7 @@ async function nodeStopCommand(deps: NodeCommandDeps, force = false): Promise<nu
       ),
     );
     try {
-      await killNodeTree(context.platform, record.pid, 'SIGKILL');
+      await killNodeTree(context.platform, record.pid, 'SIGKILL', context.dataDir);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
         printErr(ui.err(t('gateway.stopFailed', { pid: record.pid, detail: String(error) })));
@@ -522,7 +523,7 @@ async function nodeStopCommand(deps: NodeCommandDeps, force = false): Promise<nu
         ),
       );
       try {
-        await killNodeTree(context.platform, record.pid, 'SIGKILL');
+        await killNodeTree(context.platform, record.pid, 'SIGKILL', context.dataDir);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
           printErr(ui.err(t('gateway.stopFailed', { pid: record.pid, detail: String(error) })));
@@ -556,7 +557,7 @@ async function nodeStopCommand(deps: NodeCommandDeps, force = false): Promise<nu
     formatEventLine('node.drain.skipped', skippedFields),
   );
   try {
-    await killNodeTree(context.platform, record.pid, 'SIGTERM');
+    await killNodeTree(context.platform, record.pid, 'SIGTERM', context.dataDir);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
       printErr(ui.err(t('gateway.stopFailed', { pid: record.pid, detail: String(error) })));
@@ -577,9 +578,20 @@ async function killNodeTree(
   platform: NodeJS.Platform,
   pid: number,
   posixSignal: 'SIGKILL' | 'SIGTERM',
+  dataDir?: string,
 ): Promise<void> {
   if (platform === 'win32') {
-    await defaultCommandRunner(['taskkill', '/PID', String(pid), '/T', '/F']);
+    // q-restart-pa 外科豁免（lead 裁定 A 案）：非 force（SIGTERM 回退路）+ handoff
+    // 三判命中 ⇒ 只杀主进程不带 /T（detached 作业活过重启）；SIGKILL（force）仍全树。
+    const exempt =
+      posixSignal === 'SIGTERM' &&
+      dataDir !== undefined &&
+      (await isRestartStopExempt(dataDir, pid));
+    await defaultCommandRunner(
+      exempt
+        ? ['taskkill', '/PID', String(pid), '/F']
+        : ['taskkill', '/PID', String(pid), '/T', '/F'],
+    );
     return;
   }
   process.kill(pid, posixSignal);

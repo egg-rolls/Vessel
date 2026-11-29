@@ -44,6 +44,7 @@ import {
   readGatewayPidRecord,
 } from './pid';
 import { shutdownGateway } from './reload';
+import { isRestartStopExempt } from './restart-stop-exemption';
 import {
   type DrainProgressInfo,
   type DrainRun,
@@ -708,12 +709,24 @@ async function terminateChild(
     sleep: (ms: number) => Promise<void>;
     timeoutMs: number;
     force?: boolean;
+    /** q-restart-pa：被停子进程自己的 dataDir（重启停止豁免判据用；缺省不豁免）。 */
+    dataDir?: string;
   },
 ): Promise<boolean> {
   if (options.platform === 'win32') {
     // TP-1：无条件 taskkill /T /F 整棵子树（runCommand 不抛错；进程已不在时
     // taskkill 非零退出，由下面的等死确认兜底 —— 与旧 ESRCH 语义同效）。
-    await options.runCommand(['taskkill', '/PID', String(pid), '/T', '/F']);
+    // q-restart-pa 外科豁免（lead 裁定 A 案）：非 force + handoff 三判命中 ⇒ 只杀
+    // 主进程不带 /T（detached 作业活过重启；attached 由 exit sweep / 启动 adopt 收口）。
+    const exempt =
+      options.force !== true &&
+      options.dataDir !== undefined &&
+      (await isRestartStopExempt(options.dataDir, pid));
+    await options.runCommand(
+      exempt
+        ? ['taskkill', '/PID', String(pid), '/F']
+        : ['taskkill', '/PID', String(pid), '/T', '/F'],
+    );
     return waitUntilDead(pid, options.timeoutMs, options.sleep);
   }
   try {
@@ -1007,6 +1020,8 @@ export async function stopSpawnedChildren(
                   timeoutMs,
                   // quiesce 兜底 = 非正常退出（与 force 同口径：POSIX SIGKILL / Windows 无条件终止）。
                   ...(quiesceTimeout ? { force: true } : {}),
+                  // q-restart-pa：重启停止豁免判据（非 force + handoff 三判 ⇒ 不带 /T）。
+                  dataDir: child.data_dir,
                 });
           if (!ok) failReason = `not confirmed stopped within ${timeoutMs}ms`;
         }
@@ -1840,7 +1855,7 @@ export class NodeSupervisor {
     if (record !== null && record.pid === entry.pid && manifestEntry !== undefined) {
       manifestEntry.started_at = record.started_at;
     }
-    const stopped = await this.terminatePid(entry.pid);
+    const stopped = await this.terminatePid(entry.pid, false, entry.spec.dataDir);
     if (stopped && manifestEntry !== undefined) {
       this.spawned = this.spawned.filter((child) => child !== manifestEntry);
     }
@@ -1849,7 +1864,7 @@ export class NodeSupervisor {
     this.setState(spec, 'failed', { spawned: true, pid: entry.pid, reason });
   }
 
-  private async terminatePid(pid: number, force = false): Promise<boolean> {
+  private async terminatePid(pid: number, force = false, dataDir?: string): Promise<boolean> {
     if (this.options.terminate !== undefined) return this.options.terminate(pid);
     return terminateChild(pid, {
       platform: this.platform,
@@ -1857,6 +1872,8 @@ export class NodeSupervisor {
       sleep: this.sleep,
       timeoutMs: this.options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS,
       ...(force ? { force: true } : {}),
+      // q-restart-pa：被停子进程自己的 dataDir（重启停止豁免判据；缺省不豁免）。
+      ...(dataDir !== undefined ? { dataDir } : {}),
     });
   }
 
@@ -2055,7 +2072,8 @@ export class NodeSupervisor {
             }
           }
         }
-        const ok = gracefulDead || (await this.terminatePid(child.pid, quiesceTimeout));
+        const ok =
+          gracefulDead || (await this.terminatePid(child.pid, quiesceTimeout, child.data_dir));
         const kind: 'node' | 'hub' = child.kind === 'hub' ? 'hub' : 'node';
         if (ok) {
           stopped += 1;
