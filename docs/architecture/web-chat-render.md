@@ -30,7 +30,7 @@ paths: [apps/web/src/domains/chat/transcript-items.ts, apps/web/src/domains/chat
 
 ## 4. 窗口、滚动与索引
 
-- `useChatTranscript.ts` 编排：会话 detail 是连续窗口 `[start, end)` + `next_before`（`sessionStore`，页大小 `TRANSCRIPT_WINDOW = 50`）；实时组上限 `MAX_LIVE_GROUPS = 200`；`ClaimLedger` / `buildHistoryIndex` 供认领与回溯。
+- `useChatTranscript.ts` 编排：会话 detail 是连续窗口 `[start, end)` + `next_before`（`sessionStore`，页大小 `TRANSCRIPT_WINDOW = 50`）；实时组上限 `MAX_LIVE_GROUPS = 200`；`ClaimLedger` / `buildHistoryIndex` 供认领与回溯。认领失效（切会话 / 重连 / 历史窗口变）同时归零一次性触发台账（`seen/settled/fed`）：切回会话时重判发生在回填完成之前（facts 不全），台账不归零会吞掉 facts 补齐后的重判 → live + 历史双渲（q-transcript-dup-render）。
 - `TranscriptWindow.tsx`：距顶 ≤ `EARLIER_TRIGGER_PX`（200）前插一页，连续补页上限 `AUTO_PAGE_BUDGET = 20`；入场门 `useEnteringItems`（首屏 ≤ `FIRST_SCREEN_APPEND_MAX` = 2 条算真追加，一大批 = 回填 / 回放不播；类名挂上不摘，稳定 key 复用不重播）。
 - `Transcript.tsx`：日分隔（`dayKeyOf` 按 item WeakMap 缓存）；system / tool 消息不进 DOM 也不留空锚点；`.transcript-row` content-visibility 跳过视口外行；`data-index-entry-key` 只挂「人打的字」（`isIndexUserMessage`），`data-quote-anchor` = `message_id` 挂所有稳定消息；垂直节奏统一 `gap-2`（8px），角色切换更大一档由 `styles/domains/chat.css` 行级 `:has` 补（q-chat-spacing）。
 - `sticky-bottom.ts`：距底 ≤ 96px 视为 pinned，只有 pinned 才跟随；跟随节流 100ms、不做 smooth；打开 / 切会话双帧等 `scrollHeight` 稳定（≤30 帧兜底）；发送被受理强制贴底（`stickToBottom('send')`）。
