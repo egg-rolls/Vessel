@@ -217,6 +217,8 @@ export interface AgentRecoverResult {
 export interface AgentAsyncJobReconcileResult {
   reconciled: number;
   failed: number;
+  /** q-restart-pa：重 attach 成功、占位卡保持 running 的作业数（additive，缺省 0）。 */
+  adopted?: number;
 }
 
 /**
