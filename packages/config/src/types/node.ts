@@ -66,7 +66,20 @@ export interface NodeConfig {
    * `'run-end'` = 现态 drain-to-quiesce（等整 run 自然终态）。
    * stop 侧状态机消费归 P2b；本批先立配置 + already_draining 模式回报。
    */
-  drain?: { mode?: 'safepoint' | 'run-end' };
+  drain?: {
+    mode?: 'safepoint' | 'run-end';
+    /**
+     * q-restart-p2b：safepoint 硬预算（毫秒，缺省 120000）——调用方报告截止。
+     * 到点未收口 ⇒ 返回结构化卡点给 AI（不强停、不自动 interrupt/force）；fence 保持、
+     * 后台续 drain。软截止 = 其 50%（取消在途 LLM 流，无世界副作用）。
+     */
+    safepoint_budget_ms?: number;
+    /**
+     * q-restart-p2b：auto-resume 逃生门（缺省 true）。false ⇒ 启动不自动续跑任何
+     * boundary/intent-restart 标记，全部走 node-resume 有疤卡片（运维一次启动关自动续）。
+     */
+    auto_resume?: boolean;
+  };
 }
 
 /**

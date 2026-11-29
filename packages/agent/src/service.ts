@@ -276,6 +276,25 @@ function inboxSourceOf(message: AgentMessage): string {
 }
 
 /**
+ * q-restart-p2b（D6 起跑闸）：drain 期被撤队的 queued run 的收口句柄。
+ *
+ * run 从未起跑（无 EU run / 无 durable RunRecord），消息已 unhold 回 inbox 可重投。
+ * 回一个已 cancelled 的句柄让 scheduler 按 cancelled 结算（不报 failed 噪声）。
+ * `result` reject 由 scheduler 的 `real.result.then(...)` 同拍接管，不会成未处理拒绝。
+ */
+function drainDeferredRunHandle(runId: string, agentId: string, sessionId: string): RunHandle {
+  return {
+    id: runId,
+    agentId,
+    sessionId,
+    status: () => 'cancelled',
+    result: Promise.reject(new AgentError('node_draining', 'run deferred: node draining')),
+    usage: () => undefined,
+    cancel: () => undefined,
+  };
+}
+
+/**
  * rotate 交接嘱托在会话里的身份（`AgentMessage.input_name` → `Message.name`）。
  *
  * 内置 `agent` 工具的 rotate 动作把上一具身体写好的 `startup_prompt` 投给新身体
@@ -3657,6 +3676,17 @@ export class AgentServiceImpl implements AgentService {
       input: message.content,
       executor: async (scheduledRunId) => {
         entry.queuedRuns.delete(scheduledRunId);
+        // q-restart-p2b（D6 起跑闸 / R6 竞态复查）：fence 后 scheduler 不再起跑 queued run。
+        // 撤队瞬间恰好 dequeue 的竞态在这里兜住：清记账 + unhold 回 inbox，回一个已 cancelled
+        // 的句柄（run 从未起跑，无 durable RunRecord），绝不 spawn / 不起 LLM。
+        if (this.draining) {
+          this.runMessageIds.delete(scheduledRunId);
+          this.interruptReasons.delete(scheduledRunId);
+          this.dropFromQueue(entry, message.id);
+          this.inbox?.unhold(record.id, [message.id]);
+          this.scheduleSnapshot();
+          return drainDeferredRunHandle(scheduledRunId, record.id, entry.bindingId);
+        }
         return this.startExecutionUnitRun(record, entry, message, scheduledRunId, resume);
       },
     };
@@ -4588,6 +4618,54 @@ export class AgentServiceImpl implements AgentService {
     // 消息按「未消费」留在库里，重启恢复或用户再次投递都会重新接管它。
     this.runMessageIds.delete(runId);
     this.interruptReasons.delete(runId);
+  }
+
+  /**
+   * q-restart-p2b（drain-safepoint D6 / 裁定⑥）：safepoint drain 撤队一个 queued run。
+   *
+   * 与 `releaseCancelledRun` 的关键差别：**drain 不是用户取消**——输入必须可重投。
+   * 所以消息一律 `unhold` 回 unread（human 源同样 unhold，**不 discard**），且不写
+   * cancelled 终态 RunRecord（run 从未起跑，无 RunRecord 是诚实的）。下次启动由
+   * `recoverPendingInputs` + `startupDispatchSweep` 重投；drain.abort 解闸后由正常
+   * dispatch 拾取。返回 true = 真的撤下了一个 queued run。
+   *
+   * 只处理 queued：active run 的消息早已出队 consumed，不在此收口（返回 false）。
+   */
+  deferQueuedRun(runId: string): boolean {
+    const messageId = this.runMessageIds.get(runId);
+    for (const [agentId, map] of this.executionUnitRegistry) {
+      for (const entry of map.values()) {
+        if (entry.active?.runId === runId) return false;
+        if (!entry.queuedRuns.has(runId)) continue;
+        entry.queuedRuns.delete(runId);
+        this.runMessageIds.delete(runId);
+        this.interruptReasons.delete(runId);
+        // 只动 scheduler 队列（queued 态 cancel 不会触发 executor）；proxy 句柄落 cancelled，
+        // 但无 durable RunRecord —— run 从未起跑。
+        this.scheduler.cancel(runId, 'drain deferred');
+        if (messageId !== undefined) {
+          this.dropFromQueue(entry, messageId);
+          this.inbox?.unhold(agentId, [messageId]);
+        }
+        this.scheduleSnapshot();
+        return true;
+      }
+    }
+    // 找不到持有者：只清 run 记账，不动 inbox（消息按未消费留库）。
+    if (this.runMessageIds.has(runId)) {
+      this.runMessageIds.delete(runId);
+      this.interruptReasons.delete(runId);
+    }
+    return false;
+  }
+
+  /**
+   * q-restart-p2b（drain.abort）：解准入 fence，恢复正常 dequeue / 准入。
+   * 与 `beginDrain` 互逆；只在 AI 显式「不停了」时调。已暂停 run 的进程内续跑与
+   * deferred 输入重投由装配层（node-drain.abort）负责，这里只解闸。
+   */
+  abortDrainFence(): void {
+    this.draining = false;
   }
 
   /**

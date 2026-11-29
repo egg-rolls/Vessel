@@ -1665,6 +1665,27 @@ async function runWithConfig(result: BootstrapResult) {
     // 0.55 P0：反代共享密钥（opt-in）。只读环境变量；不配 = undefined = 旧行为。
     const serveProxySecret = resolveServeProxySecret(config);
 
+    // q-restart-p2b：进程退出闭包（幂等）——与 SIGTERM 完全相同的 activeCleanup
+    // （shutdownServeStack），不另造退出路径。gateway.shutdown 受理 / safepoint 收口 /
+    // blocked 后台自治收口都走它。
+    let exitStarted = false;
+    const exitProcess = async (): Promise<void> => {
+      if (exitStarted) return;
+      exitStarted = true;
+      try {
+        if (activeCleanup) await activeCleanup();
+        else await result.shutdown();
+      } catch {
+        // 退出序列各步已自带日志（shutdown.failed / node.drain.failed）；失败不阻断退出。
+      }
+      process.exit(0);
+    };
+    // safepoint blocked 后后台自治收口 ⇒ 走退出（仅当曾向调用方返回过 blocked）。
+    let drainBlockedPending = false;
+    result.onDrainSettled?.(() => {
+      if (drainBlockedPending) void exitProcess();
+    });
+
     const gatewayOptions: GatewayOptions = {
       // capabilities.list 需要真实版本；缺省会退化为 0.0.0。
       version: readPackageVersion(),
@@ -1679,19 +1700,38 @@ async function runWithConfig(result: BootstrapResult) {
       // 0.12 / CONTRACT-hot-apply：`gateway.reload` 的唯一热应用入口。
       // serve 只做 scope 枚举校验；这里注入 `scope -> applier`。
       reload: reloadRunner.reload,
-      // P0-run-stops P1：`gateway.shutdown` 的优雅退出序列。Windows 上外部 stop 是
-      // 无条件强杀（信号处理器跑不到），停止侧 CLI 先经本 RPC 触发进程内 drain
-      // （drain-to-quiesce：fence + 不限时等活跃 run 自然跑完），再等进程自死。
-      // 走与 SIGTERM 完全相同的 activeCleanup（shutdownServeStack），不另造退出路径。
-      shutdown: async () => {
-        try {
-          if (activeCleanup) await activeCleanup();
-          else await result.shutdown();
-        } catch {
-          // 退出序列各步已自带日志（shutdown.failed / node.drain.failed）；失败不阻断退出。
-        }
-        process.exit(0);
-      },
+      // P0-run-stops P1：`gateway.shutdown` 的优雅退出序列（旧受理语义，回滚兜底）。
+      shutdown: exitProcess,
+      // q-restart-p2b：safepoint 有界 drain-oracle。预算内收口 ⇒ {stopping:true, settle}
+      // 下一拍退出；硬预算到点 ⇒ {stopping:false, settle:'blocked', blockers}，进程不退出、
+      // fence 保持、后台续 drain（收口后经 onDrainSettled 走 exitProcess）。
+      ...(result.beginDrainBounded
+        ? {
+            shutdownOracle: async (input: { drain_mode?: 'safepoint' | 'run-end' }) => {
+              const bounded = result.beginDrainBounded;
+              if (bounded === undefined) {
+                setTimeout(() => void exitProcess(), 0);
+                return { stopping: true };
+              }
+              const report = await bounded({
+                ...(input.drain_mode !== undefined ? { mode: input.drain_mode } : {}),
+              });
+              if (report.settle === 'blocked') {
+                drainBlockedPending = true;
+                return {
+                  stopping: false,
+                  settle: 'blocked' as const,
+                  mode: report.mode,
+                  blockers: report.blockers,
+                };
+              }
+              setTimeout(() => void exitProcess(), 0);
+              return { stopping: true, settle: report.settle, mode: report.mode };
+            },
+          }
+        : {}),
+      // q-restart-p2b：drain.abort（AI 显式「不停了」）。
+      ...(result.drainAbort ? { drainAbort: result.drainAbort } : {}),
       // 自重启 Option A：预约受理（写 restart intent 标记后立即返回「正在重启」）。
       // 触发者 run 自然完成后由 detached 编排者执行 stop/start（vessel restart --self）。
       ...(result.selfRestart ? { selfRestart: result.selfRestart } : {}),

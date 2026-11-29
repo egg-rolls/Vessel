@@ -69,6 +69,7 @@ import {
   type GatewayReloadResult,
   type GatewayRestartInput,
   type GatewayRestartResult,
+  type GatewayShutdownResult,
   type SelfRestartInput,
   type SelfRestartResult,
 } from './gateway/methods/admin.js';
@@ -101,6 +102,8 @@ export type {
   GatewayReloadResult,
   GatewayRestartInput,
   GatewayRestartResult,
+  GatewayShutdownBlocker,
+  GatewayShutdownResult,
   SelfRestartInput,
   SelfRestartResult,
 } from './gateway/methods/admin.js';
@@ -418,6 +421,20 @@ export interface GatewayOptions {
    * handler 先回 `{stopping:true}` 再 defer 一拍执行，停止侧超时仍会强杀。
    */
   shutdown?: () => Promise<void>;
+  /**
+   * q-restart-p2b：`gateway.shutdown` safepoint 有界 drain-oracle（asm 注入）。
+   * 预算内收口 ⇒ {stopping:true, settle}；硬预算到点 ⇒ {stopping:false, settle:'blocked',
+   * blockers}（进程不退出）。注入时优先于 shutdown；缺省回退旧受理语义。
+   */
+  shutdownOracle?: (input: {
+    drain_mode?: 'safepoint' | 'run-end';
+  }) => Promise<GatewayShutdownResult>;
+  /** q-restart-p2b：`drain.abort` 实现（asm 注入）——解闸 + 已暂停 run 进程内复跑。 */
+  drainAbort?: () => Promise<{
+    aborted: boolean;
+    resumed_runs: string[];
+    deferred_requeued: number;
+  }>;
   /**
    * 自重启 Option A：`node.restart.self` 的预约实现（asm 注入）。
    * 写 restart intent 标记后立即返回；重启由 detached 编排者在触发者 run 终态后执行。
@@ -2876,6 +2893,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
     ...createAdminMethods({
       reload: opts.reload,
       ...(opts.shutdown !== undefined ? { shutdown: opts.shutdown } : {}),
+      ...(opts.shutdownOracle !== undefined ? { shutdownOracle: opts.shutdownOracle } : {}),
+      ...(opts.drainAbort !== undefined ? { drainAbort: opts.drainAbort } : {}),
       ...(opts.selfRestart !== undefined ? { selfRestart: opts.selfRestart } : {}),
       ...(opts.restart !== undefined ? { restart: opts.restart } : {}),
     }),

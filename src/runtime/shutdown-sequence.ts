@@ -7,6 +7,7 @@
  */
 
 import type { EngineClient, PoolTransport } from '@vessel-agent/engine-client';
+import type { VesselConfig } from '../../packages/config/src/index';
 import type { Logger, Runtime } from '../../packages/core/src/index';
 import {
   type createGatewayEventHub,
@@ -19,7 +20,13 @@ import type { StagingGcRunner } from '../data/attachment-staging';
 import type { AutoPruneRunner } from '../data/auto-prune';
 import type { ImageBlobGcRunner } from '../data/image-blob-gc';
 import { reportShutdownFailure } from '../gateway/shutdown-report';
-import { createNodeDrainer } from '../node/node-drain';
+import {
+  createNodeDrainer,
+  type NodeDrainAbortReport,
+  type NodeDrainMode,
+  type NodeDrainReport,
+  SAFEPOINT_BUDGET_MS,
+} from '../node/node-drain';
 import type { createPluginHostManager } from '../plugin/plugin-host-assembly';
 import type { startPluginWatch } from '../plugin/plugin-watch';
 import type { SessionLock } from '../session/session-lock';
@@ -35,6 +42,8 @@ import type { TenantRuntimeBundle } from './tenant-runtime-factory';
 /** 关闭序列输入：稳定引用 + trunk 晚绑定 let 的 getter/setter 对。 */
 export interface ShutdownSequenceContext {
   bundle: TenantRuntimeBundle;
+  /** q-restart-p2b：node.drain.mode / safepoint_budget_ms（stop 侧状态机用）。 */
+  config: VesselConfig;
   executionRuntime: Runtime;
   engineClient: EngineClient;
   engineSupervisor: EngineSupervisor | undefined;
@@ -67,6 +76,7 @@ export interface ShutdownSequenceContext {
 export function createShutdownSequence(ctx: ShutdownSequenceContext) {
   const {
     bundle,
+    config,
     executionRuntime,
     engineClient,
     engineSupervisor,
@@ -105,6 +115,11 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
   // 非优雅路径（停止方 SIGKILL + stop.forced 审计，进程内代码不执行）。
   // 幂等：SIGTERM 连发 / vessel node stop 与 shutdown() 同时触发都只做一次。
   // 挂在 BootstrapResult.beginDrain 上，由 CLI 的退出路径在 gateway.stop() 之前调。
+  // q-restart-p2b：stop 侧 safepoint drain 状态机（node.drain.mode 缺省 safepoint）。
+  // run-end（--wait-runs）保留现 drain-to-quiesce 行为；safepoint 请求安全点暂停 +
+  // 软截止 + 硬预算 blockers + queued deferred + drain.abort（见 node-drain.ts）。
+  const drainMode: NodeDrainMode = config.node?.drain?.mode ?? 'safepoint';
+  const drainBudgetMs = config.node?.drain?.safepoint_budget_ms ?? SAFEPOINT_BUDGET_MS;
   const nodeDrainer = createNodeDrainer({
     units: () => executionRuntime.listExecutionUnits(),
     // scheduler 口径的 queued+running：fence 前已受理排队的 run 会在 drain 期间
@@ -121,6 +136,28 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
     // 没有 AgentService（agent 关闭 / 极简入口）就没有 agent→agent 投递要排队：
     // beginFence 返回 false（fence 由 runs.start 闸门之后的调用方兜底判断）。
     beginFence: () => resolveAgentControl()?.service.beginDrain() ?? false,
+    // drain.abort 解闸（恢复 dequeue / 准入）。
+    endFence: () => resolveAgentControl()?.service.abortDrainFence(),
+    // D6：撤队 queued run + unhold 回 inbox（不 discard、不写 cancelled 记录）。
+    deferQueued: (runId) => resolveAgentControl()?.service.deferQueuedRun(runId) ?? false,
+    // 已 arm 的 boundary 标记投影（paused_runs / markers_armed 数据源）。
+    pausedMarkers: () =>
+      bundle.resumeMarkers
+        .entries()
+        .filter(([, marker]) => marker.boundary !== undefined)
+        .map(([sessionId, marker]) => ({
+          run_id: marker.run_id,
+          session_id: sessionId,
+          boundary: marker.boundary?.kind ?? 'tool_batch',
+          iteration: marker.boundary?.paused_at_iteration ?? 0,
+          ...(marker.boundary?.last_completed_tools !== undefined
+            ? { last_completed_tools: [...marker.boundary.last_completed_tools] }
+            : {}),
+        })),
+    // drain.abort：已暂停 run 进程内续跑（清标记防下次启动双投；失败保留标记）。
+    resumePaused: () => resumePausedRuns(),
+    mode: drainMode,
+    budgetMs: drainBudgetMs,
     warn: (message, fields) => {
       logger.warn(message, fields);
     },
@@ -128,6 +165,52 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
       logger.info(message, fields);
     },
   });
+
+  /**
+   * drain.abort 的进程内续跑：对每个已 arm boundary 标记的会话经 service.resumeRun
+   * 续同一 run（fire-and-forget）。成功收口后清标记（单写口）；失败保留标记下次再判。
+   * 返回已提交续跑的 session_id。
+   */
+  async function resumePausedRuns(): Promise<string[]> {
+    const service = resolveAgentControl()?.service;
+    if (service === undefined) return [];
+    const resumed: string[] = [];
+    for (const [sessionId, marker] of bundle.resumeMarkers.entries()) {
+      if (marker.boundary === undefined) continue;
+      const runId = marker.run_id;
+      resumed.push(sessionId);
+      void service
+        .resumeRun(runId)
+        .then(async () => {
+          bundle.resumeMarkers.clear(sessionId);
+          try {
+            const state = await bundle.session.load(sessionId);
+            if (state !== null && state.resume_after_restart !== undefined) {
+              const { resume_after_restart: _cleared, ...rest } = state;
+              const journal = bundle.journalFactory.transient({
+                runId: 'manual',
+                events: bundle.runtimeEvents,
+                sessionId,
+              });
+              await journal.saveSessionState(rest);
+            }
+          } catch (error) {
+            logger.warn('node.drain.abort_clear_marker_failed', {
+              session_id: sessionId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        })
+        .catch((error: unknown) => {
+          logger.warn('node.drain.abort_resume_failed', {
+            session_id: sessionId,
+            run_id: runId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+    }
+    return resumed;
+  }
 
   /** 执行 node 退出序列（幂等，可在任何退出路径上重复调用）。 */
   const beginDrain = async (): Promise<void> => {
@@ -145,6 +228,21 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
         error: error instanceof Error ? error.message : String(error),
       });
     }
+  };
+
+  /**
+   * q-restart-p2b：有界 drain-oracle（gateway.shutdown RPC 用）。预算内收口返回
+   * paused/settled；硬预算到点返回 blocked + blockers（进程不退出，后台续 drain）。
+   */
+  const beginDrainBounded = (opts?: { mode?: NodeDrainMode }): Promise<NodeDrainReport> =>
+    nodeDrainer.beginDrainBounded(opts);
+
+  /** q-restart-p2b：drain.abort（AI 显式「不停了」）——解闸 + 已暂停 run 复跑。 */
+  const drainAbort = (): Promise<NodeDrainAbortReport> => nodeDrainer.abort();
+
+  /** blocked 之后后台自治收口时触发（装配层据此走退出序列）。 */
+  const onDrainSettled = (cb: (report: NodeDrainReport) => void): void => {
+    nodeDrainer.onDrained(cb);
   };
 
   // ── 关闭 ────────────────────────────────────────
@@ -320,5 +418,5 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
       }
     }
   };
-  return { beginDrain, shutdown };
+  return { beginDrain, beginDrainBounded, drainAbort, onDrainSettled, shutdown };
 }

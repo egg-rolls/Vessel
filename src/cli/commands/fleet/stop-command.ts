@@ -32,6 +32,7 @@ import {
 import { gatewayBaseUrl, shutdownGateway } from '../../../gateway/reload';
 import { resolveConnectToken, resolveGatewayToken } from '../../../gateway/transport-factory';
 import { t } from '../../../i18n';
+import { SAFEPOINT_BUDGET_MS } from '../../../node/node-drain';
 import {
   createHttpRpcClient,
   type HttpRpcClient,
@@ -103,6 +104,7 @@ export async function stopFleetCommand(options: StopFleetOptions = {}): Promise<
       caFile,
       yes,
       timeoutMs: remoteTimeoutMs,
+      ...(options.at !== undefined ? { at: options.at } : {}),
       print,
       printErr,
       sleep: deps.sleep,
@@ -117,6 +119,7 @@ export async function stopFleetCommand(options: StopFleetOptions = {}): Promise<
     selector: selectorOption,
     timeoutMs: timeoutOption,
     force,
+    ...(options.at !== undefined ? { at: options.at } : {}),
     print,
     printErr,
   });
@@ -132,6 +135,8 @@ async function stopLocalFleet(input: {
   selector?: GatewaySelector;
   timeoutMs?: number;
   force?: boolean;
+  /** q-restart-p2b：断点轴（--wait-runs = run-end；缺省由目标进程配置决定）。 */
+  at?: 'boundary' | 'run-end';
   print: (line: string) => void;
   printErr: (line: string) => void;
 }): Promise<number> {
@@ -247,6 +252,7 @@ async function stopLocalFleet(input: {
     selector,
     timeoutMs: input.timeoutMs,
     ...(input.force === true ? { force: true } : {}),
+    ...(input.at !== undefined ? { at: input.at } : {}),
   });
 
   // S5.4 池残留提示（最终兜底）：停止方不 terminate engine，只如实报告。
@@ -282,6 +288,8 @@ async function stopRemoteFleet(input: {
   caFile?: string | null;
   yes?: boolean;
   timeoutMs: number;
+  /** q-restart-p2b：断点轴（--wait-runs = run-end；缺省由目标进程配置决定）。 */
+  at?: 'boundary' | 'run-end';
   print: (line: string) => void;
   printErr: (line: string) => void;
   sleep?: (ms: number) => Promise<void>;
@@ -380,7 +388,9 @@ async function stopRemoteFleet(input: {
       token,
       tls: url.protocol === 'https:',
       rpcPath: '/platform/rpc',
-      requestTimeoutMs: 3_000,
+      // q-restart-p2b：safepoint drain-oracle 可能阻塞至硬预算才返回卡点，给足等待上限。
+      requestTimeoutMs: SAFEPOINT_BUDGET_MS + 15_000,
+      ...(input.at === 'run-end' ? { drain_mode: 'run-end' as const } : {}),
       // ca 透传走既有 createClient 注入缝（ShutdownGatewayOptions 无 ca 字段）。
       ...(ca !== undefined
         ? {
@@ -403,6 +413,19 @@ async function stopRemoteFleet(input: {
       } else {
         printErr(ui.err(t('stop.remote.failed', { detail: result.error })));
         if (result.code === 'unauthorized') printErr(ui.err(t('stop.remote.tokenHint')));
+      }
+      return 1;
+    }
+    // q-restart-p2b：safepoint 硬预算到点返回卡点（stopping:false）——远程进程不退出、
+    // fence 保持、后台续 drain。不强杀，渲染卡点 + 非零码候 AI 决策。
+    if (result.stopping === false) {
+      printErr(ui.warn('drain blocked: remote node kept alive (fence held, drain continues).'));
+      for (const blocker of result.blockers ?? []) {
+        printErr(
+          ui.warn(
+            `  blocked: run ${blocker.run_id} session ${blocker.session_id} phase=${blocker.phase ?? '?'} tools=[${blocker.in_flight_tools.join(',')}] (${blocker.reason})`,
+          ),
+        );
       }
       return 1;
     }

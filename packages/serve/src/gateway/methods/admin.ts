@@ -39,9 +39,31 @@ export interface GatewayReloadResult {
   };
 }
 
-/** `gateway.shutdown` 结果：只表示「退出序列已受理」，不表示进程已退出。 */
+/** `gateway.shutdown` 结果里的一条结构化卡点（safepoint 硬预算到点，返回给 AI 决策）。 */
+export interface GatewayShutdownBlocker {
+  run_id: string;
+  session_id: string;
+  phase?: string;
+  in_flight_tools: string[];
+  iteration: number;
+  reason: string;
+}
+
+/**
+ * `gateway.shutdown` 结果。
+ * - 旧语义（run-end / 老调用方）：只表示「退出序列已受理」（`{stopping:true}`）。
+ * - q-restart-p2b safepoint drain-oracle：additive `settle` / `mode` / `blockers`。
+ *   `settle:'blocked'` 时 `stopping:false`、进程不退出、fence 保持后台续 drain，
+ *   `blockers` 是结构化卡点（AI 据此选择 wait / runs.cancel / --force / drain.abort）。
+ */
 export interface GatewayShutdownResult {
   stopping: boolean;
+  /** safepoint 结局：idle/settled/paused（收口）| blocked（硬预算到点返回卡点）。 */
+  settle?: 'idle' | 'settled' | 'paused' | 'blocked';
+  /** 生效 drain 模式（additive）。 */
+  mode?: 'safepoint' | 'run-end';
+  /** settle=blocked 时的结构化卡点（进程不退出）。 */
+  blockers?: GatewayShutdownBlocker[];
 }
 
 /**
@@ -118,6 +140,21 @@ export interface AdminMethodsDeps {
    * **调用方（停止侧 CLI）在超时后仍会强杀**——这里不保证进程一定退出。
    */
   shutdown?: () => Promise<void>;
+  /**
+   * q-restart-p2b：safepoint 有界 drain-oracle（gateway.shutdown 缺省路径）。
+   * 预算内收口 ⇒ 返回 `{stopping:true, settle}` 并由装配层在下一拍走退出序列；
+   * 硬预算到点 ⇒ 返回 `{stopping:false, settle:'blocked', blockers}`，进程不退出。
+   * 注入时优先于 `shutdown`；未注入回退旧受理语义（回滚安全）。
+   */
+  shutdownOracle?: (input: {
+    drain_mode?: 'safepoint' | 'run-end';
+  }) => Promise<GatewayShutdownResult>;
+  /** q-restart-p2b：drain.abort（AI 显式「不停了」）——解闸 + 已暂停 run 进程内复跑。 */
+  drainAbort?: () => Promise<{
+    aborted: boolean;
+    resumed_runs: string[];
+    deferred_requeued: number;
+  }>;
   /**
    * asm 注入的自重启预约（Option A）：写 restart intent 标记（RunJournal 单写口）
    * 并立即返回——触发者 run 自然完成后由 detached 编排者执行 stop/start。
@@ -216,18 +253,57 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
     },
     {
       // P0-run-stops P1：优雅关闭。Windows 上外部 `process.kill` 是无条件终止，
-      // 进程内信号处理器永远跑不到 ⇒ 停止侧先经本方法触发进程内 drain，再等退出；
-      // 超时仍回退强杀。响应必须先于退出序列发出：handler 只**受理**（defer 一拍），
-      // 真正的 shutdownServeStack + process.exit 由 asm 注入的闭包在下一拍执行。
+      // 进程内信号处理器永远跑不到 ⇒ 停止侧先经本方法触发进程内 drain，再等退出。
+      // q-restart-p2b：safepoint 模式下改为**有界 drain-oracle**（裁定②）——handler
+      // 等 drain 结局至硬预算：收口 ⇒ {stopping:true, settle}，响应发出后下一拍退出；
+      // 硬预算到点 ⇒ {stopping:false, settle:'blocked', blockers}，进程不退出、fence
+      // 保持、后台续 drain。force 仍由停止方 CLI 显式强杀（不进本 RPC）。
+      // 未注入 oracle（老装配 / connect）回退旧受理语义（defer 一拍 {stopping:true}）。
       name: 'gateway.shutdown',
       permission: 'admin',
-      params_schema: { type: 'object', properties: {} },
+      params_schema: {
+        type: 'object',
+        properties: {
+          // q-restart-p2b：断点模式（缺省 = 进程配置 node.drain.mode）。
+          drain_mode: { type: 'string', enum: ['safepoint', 'run-end'] },
+        },
+      },
       result_schema: {
         type: 'object',
         required: ['stopping'],
-        properties: { stopping: { type: 'boolean' } },
+        properties: {
+          stopping: { type: 'boolean' },
+          settle: { type: 'string', enum: ['idle', 'settled', 'paused', 'blocked'] },
+          mode: { type: 'string', enum: ['safepoint', 'run-end'] },
+          blockers: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['run_id', 'session_id', 'in_flight_tools', 'iteration', 'reason'],
+              properties: {
+                run_id: { type: 'string' },
+                session_id: { type: 'string' },
+                phase: { type: 'string' },
+                in_flight_tools: { type: 'array', items: { type: 'string' } },
+                iteration: { type: 'integer' },
+                reason: { type: 'string' },
+              },
+            },
+          },
+        },
       },
-      handler: async () => {
+      handler: async (params) => {
+        let drainMode: 'safepoint' | 'run-end' | undefined;
+        if (params.drain_mode !== undefined) {
+          if (params.drain_mode !== 'safepoint' && params.drain_mode !== 'run-end') {
+            throw new RpcError('invalid_params', "drain_mode must be 'safepoint' or 'run-end'");
+          }
+          drainMode = params.drain_mode;
+        }
+        const oracle = deps.shutdownOracle;
+        if (oracle) {
+          return oracle({ ...(drainMode !== undefined ? { drain_mode: drainMode } : {}) });
+        }
         const shutdown = deps.shutdown;
         if (!shutdown) {
           throw new RpcError('not_supported', 'gateway.shutdown is not supported by this gateway');
@@ -237,6 +313,30 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           void shutdown().catch(() => undefined);
         }, 0);
         return { stopping: true };
+      },
+    },
+    {
+      // q-restart-p2b（drain-safepoint §3.2）：drain.abort —— AI 显式「不停了」。
+      // 解 fence + 清暂停旗标 + 已暂停 run 进程内 resumeRun 复跑 + deferred 输入由
+      // 正常 dispatch 拾取。blocked 态后到的 drain.abort 是 AI 新决定，非半程改道。
+      name: 'drain.abort',
+      permission: 'admin',
+      params_schema: { type: 'object', properties: {} },
+      result_schema: {
+        type: 'object',
+        required: ['aborted', 'resumed_runs', 'deferred_requeued'],
+        properties: {
+          aborted: { type: 'boolean' },
+          resumed_runs: { type: 'array', items: { type: 'string' } },
+          deferred_requeued: { type: 'integer' },
+        },
+      },
+      handler: async () => {
+        const abort = deps.drainAbort;
+        if (!abort) {
+          throw new RpcError('not_supported', 'drain.abort is not supported by this gateway');
+        }
+        return abort();
       },
     },
     {

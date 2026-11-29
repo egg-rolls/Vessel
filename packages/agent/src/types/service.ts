@@ -628,6 +628,13 @@ export interface AgentService {
   /** 0.52 S1a：fence 是否已打开（退出序列用）。 */
   isDraining(): boolean;
   /**
+   * q-restart-p2b（D6）：safepoint drain 撤队一个 queued run——撤队 + unhold 回 unread
+   * （human 源同样 unhold，不 discard）+ 不写 cancelled 终态记录。返回 true=真撤下了。
+   */
+  deferQueuedRun(runId: string): boolean;
+  /** q-restart-p2b（drain.abort）：解准入 fence，恢复正常 dequeue / 准入。 */
+  abortDrainFence(): void;
+  /**
    * 0.52 S1a：按会话汇总 durable inbox 里尚未消费的条目 id（只读列举，不 hold/不推进）。
    * 退出路径把它写进 SessionState.resume_after_restart.pending_input_ids。
    */
