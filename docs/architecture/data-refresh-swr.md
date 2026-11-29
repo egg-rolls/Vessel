@@ -2,7 +2,7 @@
 title: 数据刷新 SWR 规范（stale-while-revalidate）
 kind: current
 triggers: [SWR, stale-while-revalidate, 刷新, 轮询, 闪烁, 加载中, loading, refresh, revalidate, useResource, useStaleWhileRevalidate, refreshKey, intervalMs, queryKey, 旧数据, 后台刷新, 更新中, stale, 分页刷新]
-paths: [packages/plugin-ui/src/useStaleWhileRevalidate.ts, apps/web/src/state/useResource.ts, apps/web/src/domains/kanban/KanbanView.tsx, plugins/observability/usage/web-src/**]
+paths: [packages/plugin-ui/src/useStaleWhileRevalidate.ts, apps/web/src/state/useResource.ts, apps/web/src/state/useEventRefreshTick.ts, apps/web/src/domains/kanban/KanbanView.tsx, plugins/observability/usage/web-src/**]
 ---
 
 # 数据刷新 SWR 规范（stale-while-revalidate）
@@ -68,6 +68,16 @@ queryKey 口径。plugin-ui 经源码别名被双方消费（`apps/web/vite.conf
   `run.completed`）去抖（现口径 250ms）后作为 `refreshKey` 传入，给活跃期即时新鲜度；
   interval 给基线保障（无事件也刷新）。两者都走 revalidate 语义，不闪烁。
 - 事件白名单 fail-closed 降级（catalog 不可用 → 无事件订阅）时，interval 仍保证刷新。
+- **Web 宿主侧事件触发（P-A）**：共享触发器 `apps/web/src/state/useEventRefreshTick.ts`
+  ——直订 EventStore（流式合批不引起消费点重渲染）+ seq 单调水位（重连回放 / 回填不双吃，
+  纪元回退重扫）+ 内置 250ms 去抖，返回 tick 并入 `usePolledAction` / `useResource` 的 deps；
+  范式同 `domains/inbox/agent-inbox-refresh.ts`（**事件只当触发器，数据永远来自那次 RPC 读**）。
+  消费点：roster（AgentsView / useChatSessions，agent.*/run.*）、团队目录（useTeamsView）、
+  成员详情（MemberDetail，agent_id / body 会话归属匹配，基线 4s→10s）、context 用量
+  （useChatTranscript，context.* 家族——context_used 的唯一真值来源，running 基线 5s→15s）。
+  runs 列表 / 详情已有自己的事件接线（useRunsPage：run.* → 500ms 去抖），不重复建设。
+  **跨 node 数据无事件源（联邦 WS 缺口），interval 基线是主通道，不得移除**；
+  本 node 事件只补即时新鲜度。
 - 轮询只在视图挂载期运行；隐藏暂停（条款 6）。
 
 ## 5. 分页列表条款
