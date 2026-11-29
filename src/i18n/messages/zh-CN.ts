@@ -256,7 +256,8 @@ export const zhCN = {
   'flag.log': '后台日志路径',
   'flag.timeout': '等待上限（如 10s / 500ms）',
   'flag.waitTimeout': '自重启编排者等触发 run 完成的预算（如 120s；超时不重启）',
-  'flag.self': '预约自重启：立即返回，编排者等触发 run 完成后优雅重启，重启后自动续接',
+  'flag.waitRuns': '等整 run 自然完成（at=run-end）；缺省在下一安全边界暂停，重启后自动续跑',
+  'flag.self': '预约自重启：立即返回，编排者等触发 run 到达断点后优雅重启，重启后自动续接',
   'flag.prompt': '自重启可选留话（受理时投进 inbox，重启后 unread 重投）',
   'flag.session': '触发者会话 id（缺省读 VESSEL_SESSION_ID）',
   'flag.run': '触发者 run id（缺省读 VESSEL_RUN_ID）',
@@ -946,6 +947,12 @@ export const zhCN = {
   'error.hint.restart_reserve_failed.fix':
     'vessel node status 查节点状态；稍后重试或 vessel gateway restart。',
   'error.hint.restart_reserve_failed.verify': 'vessel errors --id <error_id>；vessel logs tail。',
+  'error.hint.already_draining.what': '节点正在 drain，预约被拒绝。',
+  'error.hint.already_draining.why':
+    '停机/排水进行中（fence 已开）；drain 中不改道，重复预约/改模式一律拒绝。',
+  'error.hint.already_draining.fix':
+    '等本次 drain 收口（或节点重启回来）再预约；message 回报当前 drain 模式。',
+  'error.hint.already_draining.verify': 'vessel node status；vessel logs tail。',
   'error.hint.legacy_session_unsupported.what': '旧格式会话不被支持。',
   'error.hint.legacy_session_unsupported.why': '会话是 timeline 之前的旧格式，当前读路径不支持。',
   'error.hint.legacy_session_unsupported.fix': '新开会话；旧会话数据仍在 dataDir，但此路径读不了。',

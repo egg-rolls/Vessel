@@ -350,6 +350,8 @@ export const FLAG_DEFS = {
     help: 'flag.waitTimeout',
     invalidError: (raw) => `Invalid --wait-timeout: ${raw} (expected e.g. 120s)`,
   },
+  // q-restart-p2a（§11.3 裁定①）：run-end 断点的 CLI 拼写（缺省 boundary 安全点暂停）。
+  '--wait-runs': { flag: '--wait-runs', value: { kind: 'boolean' }, help: 'flag.waitRuns' },
   '--older-than': {
     flag: '--older-than',
     value: { kind: 'number', placeholder: '<dur>', parse: parseOlderThanMs },

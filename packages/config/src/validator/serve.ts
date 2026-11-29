@@ -147,6 +147,23 @@ export function validateServeSettings(
   // 0.48 M1：插件 HTTP 反代限额（CONTRACT-0.48 §3.4）。
   validatePluginHttpLimits((node as Record<string, unknown>).pluginHttp, errors);
 
+  // q-restart-p2a：node.drain.mode（缺省 safepoint；§11.3 裁定①）。
+  const drain = (node as Record<string, unknown>).drain;
+  if (drain !== undefined) {
+    if (drain === null || typeof drain !== 'object' || Array.isArray(drain)) {
+      errors.push({ path: 'node.drain', message: 'node.drain must be a mapping' });
+    } else {
+      const mode = (drain as Record<string, unknown>).mode;
+      if (mode !== undefined && mode !== 'safepoint' && mode !== 'run-end') {
+        errors.push({
+          path: 'node.drain.mode',
+          message: "node.drain.mode must be 'safepoint' or 'run-end'",
+          value: mode,
+        });
+      }
+    }
+  }
+
   if (
     typeof hostname === 'string' &&
     !/\s/.test(hostname) &&

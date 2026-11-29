@@ -53,6 +53,9 @@ export const FROZEN_RPC_ERROR_CODES = [
   // q-restart-tool（gateway.restart）：预约段失败（无运行中 node / 无平台 gateway /
   // 编排者 spawn 失败等）；message 携 CLI selfRestartReserveCommand 同款原因。
   'restart_reserve_failed',
+  // q-restart-p2a（§11.3 裁定⑧）：drain 中不改道——fence 已开时重复预约 / 改模式
+  // 拒绝，message 回报当前模式。**可重试**：等本次 drain 收口（或重启回来）再约。
+  'already_draining',
   // 0.54 B1（ADR-105 §6 / D4）：时间线订阅的两个稳定码。
   // - `legacy_session_unsupported`：**0.54 之前的旧格式会话**（只有 `events.ndjson`、
   //   没有 timeline 标记）。0.55 起「只读冻结」不再是中间态：这种目录读、写、迁移全不支持，
@@ -156,6 +159,10 @@ const ENTRIES: Readonly<Record<string, Omit<ErrorCodeMeta, 'code'>>> = {
   restart_reserve_failed: meta('node', 'lifecycle', false, {
     rpcCode: 'restart_reserve_failed',
     since: 'q-restart-tool',
+  }),
+  already_draining: meta('node', 'lifecycle', true, {
+    rpcCode: 'already_draining',
+    since: 'q-restart-p2a',
   }),
   legacy_session_unsupported: meta('timeline', 'storage', false, {
     rpcCode: 'legacy_session_unsupported',

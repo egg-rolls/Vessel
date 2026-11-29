@@ -75,6 +75,7 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
       '--port',
       '--all',
       '--data-dir',
+      '--wait-runs',
     ],
     flagOverrides: {
       '--port': gatewayPortOverride('stop'),
@@ -95,6 +96,8 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
             ...(f['--timeout'] !== undefined ? { timeoutMs: f['--timeout'] } : {}),
             keepNodes: f['--stop-nodes'] !== true && f['--no-keep-nodes'] !== true,
             ...(f['--force'] === true ? { force: true } : {}),
+            // q-restart-p2a 旗标挂点：--wait-runs = run-end；缺省 boundary（P2b 消费）。
+            at: f['--wait-runs'] === true ? 'run-end' : 'boundary',
             ...selectorFromFlags(f),
           });
         },

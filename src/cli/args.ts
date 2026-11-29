@@ -57,6 +57,8 @@ export type GatewayCommand =
       keepNodes?: boolean;
       /** 用户裁定 #5：--force = 显式非正常退出（快照 + 强杀 + 审计 abnormal_exit）。 */
       force?: boolean;
+      /** q-restart-p2a 旗标挂点：断点轴（--wait-runs = run-end；缺省 boundary；P2b 消费）。 */
+      at?: 'boundary' | 'run-end';
     } & GatewaySelector)
   | ({ kind: 'status'; json: boolean; rpc?: boolean } & GatewaySelector)
   | { kind: 'list'; json: boolean }

@@ -275,8 +275,10 @@ export const en: Record<MessageKey, string> = {
   'flag.timeout': 'wait limit (e.g. 10s / 500ms)',
   'flag.waitTimeout':
     'self-restart orchestrator budget to wait for the triggering run (e.g. 120s; aborts on timeout)',
+  'flag.waitRuns':
+    'wait for whole runs to finish (at=run-end); default stops at the next safe boundary and auto-resumes after restart',
   'flag.self':
-    'reserve a self-restart: returns immediately; orchestrator restarts gracefully after the triggering run finishes',
+    'reserve a self-restart: returns immediately; orchestrator restarts gracefully after the triggering run reaches the stop point',
   'flag.prompt':
     'optional self-restart note (delivered to your inbox at reservation; redelivered as unread after restart)',
   'flag.session': 'triggering session id (defaults to VESSEL_SESSION_ID)',
@@ -1018,6 +1020,12 @@ export const en: Record<MessageKey, string> = {
   'error.hint.restart_reserve_failed.fix':
     'Check node state with vessel node status; retry shortly or vessel gateway restart.',
   'error.hint.restart_reserve_failed.verify': 'vessel errors --id <error_id>; vessel logs tail.',
+  'error.hint.already_draining.what': 'The node is already draining; the reservation was rejected.',
+  'error.hint.already_draining.why':
+    'A stop/drain is in progress (fence open); reservations and mode changes are refused mid-drain.',
+  'error.hint.already_draining.fix':
+    'Wait for the drain to settle (or the node to come back), then reserve again; the message reports the current drain mode.',
+  'error.hint.already_draining.verify': 'vessel node status; vessel logs tail.',
   'error.hint.legacy_session_unsupported.what': 'Legacy session format is not supported.',
   'error.hint.legacy_session_unsupported.why':
     'The session predates timeline; the current read path does not support it.',

@@ -988,6 +988,11 @@ export async function writeForegroundGatewayPid(options: {
 export async function stopGateway(
   options: GatewayCommandDeps & {
     timeoutMs?: number;
+    /**
+     * q-restart-p2a 旗标挂点（§1.3）：断点轴（--wait-runs = run-end；缺省 boundary）。
+     * stop 侧 safepoint drain 状态机消费归 P2b；本批只立挂点，行为不变。
+     */
+    at?: 'boundary' | 'run-end';
     selector?: GatewaySelector;
     /** 已收集的状态（restart 停前快照）；缺省自行 collect。 */
     entries?: GatewayStateEntry[];
@@ -3884,6 +3889,7 @@ export async function runGatewayCommand(
       return stopGateway({
         ...deps,
         timeoutMs: command.timeoutMs,
+        ...(command.at !== undefined ? { at: command.at } : {}),
         selector: command,
         // 0.55：缺省**只停平台层**（node/hub 继续跑，下次 start 走 adopt）；
         // `--no-keep-nodes` 才是整体关闭（连 node/hub 一起停）。

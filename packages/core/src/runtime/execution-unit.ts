@@ -175,7 +175,6 @@ import {
   PermissionTimeoutError,
 } from './permission-policy.js';
 import { MemoryPluginHost } from './plugin-host.js';
-import { SafePointPauseError } from './safepoint-pause.js';
 import { type InstalledPlugins, installPluginsIntoHost } from './plugin-install.js';
 import { type PrefixChangeReason, PromptPrefixGuard } from './prompt-prefix-guard.js';
 import {
@@ -186,6 +185,7 @@ import {
 } from './provider-retry.js';
 import type { RunJournal, RunJournalFactory } from './run-journal.js';
 import { createRunTiming, type RunTiming } from './run-timing.js';
+import { SafePointPauseError } from './safepoint-pause.js';
 import {
   type LoopContext,
   type PreparedToolCall,
@@ -3094,6 +3094,20 @@ export class ExecutionUnit {
   }
 
   /**
+   * q-restart-p2a：撤销安全点暂停请求（fail-safe ABORTED 撤销预约时用）。
+   * 尚未暂停 ⇒ 清旗标，run 继续自然跑完（旧进程继续服务，无欠账）；
+   * 已暂停（run 终态落盘）⇒ no-op——有疤卡兜底接手（设计 §3.5 竞态口径）。
+   * 返回是否真的撤销了一个未消费的暂停请求。
+   */
+  clearSafePointPause(): boolean {
+    const control = this.activeRunControl;
+    if (control?.safePointPauseRequested !== true) return false;
+    control.safePointPauseRequested = false;
+    this.logger.info('run safepoint pause cleared', { run_id: control.execution.runId });
+    return true;
+  }
+
+  /**
    * 0.52 S1a：当前在跑 run 的只读快照。
    *
    * node 退出路径用它枚举「有在跑 run 的会话」。同步、不触碰任何流：
@@ -3462,7 +3476,9 @@ export class ExecutionUnit {
           boundary: outcome.boundary,
           duration_ms: Date.now() - startedAt,
           iterations: stats.requestCount,
-          ...(typeof partial === 'string' && partial.length > 0 ? { partial_content: partial } : {}),
+          ...(typeof partial === 'string' && partial.length > 0
+            ? { partial_content: partial }
+            : {}),
         },
         ts: Date.now(),
       });
@@ -3632,8 +3648,7 @@ export class ExecutionUnit {
     const control =
       this.activeRunControl?.execution === execution ? this.activeRunControl : undefined;
     if (
-      control !== undefined &&
-      control.llmCancel.signal.aborted &&
+      control?.llmCancel.signal.aborted === true &&
       control.llmCancel.signal.reason === 'safepoint_llm_cancel'
     ) {
       return new SafePointPauseError({

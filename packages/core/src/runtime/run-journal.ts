@@ -20,12 +20,12 @@ import type { RunEvent } from '../types/event.js';
 import { LeaseExpiredError } from '../types/lease.js';
 import type { ProjectionCachePort } from '../types/projection-cache.js';
 import type {
+  ResumeMarkerRegistryPort,
   RunJournal,
   RunJournalFactory,
   RunJournalFactoryOptions,
   RunJournalIdentity,
   RunJournalTransientIdentity,
-  ResumeMarkerRegistryPort,
   TimelineDualWritePort,
 } from '../types/run-journal.js';
 import type { RunRecord } from '../types/run-record-store.js';
@@ -33,12 +33,12 @@ import type { SessionState } from '../types/session.js';
 import { applyArmedResumeMarker } from './resume-markers.js';
 
 export type {
+  ResumeMarkerRegistryPort,
   RunJournal,
   RunJournalFactory,
   RunJournalFactoryOptions,
   RunJournalIdentity,
   RunJournalTransientIdentity,
-  ResumeMarkerRegistryPort,
   TimelineDualWriteEvent,
   TimelineDualWritePort,
 } from '../types/run-journal.js';

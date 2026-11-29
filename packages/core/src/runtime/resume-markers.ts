@@ -12,7 +12,11 @@
  * @module @vessel-agent/core/runtime
  */
 
-import type { ResumeAfterRestart, ResumeMarkerRegistry, SafePointBoundary } from '../types/session.js';
+import type {
+  ResumeAfterRestart,
+  ResumeMarkerRegistry,
+  SafePointBoundary,
+} from '../types/session.js';
 
 /** 注册表本体：只读契约（ResumeMarkerRegistry）+ 退出路径专用的武装入口。 */
 export interface ResumeMarkerRegistryState extends ResumeMarkerRegistry {
@@ -82,9 +86,7 @@ export function createResumeMarkerRegistry(): ResumeMarkerRegistryState {
               pending_input_ids: [...marker.pending_input_ids],
               background_stopped: marker.background_stopped && current.background_stopped,
               // q-restart-p2a：暂停时 arm boundary——重入更新边界事实（首告 run_id 不变）。
-              ...(marker.boundary !== undefined
-                ? { boundary: copyBoundary(marker.boundary) }
-                : {}),
+              ...(marker.boundary !== undefined ? { boundary: copyBoundary(marker.boundary) } : {}),
             };
       markers.set(sessionId, next);
       return next;

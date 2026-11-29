@@ -26,8 +26,6 @@ export {
 } from './error-summary.js';
 export { CONTEXT_PRESSURE_WARN_RATIO, ExecutionUnit } from './execution-unit.js';
 export { PermissionTimeoutError } from './permission-policy.js';
-// q-restart-p2a：安全点暂停专用错误（边界暂停 ≠ abort；§11.1 收口裁决）。
-export { SafePointPauseError } from './safepoint-pause.js';
 export { MemoryPluginHost } from './plugin-host.js';
 export { type InstalledPlugins, installPluginsIntoHost } from './plugin-install.js';
 export {
@@ -57,6 +55,8 @@ export {
   type TimelineDualWritePort,
 } from './run-journal.js';
 export { type ExecutionUnitRequest, Runtime, type TenantRuntimeProfile } from './runtime.js';
+// q-restart-p2a：安全点暂停专用错误（边界暂停 ≠ abort；§11.1 收口裁决）。
+export { SafePointPauseError } from './safepoint-pause.js';
 // q-media-view / 块 P2：工具结果附件回执（handler 登记 image refs / typed blocks →
 // 管道认领 → loop 以带 refs / 统一信封 / fence 的 user 消息 surfaced；与 gate receipt
 // 同形，handler 签名不变）。

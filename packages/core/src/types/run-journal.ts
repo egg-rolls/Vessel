@@ -12,7 +12,12 @@ import type { LeaseKind } from './lease.js';
 import type { Logger } from './logging.js';
 import type { ProjectionCachePort } from './projection-cache.js';
 import type { RunRecord, RunRecordStore } from './run-record-store.js';
-import type { ResumeAfterRestart, ResumeMarkerRegistry, SessionState, SessionStore } from './session.js';
+import type {
+  ResumeAfterRestart,
+  ResumeMarkerRegistry,
+  SessionState,
+  SessionStore,
+} from './session.js';
 
 /**
  * q-restart-p2a：已武装标记注册表的读写端口（结构 = ResumeMarkerRegistryState）。

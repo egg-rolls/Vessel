@@ -54,6 +54,11 @@ export interface StopFleetOptions extends GatewayCommandDeps {
   connectUrl?: string | null; // 非空 = 远程分支（S7）
   connectToken?: string | null;
   caFile?: string | null;
+  /**
+   * q-restart-p2a 旗标挂点（§1.3）：断点轴（--wait-runs = run-end；缺省 boundary）。
+   * stop 侧 safepoint drain 状态机消费归 P2b；本批只立挂点，行为不变。
+   */
+  at?: 'boundary' | 'run-end';
 }
 
 /**
