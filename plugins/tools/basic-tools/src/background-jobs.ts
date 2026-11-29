@@ -222,6 +222,42 @@ export function isPidAlive(pid: number): boolean {
 }
 
 /**
+ * q-restart-pa B'：找父进程的直接子进程 pid（WMI wrapper → 实际 workload 的 pid 追踪）。
+ * WMI Win32_Process.Create 返回的是 cmd.exe wrapper pid；workload（bash.exe，含 WSL
+ * 桥接）是它的子进程 —— 元数据 / 活体双判 / 重 attach 都认 workload pid（lead 条件③）。
+ * 只读 WMI 查询（与 probeProcessStartTime 同族，不碰句柄防护）。失败 / 无子进程 ⇒ undefined。
+ */
+export async function probeChildPid(parentPid: number): Promise<number | undefined> {
+  if (process.platform !== 'win32' || !Number.isFinite(parentPid) || parentPid <= 0) {
+    return undefined;
+  }
+  try {
+    const proc = Bun.spawn({
+      cmd: [
+        'powershell',
+        '-NoProfile',
+        '-Command',
+        `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${parentPid}").ProcessId`,
+      ],
+      stdout: 'pipe',
+      stderr: 'ignore',
+      stdin: 'ignore',
+      windowsHide: true,
+    });
+    const text = await new Response(proc.stdout).text();
+    await proc.exited;
+    // 可能多个子进程（罕见）：取第一个正整数。
+    for (const line of text.split(/\r?\n/)) {
+      const pid = Number.parseInt(line.trim(), 10);
+      if (Number.isFinite(pid) && pid > 0) return pid;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * 重启退出意图（同步，exit 路专用）：self-restart-handoff 三判 —— 形状合法 + TTL 新鲜 +
  * node.pid === process.pid。任一不过 ⇒ false（真退出，sweep 全杀，绝不漏）。
  */

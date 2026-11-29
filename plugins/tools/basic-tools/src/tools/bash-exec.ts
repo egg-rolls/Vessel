@@ -369,7 +369,7 @@ export function formatBashResult(result: {
 let wslBashLauncher: boolean | undefined;
 
 /** bash 是否解析到 WSL 启动器：判据是 Bun.which('bash') 的路径含 system32；探测失败按非启动器处理 */
-function isWslBashLauncher(): boolean {
+export function isWslBashLauncher(): boolean {
   if (process.platform !== 'win32') return false;
   if (wslBashLauncher === undefined) {
     try {
@@ -386,7 +386,7 @@ function isWslBashLauncher(): boolean {
 const BASH_B64_MAX = 8000;
 
 /** C:\foo\bar → /mnt/c/foo/bar；非盘符路径（UNC 等）返回 undefined，调用方回退现状 */
-function windowsToWslPath(p: string): string | undefined {
+export function windowsToWslPath(p: string): string | undefined {
   const match = /^([A-Za-z]):[\\/](.*)$/.exec(p);
   const drive = match?.[1];
   const rest = match?.[2];
@@ -395,7 +395,7 @@ function windowsToWslPath(p: string): string | undefined {
 }
 
 /** POSIX 单引号包裹（内部撇号按 '\'' 拼接）：临时目录路径里的用户名可能带空格 / 撇号 */
-function shellSingleQuote(value: string): string {
+export function shellSingleQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
