@@ -19,6 +19,7 @@ import type {
 import type { AttentionConfig } from './types/attention.js';
 import type { AuthConfig } from './types/auth.js';
 import type { ConnectConfig, TransportConfig } from './types/connect.js';
+import type { HubConfig } from './types/hub.js';
 import type {
   GuardrailConfig,
   HookConfig,
@@ -46,67 +47,13 @@ export * from './types/agent.js';
 export * from './types/attention.js';
 export * from './types/auth.js';
 export * from './types/connect.js';
+export * from './types/hub.js';
 export * from './types/models.js';
 export * from './types/node.js';
 export * from './types/observability.js';
 export * from './types/runtime.js';
 export * from './types/serve.js';
 export * from './types/team.js';
-
-/** S5：hub TLS 配置；cert/key 必须成对 */
-export interface HubTlsConfig {
-  certFile?: string;
-  keyFile?: string;
-}
-
-/** S5：hub 监听地址 */
-export interface HubListenConfig {
-  hostname?: string;
-  port?: number;
-}
-
-/**
- * S5 / S5.1：hub 控制面配置。
- *
- * - `dataDir` 必须与 gateway 的 `dataDir` 不同；
- * - `direction: 'node'` = gateway 出站加入 hub；
- * - `url` / `caFile` / `joinCodeEnv` 只在 node 角色使用；
- * - `token` 明文不接受，只允许 `tokenEnv` / SecretStore。
- */
-export interface HubConfig {
-  dataDir?: string;
-  /** `gateway start` 是否自动拉起本地 Hub；缺省 true。`direction: 'node'` 时忽略。 */
-  autoStart?: boolean;
-  direction?: 'node';
-  /** node → hub 出站：hub 基址（join 的缺省 URL）。 */
-  url?: string;
-  /** node → hub 出站：hub TLS CA 路径。 */
-  caFile?: string;
-  /** `vessel hub join` 缺 `--code` 时读取的 env 名。 */
-  joinCodeEnv?: string;
-  listen?: HubListenConfig;
-  allowRemote?: boolean;
-  tls?: HubTlsConfig;
-  allowedOrigins?: string[];
-  tokenEnv?: string;
-  /**
-   * 0.55 P0：反代共享密钥的环境变量名（opt-in）。
-   *
-   * 配置后，hub 只把「回环 peer **且** 带 `X-Vessel-Proxy-Secret`」的请求当成可信本机
-   * （目录 / WS 目录流 / 删节点都走这条判定）。不配 = 旧行为（回环即可信）。
-   * 与 `node.proxy_secret_env` / `gateway.proxy_secret_env` 同机制，密钥不要跨用途复用。
-   */
-  proxySecretEnv?: string;
-  allowFileSecrets?: boolean;
-  pairingTtlSeconds?: number;
-  /**
-   * 0.61：hub 签发的 node token 有效期（天，1–365，缺省 30）。
-   *
-   * 只影响**新签发**的 token（已有记录不会被改写）。开发机上的 node 可以写长，
-   * 免得每 30 天回去敲一次 `vessel hub join-code`。
-   */
-  tokenTtlDays?: number;
-}
 
 /** 配置来源（叶子级追踪） */
 export type ConfigSource = 'cli' | 'env' | 'project' | 'user' | 'default';
