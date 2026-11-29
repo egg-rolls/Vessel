@@ -37,6 +37,14 @@ export const PLUGIN_NAV_ICONS = [
 
 export type PluginNavIcon = (typeof PLUGIN_NAV_ICONS)[number];
 
+/**
+ * 工具栏图标白名单（GAP-4 图标对等 additive）：导航领域名 + `attach` 回形针。
+ * 导航白名单（PLUGIN_NAV_ICONS）不动 —— 它的名字必须都能落 DomainIcon 的
+ * Domain 穷尽 switch；`attach` 只是工具栏附件语义，不是导航领域。
+ */
+export const PLUGIN_TOOLBAR_ICONS = [...PLUGIN_NAV_ICONS, 'attach'] as const;
+export type PluginToolbarIcon = (typeof PLUGIN_TOOLBAR_ICONS)[number];
+
 export interface PluginPageItem {
   pluginId: string;
   pluginName: string;
@@ -91,7 +99,7 @@ export interface PluginToolbarItem {
   id: string;
   label: string;
   titleKey?: string;
-  icon?: PluginNavIcon;
+  icon?: PluginToolbarIcon;
   order: number;
   /** 通用 RPC 绑定菜单（additive，P3）；缺省 = 普通按钮（宿主按 id 映射回调）。 */
   menu?: PluginToolbarMenu;
@@ -150,6 +158,7 @@ const BUILTIN_NAV_SLOTS: ReadonlySet<string> = new Set([
   'status',
 ]);
 const NAV_ICONS: ReadonlySet<string> = new Set(PLUGIN_NAV_ICONS);
+const TOOLBAR_ICONS: ReadonlySet<string> = new Set(PLUGIN_TOOLBAR_ICONS);
 const PANEL_SLOTS: ReadonlySet<string> = new Set(['run-detail', 'session-detail', 'nav']);
 /** 工具栏槽位白名单；v1 只有会话 / 团队共用的 `composer`。 */
 const TOOLBAR_SLOTS: ReadonlySet<string> = new Set(['composer']);
@@ -172,6 +181,13 @@ function navIconOf(value: unknown): PluginNavIcon | null | undefined {
   const name = text(value);
   if (name === '') return undefined;
   return NAV_ICONS.has(name) ? (name as PluginNavIcon) : null;
+}
+
+/** 工具栏图标校验（GAP-4 additive）：同 navIconOf 规则，白名单多一个 `attach`。 */
+function toolbarIconOf(value: unknown): PluginToolbarIcon | null | undefined {
+  const name = text(value);
+  if (name === '') return undefined;
+  return TOOLBAR_ICONS.has(name) ? (name as PluginToolbarIcon) : null;
 }
 
 /** 单 locale 字典：只保留合法 key / 非空 value，限制条目数与长度。 */
@@ -419,7 +435,7 @@ function toolbarOf(
   const slot = text(item.slot);
   const id = text(item.id);
   if (!TOOLBAR_SLOTS.has(slot) || id === '') return null;
-  const icon = navIconOf(item.icon);
+  const icon = toolbarIconOf(item.icon);
   if (icon === null) return null;
   const titleKey = text(item.titleKey);
   const menu = toolbarMenuOf(plugin, item.menu);

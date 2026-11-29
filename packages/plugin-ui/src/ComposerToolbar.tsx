@@ -19,6 +19,12 @@ export interface ComposerToolbarAction {
   text?: string;
   /** 前置图标（可选文本，例如短标记）；纯装饰，不进无障碍名。 */
   glyph?: string;
+  /**
+   * 图标按钮档（GAP-4 图标对等 additive）：宿主渲染好的图标节点（plugin-ui
+   * 不 import 宿主图标库）。存在时按钮只显示图标，无障碍名 / 悬浮说明仍走
+   * `label`；缺省 = 现行为（glyph + 文本）。
+   */
+  icon?: ReactNode;
   disabled?: boolean;
   onSelect: () => void;
   /**
@@ -128,12 +134,21 @@ function renderToolbarAction(
       disabled={action.disabled}
       onClick={action.onSelect}
     >
-      {action.glyph !== undefined && (
-        <span aria-hidden="true" className="font-mono text-2xs text-faint">
-          {action.glyph}
+      {action.icon !== undefined ? (
+        // 图标按钮档：可见内容只有图标；读屏名 / title 仍是 label（上方已设）。
+        <span aria-hidden="true" className="inline-flex">
+          {action.icon}
         </span>
+      ) : (
+        <>
+          {action.glyph !== undefined && (
+            <span aria-hidden="true" className="font-mono text-2xs text-faint">
+              {action.glyph}
+            </span>
+          )}
+          {action.text ?? action.label}
+        </>
       )}
-      {action.text ?? action.label}
     </Button>
   );
   // key 放在最外层（包装层可能换掉元素类型）；Fragment 不产生额外 DOM。

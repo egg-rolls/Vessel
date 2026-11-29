@@ -11,7 +11,9 @@
  */
 import type { ComposerEditorPort } from '@vessel-agent/plugin-sdk';
 import type { ComposerToolbarAction } from '@vessel-agent/plugin-ui';
-import { useEffect, useMemo, useState } from 'react';
+import { createElement, useEffect, useMemo, useState } from 'react';
+import { DomainIcon } from '../../components/DomainIcon';
+import { Icon } from '../../components/ui/Icon';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import type { PluginI18n } from '../../gateway/types';
 import { getLocale, t, useLocale } from '../../i18n';
@@ -19,11 +21,26 @@ import {
   type ComposerToolbarActionRegistration,
   useComposerExtensions,
 } from '../plugins/composer-extensions';
-import { type PluginToolbarItem, pluginT } from '../plugins/plugin-contributions';
+import {
+  type PluginToolbarIcon,
+  type PluginToolbarItem,
+  pluginT,
+} from '../plugins/plugin-contributions';
 import { toolbarForSlot, usePluginContributions } from '../plugins/usePluginContributions';
 
 /** 宿主回调表：条目 id → 动作（点击时调用）。 */
 export type ComposerToolbarHostActions = Readonly<Record<string, (() => void) | undefined>>;
+
+/**
+ * 白名单图标名 → 宿主图标节点（GAP-4 图标对等 additive）：`attach` 用 Icon 的
+ * 回形针字形，领域名复用 DomainIcon。plugin-ui 不 import 宿主图标库，节点由
+ * 这里造好经 {@link ComposerToolbarAction.icon} 传入。
+ */
+function toolbarIconNode(icon: PluginToolbarIcon) {
+  return icon === 'attach'
+    ? createElement(Icon, { name: 'attach' })
+    : createElement(DomainIcon, { domain: icon });
+}
 
 /**
  * 插件贡献项 + 宿主回调表 → toolbar 组件认识的 declarative 动作。
@@ -45,6 +62,7 @@ export function composerToolbarActions(
   for (const item of items) {
     const fullId = `${item.pluginId}:${item.id}`;
     const label = pluginT(i18nByPlugin, item.pluginId, item.titleKey, locale, item.label, item.id);
+    const icon = item.icon === undefined ? undefined : toolbarIconNode(item.icon);
     if (item.action !== undefined) {
       const registration = toolbarActions.find((entry) => entry.id === fullId);
       if (registration === undefined || port === undefined) continue;
@@ -55,6 +73,7 @@ export function composerToolbarActions(
         id: fullId,
         label,
         text: label,
+        ...(icon !== undefined ? { icon } : {}),
         onSelect: () => {
           void handler(editorPort, host);
         },
@@ -67,6 +86,7 @@ export function composerToolbarActions(
       id: fullId,
       label,
       text: label,
+      ...(icon !== undefined ? { icon } : {}),
       onSelect,
     });
   }
