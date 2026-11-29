@@ -99,7 +99,10 @@ export async function loadComposeManifest(manifestPath: string): Promise<Compose
     if (!fs.existsSync(configPath)) {
       throw new Error(`${field}.config not found: ${configPath}`);
     }
-    const loaded = await loadConfig({ userConfigPath: configPath });
+    // 校验用纯文件语义（env:{}）：规则 2 比对的是 config 文件声明的 dataDir，
+    // 不得被编排进程 env 的 VESSEL_DATA_DIR（CLI 标记优先链）污染；
+    // 运行期 env 注入由宿主适配器逐舰队镜像负责（D-3），与校验解耦。
+    const loaded = await loadConfig({ userConfigPath: configPath, env: {} });
     if (loaded.validation.errors.length > 0) {
       throw new Error(
         `${field}.config invalid: ${loaded.validation.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`,
