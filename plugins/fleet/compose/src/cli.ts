@@ -54,10 +54,67 @@ export async function config(args: Args, ctx: LocalCliContext): Promise<number> 
   return 0;
 }
 
-/** ps：聚合盘点（只读）——C2.2 实现。 */
-export async function ps(_args: Args, ctx: LocalCliContext): Promise<number> {
-  ctx.printErr('compose ps: not implemented in this step (C2.2)');
-  return 1;
+/** ps：逐舰队只读聚合盘点（头行 manifest 路径 + 逐舰队 dataDir，边界可见）。 */
+export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
+  let manifest: ComposeManifest;
+  try {
+    manifest = await loadManifest(args);
+  } catch (error) {
+    ctx.printErr(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
+  const json = args.json === true;
+  const entries: Record<string, unknown>[] = [];
+  let failed = 0;
+  if (!json) {
+    ctx.print(`manifest: ${manifest.path}`);
+    if (manifest.name !== undefined) ctx.print(`name: ${manifest.name}`);
+  }
+  for (const fleet of manifest.fleets) {
+    const result = await ctx.fleet.status({
+      userConfigPath: fleet.configPath,
+      dataDir: fleet.dataDir,
+      env: fleet.env,
+      ...(json ? { json: true } : {}),
+    });
+    if (json) {
+      let status: unknown = result.stdout;
+      try {
+        status = JSON.parse(result.stdout);
+      } catch {
+        // 非 JSON 输出原样保留（诚实透传）
+      }
+      entries.push({
+        key: fleet.key,
+        config: fleet.configPath,
+        dataDir: fleet.dataDir,
+        ...(fleet.codeDir !== undefined ? { codeDir: fleet.codeDir } : {}),
+        env: fleet.env,
+        exitCode: result.exitCode,
+        status,
+        ...(result.stderr.trim() !== '' ? { stderr: result.stderr } : {}),
+      });
+    } else {
+      ctx.print(`fleet ${fleet.key} (data_dir: ${fleet.dataDir}):`);
+      if (result.stdout.trim() !== '') ctx.print(result.stdout.trimEnd());
+      if (result.stderr.trim() !== '') ctx.printErr(result.stderr.trimEnd());
+    }
+    if (result.exitCode !== 0) failed += 1;
+  }
+  if (json) {
+    ctx.print(
+      JSON.stringify(
+        {
+          manifest: manifest.path,
+          ...(manifest.name !== undefined ? { name: manifest.name } : {}),
+          fleets: entries,
+        },
+        null,
+        2,
+      ),
+    );
+  }
+  return failed > 0 ? 1 : 0;
 }
 
 /** up：逐舰队幂等启动（声明顺序串行）——C2.3 实现。 */
