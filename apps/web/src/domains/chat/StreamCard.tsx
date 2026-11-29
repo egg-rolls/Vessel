@@ -61,6 +61,12 @@ export interface StreamCardProps {
    */
   entering?: boolean;
   /**
+   * 开合通知（q-inbox-expand-dual）：`open` 变化时通知一次（含首次挂载 —— defaultOpen
+   * 的卡挂载即展开，同样需要全文）。调用方据此触发「展开取全文」（peek）；本组件
+   * 仍然纯展示，不自己取数。
+   */
+  onOpenChange?: (open: boolean) => void;
+  /**
    * 展开体。**它的有无就是「能不能展开」**：给了 = 可展开（chevron + 点击整行），
    * 没给 = 纯行头。不要为了「只有一个可展开卡」再加开关位。
    */
@@ -77,6 +83,7 @@ export function StreamCard({
   ariaLabel,
   className,
   entering = false,
+  onOpenChange,
   children,
 }: StreamCardProps) {
   // 单一判定：有展开体才渲染 `<details>` / chevron，避免「有 chevron 但展开是空的」。
@@ -88,6 +95,13 @@ export function StreamCard({
   useEffect(() => {
     if (!touched) setOpen(defaultOpen);
   }, [defaultOpen, touched]);
+
+  // 开合通知（q-inbox-expand-dual）：只在 open 变化时发（含挂载），回调身份变化不重发
+  //（调用方可能给内联箭头函数，重发会把 peek 触发器变成每渲染一次）。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: onOpenChange 是通知出口，不是触发器
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open]);
 
   // 入场（只播一次）与展开 / 收起过渡各挂一个动画 class，keyframes 与契约在
   // styles/motion.css：可展开的卡自己不用写 transition，`<details>` 的语义（键盘、

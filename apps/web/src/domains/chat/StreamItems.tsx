@@ -801,6 +801,9 @@ export function QueuedNotice({
   identity,
   defaultOpen = false,
   entering = false,
+  fullText,
+  peekFailed = false,
+  onExpand,
 }: {
   item: QueuedSubmission;
   /**
@@ -866,6 +869,17 @@ export function QueuedNotice({
    * 本组件只透传给 StreamCard，不自己判「新不新」。
    */
   entering?: boolean;
+  /**
+   * 全文（q-inbox-expand-dual）：调用方 peek 后给。给了展开体就渲染它而不是截断
+   * 摘要 —— `agents.inbox` 列表读只回 summary（前 160 字 + 空白折叠），全文只有
+   * `message_ids` 点名才拿得到（遗留 InboxView 的展开 peek 同款模式）。缺省回落
+   * item.input（客户端行的 item.input 就是本地全文，无需 peek）。
+   */
+  fullText?: string;
+  /** 全文读取失败：summary 照显 + 一行显式提示（不得静默把截断当全文）。 */
+  peekFailed?: boolean;
+  /** 本卡被展开（含 defaultOpen 挂载即展开）：调用方据此触发 peek。 */
+  onExpand?: () => void;
 }) {
   // 在 inbox 即等待：不画状态胶囊（用户裁定）。取消成功 ⇒ 条目消失 ⇒ 整张卡消失，没有残留态。
   const stateClass = 'stream-card-queued-waiting';
@@ -969,6 +983,15 @@ export function QueuedNotice({
       className={`notice-block stream-card-queued w-full min-w-0 max-w-full ${stateClass}`.trim()}
       defaultOpen={defaultOpen}
       entering={entering}
+      // 展开取全文（q-inbox-expand-dual）：只在「开」那一刻通知调用方去 peek；
+      // 收起不通知（全文缓存留在调用方，再展开不重复读）。
+      onOpenChange={
+        onExpand === undefined
+          ? undefined
+          : (open) => {
+              if (open) onExpand();
+            }
+      }
       // 无结论句覆盖时标题位为空（在 inbox 即等待，不画状态胶囊）；空标题由 CSS
       // `.stream-card-queued … .stream-card-title:empty` 隐藏，身份 meta 就是卡头第一格。
       title={label ?? null}
@@ -986,12 +1009,18 @@ export function QueuedNotice({
           `max-h-[240px] overflow-y-auto` 的滚动容器：短消息自然高（<240px 不出滚动条），
           长消息封顶 240px、纵向滚动看全文（overscroll-contain 防止滚到底后把外层会话
           滚动链带着走）。动作键在容器**外**下方，始终可见、不随正文滚走。收起态仍是
-          卡头单行预览（summary），不受影响。 */}
+          卡头单行预览（summary），不受影响。
+          q-inbox-expand-dual：展开体的数据源是 `fullText ?? item.input` —— 服务端行的
+          item.input 只是 160 字截断 summary，全文由调用方展开时 peek（fullText）；
+          peek 失败时 summary 照显 + 容器外一行显式提示，不静默把截断当全文。 */}
       <div className="max-h-[240px] min-w-0 overflow-y-auto overscroll-contain">
         <p className="m-0 min-w-0 break-words whitespace-pre-wrap wrap-anywhere text-sm text-ink">
-          {item.input}
+          {fullText ?? item.input}
         </p>
       </div>
+      {peekFailed && (
+        <p className="m-0 pt-1 font-mono text-2xs text-danger">{t('chat.pending.peekFailed')}</p>
+      )}
       {/* 两颗键**在正文之后**（用户裁决：工具栏属于「对这条消息的操作」，读它的人先看字
           再动手）。不进卡头、也不走 StreamCard 的 `actions` 槽 —— 那个槽渲染在卡头与展开体
           之间，键就跑到正文上方去了。折叠态 `<details>` 只渲染 `<summary>`，`actions` 槽与

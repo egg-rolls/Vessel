@@ -1444,6 +1444,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.pending.edit': 'Take back to edit',
   'chat.pending.editTaken': 'Taken back into the input box',
   'chat.pending.editPeekFailed': 'Could not read the full text of that item; nothing was changed',
+  'chat.pending.peekFailed': 'Could not read the full text; showing the summary',
   'chat.pending.editRecallRejected':
     'Put back into the input box, but the queue entry stayed: it may have started running',
   'chat.pending.editRecallFailed':

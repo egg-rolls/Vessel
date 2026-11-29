@@ -62,7 +62,7 @@
  * 重读一次盘**（D-5/R4：用户主动要看真相，展开是有意义读）。同源折叠组（「N 条」）与三态
  * 无关，各自独立开合。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRefreshSignal } from '../../app/refresh';
 import { useToast } from '../../components/ToastProvider';
 import { Icon, useEnteringItemKeys } from '../../components/ui';
@@ -191,6 +191,9 @@ function PendingRow({
   onRetry,
   fold,
   entering = false,
+  fullText,
+  peekFailed,
+  onExpand,
 }: {
   item: QueuedSubmission;
   /** 卡头身份（`human` / agent 名或 id）；`undefined` = 不渲染身份槽。 */
@@ -227,6 +230,10 @@ function PendingRow({
   fold?: { count: number; open: boolean; onToggle: () => void };
   /** 入场动画（§7）：调用方按 `useEnteringItemKeys` 判定，透传 QueuedNotice → StreamCard。 */
   entering?: boolean;
+  /** 全文 / peek 失败 / 展开通知（q-inbox-expand-dual）：透传 QueuedNotice，判定在宿主。 */
+  fullText?: string;
+  peekFailed?: boolean;
+  onExpand?: () => void;
 }) {
   // 写操作按来源分档：human 源三颗，非 human 源只有 unhold 那一颗（它的 recall 不是删除，
   // 而是把消息退回可读 unread）；已返回的异步作业（claimable）额外给 claim 那一颗。
@@ -237,6 +244,9 @@ function PendingRow({
         item={item}
         identity={identity}
         entering={entering}
+        fullText={fullText}
+        peekFailed={peekFailed}
+        onExpand={onExpand}
         onCancel={human ? onCancel : undefined}
         onEdit={human ? onEdit : undefined}
         onClaim={human || claimable ? onClaim : undefined}
@@ -299,7 +309,9 @@ function clientRowOf(pending: PendingSend, cancelling: ReadonlySet<string>): Str
     },
     item: {
       id: key,
-      input: summary,
+      // 展开体吃全文（q-inbox-expand-dual）：内容就在本地，不必 peek 也不必截断。
+      // entry.summary 仍走截断口径 —— 它是 claimedEntryIdOf 弱身份匹配的判据，不能动。
+      input: pending.text,
       submittedAt: pending.createdAt,
       cancelling: cancelling.has(key),
     },
@@ -479,6 +491,21 @@ export function PendingStrip({
   const [mode, setMode] = useState<PendingStripMode>('default');
 
   /**
+   * 全文缓存（q-inbox-expand-dual）：message_id → { peek 时的 summary 口径, 全文 }。
+   * 列表读只回 160 字截断 summary，全文靠展开时 `message_ids` 点名 peek（与
+   * handleTakeBack ① 同款只读）。随缓存记下 summary 口径：条目 summary 变化
+   *（async job running→done 原位填正文）即失效 —— 渲染时比口径、再展开重 peek，
+   * 绝不渲染旧全文。
+   */
+  const [fullTextById, setFullTextById] = useState<
+    ReadonlyMap<string, { summary: string; text: string }>
+  >(new Map());
+  /** 全文读取失败的 id：卡面 summary 照显 + 一行显式提示（不静默把截断当全文）。 */
+  const [peekFailedIds, setPeekFailedIds] = useState<ReadonlySet<string>>(new Set());
+  /** 在途 peek：同一张卡反复开合不重复发 RPC（ref 即可 —— 不做专用在途指示器，用户裁定）。 */
+  const peekInFlight = useRef<Set<string>>(new Set());
+
+  /**
    * 读一次盘。失败保留上一份读数（条带是提示，不把网络抖动升级成全局错误）。
    *
    * agent 级全量（I-1）：不带 `session_id` ⇒ 服务端归属过滤短路，返回该 agent 全部
@@ -529,6 +556,15 @@ export function PendingStrip({
     const timer = window.setTimeout(() => void load(agentId), DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [agentId, epoch, refreshKey, reloadTick, load]);
+
+  // 全文缓存归属 agent（q-inbox-expand-dual）：换 agent 全清 —— message_id 跨 agent
+  // 可能撞车，旧 agent 的全文 / 失败标记不能串到新 agent 的卡面上。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: agentId 是有意的重置触发器
+  useEffect(() => {
+    setFullTextById(new Map());
+    setPeekFailedIds(new Set());
+    peekInFlight.current.clear();
+  }, [agentId]);
 
   const current = agentId !== undefined && pending?.agentId === agentId ? pending : null;
   const entries = current?.entries ?? [];
@@ -631,6 +667,69 @@ export function PendingStrip({
       else next.add(key);
       return next;
     });
+  };
+
+  /**
+   * 展开取全文（q-inbox-expand-dual）：`agents.inbox{ message_ids }` 只读 peek，
+   * 与 handleTakeBack ① 同款。遗留 InboxView 的展开 peek 在 inbox 统一进条带时丢了
+   *（展开体把 160 字截断 summary 当全文渲染）—— 这里恢复该能力，不是新子系统。
+   * 缓存命中（且 summary 口径未变）/ 在途 → 不发；失败记 peekFailedIds，卡面
+   * summary 照显 + 显式提示，不静默把截断当全文。
+   */
+  const peekFullText = useCallback(
+    (messageId: string) => {
+      const targetAgentId = current?.agentId;
+      if (targetAgentId === undefined) return;
+      const entry = entries.find((item) => item.message_id === messageId);
+      if (entry === undefined) return;
+      const cached = fullTextById.get(messageId);
+      if (cached !== undefined && cached.summary === entry.summary) return;
+      if (peekInFlight.current.has(messageId)) return;
+      peekInFlight.current.add(messageId);
+      void (async () => {
+        try {
+          const peeked = await client.rpc<AgentInboxResponse>('agents.inbox', {
+            agent_id: targetAgentId,
+            message_ids: [messageId],
+          });
+          const found = (Array.isArray(peeked?.entries) ? peeked.entries : []).find(
+            (item) => item.message_id === messageId,
+          );
+          if (typeof found?.text !== 'string') throw new Error('peek: no text');
+          const text = found.text;
+          setFullTextById((prev) => new Map(prev).set(messageId, { summary: entry.summary, text }));
+          setPeekFailedIds((prev) => {
+            if (!prev.has(messageId)) return prev;
+            const next = new Set(prev);
+            next.delete(messageId);
+            return next;
+          });
+        } catch {
+          setPeekFailedIds((prev) => new Set(prev).add(messageId));
+        } finally {
+          peekInFlight.current.delete(messageId);
+        }
+      })();
+    },
+    [client, current?.agentId, entries, fullTextById],
+  );
+
+  /**
+   * 展开全文三件套（渲染侧）：只有服务端行需要 peek —— 客户端行的 item.input
+   * 已是本地全文。缓存比 summary 口径：口径变了（async job 原位填正文）就不渲染
+   * 旧全文，等再展开重 peek。
+   */
+  const expandPropsOf = (
+    row: StripRow,
+  ): { fullText?: string; peekFailed?: boolean; onExpand?: () => void } => {
+    if (row.pending !== undefined) return {};
+    const cached = fullTextById.get(row.entry.message_id);
+    return {
+      fullText:
+        cached !== undefined && cached.summary === row.entry.summary ? cached.text : undefined,
+      peekFailed: peekFailedIds.has(row.entry.message_id),
+      onExpand: () => peekFullText(row.entry.message_id),
+    };
   };
 
   /**
@@ -1136,6 +1235,7 @@ export function PendingStrip({
                             item={head.item}
                             identity={identityOf(head.entry, senderName)}
                             entering={isEntering(head.entry.message_id)}
+                            {...expandPropsOf(head)}
                             human={head.entry.from === HUMAN_SOURCE}
                             claimable={head.entry.async_job !== undefined}
                             {...(labelOf(head) !== undefined ? { label: labelOf(head) } : {})}
@@ -1159,6 +1259,7 @@ export function PendingStrip({
                                     item={row.item}
                                     identity={identityOf(row.entry, senderName)}
                                     entering={isEntering(row.entry.message_id)}
+                                    {...expandPropsOf(row)}
                                     human={row.entry.from === HUMAN_SOURCE}
                                     claimable={row.entry.async_job !== undefined}
                                     {...(labelOf(row) !== undefined ? { label: labelOf(row) } : {})}

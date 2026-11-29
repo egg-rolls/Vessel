@@ -1379,6 +1379,7 @@ export const messages = {
   'chat.pending.edit': '收回编辑',
   'chat.pending.editTaken': '已收回，内容放回输入框',
   'chat.pending.editPeekFailed': '没能读到这条的原文，条带保持原样',
+  'chat.pending.peekFailed': '全文读取失败，当前显示的是摘要',
   'chat.pending.editRecallRejected': '已放回输入框，但这条仍留在条带：它可能已经开始执行',
   'chat.pending.editRecallFailed': '已放回输入框，但撤下这条失败：{detail}',
   'chat.pending.claim': '我已处理',
