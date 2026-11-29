@@ -20,7 +20,7 @@ A 行保留默认根不动：`~/.vessel/config.yaml` + `~/.vessel/data` + 端口
 
 | 杠杆 | 作用 | 边界 |
 |---|---|---|
-| `--user-config <path>` | 整体替换用户层配置文件（落 `VESSEL_USER_CONFIG`，daemon/node/hub 子进程经 env 继承一致生效）；显式给了必须存在，否则报错 | **只替换文件路径，不移动 `~/.vessel` 目录**：poolDir / 用户插件发现 / update 缓存不受影响（`loader.ts` getUserConfigPath vs getUserConfigDir） |
+| `--user-config <path>` | 整体替换用户层配置文件（落 `VESSEL_USER_CONFIG`，daemon/node/hub 子进程经 env 继承一致生效）；显式给了必须存在，否则报错（flag 与 env-set 同守卫：CLI 解析层 fail-fast，不加载配置的命令也拦，不静默回落 `~/.vessel`） | **只替换文件路径，不移动 `~/.vessel` 目录**：poolDir / 用户插件发现 / update 缓存不受影响（`loader.ts` getUserConfigPath vs getUserConfigDir） |
 | `--data-dir <path>` | 数据根（sessions/runs/events/锁/pid/日志/hub 状态）；flag 最高优先级 | 显式 `--user-config` 且用户层写了 `data_dir` 时：CLI > 显式用户配置 > 继承 env > 项目 > 缺省；`VESSEL_DATA_DIR_CLI=1` 标记的 env 视同 CLI 显式覆盖（仍最高） |
 | `gateway.engine_pool.instance` | poolDir = `~/.vessel/engine-pool[-<instance>]` | **唯一池隔离杠杆**；poolDir 不随 `--data-dir` / `--user-config` 移动（代码注释明说） |
 | 端口 config | `gateway.port` / `node.port` / `hub.listen.port` 显式错开 | 缺省 8642/8644/8643；两行同端口 = bind fail-fast（可见，不静默） |

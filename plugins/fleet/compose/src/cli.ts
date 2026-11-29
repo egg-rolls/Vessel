@@ -56,11 +56,14 @@ export async function config(args: Args, ctx: LocalCliContext): Promise<number> 
   return 0;
 }
 
-/** ps：逐舰队只读聚合盘点（头行 manifest 路径 + 逐舰队 dataDir，边界可见）。 */
+/** ps：逐舰队只读聚合盘点（头行 manifest 路径 + 逐舰队 dataDir，边界可见）。
+ * 与 up/down 同一 positional 舰队子集选择面：只读指定舰队，缺省全舰队。 */
 export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
   let manifest: ComposeManifest;
+  let fleets: ComposeFleet[];
   try {
     manifest = await loadManifest(args);
+    fleets = selectFleets(manifest, args.fleets);
   } catch (error) {
     ctx.printErr(error instanceof Error ? error.message : String(error));
     return 2;
@@ -72,7 +75,7 @@ export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
     ctx.print(`manifest: ${manifest.path}`);
     if (manifest.name !== undefined) ctx.print(`name: ${manifest.name}`);
   }
-  for (const fleet of manifest.fleets) {
+  for (const fleet of fleets) {
     const result = await ctx.fleet.status({
       userConfigPath: fleet.configPath,
       dataDir: fleet.dataDir,
