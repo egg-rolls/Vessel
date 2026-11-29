@@ -642,6 +642,7 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
       '--connect-token',
       '--ca',
       '--data-dir',
+      '--wait-runs',
     ],
     flagOverrides: {
       '--port': gatewayPortOverride('stop'),
@@ -677,6 +678,8 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
             selector: g.connectArg === null ? normalizedSelector(f) : selectorFromFlags(f),
             ...(f['--timeout'] !== undefined ? { timeoutMs: f['--timeout'] } : {}),
             ...(f['--force'] === true ? { force: true } : {}),
+            // q-restart-p2a 旗标挂点：--wait-runs = run-end；缺省 boundary（P2b 消费）。
+            at: f['--wait-runs'] === true ? 'run-end' : 'boundary',
             connectUrl: g.connectArg,
             connectToken: g.connectTokenArg,
             caFile: g.caArg,
@@ -701,6 +704,7 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
       '--session',
       '--run',
       '--wait-timeout',
+      '--wait-runs',
       '--orchestrate',
       '--handoff',
     ],
@@ -722,9 +726,8 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
       if (f['--self'] === true && f['--force'] === true) {
         return 'restart --self cannot be combined with --force (self-restart is always graceful)';
       }
-      if (f['--self'] === true && f['--prompt'] === undefined) {
-        return 'restart --self requires --prompt <continuation text>';
-      }
+      // q-restart-p2a：--prompt 必填校验删（§1.3 抹平 CLI/RPC 不一致）——prompt 是
+      // 可选留话（P1 已落普通 inbox 投递），缺省纯 auto-resume，与 RPC 同口径。
       if (f['--self'] === true && name !== undefined) {
         return 'restart --self does not accept a name (targets the fleet of the resolved dataDir)';
       }
@@ -752,6 +755,7 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
             ...(f['--session'] !== undefined ? { session: f['--session'] } : {}),
             ...(f['--run'] !== undefined ? { run: f['--run'] } : {}),
             ...(f['--wait-timeout'] !== undefined ? { waitTimeoutMs: f['--wait-timeout'] } : {}),
+            ...(f['--wait-runs'] === true ? { waitRuns: true } : {}),
             ...(f['--orchestrate'] === true ? { orchestrate: true } : {}),
             ...(f['--handoff'] !== undefined ? { handoff: f['--handoff'] } : {}),
           });

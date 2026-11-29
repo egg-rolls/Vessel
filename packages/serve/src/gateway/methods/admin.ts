@@ -54,6 +54,12 @@ export interface SelfRestartInput {
   run_id?: string;
   prompt?: string;
   cancel?: boolean;
+  /** q-restart-p2a：断点轴（缺省 boundary = 安全点暂停；run-end = 等整 run 自然终态）。 */
+  at?: 'boundary' | 'run-end';
+  /** 编排者等待预算（缺省随 at：boundary 30s / run-end 120s）；软截止 = 其 50%。 */
+  wait_timeout_ms?: number;
+  /** cancel 分支可选：撤销回执（普通 inbox 投递，fail-safe ABORTED 告知触发者）。 */
+  abort_note?: string;
 }
 
 /** `node.restart.self` 结果：只表示「预约已受理 / 已撤销」，重启由 detached 编排者执行。 */
@@ -62,6 +68,14 @@ export interface SelfRestartResult {
   cancelled?: boolean;
   run_id?: string;
   session_id?: string;
+  /** q-restart-p2a：撤销时的结构化卡点（触发 run 仍在跑时的观测快照，供 AI 知情改约）。 */
+  blockers?: {
+    run_id: string;
+    session_id: string;
+    phase?: string;
+    in_flight_tools: string[];
+    iteration: number;
+  };
 }
 
 /**
@@ -80,15 +94,19 @@ export interface GatewayRestartInput {
   run_id?: string;
   prompt?: string;
   wait_timeout_ms?: number;
+  /** q-restart-p2a：断点轴（缺省 boundary）；run-end = 现态「等整 run 自然终态」。 */
+  at?: 'boundary' | 'run-end';
 }
 
-/** `gateway.restart` 结果：预约已受理 + 编排者已 spawn；重启在触发者 run 终态后执行。 */
+/** `gateway.restart` 结果：预约已受理 + 编排者已 spawn；重启在触发者 run 到达断点后执行。 */
 export interface GatewayRestartResult {
   accepted: boolean;
   session_id: string;
   run_id: string;
   orchestrator_pid: number;
   wait_timeout_ms: number;
+  /** q-restart-p2a：生效断点轴（additive）。 */
+  at?: 'boundary' | 'run-end';
 }
 
 export interface AdminMethodsDeps {
@@ -236,6 +254,10 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           run_id: { type: 'string' },
           prompt: { type: 'string' },
           cancel: { type: 'boolean' },
+          // q-restart-p2a：断点轴 + 等待预算 + 撤销回执（additive）。
+          at: { type: 'string', enum: ['boundary', 'run-end'] },
+          wait_timeout_ms: { type: 'integer', minimum: 1 },
+          abort_note: { type: 'string' },
         },
       },
       result_schema: {
@@ -245,6 +267,17 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           cancelled: { type: 'boolean' },
           run_id: { type: 'string' },
           session_id: { type: 'string' },
+          blockers: {
+            type: 'object',
+            required: ['run_id', 'session_id', 'in_flight_tools', 'iteration'],
+            properties: {
+              run_id: { type: 'string' },
+              session_id: { type: 'string' },
+              phase: { type: 'string' },
+              in_flight_tools: { type: 'array', items: { type: 'string' } },
+              iteration: { type: 'integer' },
+            },
+          },
         },
       },
       handler: async (params) => {
@@ -268,10 +301,39 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
         }
         const runId =
           typeof params.run_id === 'string' && params.run_id !== '' ? params.run_id : undefined;
+        // q-restart-p2a：at 轴（缺省 boundary 由受理侧定）；显式传入必须合法。
+        let at: 'boundary' | 'run-end' | undefined;
+        if (params.at !== undefined) {
+          if (params.at !== 'boundary' && params.at !== 'run-end') {
+            throw new RpcError('invalid_params', "at must be 'boundary' or 'run-end'");
+          }
+          at = params.at;
+        }
+        let waitTimeoutMs: number | undefined;
+        if (params.wait_timeout_ms !== undefined) {
+          const value = params.wait_timeout_ms;
+          if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+            throw new RpcError('invalid_params', 'wait_timeout_ms must be a positive integer');
+          }
+          waitTimeoutMs = value;
+        }
+        let abortNote: string | undefined;
+        if (params.abort_note !== undefined) {
+          if (typeof params.abort_note !== 'string' || params.abort_note.trim() === '') {
+            throw new RpcError(
+              'invalid_params',
+              'abort_note must be a non-empty string when provided',
+            );
+          }
+          abortNote = params.abort_note;
+        }
         return selfRestart({
           session_id: sessionId,
           ...(runId !== undefined ? { run_id: runId } : {}),
           ...(cancel ? { cancel: true } : prompt !== undefined ? { prompt } : {}),
+          ...(at !== undefined ? { at } : {}),
+          ...(waitTimeoutMs !== undefined ? { wait_timeout_ms: waitTimeoutMs } : {}),
+          ...(cancel && abortNote !== undefined ? { abort_note: abortNote } : {}),
         });
       },
     },
@@ -293,6 +355,8 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           run_id: { type: 'string' },
           prompt: { type: 'string' },
           wait_timeout_ms: { type: 'integer', minimum: 1 },
+          // q-restart-p2a：断点轴（缺省 boundary = 当前工具批/LLM 请求结束后暂停）。
+          at: { type: 'string', enum: ['boundary', 'run-end'] },
         },
       },
       result_schema: {
@@ -304,6 +368,7 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           run_id: { type: 'string' },
           orchestrator_pid: { type: 'integer' },
           wait_timeout_ms: { type: 'integer' },
+          at: { type: 'string', enum: ['boundary', 'run-end'] },
         },
       },
       handler: async (params) => {
@@ -336,11 +401,20 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
         }
         const runId =
           typeof params.run_id === 'string' && params.run_id !== '' ? params.run_id : undefined;
+        // q-restart-p2a：at 轴（缺省 boundary 由预约侧定）；显式传入必须合法。
+        let at: 'boundary' | 'run-end' | undefined;
+        if (params.at !== undefined) {
+          if (params.at !== 'boundary' && params.at !== 'run-end') {
+            throw new RpcError('invalid_params', "at must be 'boundary' or 'run-end'");
+          }
+          at = params.at;
+        }
         return restart({
           session_id: sessionId,
           ...(runId !== undefined ? { run_id: runId } : {}),
           ...(prompt !== undefined ? { prompt } : {}),
           ...(waitTimeoutMs !== undefined ? { wait_timeout_ms: waitTimeoutMs } : {}),
+          ...(at !== undefined ? { at } : {}),
         });
       },
     },

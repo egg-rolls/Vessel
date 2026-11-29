@@ -38,6 +38,7 @@ import {
   clearSelfRestartHandoff,
   isSelfRestartHandoffStale,
   readSelfRestartHandoff,
+  SELF_RESTART_BOUNDARY_WAIT_MS,
   SELF_RESTART_WAIT_MS,
   type SelfRestartHandoff,
   writeSelfRestartHandoff,
@@ -74,8 +75,10 @@ export interface RestartFleetOptions extends GatewayCommandDeps {
   session?: string;
   /** 触发者 run（缺省 env VESSEL_RUN_ID）。 */
   run?: string;
-  /** 编排者等待预算（缺省 120s）。 */
+  /** 编排者等待预算（缺省随 at：boundary 30s / run-end 120s）。 */
   waitTimeoutMs?: number;
+  /** q-restart-p2a：CLI --wait-runs（已裁旗标名）= at=run-end；缺省 boundary。 */
+  waitRuns?: boolean;
   /** 内部：编排者模式（wait→stop→start）。 */
   orchestrate?: boolean;
   /** 内部：交接文件所在 dataDir。 */
@@ -125,6 +128,7 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
       ...(options.session !== undefined ? { session: options.session } : {}),
       ...(options.run !== undefined ? { run: options.run } : {}),
       ...(options.waitTimeoutMs !== undefined ? { waitTimeoutMs: options.waitTimeoutMs } : {}),
+      at: options.waitRuns === true ? 'run-end' : 'boundary',
       selector: options.selector,
       print,
       printErr,
@@ -315,6 +319,8 @@ export interface SelfRestartReserveInput {
   session?: string;
   run?: string;
   waitTimeoutMs?: number;
+  /** q-restart-p2a：断点轴（缺省 boundary；run-end = 等整 run 自然终态，预算 120s）。 */
+  at?: 'boundary' | 'run-end';
   selector?: GatewaySelector;
   print: (line: string) => void;
   printErr: (line: string) => void;
@@ -379,12 +385,19 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
   }
   const token = nodeTokenFor(config, dataDir, env);
   const client = nodeRpcClient(nodeRecord, token, config.node?.tls !== undefined);
+  // q-restart-p2a：断点轴 + 预算（boundary 缺省 30s / run-end 维持 120s）。
+  const at = input.at ?? 'boundary';
+  const waitTimeoutMs =
+    input.waitTimeoutMs ??
+    (at === 'run-end' ? SELF_RESTART_WAIT_MS : SELF_RESTART_BOUNDARY_WAIT_MS);
   let accepted: { run_id?: string };
   try {
     accepted = (await client.request('node.restart.self', {
       session_id: sessionId,
       ...(runId !== undefined && runId !== '' ? { run_id: runId } : {}),
       ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
+      at,
+      wait_timeout_ms: waitTimeoutMs,
     })) as { run_id?: string };
   } catch (error) {
     printErr(ui.err(`restart --self: reservation rejected: ${String(error)}`));
@@ -427,7 +440,8 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
     session_id: sessionId,
     run_id: triggeringRunId,
     ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
-    wait_timeout_ms: input.waitTimeoutMs ?? SELF_RESTART_WAIT_MS,
+    wait_timeout_ms: waitTimeoutMs,
+    at,
     node: { data_dir: dataDir, pid: nodeRecord.pid },
     targets: targets.entries.map((entry) => ({
       instance: entry.instance,
@@ -476,8 +490,9 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
   });
   print(
     ui.ok(
-      `restart reserved (orchestrator pid ${orchestratorPid}): it will wait for your run ` +
-        `(${triggeringRunId}) to finish, then gracefully stop and start the fleet. ` +
+      `restart reserved (orchestrator pid ${orchestratorPid}, at=${at}): it will wait for your run ` +
+        `(${triggeringRunId}) to ${at === 'boundary' ? 'reach the next safe boundary (current tool batch / LLM request finishes)' : 'finish'}, ` +
+        'then gracefully stop and start the fleet. ' +
         'Finish this turn now — after restart, interrupted runs resume automatically and ' +
         'unread inbox messages (including your --prompt note) are redelivered.',
     ),
@@ -533,7 +548,8 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
   print(
     ui.info(
       `self-restart orchestrator: session=${handoff.session_id} run=${handoff.run_id} ` +
-        `wait_budget=${handoff.wait_timeout_ms}ms targets=${handoff.targets.map((x) => x.instance).join(',')}`,
+        `at=${handoff.at ?? 'boundary'} wait_budget=${handoff.wait_timeout_ms}ms ` +
+        `targets=${handoff.targets.map((x) => x.instance).join(',')}`,
     ),
   );
 
@@ -578,13 +594,29 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
     }
     if (Date.now() >= deadline) {
       // fail-safe：撤销预约（清 restart intent 标记），不重启，旧进程继续服务。
+      // q-restart-p2a：撤销回执附结构化 blockers（观测与判定同源），并经普通
+      // inbox 投递告知触发者（如实 ABORTED，供 AI 知情改约）。
+      let blockersText = '';
       if (record !== null) {
         const client = nodeRpcClient(record, nodeToken, config.node?.tls !== undefined);
         try {
-          await client.request('node.restart.self', {
+          const cancelResult = (await client.request('node.restart.self', {
             session_id: handoff.session_id,
             cancel: true,
-          });
+            abort_note:
+              `restart ABORTED (fail-safe): run ${handoff.run_id} did not reach the ` +
+              `${handoff.at ?? 'boundary'} stop point within ${handoff.wait_timeout_ms}ms. ` +
+              'The reservation was cancelled and the old process keeps serving. ' +
+              'Long synchronous tools are never cancelled at a boundary — retry with a larger ' +
+              'wait_timeout_ms, or run long work as async bash (it survives restart).',
+          })) as { blockers?: { phase?: string; in_flight_tools?: string[]; iteration?: number } };
+          const b = cancelResult.blockers;
+          if (b !== undefined) {
+            blockersText =
+              ` blockers: phase=${b.phase ?? 'unknown'}` +
+              ` in_flight_tools=[${(b.in_flight_tools ?? []).join(',')}]` +
+              ` iteration=${b.iteration ?? '?'}`;
+          }
         } catch {
           // 撤销失败不阻断退出：标记留着，下次启动 auto-resume 仍会判 run 终态。
         } finally {
@@ -595,7 +627,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
       printErr(
         ui.err(
           `self-restart orchestrator: run ${handoff.run_id} still active after ` +
-            `${handoff.wait_timeout_ms}ms; restart ABORTED (old process untouched)`,
+            `${handoff.wait_timeout_ms}ms; restart ABORTED (old process untouched)${blockersText}`,
         ),
       );
       return 1;

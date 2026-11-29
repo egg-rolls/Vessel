@@ -1455,7 +1455,7 @@ export class MemberExecutionHost implements MemberExecutionPort {
     // 未 spawn / 未开跑期间暂存的 notice 在历史恢复之后、用户输入之前注入。
     const pendingNotices = this.takePendingNotices(member.id);
     const runId = scheduledRunId ?? randomUUID();
-    let terminal: 'completed' | 'failed' | 'cancelled' | undefined;
+    let terminal: 'completed' | 'failed' | 'cancelled' | 'paused' | undefined;
     let usage: Usage | undefined;
     const unsubscribe = entry.runtime.events.subscribe((event: RunEvent) => {
       if (event.run_id !== runId) return;
@@ -1466,6 +1466,10 @@ export class MemberExecutionHost implements MemberExecutionPort {
         terminal = 'cancelled';
       } else if (event.type === 'run.failed') {
         terminal = 'failed';
+      } else if (event.type === 'run.paused') {
+        // q-restart-p2a：安全点暂停（interrupted + run.paused）——不是失败，
+        // 重启后 auto-resume 续同一 run；收口按 interrupted 记账。
+        terminal = 'paused';
       }
     });
 
@@ -1528,6 +1532,9 @@ export class MemberExecutionHost implements MemberExecutionPort {
     } catch (error) {
       // 取消不是失败：interrupt('user') 让 core 发 run.cancelled 并 reject。
       if (terminal === 'cancelled') return { outcome: 'cancelled' };
+      // q-restart-p2a：安全点暂停不是失败（SafePointPauseError reject）——
+      // 按 interrupted 收口，不触发硬错误闸 / distress；重启后 auto-resume 续段。
+      if (terminal === 'paused') return { outcome: 'interrupted' };
       throw error;
     } finally {
       unsubscribe();

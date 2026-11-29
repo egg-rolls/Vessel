@@ -12,7 +12,22 @@ import type { LeaseKind } from './lease.js';
 import type { Logger } from './logging.js';
 import type { ProjectionCachePort } from './projection-cache.js';
 import type { RunRecord, RunRecordStore } from './run-record-store.js';
-import type { ResumeMarkerRegistry, SessionState, SessionStore } from './session.js';
+import type {
+  ResumeAfterRestart,
+  ResumeMarkerRegistry,
+  SessionState,
+  SessionStore,
+} from './session.js';
+
+/**
+ * q-restart-p2a：已武装标记注册表的读写端口（结构 = ResumeMarkerRegistryState）。
+ * EU 安全点暂停路径经它 arm boundary 事实——注册表是 journal 合并的权威源，
+ * 只写盘不进注册表会被下一次 saveSessionState 冲掉。
+ */
+export type ResumeMarkerRegistryPort = ResumeMarkerRegistry & {
+  arm(sessionId: string, marker: ResumeAfterRestart): ResumeAfterRestart;
+  clear(sessionId: string): boolean;
+};
 
 /** 一次 Run 的 journal（begin） */
 export interface RunJournalIdentity {
@@ -67,6 +82,12 @@ export interface RunJournalFactory {
    * 「写能力」，而工厂是 EU 唯一拿得到的写能力入口。
    */
   readonly projectionCache?: ProjectionCachePort;
+  /**
+   * q-restart-p2a：已武装标记注册表端口（缺省 = 不装，行为不变）。
+   * EU 安全点暂停时经它 arm boundary（projectionCache 同例：工厂是 EU 唯一
+   * 拿得到的写能力入口）。装配层注入的就是 journal 合并用的同一份注册表。
+   */
+  readonly resumeMarkers?: ResumeMarkerRegistryPort;
 }
 
 /**
@@ -134,7 +155,7 @@ export interface RunJournalFactoryOptions {
    * 终态保存会用自己那份投影重建会话状态，可能把 drain 先写下的标记覆盖掉。
    * 不装（旧装配 / 探针）⇒ 行为与 0.51 完全一致。
    */
-  resumeMarkers?: ResumeMarkerRegistry;
+  resumeMarkers?: ResumeMarkerRegistryPort;
   /**
    * 0.54：timeline 写者端口（`events.ndjson` 停写之后它是**唯一**落盘口）。
    *

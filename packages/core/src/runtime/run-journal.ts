@@ -20,6 +20,7 @@ import type { RunEvent } from '../types/event.js';
 import { LeaseExpiredError } from '../types/lease.js';
 import type { ProjectionCachePort } from '../types/projection-cache.js';
 import type {
+  ResumeMarkerRegistryPort,
   RunJournal,
   RunJournalFactory,
   RunJournalFactoryOptions,
@@ -32,6 +33,7 @@ import type { SessionState } from '../types/session.js';
 import { applyArmedResumeMarker } from './resume-markers.js';
 
 export type {
+  ResumeMarkerRegistryPort,
   RunJournal,
   RunJournalFactory,
   RunJournalFactoryOptions,
@@ -354,9 +356,12 @@ export class SessionRunJournal implements RunJournal {
 export class DefaultRunJournalFactory implements RunJournalFactory {
   /** 0.56 send-first：投影续算快照端口（缺省 = 不持久化，行为与 0.55 相同）。 */
   readonly projectionCache?: ProjectionCachePort;
+  /** q-restart-p2a：已武装标记注册表端口（EU 暂停路径 arm boundary 用）。 */
+  readonly resumeMarkers?: ResumeMarkerRegistryPort;
 
   constructor(private readonly deps: RunJournalFactoryOptions) {
     if (deps.projectionCache !== undefined) this.projectionCache = deps.projectionCache;
+    if (deps.resumeMarkers !== undefined) this.resumeMarkers = deps.resumeMarkers;
   }
 
   begin(identity: RunJournalIdentity): RunJournal {

@@ -60,6 +60,13 @@ export interface NodeConfig {
    * manifest 的 per-route 限额只能收紧这里的值。
    */
   pluginHttp?: PluginHttpLimitsConfig;
+  /**
+   * q-restart-p2a：停机断点策略（restart-native-semantics §11.3 裁定①）。
+   * `mode: 'safepoint'`（缺省）= 安全点暂停（边界停止，可自动续段）；
+   * `'run-end'` = 现态 drain-to-quiesce（等整 run 自然终态）。
+   * stop 侧状态机消费归 P2b；本批先立配置 + already_draining 模式回报。
+   */
+  drain?: { mode?: 'safepoint' | 'run-end' };
 }
 
 /**

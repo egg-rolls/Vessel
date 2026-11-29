@@ -20,6 +20,12 @@ export const SELF_RESTART_HANDOFF_TTL_MS = 10 * 60_000;
 /** 编排者等触发者 run 终态的缺省预算（审计 §4.2：有界，超时不重启）。 */
 export const SELF_RESTART_WAIT_MS = 120_000;
 
+/**
+ * q-restart-p2a：at=boundary 的缺省预算（设计 §3.5 / 用户裁定③）。
+ * 边界停止典型秒级；超预算如实 ABORTED 撤销重启（fail-safe，旧进程继续服务）。
+ */
+export const SELF_RESTART_BOUNDARY_WAIT_MS = 30_000;
+
 export interface SelfRestartHandoff {
   kind: 'self-restart';
   /** 预约时刻（epoch ms）。 */
@@ -32,6 +38,8 @@ export interface SelfRestartHandoff {
   prompt?: string;
   /** 编排者等触发者 run 终态的预算（毫秒）。 */
   wait_timeout_ms: number;
+  /** q-restart-p2a：断点轴（additive；缺省 boundary，旧盘面无此字段同口径）。 */
+  at?: 'boundary' | 'run-end';
   /** 触发者 node（等待阶段轮询它的 runs.get）。 */
   node: { data_dir: string; pid: number };
   /** stop/start 目标（平台实例；stop 段按 instance 重新清点归属）。 */
@@ -80,6 +88,7 @@ export function parseSelfRestartHandoff(raw: unknown): SelfRestartHandoff | unde
     ...(typeof record.prompt === 'string' ? { prompt: record.prompt } : {}),
     wait_timeout_ms:
       typeof record.wait_timeout_ms === 'number' ? record.wait_timeout_ms : SELF_RESTART_WAIT_MS,
+    ...(record.at === 'boundary' || record.at === 'run-end' ? { at: record.at } : {}),
     node: { data_dir: nodeRecord.data_dir, pid: nodeRecord.pid },
     targets,
     ...(typeof record.orchestrator_pid === 'number'

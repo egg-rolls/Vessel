@@ -28,6 +28,7 @@ import {
 import { deliverAnsweredAsksToSession, orphanPendingAsksForRun } from '../cli/ask-channel';
 import { selfRestartReserveCommand } from '../cli/commands/fleet/restart-command';
 import { resolveInteractionsDir } from '../gateway/interactions-dir';
+import { SELF_RESTART_BOUNDARY_WAIT_MS, SELF_RESTART_WAIT_MS } from '../gateway/self-restart';
 import {
   type DurableRunHandleLike,
   type DurableRunsControlLike,
@@ -261,20 +262,60 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
   const selfRestart = async (input: SelfRestartInput): Promise<SelfRestartResult> => {
     const sessionId = input.session_id;
     if (input.cancel === true) {
+      // q-restart-p2a：撤销回执附结构化 blockers（触发 run 仍在跑时的观测快照，
+      // 与判定同源 activeRunSnapshot）——供 AI 知情改约（加长预算 / 改 async）。
+      let blockers: SelfRestartResult['blockers'];
+      for (const candidate of executionRuntime.listExecutionUnits()) {
+        const snapshot = candidate.activeRunSnapshot();
+        if (snapshot !== undefined && snapshot.session_id === sessionId) {
+          blockers = {
+            run_id: snapshot.run_id,
+            session_id: snapshot.session_id,
+            ...(snapshot.phase !== undefined ? { phase: snapshot.phase } : {}),
+            in_flight_tools: snapshot.in_flight_tools,
+            iteration: snapshot.iteration,
+          };
+          // fail-safe 撤销：尚未暂停 ⇒ 撤旗标，run 继续自然跑完（旧进程继续服务）；
+          // 已暂停 ⇒ no-op，有疤卡兜底（设计 §3.5 竞态口径）。
+          candidate.clearSafePointPause();
+          break;
+        }
+      }
       // 编排者等待超时撤销：先卸注册表（否则 journal 合并会把标记带回来），再清盘。
       bundle.resumeMarkers.clear(sessionId);
       const state = await session.load(sessionId);
       const marker = state?.resume_after_restart;
       if (state === null || marker === undefined || marker.intent !== 'restart') {
-        return { cancelled: false, session_id: sessionId };
+        return { cancelled: false, session_id: sessionId, ...(blockers ? { blockers } : {}) };
       }
       const cancelled = await updateResumeMarker(
         sessionId,
         { run_id: marker.run_id, interrupted_at: marker.interrupted_at },
         () => undefined,
       );
+      // fail-safe ABORTED 回执：普通 inbox 投递（best-effort，不阻断撤销）。
+      if (input.abort_note !== undefined && input.abort_note.trim() !== '') {
+        try {
+          await resolveAgentControl()?.service.deliverRestartNote(sessionId, input.abort_note);
+        } catch (error) {
+          logger.warn('node.self_restart.abort_note_failed', {
+            session_id: sessionId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
       logger.info('node.self_restart.cancelled', { session_id: sessionId, cancelled });
-      return { cancelled, session_id: sessionId };
+      return { cancelled, session_id: sessionId, ...(blockers ? { blockers } : {}) };
+    }
+    // q-restart-p2a（§11.3 裁定⑧）：drain 中不改道——fence 已开时重复预约 /
+    // 改模式一律拒绝，并如实回报当前模式（blocked 态后到显式 force 是 AI 新决定，
+    // 归 P2b stop 状态机，不在预约面半程改道）。
+    if (resolveAgentControl()?.service.isDraining() === true) {
+      throw new RpcError(
+        'already_draining',
+        `node is draining (mode=${config.node?.drain?.mode ?? 'safepoint'}); ` +
+          'restart reservation rejected — wait for settle or use the explicit stop/force path',
+      );
     }
     // 受理：触发者必须是该会话此刻的活跃 run（自重启从 run 内发起）。
     type SelfRestartUnit = ReturnType<typeof executionRuntime.listExecutionUnits>[number];
@@ -335,7 +376,22 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
       bundle.resumeMarkers.clear(sessionId);
       throw new RpcError('marker_failed', 'failed to persist the restart intent marker');
     }
-    logger.info('node.self_restart.accepted', { session_id: sessionId, run_id: activeRunId });
+    // q-restart-p2a（§11.1）：at=boundary ⇒ arm 安全点暂停（非 abort）。当前工具批
+    // 自然跑完 → loop 检查点 throw SafePointPauseError → interrupted + run.paused +
+    // boundary 标记；软截止 = 预算 50%，到点只取消在途 LLM 流（在途工具绝不取消）。
+    const at = input.at ?? 'boundary';
+    const waitTimeoutMs =
+      input.wait_timeout_ms ??
+      (at === 'run-end' ? SELF_RESTART_WAIT_MS : SELF_RESTART_BOUNDARY_WAIT_MS);
+    if (at === 'boundary') {
+      unit.requestSafePointPause({ softDeadlineMs: Math.floor(waitTimeoutMs / 2) });
+    }
+    logger.info('node.self_restart.accepted', {
+      session_id: sessionId,
+      run_id: activeRunId,
+      at,
+      wait_timeout_ms: waitTimeoutMs,
+    });
     return { accepted: true, run_id: activeRunId, session_id: sessionId };
   };
 
@@ -349,6 +405,7 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
    * config 用启动快照（token/TLS 判定与 CLI loadConfig 同口径；热应用极少改 node 段）。
    */
   const gatewayRestart = async (input: GatewayRestartInput): Promise<GatewayRestartResult> => {
+    const at = input.at ?? 'boundary';
     let reserved:
       | { session_id: string; run_id: string; orchestrator_pid: number; wait_timeout_ms: number }
       | undefined;
@@ -362,6 +419,7 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
       session: input.session_id,
       ...(input.run_id !== undefined ? { run: input.run_id } : {}),
       ...(input.wait_timeout_ms !== undefined ? { waitTimeoutMs: input.wait_timeout_ms } : {}),
+      at,
       print: () => undefined,
       printErr: (line) => errors.push(line),
       onReserved: (info) => {
@@ -378,8 +436,9 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
       session_id: reserved.session_id,
       run_id: reserved.run_id,
       orchestrator_pid: reserved.orchestrator_pid,
+      at,
     });
-    return { accepted: true, ...reserved };
+    return { accepted: true, ...reserved, at };
   };
   return { updateResumeMarker, selfRestart, gatewayRestart };
 }
