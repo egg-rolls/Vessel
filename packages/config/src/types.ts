@@ -35,11 +35,13 @@ import type {
   McpServerConfig,
   SchedulerConfig,
 } from './types/runtime.js';
+import type { ServeTlsConfig, ServeTokenEntry } from './types/serve.js';
 
 export * from './types/agent.js';
 export * from './types/models.js';
 export * from './types/runtime.js';
-export * from './types/runtime.js';
+export * from './types/serve.js';
+
 /**
  * 日志中枢配置（observability.log；对应 core 的 LoggingConfig）。
  * 环境变量覆盖优先：VESSEL_DEBUG > VESSEL_LOG_LEVEL > VESSEL_LOG_JSON > 本配置。
@@ -73,36 +75,6 @@ export interface ObservabilityConfig {
   showProcessErrors?: boolean;
   /** 日志中枢（级别 / 模块级别 / 颜色 / 格式 / 时间；热应用） */
   log?: ObservabilityLogConfig;
-}
-
-/** `node.tls` 配置；cert/key 必须成对 */
-export interface ServeTlsConfig {
-  certFile?: string;
-  keyFile?: string;
-}
-
-/** gateway principal 角色 */
-export type PrincipalRole = 'read' | 'write' | 'admin';
-
-/** S5：节点动态 token 的 scope（additive；静态 token 缺省） */
-export type PrincipalScope = 'view' | 'exchange' | 'control' | 'admin';
-
-/** 由 token 解析出的 principal（A-3 §10.4；0.49 T4 删除 tenant 维度） */
-export interface Principal {
-  role: PrincipalRole;
-  /** S5：动态 token 的 scope；静态 token 缺省 */
-  scope?: PrincipalScope;
-  /** S5：control token 的 team 限制 */
-  team_id?: string;
-  /** S5：吊销 / 关闭 WS 用 */
-  token_id?: string;
-  /** S5：token 绑定的 hub */
-  hub_id?: string;
-}
-
-/** `node.tokens` 的条目（A-3 §10.4；键为原始 token，永不打印） */
-export interface ServeTokenEntry {
-  role?: PrincipalRole;
 }
 
 /** 可观测性 trace 配置（0.5；缺省不写入 config，消费 DEFAULT_TRACE_OPTIONS） */
