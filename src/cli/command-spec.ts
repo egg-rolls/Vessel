@@ -20,9 +20,20 @@
 
 import type { MessageKey } from '../i18n';
 import type { GatewayCommand, NodeCommand } from './args';
+import { defineCommand } from './command-spec/define';
 import type { FLAG_DEFS, FlagSpec, FlagValueKind } from './command-spec/flags';
-import { parseAttentionLimit, parsePluginName, parsePort } from './parse-validators';
+import {
+  gatewayPortOverride,
+  normalizedSelector,
+  selectorExclusiveError,
+  selectorFromFlags,
+  targetingError,
+  unknownFor,
+} from './command-spec/shared';
+import { parseAttentionLimit, parsePluginName } from './parse-validators';
 
+export type { DefaultSummaryKey, SummaryField } from './command-spec/define';
+export { defaultSummaryKey, defineCommand } from './command-spec/define';
 export type { FlagSpec, FlagValueKind } from './command-spec/flags';
 export { FLAG_DEFS, flagDef } from './command-spec/flags';
 
@@ -111,56 +122,6 @@ export interface ParsedCommandBase {
   readonly globals: Globals;
   readonly help: boolean;
 }
-// ── i18n 键 path 约定派生（§8.8 main 裁定） ──
-
-/** 'install-service' → 'installService'（类型级）。 */
-type CamelCase<S extends string> = S extends `${infer H}-${infer T}`
-  ? `${H}${Capitalize<CamelCase<T>>}`
-  : S;
-
-/** ['gateway','nodes','list'] → 'gatewayNodesList'（类型级）。 */
-type CamelPath<P extends readonly unknown[]> = P extends readonly [
-  infer H extends string,
-  ...infer T extends readonly unknown[],
-]
-  ? T extends readonly []
-    ? CamelCase<H>
-    : `${CamelCase<H>}${Capitalize<CamelPath<T>>}`
-  : '';
-
-/** 派生摘要键：help.cmd.<camelPath>。 */
-export type DefaultSummaryKey<P extends readonly unknown[]> = `help.cmd.${CamelPath<P>}`;
-
-/** 运行时派生（与类型级 CamelPath 同口径；投射层用）。 */
-export function defaultSummaryKey(path: readonly string[]): string {
-  const camel = path
-    .map((segment, index) => {
-      const parts = segment.split('-');
-      const head = parts[0] ?? '';
-      const tail = parts
-        .slice(1)
-        .map((p) => (p === '' ? '' : (p[0]?.toUpperCase() ?? '') + p.slice(1)))
-        .join('');
-      const joined = head + tail;
-      return index === 0
-        ? joined
-        : joined === ''
-          ? ''
-          : (joined[0]?.toUpperCase() ?? '') + joined.slice(1);
-    })
-    .join('');
-  return `help.cmd.${camel}`;
-}
-
-/**
- * 摘要键约束：派生键 ∈ MessageKey 时 summary 可省（投射层派生）；
- * 否则强制显式 MessageKey（既有键不合约定者，如 gateway install-service →
- * help.cmd.gatewayInstall）。编译期守卫不降（D3）。
- */
-export type SummaryField<P extends readonly unknown[]> =
-  DefaultSummaryKey<P> extends MessageKey
-    ? { readonly summary?: MessageKey }
-    : { readonly summary: MessageKey };
 
 // ── CommandSpec ──
 
@@ -238,29 +199,6 @@ export interface CommandSpec extends CommandSpecBase {
     /** foreground-capable spec 加法暴露域映射器（cli.ts 前台路由消费；run 复用同源） */
     domain?: (parsed: ParsedCommandBase) => unknown;
   }>;
-}
-
-/**
- * 定义一条命令（const 泛型保留 flag/path 字面量 → ParsedFlags 映射互锁）。
- * summary 缺省时由 path 派生（§8.8）；派生键不在 catalog 时类型强制显式。
- * validate 接收完整 ParsedCommand（flags + positionals + globals；实施微调：
- * 跨字段约束需读全局层，如 stop 的 connect×selector，候 lead 知悉）。
- */
-export function defineCommand<const P extends readonly unknown[], const S extends CommandSpecBase>(
-  spec: S & { readonly path: P } & SummaryField<P> & {
-      readonly groupSummary?: MessageKey;
-      readonly validate?: (parsed: ParsedCommand<S>) => string | null | Promise<string | null>;
-      readonly load: () => Promise<{
-        run: (parsed: ParsedCommand<S>, ctx: CommandContext) => Promise<number | undefined>;
-        domain?: (parsed: ParsedCommand<S>) => unknown;
-      }>;
-    },
-): CommandSpec {
-  const summary = (spec as { summary?: MessageKey }).summary;
-  return {
-    ...spec,
-    summary: summary ?? (defaultSummaryKey(spec.path) as MessageKey),
-  } as unknown as CommandSpec;
 }
 
 /**
@@ -3887,71 +3825,6 @@ function modelTargeting(g: Globals): {
   caFile: string | null;
 } {
   return { connectUrl: g.connectArg, connectToken: g.connectTokenArg, caFile: g.caArg };
-}
-
-// ── gateway / node / hub 组件族辅助（S3） ──
-
-/** 选择器 flags → GatewaySelector（现 parseGatewaySelectorArg 口径）。 */
-function selectorFromFlags(f: { '--instance'?: string; '--port'?: number; '--all'?: boolean }): {
-  instance?: string;
-  port?: number;
-  all?: boolean;
-} {
-  return {
-    ...(f['--instance'] !== undefined ? { instance: f['--instance'] } : {}),
-    ...(f['--port'] !== undefined ? { port: f['--port'] } : {}),
-    ...(f['--all'] === true ? { all: true } : {}),
-  };
-}
-
-/** gateway stop/status/restart/reload --port：拒绝 0 + 每命令文案。 */
-function gatewayPortOverride(command: string): {
-  value: FlagValueKind;
-  invalidError: (raw: string) => string;
-} {
-  return {
-    value: {
-      kind: 'number',
-      placeholder: '<N>',
-      parse: (raw) => {
-        const p = parsePort(raw);
-        return p === null || p === 0 ? null : p;
-      },
-    },
-    invalidError: (raw) => `Invalid --port for gateway ${command}: ${raw} (1-65535)`,
-  };
-}
-
-/** 选择器互斥文案（现 gatewaySelectorError）。 */
-function selectorExclusiveError(command: string): string {
-  return `gateway ${command} accepts only one of --instance, --port, --all`;
-}
-
-/** 未知 flag 文案（现态 parser 默认口径：Unknown argument for <label>: X）。 */
-function unknownFor(label: string): (token: string) => string {
-  return (token) => `Unknown argument for ${label}: ${token}`;
-}
-
-/** agent/team/federation targeting 校验（现 extractTargetFlags 口径：--connect 或 --node）。 */
-function targetingError(g: Globals): string | null {
-  const connectOnly =
-    g.connectTokenArg !== null ? '--connect-token' : g.caArg !== null ? '--ca' : null;
-  if (connectOnly !== null && g.connectArg === null && g.nodeTargetArg === null) {
-    return `${connectOnly} requires --connect or --node`;
-  }
-  return null;
-}
-
-/** 空选择器归一 {all:true}（现 parseStopArgs/parseRestartArgs 口径）。 */
-function normalizedSelector(f: { '--instance'?: string; '--port'?: number; '--all'?: boolean }): {
-  instance?: string;
-  port?: number;
-  all?: boolean;
-} {
-  const selector = selectorFromFlags(f);
-  const hasSelector =
-    selector.instance !== undefined || selector.port !== undefined || selector.all === true;
-  return hasSelector ? selector : { all: true };
 }
 
 /** team 族 deps（registry 包装器口径）。 */
