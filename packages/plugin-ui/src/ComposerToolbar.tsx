@@ -25,6 +25,13 @@ export interface ComposerToolbarAction {
    * `label`；缺省 = 现行为（glyph + 文本）。
    */
   icon?: ReactNode;
+  /**
+   * 图标按钮档的形状 / 色调 class（additive）：宿主把共享控件类（如 composer
+   * 圆形图标键的形状层 + 色调层）经此注入 —— plugin-ui 不 import 宿主模块，
+   * 类字符串由宿主造好传入，cn=twMerge 可靠覆盖 Button 基类。仅 `icon` 档生效；
+   * 缺省 = 现行为，文本档 / menu 档不读它。
+   */
+  className?: string;
   disabled?: boolean;
   onSelect: () => void;
   /**
@@ -124,17 +131,21 @@ function renderToolbarAction(
   if (action.menu !== undefined) {
     return <ToolbarMenuButton key={action.id} action={action} wrapAction={wrapAction} />;
   }
+  // 图标档与宿主圆形图标键（ComposerSendButton 等）同构：plain + 宿主注入的
+  // 形状 / 色调类（action.className），不叠 small 内衬 —— 盒子由共享形状层定。
+  const iconOnly = action.icon !== undefined;
   const button = (
     <Button
       type="button"
       variant="plain"
-      size="small"
+      size={iconOnly ? 'normal' : 'small'}
+      className={iconOnly ? action.className : undefined}
       aria-label={action.label}
       title={wrapAction === undefined ? action.label : undefined}
       disabled={action.disabled}
       onClick={action.onSelect}
     >
-      {action.icon !== undefined ? (
+      {iconOnly ? (
         // 图标按钮档：可见内容只有图标；读屏名 / title 仍是 label（上方已设）。
         <span aria-hidden="true" className="inline-flex">
           {action.icon}
