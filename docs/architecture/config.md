@@ -2,7 +2,7 @@
 title: 配置模型
 kind: current
 triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef]
-paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/validator.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts]
+paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts]
 ---
 
 # 配置模型

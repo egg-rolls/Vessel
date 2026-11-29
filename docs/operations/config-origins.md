@@ -2,7 +2,7 @@
 title: Origin 白名单与访问控制
 kind: current
 triggers: [public_origins, public_origin, allowed_origins, http.allowed_origins, redirect_uri, Origin, CORS, 回环, loopback, allow_loopback_anonymous, 受信边缘, trusted_proxies, 端口通配, 免登录]
-paths: [packages/config/src/auth-origins.ts, packages/config/src/validator.ts, packages/serve/src/gateway/auth.ts, packages/serve/src/auth/origins.ts]
+paths: [packages/config/src/auth-origins.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/serve/src/gateway/auth.ts, packages/serve/src/auth/origins.ts]
 ---
 
 # Origin 白名单与访问控制
