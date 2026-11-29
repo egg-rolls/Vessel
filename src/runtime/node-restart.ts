@@ -50,6 +50,13 @@ export interface DurableResumeContext {
   logger: Logger;
   eventLog: TenantRuntimeBundle['eventLog'];
   resolveAgentControl: () => BootstrapResult['agent'];
+  /**
+   * q-restart-p1：成员 service 早绑定解析（优先于 resolveAgentControl）。
+   * 启动 auto-resume 跑在 finishAgentAssembly 内——trunk agentControl 尚未回填，
+   * 只靠 resolveAgentControl 会落 tenant 路（绕过 scheduler + EU 无 agentId ⇒
+   * 后续成员准入 binding_conflict）。装配期以 wiring.service 早绑定兜底。
+   */
+  resolveMemberService?: () => NonNullable<BootstrapResult['agent']>['service'] | undefined;
 }
 
 export function createDurableResumeSurface(ctx: DurableResumeContext) {
@@ -118,7 +125,7 @@ export function createDurableResumeSurface(ctx: DurableResumeContext) {
     const resumeOptions = { ...opts, signal: controller.signal };
     // Stage 4：成员 run 有 agent_id，回到 AgentService（scheduler 串行 / active run
     // 记账 / lease 续租都复用）；tenant run 直接按 session 取 EU 恢复。不新增 RPC。
-    const memberService = resolveAgentControl()?.service;
+    const memberService = ctx.resolveMemberService?.() ?? resolveAgentControl()?.service;
     const promise =
       checkpoint.agent_id !== undefined && memberService !== undefined
         ? memberService.resumeRun(runId, resumeOptions)

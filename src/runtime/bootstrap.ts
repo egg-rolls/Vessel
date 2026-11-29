@@ -607,6 +607,9 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
   // q-restart-p1：先于 agent 装配创建（纯闭包工厂，构造期零副作用；agentControl
   // 晚绑定 getter 调用时才读）——startResume 供 finishAgentAssembly 的 auto-resume
   // 接线使用；runs/resumeRun 消费点时序不变。
+  // earlyMemberService：装配期 agentControl 未回填，auto-resume 的成员路 resume
+  // 以 wiring.service 早绑定兜底（防落 tenant 路绕过 scheduler / binding 冲突）。
+  let earlyMemberService: AgentService | undefined;
   const { runs, resumeRun, startResume } = createDurableResumeSurface({
     bundle,
     runStore,
@@ -617,6 +620,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     logger,
     eventLog,
     resolveAgentControl: () => agentControl,
+    resolveMemberService: () => agentControl?.service ?? earlyMemberService,
   });
 
   if (agentServiceEnabled) {
@@ -643,6 +647,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
       resolveNoticeAgentService: () => noticeAgentService,
     });
     // 晚绑定回填（语义不变：getter/活引用原地读，时序与拆分前一致，均先于 startOwner）。
+    earlyMemberService = assembly.wiring.service;
     noticeBus = assembly.noticeBus;
     peerNotices = assembly.peerNotices;
     nodeHealthWatch = assembly.nodeHealthWatch;
