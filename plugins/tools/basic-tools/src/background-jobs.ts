@@ -222,10 +222,11 @@ export function isPidAlive(pid: number): boolean {
 }
 
 /**
- * q-restart-pa B'：找父进程的直接子进程 pid（WMI wrapper → 实际 workload 的 pid 追踪）。
+ * q-restart-pa B'：找父进程的实际 workload 子进程 pid（WMI wrapper → bash）。
  * WMI Win32_Process.Create 返回的是 cmd.exe wrapper pid；workload（bash.exe，含 WSL
  * 桥接）是它的子进程 —— 元数据 / 活体双判 / 重 attach 都认 workload pid（lead 条件③）。
- * 只读 WMI 查询（与 probeProcessStartTime 同族，不碰句柄防护）。失败 / 无子进程 ⇒ undefined。
+ * 子进程可能含 conhost.exe（控制台宿主，canary 实锤误取）——优先按名字认 bash，
+ * 其余非 conhost 子进程兜底。只读 WMI 查询（不碰句柄防护）。失败 / 无子进程 ⇒ undefined。
  */
 export async function probeChildPid(parentPid: number): Promise<number | undefined> {
   if (process.platform !== 'win32' || !Number.isFinite(parentPid) || parentPid <= 0) {
@@ -237,7 +238,7 @@ export async function probeChildPid(parentPid: number): Promise<number | undefin
         'powershell',
         '-NoProfile',
         '-Command',
-        `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${parentPid}").ProcessId`,
+        `Get-CimInstance Win32_Process -Filter "ParentProcessId=${parentPid}" | ForEach-Object { Write-Output ($_.Name + ':' + $_.ProcessId) }`,
       ],
       stdout: 'pipe',
       stderr: 'ignore',
@@ -246,12 +247,17 @@ export async function probeChildPid(parentPid: number): Promise<number | undefin
     });
     const text = await new Response(proc.stdout).text();
     await proc.exited;
-    // 可能多个子进程（罕见）：取第一个正整数。
+    let fallback: number | undefined;
     for (const line of text.split(/\r?\n/)) {
-      const pid = Number.parseInt(line.trim(), 10);
-      if (Number.isFinite(pid) && pid > 0) return pid;
+      const sep = line.lastIndexOf(':');
+      if (sep <= 0) continue;
+      const name = line.slice(0, sep).trim().toLowerCase();
+      const pid = Number.parseInt(line.slice(sep + 1).trim(), 10);
+      if (!Number.isFinite(pid) || pid <= 0) continue;
+      if (name === 'bash.exe' || name === 'bash') return pid;
+      if (name !== 'conhost.exe' && fallback === undefined) fallback = pid;
     }
-    return undefined;
+    return fallback;
   } catch {
     return undefined;
   }
