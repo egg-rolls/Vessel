@@ -60,7 +60,7 @@ pricing:
 `context.auto_compact`（默认 true；false 只关 token 阈值，条数超限仍强制压缩）。
 
 - 触发：token 估算严格超过 `max_tokens × compact_threshold`，或条数超过 `max_messages`。
-- 压力提示：达 `max_tokens × 0.9` 且未越阈值时每 run 一次 `context.pressure`（建议 rotate）；
+- 压力提示：达 `max_tokens × 0.5`（`CONTEXT_PRESSURE_WARN_RATIO`，用户裁定）且未越阈值时每 run 一次 `context.pressure` 事件 + scope `context` 环境信息卡（建议 rotate；q-env-rotate-hint 起走 env 卡，遵守 env_injection `context` 档）；
   自动压缩开启且已越阈值后不再提示。
 - 保留区预算 `max_tokens × 0.3`，最新 2 条非 system 消息恒保留；工具结果清空预算
   `max_tokens × 5%`（至少 1 条、最多 10 条），其余换 `[cleared ...]` 占位（请求级视图，落盘永远原文）。

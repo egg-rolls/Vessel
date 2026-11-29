@@ -34,6 +34,7 @@ import {
   projectionVolumeDimensionApplies,
   renderArchiveNotice,
   renderContextOverflowNotice,
+  renderContextPressureNotice,
   renderContextTrimNotice,
   renderContextWindowExceededNotice,
   renderModelChangeNotice,
@@ -4857,11 +4858,19 @@ export class ExecutionUnit {
 
   /**
    * 50% 上下文压力（用户裁定，见 {@link CONTEXT_PRESSURE_WARN_RATIO}）：不压缩，
-   * 只发一次事件 + 尾部消息，建议 `agent(rotate)`。
+   * 只发一次事件 + 环境信息卡（scope `context`），建议 `agent(rotate)`。
    * 自动压缩开启时超过压缩阈值静默让 autoCompactAsync 处理；**关闭时必须取消上界** ——
    * 此时没有压缩会把水位降回来，token 只会持续上穿阈值，上界会让提示永久静默。
+   *
+   * q-env-rotate-hint：提醒纳入环境信息显示 —— 尾消息从 `vessel:limit`（Web 默认隐藏）
+   * 改为 `vessel:notice` 环境信息卡，经 `appendNotice` 投递 ⇒ off / ui-only 档位自动生效；
+   * 检测节奏（request/run/off）由下面的 envCadenceAllows 门承担（缺省 context=request，
+   * 零回归）。`context.pressure` 事件是测量真值（环 / ratio / registry 消费），off 时
+   * 与卡一起静默（框架语义：不观察、不产卡、不记帐），闸拒发路径的事件不受影响。
    */
   private publishContextPressureWarning(execution: Run): void {
+    // 节奏 gate 在观察之前（run 级配置下后续请求不观察；去重轴不受影响）。
+    if (!this.envCadenceAllows('context', execution.runId)) return;
     const workingContext = execution.workingContext;
     const max = workingContext.maxTokens;
     if (max === undefined || max <= 0) return;
@@ -4882,7 +4891,6 @@ export class ExecutionUnit {
     if (this.warnedLimitKeys.has('context_window')) return;
     this.warnedLimitKeys.add('context_window');
 
-    const percent = Math.round(ratio * 100);
     const hint =
       this.contextPressureHint ??
       `Use agent(rotate) with a startup_prompt to move to a fresh body; automatic compaction runs above ${Math.round(threshold * 100)}%.`;
@@ -4900,15 +4908,16 @@ export class ExecutionUnit {
       },
       ts: Date.now(),
     });
-    // 与 limits 预警共用尾部消息格式；不改 system 前缀。
-    this.addContext(
-      {
-        role: 'user',
-        name: 'vessel:limit',
-        content: `[runtime] context_window: ${used}/${max} (${percent}%) — ${hint}`,
-        timestamp: Date.now(),
-      },
-      execution.runId,
+    // 环境信息卡（scope `context`，与超限 / 没发卡同族）：appendNotice 内置 off / ui-only
+    // 门（off 已由上面的 envCadenceAllows 挡）；不改 system 前缀。hint 原样进明细行，
+    // temporary 成员的行动建议变体（contextPressureHint）不受影响。
+    this.appendNotice(
+      renderContextPressureNotice({
+        used,
+        max,
+        warnPercent: Math.round(CONTEXT_PRESSURE_WARN_RATIO * 100),
+        hint,
+      }),
     );
   }
 

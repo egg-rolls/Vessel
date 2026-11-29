@@ -106,6 +106,57 @@ export function renderContextWindowExceededNotice(
 }
 
 /**
+ * 50% 上下文压力提醒卡（q-env-rotate-hint）。
+ *
+ * 此前这条提醒走 `vessel:limit` 尾消息（`[runtime] context_window: …`）——Web 侧它不是
+ * 环境信息卡，默认隐藏（跟随 `ui.showInternalEvents`），用户看不到模型收到的 rotate 建议。
+ * 现在与「超限 / 没发」卡同族：scope `context` 的 `vessel:notice` 环境信息卡，经
+ * `ExecutionUnit.appendNotice` 投递 ⇒ 自动遵守 env_injection 的 off / ui-only 档位
+ * （检测节奏 request/run/off 由 `publishContextPressureWarning` 的 envCadenceAllows 门承担）。
+ * `context.pressure` 事件照发（环 / ratio / registry 的测量真值，不属 env 卡管辖）。
+ *
+ * `hint` 是运行期注入的行动建议（缺省 `agent(rotate)` 原文案；temporary 成员换成上报 /
+ * 请用户手动切换），原样作为明细行 —— 与旧尾消息携带的是同一句话，不改写。
+ * `warnPercent` 由调用方从 `CONTEXT_PRESSURE_WARN_RATIO` 取整传入（本叶模块不 import
+ * runtime 大图）；percent 与界面 / rotate 闸同一个 `Math.round` 口径。
+ */
+export function renderContextPressureNotice(
+  input: { used: number; max: number; warnPercent: number; hint: string },
+  locale: ContextNoticeLocale = 'en',
+): string {
+  const used = String(Math.round(input.used));
+  const max = String(Math.round(input.max));
+  const percent = input.max > 0 ? String(Math.round((input.used / input.max) * 100)) : '?';
+  const warn = String(input.warnPercent);
+  if (locale === 'zh-CN') {
+    return [
+      'context：上下文已用 ' +
+        used +
+        ' / ' +
+        max +
+        ' tokens（' +
+        percent +
+        '%），达到 ' +
+        warn +
+        '% 压力提醒线',
+      DETAIL_MARK + input.hint,
+    ].join('\n');
+  }
+  return [
+    'context: context window at ' +
+      used +
+      ' / ' +
+      max +
+      ' tokens (' +
+      percent +
+      '%), reached the ' +
+      warn +
+      '% pressure reminder line',
+    DETAIL_MARK + input.hint,
+  ].join('\n');
+}
+
+/**
  * 明细行数上限。**字面量副本**：必须与 agent `ENV_INFO_DETAILS_MAX`（env-info-scope.ts）
  * 及 Web `ENV_NOTICE_DETAILS_MAX`（apps/web/src/domains/chat/env-notice.ts）相同（10）。
  */

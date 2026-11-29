@@ -99,6 +99,7 @@ export {
 export {
   type ContextNoticeLocale,
   renderContextOverflowNotice,
+  renderContextPressureNotice,
   renderContextWindowExceededNotice,
   renderSystemRevisionNotice,
   renderToolSurfaceNotice,
