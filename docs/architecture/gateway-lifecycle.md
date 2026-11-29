@@ -37,7 +37,7 @@ Node API 与本地 Hub **拉起来**；平台**不拥有**它们的生命周期�
 
 ## Node 停止 / restart 与 drain-to-quiesce
 
-- **缺省完全优雅**（用户裁定 #5）：`node stop` / `node restart` / `stopSpawnedChildren` 的 node 子进程先经 `gateway.shutdown` 请进程内跑退出序列（`node-drain.ts:createNodeDrainer`）：① fence 准入——新投递只落 durable inbox 并返 `deferred(draining)`（人类输入同样排队，不再拒绝；无 inbox 的极简入口才 `gateway_restarting`）；② **不限时**等全部活跃 run（执行面快照 ∪ scheduler queued+running，按 run_id 去重）自然终态，每 5s 进度日志；③ flush 会话状态。**不 interrupt、不写 resume 标记**——run 自然完成就没有欠账；幂等（SIGTERM 连发 / 多路径并发只跑一次）。
+- **缺省完全优雅**（用户裁定 #5）：`node stop` / `node restart` / `stopSpawnedChildren` 的 node 子进程先经 `gateway.shutdown` 请进程内跑退出序列（`node-drain.ts:createNodeDrainer`）：① fence 准入——新投递只落 durable inbox 并返 `deferred(draining)`（人类输入同样排队，不再拒绝；无 inbox 的极简入口才 `gateway_restarting`；前端对 draining 静默——无重启提示，消息按普通 inbox 条目留在条带上，q-restart-silent 用户裁定）；② **不限时**等全部活跃 run（执行面快照 ∪ scheduler queued+running，按 run_id 去重）自然终态，每 5s 进度日志；③ flush 会话状态。**不 interrupt、不写 resume 标记**——run 自然完成就没有欠账；幂等（SIGTERM 连发 / 多路径并发只跑一次）。
 - **停止方等待**（`stop-drain.ts:waitForProcessExit`）：缺省不限时等进程自死，每 5s 采样 live run 渲染进度；显式 `--timeout` 只是可选上限，到点**不自动强杀**（如实报告阻塞者，提示升级阶梯）。
 - **`--force` = 唯一非正常退出路径**：终止前快照在跑 run → 强杀（POSIX SIGKILL；Windows 无条件 `taskkill /T /F` 整棵子树）→ 停止方代打 `stop.forced` 审计（abnormal_exit / runs_cut）并持久化进目标实例日志（O7）。force 仍做归属复核——升级的是等待策略，不是归属判据。
 - **quiesce 后有界兜底（DR15-1）**：quiesce 后 30s 进程未自死 → force + `stop.forced` 审计（`reason=quiesce_exit_timeout`，此时已无 live run，runs_cut 恒 0）。quiesce 推断要求**阳性证据**：采样成功 0 live run，或专属连接拒绝（监听已闭 ⟹ drain 毕）；401 / 超时 / 其它失败不计入强杀时钟。**候 run 段不限时是红线**：采样到 live run > 0 即重置时钟。

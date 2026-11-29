@@ -100,8 +100,9 @@ export function createRunControl(
     tenantId,
     async start(input: RunStartLikeInput): Promise<RunStartLikeResult> {
       // q-inbox-ux-fix（承 0.52 S1a）：drain 期间**不再立刻拒绝** —— admit 会把正文
-      // 落 durable inbox 并返回 deferred(draining)（不编 run id），UI 显示「节点正在
-      // 重启，消息已留在收件箱」，刷新不丢，node 回来由恢复链路重投。
+      // 落 durable inbox 并返回 deferred(draining)（不编 run id），刷新不丢，node 回来
+      // 由恢复链路重投。UI 对 draining 静默（q-restart-silent 用户裁定）：消息按普通
+      // inbox 条目留在条带上，不发重启提示（无 toast、无卡头结论句）。
       // 只有 admit 真的抛 node_draining（无 durable inbox / 启动嘱托）才映射成
       // 可重试的 gateway_restarting（见下面 catch）。
       // run_id 由 admit 生成（与 body / dispatch / team 同一入口，0.27 D4）。
