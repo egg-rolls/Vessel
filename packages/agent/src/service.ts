@@ -1735,6 +1735,40 @@ export class AgentServiceImpl implements AgentService {
   }
 
   /**
+   * q-restart-p1（设计稿 §3.3，用户裁定保留 prompt 轴 = 普通 inbox 投递）：
+   * restart 预约受理时把显式留话经 admitInternal **普通通道**投进自己会话的 inbox
+   * （unread、durable、无 startup:true、无 input_name）。重启后它就是普通 unread
+   * 消息，recoverPendingInputs 原样重投起新 run；与 auto-resume（续旧 run）由
+   * scheduler 串行。归属 = 会话自己的成员（上一具身体给自己留的话），Web 走正常
+   * from-card。失败如实抛错（预约侧据此拒绝），绝不静默丢弃。
+   */
+  async deliverRestartNote(sessionId: string, prompt: string): Promise<void> {
+    if (typeof prompt !== 'string' || prompt.trim() === '') {
+      throw new AgentError('invalid_input', 'restart note must be a non-empty string');
+    }
+    await this.ready;
+    const record = this.registry.getBySession(sessionId);
+    if (record === undefined) {
+      throw new AgentError('unknown_member', `not_found: session ${sessionId}`);
+    }
+    const outcome = await this.admitInternal({
+      content: prompt,
+      agent_id: record.id,
+      session_id: sessionId,
+      from: record.id,
+      channel: 'direct',
+      conversation_id: generateConversationId(this.newId),
+      strict: false,
+    });
+    this.logger.info('agent.restart_note.delivered', {
+      agent_id: record.id,
+      session_id: sessionId,
+      status: outcome.result.status,
+      ...(outcome.result.run_id !== undefined ? { run_id: outcome.result.run_id } : {}),
+    });
+  }
+
+  /**
    * `agents.create{from_session_id}`：新 agent + 新 session，种子来自源 transcript。
    *
    * 源 agent / 源 session 零改动、仍可跑；不受「每源一个派生」限制（该限制只

@@ -2018,6 +2018,11 @@ export interface AgentService {
    */
   announceEnvironmentCard(sessionId: string, text: string): Promise<EnvironmentCardAnnouncement>;
   /**
+   * q-restart-p1（§3.3）：restart 预约的显式留话 → 普通 inbox 投递（unread/durable，
+   * 无 startup:true）。重启后 recoverPendingInputs 原样重投；失败抛错不静默丢弃。
+   */
+  deliverRestartNote(sessionId: string, prompt: string): Promise<void>;
+  /**
    * 更新名字 / model / systemPrompt；名字立即生效且保持同 Team（unbound 为 tenant）
    * 内 present 成员唯一。model / systemPrompt 只影响下一次 spawn 的 ExecutionUnit。
    */

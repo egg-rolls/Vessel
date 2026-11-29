@@ -293,6 +293,23 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
         `run_id ${input.run_id} is not the active run of the session`,
       );
     }
+    // q-restart-p1（§3.3 用户裁定）：显式留话 → 普通 inbox 投递（unread/durable，
+    // 无 startup:true）。先投递再 arm 标记：投递失败直接拒绝预约（无标记残留），
+    // 必填即有效，绝不静默丢弃；重启后 recoverPendingInputs 原样重投起新 run。
+    if (input.prompt !== undefined && input.prompt.trim() !== '') {
+      const service = resolveAgentControl()?.service;
+      if (service === undefined) {
+        throw new RpcError('prompt_delivery_failed', 'agent service unavailable for restart note');
+      }
+      try {
+        await service.deliverRestartNote(sessionId, input.prompt);
+      } catch (error) {
+        throw new RpcError(
+          'prompt_delivery_failed',
+          `restart note delivery failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     const requestedAt = Date.now();
     const marker: ResumeAfterRestart = {
       run_id: activeRunId,

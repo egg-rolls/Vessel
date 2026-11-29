@@ -48,6 +48,8 @@ export const FROZEN_RPC_ERROR_CODES = [
   'no_active_run',
   'run_mismatch',
   'marker_failed',
+  // q-restart-p1（§3.3）：显式留话普通 inbox 投递失败 ⇒ 预约拒绝（无标记残留）。
+  'prompt_delivery_failed',
   // q-restart-tool（gateway.restart）：预约段失败（无运行中 node / 无平台 gateway /
   // 编排者 spawn 失败等）；message 携 CLI selfRestartReserveCommand 同款原因。
   'restart_reserve_failed',
