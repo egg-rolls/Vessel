@@ -2046,6 +2046,11 @@ export interface AgentService {
    */
   resumeRun(runId: string, opts?: RunOptions): Promise<string>;
   /**
+   * q-restart-p1：该会话 body 的硬错误闸（hardStop）状态——启动 auto-resume 前置查，
+   * 已 block 不自动续跑。只读内存 entry，不 spawn；无 entry / 无闸 ⇒ undefined。
+   */
+  sessionHardStop(sessionId: string): BodyBlocked | undefined;
+  /**
    * `sessions.create`（CREATE-0.39）：同 agent 新 session，成为唯一 primary；
    * 无来源 = 空 session；有来源 = copy / compact 前缀。旧 primary 退役进
    * `bindingHistory`，旧 session 必须 `activateSession` 才能再跑。

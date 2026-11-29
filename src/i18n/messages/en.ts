@@ -277,7 +277,8 @@ export const en: Record<MessageKey, string> = {
     'self-restart orchestrator budget to wait for the triggering run (e.g. 120s; aborts on timeout)',
   'flag.self':
     'reserve a self-restart: returns immediately; orchestrator restarts gracefully after the triggering run finishes',
-  'flag.prompt': 'optional self-restart note (delivered to your inbox at reservation; redelivered as unread after restart)',
+  'flag.prompt':
+    'optional self-restart note (delivered to your inbox at reservation; redelivered as unread after restart)',
   'flag.session': 'triggering session id (defaults to VESSEL_SESSION_ID)',
   'flag.run': 'triggering run id (defaults to VESSEL_RUN_ID)',
   'flag.scope': 'reload scope (comma separated: config,plugins)',

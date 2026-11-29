@@ -305,8 +305,6 @@ function rotateHandoffInputName(epoch: number): string {
   return `${ROTATE_HANDOFF_INPUT_NAME}:${epoch}`;
 }
 
-
-
 /**
  * 成员名合法形状：1-64 位字母 / 数字 / `_` / `-`。
  *
@@ -4881,6 +4879,18 @@ export class AgentServiceImpl implements AgentService {
     }
     this.urgentMessageIds.delete(messageId);
     this.urgentMessages.delete(messageId);
+  }
+
+  /**
+   * q-restart-p1：该会话 body 是否被硬错误闸（hardStop）block——启动 auto-resume
+   * 的前置查（已 block 不自动续跑，否则重启绕过闸）。只读内存 entry，不 spawn。
+   */
+  sessionHardStop(sessionId: string): BodyBlocked | undefined {
+    for (const map of this.executionUnitRegistry.values()) {
+      const entry = map.get(sessionId);
+      if (entry !== undefined && !entry.retired) return entry.hardStop;
+    }
+    return undefined;
   }
 
   async resumeRun(runId: string, opts?: RunOptions): Promise<string> {

@@ -197,7 +197,9 @@ export function createDurableResumeSurface(ctx: DurableResumeContext) {
       mode: started.mode,
     };
   };
-  return { runs, resumeRun };
+  // q-restart-p1：startResume 暴露给启动 auto-resume 接线（agent-assembly），
+  // 续接走同一 durable 面（run 锁 + ask 注入 + scheduler 串行），不另造路径。
+  return { runs, resumeRun, startResume };
 }
 
 /** 重启预约面输入：trunk 稳定引用 + agentControl 活引用 getter。 */
