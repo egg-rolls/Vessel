@@ -518,15 +518,14 @@ export const messages = {
   'ask.submit': '提交',
   'ask.customPlaceholder.options': '或输入自定义回答',
   'ask.customPlaceholder.open': '输入回答',
-  // 待批（permission + ask 汇集页）：来源 / 聚类 / 逐条裁决 / 逐题回复
+  // 消息（permission + ask + notify 统一聚簇页）：来源 / 聚类 / 优先级 / 逐条裁决 / 逐题回复
   'pending.title': '消息',
   'pending.subtitle':
-    '上半区是待裁决的权限审批与待回答的 ask 提问（同一个 Agent 聚在一起，权限逐条裁决、提问每题独立作答）；下半区是无需回答、只需查看/确认的通知。',
+    '权限审批、ask 提问与通知统一聚簇（同一个 Agent 聚在一起），按优先级排序：卡着 run 的审批/提问在前，通知在后。权限逐条裁决、提问每题独立作答、通知查看后确认已读。',
   'pending.empty': '没有待处理的请求',
   'pending.empty.hint': 'Agent 一请求权限、提问或发通知，这里就会出现。',
-  // q-human-notify P1：消息页下半区（通知）。
-  'pending.notice.section': '通知',
-  'pending.notice.sectionHint': '无需回答，查看后确认已读即可。',
+  // q-message-card-priority-sort P1：废通知独立区，类型徽标承接分区语义。
+  'pending.kind.notify': '通知',
   'pending.notice.empty': '没有未读通知',
   'pending.notice.ack': '确认已读',
   'pending.notice.ackAll': '全部标记已读',

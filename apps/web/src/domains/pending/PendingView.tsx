@@ -1,17 +1,22 @@
 /**
- * 「待批」汇集页：所有待裁决的 permission 审批 + 待回答的 ask 提问按 agent / 会话聚簇。
+ * 「消息」汇集页：permission 审批 + ask 提问 + notify 通知按 agent / 会话聚簇，
+ * **统一列表 + 优先级排序**（q-message-card-priority-sort P1：废「需确认/不需确认」
+ * 硬分区，D1=A 动作阻塞度 tier / D2 同 tier ts 升序 / D3 notify 混入同簇）。
+ * 分区语义转卡类型徽标（permission/ask 卡形本已不同，notify 带「通知」徽标），信息不丢。
  *
- * 数据源：useConnection().permissions / .asks（interactionStore 的 pending 集合，
+ * 数据源：useConnection().permissions / .asks / .notices（interactionStore 的集合，
  * 实时事件 + 既有 interactions.list(status=pending) 补回）。不新开 store、不新增 RPC。
  *
  * 三条展示面各管一段，互不替代：
- * - 会话：Composer 槽位的 PermissionPrompt / AskCard（原同步等待行为不变）+ 会话栏「待批」入口；
+ * - 会话：Composer 槽位的 PermissionPrompt / AskCard（原同步等待行为不变，排序口径
+ *   不跟改，D7）+ 会话栏「待批」入口；
  * - 团队：TeamPendingBar（成员会话的请求）；
  * - 本页：所有来源的总汇集（含当前会话，与 ask 同），permission **逐条裁决**、
- *   ask **逐题回复**（每题独立勾选，可只回复其中几题）。
+ *   ask **逐题回复**（每题独立勾选，可只回复其中几题）、notify 查看 + 确认已读。
  */
 import { useMemo, useState } from 'react';
 import { EmptyState, ErrorState } from '../../components/States';
+import { CountBadge } from '../../components/ui';
 import { Button } from '../../components/ui/Button';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import { t, useLocale } from '../../i18n';
@@ -21,7 +26,6 @@ import { PageFrame } from '../settings/PageFrame';
 import { useAskDraftPrune } from './ask-draft-store';
 import { rosterAttributionIndex } from './attribution';
 import { groupPending, itemsForSession } from './cluster';
-import { NotifySection } from './NotifySection';
 import { PendingClusterCard } from './PendingClusterCard';
 
 /** 空串表示「用户手动收起了默认展开项」，与「未操作」区分开。 */
@@ -33,6 +37,8 @@ export function PendingView({ sessionId }: { sessionId?: string }) {
     permissions,
     asks,
     notices,
+    ackNotify,
+    responding,
     connectionState,
     hasToken,
     pendingFetch,
@@ -54,9 +60,17 @@ export function PendingView({ sessionId }: { sessionId?: string }) {
   const attribution = useMemo(() => rosterAttributionIndex(rosters), [rosters]);
 
   const clusters = useMemo(
-    () => groupPending(permissions, asks, attribution),
-    [permissions, asks, attribution],
+    () => groupPending(permissions, asks, notices, attribution),
+    [permissions, asks, notices, attribution],
   );
+
+  // 「全部标记已读」从废掉的 NotifySection 区头迁到页级工具行（信息不丢）：
+  // ack 纯人类侧记账，不回流模型；在途的跳过，与旧区头同一口径。
+  const ackAll = () => {
+    for (const request of notices) {
+      if (!responding.has(request.requestId)) void ackNotify(request.requestId);
+    }
+  };
 
   // 从某个会话的「待批」入口进来时，默认展开那一簇；不做过滤（待批显示总的）。
   const focusKey = useMemo(() => {
@@ -104,17 +118,31 @@ export function PendingView({ sessionId }: { sessionId?: string }) {
           />
         </div>
       )}
-      {clusters.length === 0 && notices.length === 0 && !fetchFailed ? (
+      {clusters.length === 0 && !fetchFailed ? (
         // 空态：水平居中由 EmptyState 自身提供（居中空态，用户裁定）；
         // 外壳只负责页内垂直居中，`min-h-60` 给出高度基准
         // （与 `NotEnabledState variant="page"` 同一口径）。
-        // q-human-notify P1：上半区空但下半区有通知时不显空态（additive 认 notices）。
+        // notify 已混入聚簇（废分区）：clusters 空 = 三类消息都空，口径不变。
         <div className="flex min-h-60 flex-col justify-center">
           <EmptyState title={t('pending.empty')} description={t('pending.empty.hint')} />
         </div>
       ) : (
         <>
-          {/* 上半区：需答/需批（permission + ask），现态聚簇/裁决/逐题回复逐字不变。 */}
+          {/* 页级通知工具行：未读计数 + 全部标记已读（原 NotifySection 区头语义转此，
+              不是分区——不承载条目，条目都在下面的统一聚簇列表里）。 */}
+          {notices.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <CountBadge
+                count={notices.length}
+                label={t('pending.notice.count', { count: notices.length })}
+              />
+              <Button size="small" onClick={ackAll}>
+                {t('pending.notice.ackAll')}
+              </Button>
+            </div>
+          )}
+          {/* 统一列表：permission + ask + notify 混聚，簇间序 = 单源优先级
+              （compareMessagePriority），簇内序与槽位同源；裁决/逐题回复/确认已读不变。 */}
           {clusters.map((cluster) => (
             <PendingClusterCard
               key={cluster.key}
@@ -123,8 +151,6 @@ export function PendingView({ sessionId }: { sessionId?: string }) {
               onToggle={() => setOverride(expandedKey === cluster.key ? COLLAPSED : cluster.key)}
             />
           ))}
-          {/* 下半区：通知（无需答，查看/确认已读）；无通知时自渲染 null。 */}
-          <NotifySection />
         </>
       )}
     </PageFrame>
