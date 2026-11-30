@@ -11,7 +11,7 @@
 |---|---|
 | `index.json` | schema 1 索引，8 个插件条目（真实元数据 + 真实 sha256/size + 未来 release URL）；每个 version 带 `x_pending: true`（发布时删除，见 §4 步骤 5） |
 | `assets/<id>-2.2.10.tgz` | 8 个源码 tarball（USTAR；根 = `package.json` + `files[]` 所列 `src/`、`web/`；web 产物是 git 已提交的构建结果，无需再 build） |
-| `plugins/<id>/manifest.json` | 各插件完整 manifest（供 reviewer；bundled 三件 = shipped package.json 字节副本，其余 = 源 `package.json` 字节副本） |
+| `plugins/<id>/manifest.json` | 各插件完整 manifest（供 reviewer；= shipped package.json 的 **biome 格式化副本**，JSON 语义逐键一致；bundled 三件随 staged 入口同步） |
 | `validate.mjs` | 模板校验器**逐字节副本**（已同步 prerelease 修后模板，cmp 0 差异） |
 | `.github/workflows/validate.yml` | 模板 CI **逐字节副本**（模板与 staging 均 `VESSEL_STABLE` 2.2.10，cmp 0 差异） |
 
