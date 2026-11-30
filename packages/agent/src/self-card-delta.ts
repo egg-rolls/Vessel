@@ -255,6 +255,17 @@ const FIELD_SCOPE: Readonly<Record<SelfCardField, EnvInfoScope>> = {
   permission: 'tools',
 };
 
+/**
+ * 本 hook 实际产卡的 scope 值域（**派生自 `FIELD_SCOPE`，无第二份字面量**）。
+ *
+ * 装配层整 hook 的 `finestCadence` 入参用它（`runtime.ts`）：幽灵词 `fields` 不在
+ * `FIELD_SCOPE` 值域里（零活生产者），若混进最细计算，用户把四个活词全配 `run`
+ * 整 hook 仍被 `fields` 的缺省 `request` 钉死（UX 陷阱，q-single-source-derive ③F4）。
+ * `fields` 词本身保留在 `ENV_INFO_SCOPES` / `DEFAULT_ENV_CADENCE` / 显示序表里供
+ * 历史落盘消息解析（`peer` retired 先例同口径，读兼容留）。
+ */
+export const SELF_CARD_SCOPES: readonly EnvInfoScope[] = [...new Set(Object.values(FIELD_SCOPE))];
+
 /** scope → 摘要（只说「哪一类变了」，具体每条在明细里）。 */
 const SCOPE_SUMMARY: Readonly<Record<string, string>> = {
   identity: 'identity changed; the Self Card in your system prompt is out of date',
@@ -323,9 +334,10 @@ export interface SelfCardDeltaHookOptions {
    * 检测节奏（注入粒度框架轴 A；缺省 'request' = 今天行为，零回归）。
    *
    * 'run' ⇒ 每 run 只在首次请求观察 / diff（`request_index > 0` 早退）。
-   * **整 hook 取最细**：装配层传 `finestCadence(['identity','fields','model','tools','context'], …)`，
-   * 任一 scope 是 request ⇒ 整 hook request。不做 per-kind 分裂（避免 per-kind reported
-   * 跟踪复杂度）：混合配置整 hook 取 request，要整体推迟须把五个 scope 全配 run。
+   * **整 hook 取最细**：装配层传 `finestCadence(SELF_CARD_SCOPES, …)`（派生 FIELD_SCOPE
+   * 值域：identity/model/context/tools 四活词），任一 scope 是 request ⇒ 整 hook request。
+   * 不做 per-kind 分裂（避免 per-kind reported 跟踪复杂度）：混合配置整 hook 取 request，
+   * 要整体推迟须把四个活 scope 全配 run。
    */
   cadence?: EnvCadence | (() => EnvCadence);
   /**

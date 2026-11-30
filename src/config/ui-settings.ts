@@ -214,7 +214,7 @@ interface ConfigSetTarget {
 
 /**
  * q-env-granularity（P2 §4.3）：env_injection 的 scope 词表。
- * R-10 单源：派生自 config `DEFAULT_ENV_CADENCE`（20 词含 script / doc-lag / code-heaviness），与 serve
+ * R-10 单源：派生自 config `DEFAULT_ENV_CADENCE`（22 词含 script / doc-lag / code-heaviness / team-log），与 serve
  * SETTABLE_KEYS / Web settings-registry 同一张表，漂移结构上不可能。
  * scopes / channels 两子块各全词表键，三层键（block=env_injection, subBlock=scopes|channels）。
  */
@@ -448,7 +448,9 @@ export async function setUserConfigValue(
   // channels ∈ model+ui|ui-only。
   if (key === 'envInjection.default' || key.startsWith('envInjection.scopes.')) {
     if (typeof value !== 'string' || !(ENV_CADENCE_VALUES as readonly string[]).includes(value)) {
-      throw new Error(`invalid_enum: ${key}=${JSON.stringify(value)} (request|run|off)`);
+      throw new Error(
+        `invalid_enum: ${key}=${JSON.stringify(value)} (${ENV_CADENCE_VALUES.join('|')})`,
+      );
     }
     const scope = key.startsWith('envInjection.scopes.')
       ? key.slice('envInjection.scopes.'.length)
@@ -463,7 +465,9 @@ export async function setUserConfigValue(
   }
   if (key.startsWith('envInjection.channels.')) {
     if (typeof value !== 'string' || !(ENV_CHANNEL_VALUES as readonly string[]).includes(value)) {
-      throw new Error(`invalid_enum: ${key}=${JSON.stringify(value)} (model+ui|ui-only)`);
+      throw new Error(
+        `invalid_enum: ${key}=${JSON.stringify(value)} (${ENV_CHANNEL_VALUES.join('|')})`,
+      );
     }
   }
 

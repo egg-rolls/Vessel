@@ -27,7 +27,8 @@
  * - `conflict`：expected_content 并发修改冲突（文件被他人改动导致写入拒绝，basic-tools 产）；
  * - `model`：模型变更；
  * - `identity`：身份变更（改名 / Team / parent）；
- * - `fields`：其它基础字段变更；
+ * - `fields`：其它基础字段变更（**历史词，零活生产者**：`FIELD_SCOPE` 值域仅
+ *   identity/model/context/tools，保留供历史落盘消息解析，peer retired 先例同口径）；
  * - `files`：文件变更（doc-subscription 的订阅文件被改动，只报元数据、不报正文）；
  * - `health`：node 健康变更（doc-subscription 的 health 源订阅：可达性翻转 / 版本 /
  *   重启 started_at；q-health-subscription，只报元数据，快照在 inspect）；
@@ -97,7 +98,7 @@ export const ENV_INFO_MESSAGE_NAME = 'vessel:notice';
 /**
  * details 行的线格式前缀：两个空格 + `·`。
  *
- * **必须**与 `src/runtime-notice-hook.ts` 的 `NOTICE_DETAIL_MARK` 逐字相同 —— Web 的
+ * **必须**与 `src/runtime/runtime-notice-hook.ts` 的 `NOTICE_DETAIL_MARK` 逐字相同 —— Web 的
  * `env-notice.ts` 按这个标记认「这一行是明细」；对不上时整条消息会被读成一整行（明细全挤进
  * 卡头的单行 ellipsis，展开区空着）。两边分属 packages 与应用层，不能互相 import，
  * 改动任一侧时人工核对另一侧逐字相同，防止哪天单边改动。

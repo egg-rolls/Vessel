@@ -23,6 +23,7 @@
  * @module vessel/runtime-notice-hook
  */
 
+import { ENV_INFO_SCOPES } from '../../packages/agent/src/env-info-scope.js';
 import type {
   EnvCadence,
   EnvChannel,
@@ -172,10 +173,11 @@ export function formatNotices(
 /**
  * 合并卡内的 scope **显示序**优先级（只排序，不改选择 / 游标）。
  *
- * 字面量副本：agent 最高（成员停下 = 关键协调事实，★D5 统一 agent 词），其余按
- * agent `ENV_INFO_SCOPES` 词表顺序（restart → identity → fields → model → tools →
- * lock → conflict → files → context → trim → pii）。**与 agent `env-info-scope.ts`
- * 词表人工同步**（插件 / asm 不引词表实体，避免耦合；词表变了这里要跟着改）。
+ * **派生单源**（q-single-source-derive ③F1，main 裁 (a)）：agent 最高（成员停下 =
+ * 关键协调事实，★D5 统一 agent 词），其余按 agent `ENV_INFO_SCOPES` 词表序派生
+ * （src→agent import 合法，`node-resume.ts` 先例）。词表加词自动跟随，结构上消漂移
+ * ——此前手写副本缺 health/script/doc-lag/code-heaviness/team-log 五订阅词，
+ * 订阅卡落最低 rank 失显示序保护，派生后自动补齐。
  *
  * 不在表里的 bus legacy 词（config / permission / mcp / update / selfcard …）同落
  * 最低 rank，稳定排序保持彼此的原游标序。目的：关键卡（agent / tools）不被热应用
@@ -183,17 +185,7 @@ export function formatNotices(
  */
 const NOTICE_SCOPE_PRIORITY: readonly string[] = [
   'agent',
-  'restart',
-  'identity',
-  'fields',
-  'model',
-  'tools',
-  'lock',
-  'conflict',
-  'files',
-  'context',
-  'trim',
-  'pii',
+  ...ENV_INFO_SCOPES.filter((word) => word !== 'agent'),
 ];
 
 function noticeScopeRank(scope: string): number {

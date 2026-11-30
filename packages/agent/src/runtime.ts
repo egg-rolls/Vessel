@@ -58,7 +58,11 @@ import { type AddressStyle, DEFAULT_ADDRESS_STYLE, formatAddress } from './addre
 import { type AgentInboxPort, createInboxNoticeHook, createInboxTool } from './inbox.js';
 import { resolveMemberCwd } from './member-cwd.js';
 import { buildMemberBodyPorts } from './member-ports.js';
-import { createSelfCardDeltaHook, selfCardIdentityOf } from './self-card-delta.js';
+import {
+  createSelfCardDeltaHook,
+  SELF_CARD_SCOPES,
+  selfCardIdentityOf,
+} from './self-card-delta.js';
 import { HUMAN_PRINCIPAL, SYSTEM_PRINCIPAL } from './team-address.js';
 import type {
   AgentMessage,
@@ -457,7 +461,8 @@ export interface MemberExecutionHostOptions {
   contextToolResultWhitelist?: readonly ToolResultWhitelistRule[];
   /**
    * 环境信息注入节奏配置（YAML `env_injection`）。装配层传入 `config.envInjection`；
-   * self-card-delta hook 的 cadence 取 identity/fields/model/tools/context 的最细值。
+   * self-card-delta hook 的 cadence 取 SELF_CARD_SCOPES（identity/model/context/tools，
+   * 派生 FIELD_SCOPE 值域）的最细值。
    * 缺省 ⇒ 内置默认表（全 request）= 今天行为，零回归。
    */
   envInjection?: EnvInjectionConfig;
@@ -1235,13 +1240,11 @@ export class MemberExecutionHost implements MemberExecutionPort {
             this.effectivePermissionMode(selfCardIdentity.member),
           ),
         // 整 hook 取最细（不做 per-kind 分裂，见 SelfCardDeltaHookOptions.cadence）：
-        // 五个 scope 任一 request ⇒ request；缺省配置全 request = 今天行为。
+        // 四个活 scope（SELF_CARD_SCOPES 派生 FIELD_SCOPE 值域）任一 request ⇒ request；
+        // 缺省配置全 request = 今天行为。
         // P2：live resolver 每请求求值（热改即时生效）；finestCadence 忽略 off 组（全 off ⇒ off）。
         cadence: () =>
-          finestCadence(
-            ['identity', 'fields', 'model', 'tools', 'context'],
-            this.getEnvInjection?.() ?? this.envInjection,
-          ),
+          finestCadence(SELF_CARD_SCOPES, this.getEnvInjection?.() ?? this.envInjection),
         // P2 轴 C / per-scope off：同源 live 配置。
         channel: (scope) => resolveEnvChannel(scope, this.getEnvInjection?.() ?? this.envInjection),
         scopeOff: (scope) =>
