@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Stable Vessel line the registry targets; bump when the stable line moves.
-      VESSEL_STABLE: "0.33.0"
+      VESSEL_STABLE: "2.2.10"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
