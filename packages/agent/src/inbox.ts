@@ -89,6 +89,7 @@ import {
   type Message,
   type MessageRef,
   noopLogger,
+  type RunTrigger,
   type ToolContext,
   type ToolDefinition,
 } from '@vessel-agent/core';
@@ -248,6 +249,13 @@ export interface StoredInboxMessage {
    * 缺省 = 普通消息 / 老条目（照常加载，直投不带 origin）。
    */
   origin?: 'ask_answer' | 'bash_job';
+  /**
+   * RPC 触发的 run correlation（q-error-e2 §3.7，additive）：随条目落盘，重启恢复
+   * （recoverPendingInputs）与队头直投（dispatchInbox）重投 admit 时原样带回，
+   * `run.started.triggered_by` 跨重启不丢。缺省 = 内部触发（team @ / distress / bash）
+   * / 老条目（照常加载，重投不带 correlation）。不上 wire（inbox 快照不投影）。
+   */
+  triggered_by?: RunTrigger;
 }
 
 export interface AgentInboxEntryInput {
@@ -276,6 +284,8 @@ export interface AgentInboxEntryInput {
   distress?: true;
   /** 投递来源语义（可缺省，additive）：`AdmitInput.origin`；队头直投原样带回 admit。 */
   origin?: 'ask_answer' | 'bash_job';
+  /** RPC correlation（可缺省，additive）：`AdmitInput.triggered_by`；随条目落盘，重投原样带回。 */
+  triggered_by?: RunTrigger;
 }
 
 export interface AgentInboxListEntry {
@@ -550,8 +560,6 @@ export interface AgentInboxPort {
    * 往往早已 consumed。`limit` 缺省 = 全部；返回克隆，调用方改不动库里状态。
    */
   history(agentId: string, limit?: number): StoredInboxMessage[];
-  /** 未消费且未被持有的条数（= `counts().unread`）。 */
-  unreadCount(agentId: string): number;
   flush(): Promise<void>;
 }
 
@@ -731,6 +739,23 @@ function isStoredInboxMessage(value: unknown): value is StoredInboxMessage {
   if (value.async_job !== undefined && !isInboxAsyncJobMeta(value.async_job)) return false;
   // distress 与 quiet 同口径：只有 true 一种写值（缺省 = 普通消息 / 老条目）。
   if (value.distress !== undefined && value.distress !== true) return false;
+  // RPC correlation 同理 additive：缺省 = 内部触发 / 老条目；有它就必须是合法形状
+  // （request_id + rpc_method 字符串、agent_id 可选字符串，与 service 的 readRunTrigger 同口径）。
+  if (value.triggered_by !== undefined) {
+    if (!isRecord(value.triggered_by)) return false;
+    if (
+      typeof value.triggered_by.request_id !== 'string' ||
+      typeof value.triggered_by.rpc_method !== 'string'
+    ) {
+      return false;
+    }
+    if (
+      value.triggered_by.agent_id !== undefined &&
+      typeof value.triggered_by.agent_id !== 'string'
+    ) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -769,6 +794,18 @@ function cloneMessage(message: StoredInboxMessage): StoredInboxMessage {
     ...(fromName !== undefined ? { from_name: fromName } : {}),
     ...(refs.length > 0 ? { refs } : {}),
     ...(message.async_job !== undefined ? { async_job: cloneAsyncJob(message.async_job) } : {}),
+    // RPC correlation 只拷已知字段（加载校验已把形状；克隆不夹带未知键）。
+    ...(message.triggered_by !== undefined
+      ? {
+          triggered_by: {
+            request_id: message.triggered_by.request_id,
+            rpc_method: message.triggered_by.rpc_method,
+            ...(message.triggered_by.agent_id !== undefined
+              ? { agent_id: message.triggered_by.agent_id }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -865,6 +902,18 @@ export class AgentInboxStore implements AgentInboxPort {
       ...(refs.length > 0 ? { refs } : {}),
       // 异步作业占位元数据随条目落盘（running 占位不可消费 / 沉底；完成时原位更新）。
       ...(message.async_job !== undefined ? { async_job: cloneAsyncJob(message.async_job) } : {}),
+      // RPC correlation 随条目落盘：重启恢复 / 队头直投重投时原样带回（跨重启不丢）。
+      ...(message.triggered_by !== undefined
+        ? {
+            triggered_by: {
+              request_id: message.triggered_by.request_id,
+              rpc_method: message.triggered_by.rpc_method,
+              ...(message.triggered_by.agent_id !== undefined
+                ? { agent_id: message.triggered_by.agent_id }
+                : {}),
+            },
+          }
+        : {}),
     });
     this.prune(state);
     void this.enqueueWrite(state);
@@ -1203,12 +1252,6 @@ export class AgentInboxStore implements AgentInboxPort {
       });
     }
     return { deleted, skipped };
-  }
-
-  unreadCount(agentId: string): number {
-    const state = this.stateFor(agentId);
-    if (!state.available) return 0;
-    return this.counts(state).unread;
   }
 
   async flush(): Promise<void> {

@@ -3467,7 +3467,8 @@ export class AgentServiceImpl implements AgentService {
       // 求救标记（q-distress-message）：生产侧 maybeSendDistress / 重投路径声明，
       // 随消息进 inbox 落盘；防循环判定在 executeExecutionUnitTurn 的失败出口读它。
       ...(input.distress === true ? { distress: true as const } : {}),
-      // E2 §3.7：RPC correlation 内存元数据（不落 snapshot），执行内核透传进 run.started。
+      // E2 §3.7：RPC correlation 随消息进 inbox 落盘，执行内核透传进 run.started；
+      // 重启恢复 / 队头直投重投时原样带回（correlation 跨重启不丢）。
       ...(input.triggered_by !== undefined ? { triggered_by: input.triggered_by } : {}),
       // 会话身份（`Message.name`）：rotate 交接嘱托（`ROTATE_HANDOFF_INPUT_NAME`）
       // 声明。缺省不写 —— 人类正文的载荷与今天逐字节一致。
@@ -3505,6 +3506,9 @@ export class AgentServiceImpl implements AgentService {
             // 求救标记同样带进 quiet 条目（q-distress-message）：rotate 窗口收到的
             // 求救之后由新 body read / 重投，防循环标记不能在落盘这一层丢。
             ...(message.distress === true ? { distress: true as const } : {}),
+            // RPC correlation 同样带进 quiet 条目：rotate 窗口落盘的那一份之后重投时
+            // correlation 不丢（与 trackInbox 同口径）。
+            ...(message.triggered_by !== undefined ? { triggered_by: message.triggered_by } : {}),
             // 附件引用同样随 quiet 条目落盘：rotate 窗口收到的带图消息之后由新 body
             // `inbox read` 取走 —— 这里不带 refs，附件就在落盘这一层丢了（与 trackInbox
             // 同口径：存储保留，取走时随正文一并交出）。
@@ -3758,6 +3762,8 @@ export class AgentServiceImpl implements AgentService {
         ...(message.from_name !== undefined ? { from_name: message.from_name } : {}),
         // 求救标记随条目落盘（q-distress-message）：重投 / 重启恢复后防循环仍认得它。
         ...(message.distress === true ? { distress: true as const } : {}),
+        // RPC correlation 随条目落盘：重启恢复 / 队头直投重投时原样带回（跨重启不丢）。
+        ...(message.triggered_by !== undefined ? { triggered_by: message.triggered_by } : {}),
       },
       { delivery: 'input' },
     );
@@ -4855,6 +4861,8 @@ export class AgentServiceImpl implements AgentService {
                 : {}),
               // 求救标记原样带回（q-distress-message）：重启恢复的求救 run 再失败不级联。
               ...(body.distress === true ? { distress: true } : {}),
+              // RPC correlation 原样带回：重启恢复的 run 仍带 run.started.triggered_by。
+              ...(body.triggered_by !== undefined ? { triggered_by: body.triggered_by } : {}),
               reuse_message_id: body.id,
             },
             { recovery: true },
@@ -5849,6 +5857,8 @@ export class AgentServiceImpl implements AgentService {
               : {}),
             // 求救标记同理带回（q-distress-message）：interrupt 重投的求救不丢防循环位。
             ...(stored.distress === true ? { distress: true as const } : {}),
+            // RPC correlation 同理带回：interrupt 重投的 run 仍带 run.started.triggered_by。
+            ...(stored.triggered_by !== undefined ? { triggered_by: stored.triggered_by } : {}),
           } satisfies AgentMessage);
       } else {
         conversationId = this.resolveConversationForDelivery(
@@ -5996,6 +6006,8 @@ export class AgentServiceImpl implements AgentService {
             ...(activeConversationId !== undefined
               ? { conversation_id: activeConversationId }
               : { conversation_id: conversationId }),
+            // RPC correlation 随重建带回：重投的 run 仍带 run.started.triggered_by。
+            ...(stored.triggered_by !== undefined ? { triggered_by: stored.triggered_by } : {}),
           });
         }
       }
@@ -6115,6 +6127,8 @@ export class AgentServiceImpl implements AgentService {
         // 附件引用随还原一并带回：这条之后由模型自己 read，丢了 refs 等于把带图
         // 消息降级成纯文本（与 trackInbox 同口径）。
         ...(message.refs !== undefined && message.refs.length > 0 ? { refs: message.refs } : {}),
+        // RPC correlation 随还原一并带回（与 trackInbox 同口径）：重落盘不丢 correlation。
+        ...(message.triggered_by !== undefined ? { triggered_by: message.triggered_by } : {}),
       },
       { delivery: 'quiet' },
     );
@@ -6328,6 +6342,8 @@ export class AgentServiceImpl implements AgentService {
           ...(head.team_message_id !== undefined ? { team_message_id: head.team_message_id } : {}),
           // 求救标记原样带回（q-distress-message）：直投的求救 run 再失败不级联。
           ...(head.distress === true ? { distress: true } : {}),
+          // RPC correlation 原样带回：队头直投的 run 仍带 run.started.triggered_by。
+          ...(head.triggered_by !== undefined ? { triggered_by: head.triggered_by } : {}),
           // 复用条目自己的 id：append 幂等、markConsumed 天然指向同一条，
           // 这条消息不会因为「先落盘、后被直投」而在磁盘上变成两条。
           reuse_message_id: head.id,

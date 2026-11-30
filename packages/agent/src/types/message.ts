@@ -74,9 +74,11 @@ export interface AgentMessage {
    */
   distress?: true;
   /**
-   * RPC 触发的 run correlation（q-error-e2 §3.7，裁定④，内存内元数据，不落
-   * snapshot）。由 admit 从 AdmitInput.triggered_by 拷贝；执行内核透传进
-   * RunOptions → run.started.triggered_by。内部触发（team @ / distress / bash）缺省。
+   * RPC 触发的 run correlation（q-error-e2 §3.7，裁定④）。由 admit 从
+   * AdmitInput.triggered_by 拷贝；执行内核透传进 RunOptions → run.started.triggered_by。
+   * 内部触发（team @ / distress / bash）缺省。**随 inbox 条目落盘**
+   * （`StoredInboxMessage.triggered_by`）：重启恢复 / 队头直投重投时原样带回，
+   * correlation 跨重启不丢；不上 wire（inbox 快照不投影该字段）。
    */
   triggered_by?: RunTrigger;
   /**
