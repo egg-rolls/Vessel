@@ -41,6 +41,12 @@ import { formatConfigErrors } from '../../../config/config-error-format';
 import { expandHome, resolveDataDir } from '../../../data/data-paths';
 import { gatewayLogPath, startGatewayDaemon } from '../../../gateway/daemon';
 import {
+  type FleetIndexEntry,
+  fleetIndexPath,
+  registerFleetEntry,
+  unregisterFleetEntrySync,
+} from '../../../gateway/fleet-index';
+import {
   isHumanTerminal,
   type PlatformStartupHub,
   renderPlatformStartup,
@@ -997,12 +1003,40 @@ export async function writeForegroundGatewayPid(options: {
     ...(options.daemon !== undefined ? { daemon: options.daemon } : {}),
   };
   await writeGatewayPid(options.dataDir, record, instance, kind);
-  process.once('exit', () =>
+  // q-fleet-registry P1：机器根定位索引加法注册（设计 §2.3）。索引非权威，
+  // 写失败只 warn 不阻断启动；崩溃残留由读侧 collectGatewayState 判 stale。
+  const indexEntry: FleetIndexEntry = {
+    data_dir: options.dataDir,
+    kind,
+    instance,
+    pid: record.pid,
+    started_at: record.started_at,
+    host: record.host,
+    port: record.port,
+    version: record.version,
+    ...(record.node_id !== undefined ? { node_id: record.node_id } : {}),
+    ...(record.daemon !== undefined ? { daemon: record.daemon } : {}),
+  };
+  await registerFleetEntry(indexEntry).catch((error: unknown) => {
+    console.warn(
+      `⚠ failed to register fleet index entry (${fleetIndexPath()}): ` +
+        (error instanceof Error ? error.message : String(error)),
+    );
+  });
+  process.once('exit', () => {
     deleteRecordIfOwnedSync(gatewayPidPath(options.dataDir, instance, kind), {
       pid: process.pid,
       started_at: record.started_at,
-    }),
-  );
+    });
+    // 条件注销自己的索引条目（pid+started_at 匹配才删，防误删他人）。
+    unregisterFleetEntrySync({
+      data_dir: options.dataDir,
+      kind,
+      instance,
+      pid: process.pid,
+      started_at: record.started_at,
+    });
+  });
 }
 
 /** `gateway stop`（也供 cli.ts 的前台 restart 复用） */

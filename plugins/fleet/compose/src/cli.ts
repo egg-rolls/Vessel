@@ -6,7 +6,8 @@
  * 退出码：0 成功 / 1 运行期失败 / 2 用法错。
  */
 
-import type { LocalCliContext } from '@vessel-agent/plugin-sdk';
+import * as path from 'node:path';
+import type { FleetInventoryReport, LocalCliContext } from '@vessel-agent/plugin-sdk';
 import { createT, type T } from './i18n';
 import {
   type ComposeFleet,
@@ -57,7 +58,15 @@ export async function config(args: Args, ctx: LocalCliContext): Promise<number> 
 }
 
 /** ps：逐舰队只读聚合盘点（头行 manifest 路径 + 逐舰队 dataDir，边界可见）。
- * 与 up/down 同一 positional 舰队子集选择面：只读指定舰队，缺省全舰队。 */
+ * 与 up/down 同一 positional 舰队子集选择面：只读指定舰队，缺省全舰队。
+ *
+ * q-fleet-registry P1：先读机器根索引定位（免逐舰队 loadConfig 猜端口）——
+ * 输出 = 声明舰队 ∧ 索引条目 的并集视图（设计 §2.5）：
+ * - 声明舰队：附索引定位 + 派生 state（status 读时派生不落盘，K6）；深读仍走
+ *   ctx.fleet.status 冻结接缝（权威不变）；声明未注册 = 索引无条目（down/stale 由深读报）；
+ * - 注册未声明：只读列出标 `unmanaged`，**不碰**（K3/K7：compose 只管声明内舰队，
+ *   只读盘点 + 显式自注册 ≠ 隐式编排，K4 用户已确认）。
+ * 索引缺失/损坏 fail-soft：退回纯 manifest 视图（与升级前行为一致）。 */
 export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
   let manifest: ComposeManifest;
   let fleets: ComposeFleet[];
@@ -69,13 +78,28 @@ export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
     return 2;
   }
   const json = args.json === true;
+  // 先读索引（一次聚合，冷态可用）；失败不阻断 ps（索引非权威）。
+  let inventory: FleetInventoryReport | undefined;
+  try {
+    inventory = await ctx.fleet.inventory();
+  } catch {
+    inventory = undefined;
+  }
+  const declaredDirs = fleets.map((fleet) => fleet.dataDir);
+  const unmanaged = (inventory?.fleets ?? []).filter(
+    (entry) => !declaredDirs.some((dir) => sameDataDirPath(dir, entry.data_dir)),
+  );
   const entries: Record<string, unknown>[] = [];
   let failed = 0;
   if (!json) {
     ctx.print(`manifest: ${manifest.path}`);
     if (manifest.name !== undefined) ctx.print(`name: ${manifest.name}`);
+    if (inventory !== undefined) ctx.print(`index: ${inventory.index_path}`);
   }
   for (const fleet of fleets) {
+    const indexed = (inventory?.fleets ?? []).filter((entry) =>
+      sameDataDirPath(fleet.dataDir, entry.data_dir),
+    );
     const result = await ctx.fleet.status({
       userConfigPath: fleet.configPath,
       dataDir: fleet.dataDir,
@@ -97,10 +121,18 @@ export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
         env: fleet.env,
         exitCode: result.exitCode,
         status,
+        index: indexed,
         ...(result.stderr.trim() !== '' ? { stderr: result.stderr } : {}),
       });
     } else {
       ctx.print(`fleet ${fleet.key} (data_dir: ${fleet.dataDir}):`);
+      for (const entry of indexed) {
+        ctx.print(
+          `  index: ${entry.kind}/${entry.instance}  ${entry.state}  pid ${entry.pid}  port ${entry.port}` +
+            (entry.node_id !== undefined ? `  node_id ${entry.node_id}` : '') +
+            `  v${entry.version}`,
+        );
+      }
       if (result.stdout.trim() !== '') ctx.print(result.stdout.trimEnd());
       if (result.stderr.trim() !== '') ctx.printErr(result.stderr.trimEnd());
     }
@@ -112,14 +144,32 @@ export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
         {
           manifest: manifest.path,
           ...(manifest.name !== undefined ? { name: manifest.name } : {}),
+          ...(inventory !== undefined
+            ? { index_path: inventory.index_path, index_present: inventory.index_present }
+            : {}),
           fleets: entries,
+          unmanaged,
         },
         null,
         2,
       ),
     );
+  } else if (unmanaged.length > 0) {
+    ctx.print(`unmanaged (registered but not declared; read-only, not touched):`);
+    for (const entry of unmanaged) {
+      ctx.print(
+        `  ${entry.data_dir}  ${entry.kind}/${entry.instance}  ${entry.state}  pid ${entry.pid}  port ${entry.port}`,
+      );
+    }
   }
   return failed > 0 ? 1 : 0;
+}
+
+/** dataDir 相等判定（与宿主 fleet-index.sameDataDir 同口径：resolve + win32 忽略大小写）。 */
+function sameDataDirPath(left: string, right: string): boolean {
+  const a = path.resolve(left);
+  const b = path.resolve(right);
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 /** up：逐舰队幂等启动（声明顺序串行；失败继续不回滚；聚合 0/1/2）。 */

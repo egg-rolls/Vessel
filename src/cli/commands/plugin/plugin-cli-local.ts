@@ -22,6 +22,8 @@ import { DATA_DIR_CLI_MARKER_ENV, loadConfig } from '../../../../packages/config
 import type {
   FleetClient,
   FleetCommandResult,
+  FleetInventoryOptions,
+  FleetInventoryReport,
   FleetStartOptions,
   FleetStatusOptions,
   FleetStopOptions,
@@ -32,6 +34,7 @@ import { resolveDataDir } from '../../../data/data-paths';
 import { createCliLogger } from '../../../observability/logging';
 import type { PluginCliContribution } from '../../../plugin/plugin-manifest';
 import { ui } from '../../output';
+import { type FleetInventory, fleetInventory } from '../fleet/fleet-inventory';
 import { fleetStatusCommand } from '../fleet/fleet-status-command';
 import { type StartFleetOptions, startFleetCommand } from '../fleet/start-command';
 import { type StopFleetOptions, stopFleetCommand } from '../fleet/stop-command';
@@ -55,6 +58,8 @@ export type _StatusResultInterlock = AssertExtends<
   FleetCommandResult,
   { exitCode: number; stdout: string; stderr: string }
 >;
+// q-fleet-registry P1：inventory 投影 ↔ 权威形状互锁（漂移 = 编译红）。
+export type _InventoryInterlock = AssertExtends<FleetInventoryReport, FleetInventory>;
 
 // ── 逐舰队 env 镜像（D-3：cli.ts:364-371 入口先例的 in-process 等价）─────
 
@@ -163,6 +168,13 @@ function buildFleetClient(
       } finally {
         restore();
       }
+    },
+    async inventory(options: FleetInventoryOptions = {}): Promise<FleetInventoryReport> {
+      // 机器级只读盘点：不逐舰队 loadConfig（索引定位免猜端口），不镜像 env。
+      return await fleetInventory({
+        env: baseEnv,
+        ...(options.indexPath !== undefined ? { indexPath: options.indexPath } : {}),
+      });
     },
   };
 }
