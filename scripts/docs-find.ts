@@ -4,7 +4,10 @@
  * 按目标检索静态文档。
  *
  * 扫描范围（两级）：
- * - 共享侧：`docs/architecture`、`docs/agents`、`docs/specs`（相对 root，始终参与）。
+ * - 共享侧：`docs/architecture`、`docs/agents`、`docs/specs`（相对**脚本自身所在仓**，
+ *   始终参与）。脚本随共享仓发布：从外层个人仓 cwd 跑 `bun Vessel/scripts/docs-find.ts`
+ *   时共享侧仍指向内层代码仓 docs/，输出路径带 `Vessel/` 前缀（可直接从 cwd 打开）；
+ *   `--root` 显式给出时共享侧改随该 root（测试语义）。
  * - 个人侧：`docs/constitution`、`docs/lessons`、`docs/roles`、`docs/dev/handoff`、
  *   `docs/state`；从 root 起向上查找（含 root 自身，最多 3 层祖先），取第一个其 `docs/`
  *   下含上述任一目录的祖先作为 personal base，只扫该 base 下实际存在的目录。
@@ -25,7 +28,16 @@
 
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+
+/**
+ * 共享侧 base = 脚本自身所在仓的根（脚本随共享仓发布，docs/ 是它的兄弟目录）。
+ * 成文用法是从外层个人仓 cwd 跑 `bun Vessel/scripts/docs-find.ts`（ops guide §3）：
+ * 共享文档在内层代码仓 `Vessel/docs/`，不在 cwd 下——共享侧若按 cwd 解析，整个
+ * 共享侧静默消失（q-docs-find-broken-link：五触发词全零命中的根因）。cwd 只决定
+ * 个人侧 base 与输出路径前缀；`--root` 显式给出时共享侧改随该 root（测试语义不变）。
+ */
+const SCRIPT_REPO_ROOT = resolve(import.meta.dir, '..');
 
 /** 最小 frontmatter 解析（原来在 `check-docs` 里；按新政策门禁已删，这里保留检索需要的那一点）。 */
 export function parseFrontmatter(text: string): Record<string, string> {
@@ -161,8 +173,9 @@ const USAGE = `用法: bun run scripts/docs-find.ts --goal "<目标>" [--paths <
   --root <dir>      仅用于测试（默认 process.cwd()）
   --help            显示本说明
 
-扫描范围：root 的 docs/architecture、docs/agents、docs/specs；docs/operations、docs/adr、
-docs/versions 与根目录文档用标题/文件名做无 frontmatter 兜底；若 root 或其 3 层内
+扫描范围：脚本自身所在仓的 docs/architecture、docs/agents、docs/specs；docs/operations、
+docs/adr、docs/versions 与根目录文档用标题/文件名做无 frontmatter 兜底（外层个人仓 cwd
+跑时输出带 Vessel/ 前缀；--root 显式时共享侧改随该 root）；若 root 或其 3 层内
 祖先存在 docs/constitution、docs/lessons、docs/roles、docs/dev/handoff、docs/state，
 则同时扫描最近的那个 base（个人侧，输出路径带 ../ 前缀，可直接从 cwd 打开；
 找不到时静默跳过）。
@@ -254,18 +267,23 @@ function extractAnchors(text: string): DocsFindAnchor[] {
 /**
  * 解析参与扫描的文档目录。
  *
- * 共享侧两个目录相对 root，displayBase 为空（输出仍是 `docs/architecture/x.md`）。
- * 个人侧从 root 向上最多 3 层祖先里找第一个 `docs/{constitution,lessons,roles,dev/handoff,state}`
- * 存在的祖先作为 personal base；只加入该 base 下实际存在的目录，找不到时静默跳过。
+ * 共享侧相对 sharedBase（默认=脚本自身所在仓根；--root 显式时=root），displayBase
+ * 是 root 到 sharedBase 的相对前缀（同仓为空，外层 cwd 跑为 `Vessel/`），输出可直接
+ * 从 cwd 打开。个人侧从 root 向上最多 3 层祖先里找第一个
+ * `docs/{constitution,lessons,roles,dev/handoff,state}` 存在的祖先作为 personal base；
+ * 只加入该 base 下实际存在的目录，找不到时静默跳过。
  */
-function resolveDocDirs(root: string): DocDir[] {
+function resolveDocDirs(root: string, sharedBase: string): DocDir[] {
+  const sharedRel = relative(root, sharedBase).replace(/\\/g, '/');
+  const sharedDisplayBase = sharedRel === '' ? '' : `${sharedRel}/`;
   const dirs: DocDir[] = SHARED_DOC_DIRS.map((dir) => ({
-    base: root,
-    displayBase: '',
+    base: sharedBase,
+    displayBase: sharedDisplayBase,
     dirs: [dir],
   }));
   for (const dir of FALLBACK_SHARED_DIRS) {
-    if (existsSync(join(root, dir))) dirs.push({ base: root, displayBase: '', dirs: [dir] });
+    if (existsSync(join(sharedBase, dir)))
+      dirs.push({ base: sharedBase, displayBase: sharedDisplayBase, dirs: [dir] });
   }
   let personalBase: string | null = null;
   let depth = 0;
@@ -553,6 +571,7 @@ export async function runDocsFind(argv: string[], defaultRoot = process.cwd()): 
   const triggers: string[] = [];
   let limit = DEFAULT_LIMIT;
   let root = defaultRoot;
+  let rootExplicit = false;
   let json = false;
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -600,6 +619,7 @@ export async function runDocsFind(argv: string[], defaultRoot = process.cwd()): 
       const value = next();
       if (value === null) return { exitCode: 2, stdout: '', stderr: '--root 需要一个值\n' };
       root = resolve(value);
+      rootExplicit = true;
       continue;
     }
     return { exitCode: 2, stdout: '', stderr: `未知参数：${arg}\n\n${USAGE}` };
@@ -613,7 +633,7 @@ export async function runDocsFind(argv: string[], defaultRoot = process.cwd()): 
     };
   }
 
-  const docDirs = resolveDocDirs(root);
+  const docDirs = resolveDocDirs(root, rootExplicit ? root : SCRIPT_REPO_ROOT);
   const { modules, warnings } = await loadModules(docDirs);
   const stderr = warnings.length > 0 ? `${warnings.join('\n')}\n` : '';
   if (modules.length === 0) {
