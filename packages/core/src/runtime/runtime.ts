@@ -47,6 +47,12 @@ export interface TenantRuntimeProfile {
   /** opt-in 用量计价（按模型查表）；缺省不累计 `totalCost`。 */
   pricing?: UsagePricing;
   includeReasoning?: boolean;
+  /**
+   * 思考流活配置端口（q-reasoning-truth-source-unify；envCadence/envChannel 同族）。
+   * 装配层注入 `() => includeReasoningFor(getLiveConfig() ?? config)`；EU 每请求求值
+   * ⇒ 热改 ui.showReasoning 下一请求生效。缺省不注入 ⇒ 回落静态 includeReasoning。
+   */
+  resolveIncludeReasoning?: () => boolean;
   /** 传输层 / 过载重试策略；缺省 = `DEFAULT_PROVIDER_RETRY_POLICY`（runtime/provider-retry.ts）。 */
   retry?: import('../types/provider.js').ProviderRetryPolicy;
   /**
@@ -279,11 +285,16 @@ export class Runtime {
           ? { pluginHost: profile.pluginHostFactory() }
           : {}),
       ...(agentId !== undefined ? { agentId } : {}),
+      // q-reasoning-truth-source-unify（G1）：req 显式 override > 活端口 > profile 静态快照。
+      // override 时**不透传端口**（结构性抑制）：EU 侧无法区分静态值来自 req 还是 profile，
+      // 优先级必须在这里保证，否则活端口每请求求值会吞掉 req 显式 override。
       ...(req.includeReasoning !== undefined
         ? { includeReasoning: req.includeReasoning }
-        : profile.includeReasoning !== undefined
-          ? { includeReasoning: profile.includeReasoning }
-          : {}),
+        : profile.resolveIncludeReasoning !== undefined
+          ? { resolveIncludeReasoning: profile.resolveIncludeReasoning }
+          : profile.includeReasoning !== undefined
+            ? { includeReasoning: profile.includeReasoning }
+            : {}),
       ...(req.retry !== undefined
         ? { retry: req.retry }
         : profile.retry !== undefined

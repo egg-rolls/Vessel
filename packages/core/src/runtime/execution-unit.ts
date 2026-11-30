@@ -967,8 +967,13 @@ export class ExecutionUnit {
   private lastContextRatioValue?: number;
   private readonly boundAgentId?: string;
   /** 0.5：tenant；事件 / SessionState / RunRecord 在缺失时补齐 */
-  /** 0.11.1：是否发布 reasoning 流式增量（默认 false） */
+  /** 0.11.1：是否发布 reasoning 流式增量（默认 false；静态兜底） */
   private readonly includeReasoning: boolean;
+  /**
+   * 思考流活配置端口（q-reasoning-truth-source-unify；envCadence 热加载同族）。
+   * 注入时每请求求值 ⇒ 热改 ui.showReasoning 下一请求生效；缺省回落静态快照。
+   */
+  private readonly resolveIncludeReasoning?: () => boolean;
   /** 传输层 / 过载重试策略（默认 `DEFAULT_PROVIDER_RETRY_POLICY`） */
   private readonly retryPolicy: ProviderRetryPolicy;
   /** 空响应兜底策略（q-empty-response）；缺省 undefined ⇒ loop 按内置缺省（启用、2 次） */
@@ -1104,6 +1109,7 @@ export class ExecutionUnit {
     this.toolCwd = opts.cwd;
     this.boundAgentId = opts.agentId;
     this.includeReasoning = opts.includeReasoning === true;
+    this.resolveIncludeReasoning = opts.resolveIncludeReasoning;
     this.retryPolicy = normalizeRetryPolicy(opts.retry);
     this.emptyResponse = opts.emptyResponse;
     this.eventLog = opts.eventLog;
@@ -2413,6 +2419,16 @@ export class ExecutionUnit {
   /** scope 是否被配成 off（P2 轴 A）：整段静默，不产事件、不注入。端口未注入 ⇒ false。 */
   private envScopeOff(scope: string): boolean {
     return this.envCadence?.(scope) === 'off';
+  }
+
+  /**
+   * 本次 LLM 请求是否要求 reasoning 流（q-reasoning-truth-source-unify）。
+   * 活端口注入时**每请求求值**（热改 ui.showReasoning 下一请求生效，免 restart）；
+   * 缺省回落构造期静态快照（旧 caller 零回归）。req 显式 override 的优先级由
+   * materializeOptions 结构性保证（override 时不透传端口），这里不重复判定。
+   */
+  private includeReasoningNow(): boolean {
+    return this.resolveIncludeReasoning?.() ?? this.includeReasoning;
   }
 
   /** scope 是否 ui-only（P2 轴 C）：只落 UI 卡事实，不写模型上下文。缺省 ⇒ false（model+ui）。 */
@@ -4339,7 +4355,7 @@ export class ExecutionUnit {
             ...(contextMax !== undefined ? { context_max: contextMax } : {}),
             attempt,
             stream: true,
-            ...(this.includeReasoning ? { include_reasoning: true } : {}),
+            ...(this.includeReasoningNow() ? { include_reasoning: true } : {}),
             // 0.56：图片的**计价读数**（只有数字与 sha8，没有 base64、没有字节）。
             // 落盘的理由与 `estimated_tokens` 同一条：出问题时（涨了 40 万 token、
             // 该发的没发）要能从日志里看出「这一轮算了几张、算成多少 token」。
@@ -4389,7 +4405,7 @@ export class ExecutionUnit {
         // AbortSignal——Provider 透传给 fetch()，支持 Esc 中断（Hermes/Claude Code 模式）
         signal: llmSignal,
         // 0.11.1：仅在显式开启时要求 reasoning 流式增量；默认请求形状不变
-        ...(this.includeReasoning ? { include_reasoning: true } : {}),
+        ...(this.includeReasoningNow() ? { include_reasoning: true } : {}),
         // 0.56：这一轮要发的图。**只有适配器读它**（`Message` 一个字节没变）；
         // 一张都没发时缺省 ⇒ 请求体与 0.55 逐字节相同（P0-13）。
         ...(attachmentPlan.images > 0 ? { attachment_plan: attachmentPlan } : {}),

@@ -29,7 +29,13 @@ export type UiAddressStyle = 'name' | 'compact' | 'full';
  * 解析口在 Web `state/message-visibility.ts`，消费方不各自读旧键。
  */
 export interface MessageVisibilityConfig {
-  /** 思考过程（默认 true）。渲染侧开关；verbosity minimal 档仍隐藏（档位语义保留）。 */
+  /**
+   * 思考过程 —— **retired**（q-reasoning-truth-source-unify，用户裁定单一真相源）。
+   * 思考显隐的唯一真相源是 `ui.showReasoning`（默认 false，ADR-077 opt-in；
+   * backend includeReasoning 与 Web 渲染同读它，热应用免 restart）。
+   * 本键不再被任何消费方读取；仅保留 schema 兼容存量配置（未知键是校验 error，
+   * 删键会破坏存量；showInternalEvents 先例同口径）。
+   */
   reasoning?: boolean;
   /** 工具卡片（默认 true）。关闭 ≡ minimal 对工具的处理：失败卡仍显（失败永不静默）。 */
   tools?: boolean;
@@ -87,8 +93,9 @@ export interface UiConfig {
    */
   showInternalEvents?: boolean;
   /**
-   * 消息显示（q-msg-visibility；YAML 键 `message_visibility`）：五类消息独立 toggle。
-   * 缺省 = 现行默认行为；`system` 未配置时回退 `showInternalEvents`。
+   * 消息显示（q-msg-visibility；YAML 键 `message_visibility`）：消息独立 toggle。
+   * `system` 未配置时回退 `showInternalEvents`；`reasoning` retired
+   * （q-reasoning-truth-source-unify：单一真相源 ui.showReasoning，本块不再消费）。
    */
   messageVisibility?: MessageVisibilityConfig;
   /**
@@ -120,8 +127,11 @@ export interface UiConfig {
    */
   clearOnStart?: boolean;
   /**
-   * 是否把模型思考流（`reasoning_delta`）发布给 UI（默认 false）。
-   * 不写入默认配置；消费方按 `=== true` 处理，避免思维链默认外泄。
+   * 思考显隐的**单一真相源**（q-reasoning-truth-source-unify，用户裁定；默认 false）。
+   * 不写入默认配置；消费方按 `=== true` 处理，避免思维链默认外泄（ADR-077 opt-in）。
+   * 两侧同读此键：backend includeReasoning（reasoning_delta 发射闸，活配置热应用
+   * 免 restart）与 Web 渲染（live/history 同判定，设置「思考过程」toggle 写它读它）。
+   * 旧 ui.messageVisibility.reasoning retired（仅 schema 兼容，不再消费）。
    */
   showReasoning?: boolean;
   /**

@@ -139,18 +139,22 @@ interface CoreSettingSpec {
 
 const CORE_SETTING_SPECS: readonly CoreSettingSpec[] = [
   { key: 'ui.verbosity', type: 'enum', options: ['minimal', 'normal', 'debug'], default: 'normal' },
-  // q-msg-visibility（用户裁定）：消息显示五 toggle，归显示分类的「消息显示」子分组。
-  // 默认视觉契约不变：系统信息**默认隐藏**（fallback 'false' 是缺省值的显式 codify）；
-  // 其余四类默认开 = 现行观感。旧 ui.showInternalEvents 从 UI 撤下（兼容映射：
+  // q-msg-visibility（用户裁定）：消息显示 toggle，归显示分类的「消息显示」子分组。
+  // 系统信息**默认隐藏**（fallback 'false' 是缺省值的显式 codify）；工具/环境/来源
+  // 默认开 = 现行观感。旧 ui.showInternalEvents 从 UI 撤下（兼容映射：
   // system 未配置时读旧键，见 display-settings.readDisplayValue / state/message-visibility），
   // 键本身保留在 schema 与 gateway/CLI 白名单，存量配置与脚本不破坏。
+  // q-reasoning-truth-source-unify（用户裁定）：「思考过程」toggle 的单一真相源 =
+  // ui.showReasoning（默认 false，ADR-077 opt-in）——写它读它，backend includeReasoning
+  // 读同一键（热应用免 restart）。旧 ui.messageVisibility.reasoning retired（schema
+  // 保留兼容存量配置，不再消费）；原本弹窗里独立的 ui.showReasoning 行并入本组（去重）。
   {
-    key: 'ui.messageVisibility.reasoning',
+    key: 'ui.showReasoning',
     type: 'boolean',
-    default: 'true',
-    fallback: 'true',
+    default: 'false',
+    fallback: 'false',
     group: 'messageVisibility',
-    keywords: ['思考', 'thinking', '消息显示', 'message display'],
+    keywords: ['思考', 'thinking', 'reasoning', '思考流', '消息显示', 'message display'],
   },
   {
     key: 'ui.messageVisibility.tools',
@@ -200,7 +204,7 @@ const CORE_SETTING_SPECS: readonly CoreSettingSpec[] = [
   { key: 'ui.errorLevel', type: 'enum', options: ['user', 'all'], default: 'user' },
   { key: 'observability.showProcessErrors', type: 'boolean', default: 'false' },
   { key: 'ui.askUser', type: 'boolean', default: 'true' },
-  { key: 'ui.showReasoning', type: 'boolean', default: 'false' },
+  // ui.showReasoning 已并入「消息显示」组（q-reasoning-truth-source-unify 单一真相源）。
   { key: 'ui.expandCards', type: 'boolean', default: 'false' },
   // q-addr-display（用户裁定）：地址显示三档，缺省 name 优先（轻量有质感）。
   // fallback 让「未配置」回显真实缺省档；只影响显示层，路由地址恒 canonical full-id。

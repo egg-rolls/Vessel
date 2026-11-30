@@ -187,9 +187,6 @@ export const messages = {
     '投递通道。「模型 + UI」注入模型上下文并出卡；「仅 UI」只出卡，模型不注入。',
   'settings.env.channel.modelUi': '模型 + UI',
   'settings.env.channel.uiOnly': '仅 UI',
-  'settings.item.reasoning.title': '思考过程',
-  'settings.item.reasoning.desc':
-    '显示模型的思考流（实时与历史）；关闭后思考块不再渲染。输出详略 minimal 档仍会隐藏思考。',
   'settings.item.tools.title': '工具卡片',
   'settings.item.tools.desc':
     '显示工具调用卡片；关闭后只保留一行「正在运行」状态，失败的工具卡始终显示（失败永不静默）。',
@@ -212,7 +209,9 @@ export const messages = {
   'settings.item.showProcessErrors.title': '显示 process 错误',
   'settings.item.askUser.title': '允许 ask',
   'settings.item.askUser.desc': '注册类设置：保存后需新连接或重启 gateway 才生效。',
-  'settings.item.showReasoning.title': '显示思考流',
+  'settings.item.showReasoning.title': '思考过程',
+  'settings.item.showReasoning.desc':
+    '显示模型的思考过程（实时流与历史）；默认关闭（显式开启），打开后即时生效无需重启。输出详略 minimal 档仍会隐藏思考。',
   'settings.item.expandCards.title': '卡片默认展开',
   'settings.item.expandCards.desc':
     '工具 / 系统消息 / 排队卡片默认展开；权限与提问卡片始终展开。某张卡片手动开合后以手动状态为准。',

@@ -11,8 +11,9 @@
  * - `verbosity: debug` 的「或」语义**不在这里**：那是档位 concern，由消费方
  *   （`visibility.showsInternalEvents`）叠加，与改动前同一口径。
  *
- * 缺省值 = 现行默认行为：reasoning / tools / environment / source 默认 true，
- * system 默认 false。未配置任何新键时观感与改动前逐字节一致。
+ * 缺省值：tools / environment / source 默认 true，system 默认 false；
+ * **reasoning 默认 false**（q-reasoning-truth-source-unify：单一真相源
+ * ui.showReasoning，ADR-077 显式 opt-in；messageVisibility.reasoning retired）。
  *
  * 本文件与 `runtime-kinds.ts` 一样不许 import react / zustand / store / .tsx
  * （根 tsconfig 无 DOM lib，纯函数半会被脚本与门禁 import）。
@@ -20,7 +21,11 @@
 
 /** 五类消息的生效 toggle（已解析缺省与兼容映射；不含 verbosity 档位叠加）。 */
 export interface MessageVisibility {
-  /** 思考过程（默认 true）。 */
+  /**
+   * 思考过程（默认 false，ADR-077 显式 opt-in）。
+   * q-reasoning-truth-source-unify：**单一真相源 ui.showReasoning**——
+   * backend includeReasoning 与 Web 渲染同读此键（live/history 同判定）。
+   */
   reasoning: boolean;
   /** 工具卡片（默认 true）；失败卡永不静默由消费方保证。 */
   tools: boolean;
@@ -33,7 +38,7 @@ export interface MessageVisibility {
 }
 
 export const DEFAULT_MESSAGE_VISIBILITY: MessageVisibility = {
-  reasoning: true,
+  reasoning: false,
   tools: true,
   environment: true,
   source: true,
@@ -58,6 +63,11 @@ function boolOr(value: unknown, fallback: boolean): boolean {
 /**
  * 读取 ui.messageVisibility（snake_case 回退）+ 旧键兼容映射。
  * 非法值（非布尔）按缺省处理，与 validator 拒绝后的消费侧容错同一口径。
+ *
+ * q-reasoning-truth-source-unify：**reasoning 不读 messageVisibility.reasoning**
+ * （retired，仅 schema 保留兼容存量配置）——单一真相源 `ui.showReasoning`
+ * （snake 回退与 validator 键规范化同口径），默认 false（ADR-077 opt-in）。
+ * backend includeReasoning 读同一键 ⇒ live 发射与 history 渲染同源同判定。
  */
 export function resolveMessageVisibility(source: unknown): MessageVisibility {
   const ui = uiOf(source);
@@ -67,7 +77,10 @@ export function resolveMessageVisibility(source: unknown): MessageVisibility {
   const legacy = ui?.showInternalEvents ?? ui?.show_internal_events;
   const systemFallback = typeof legacy === 'boolean' ? legacy : false;
   return {
-    reasoning: boolOr(mv?.reasoning, DEFAULT_MESSAGE_VISIBILITY.reasoning),
+    reasoning: boolOr(
+      ui?.showReasoning ?? ui?.show_reasoning,
+      DEFAULT_MESSAGE_VISIBILITY.reasoning,
+    ),
     tools: boolOr(mv?.tools, DEFAULT_MESSAGE_VISIBILITY.tools),
     environment: boolOr(mv?.environment, DEFAULT_MESSAGE_VISIBILITY.environment),
     source: boolOr(mv?.source, DEFAULT_MESSAGE_VISIBILITY.source),
