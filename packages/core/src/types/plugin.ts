@@ -268,8 +268,19 @@ export interface ExecutionUnitOptions {
   /**
    * 0.11.1：是否把思维的流式增量（`reasoning_delta`）经 `llm.stream.chunk` 发布。
    * 默认 false（显式 opt-in）；false 时请求 / 事件与 0.11.0 完全一致。
+   * q-reasoning-truth-source-unify 起是**静态兜底**：活配置端口
+   * `resolveIncludeReasoning` 注入时以端口为准（见下）。
    */
   includeReasoning?: boolean;
+  /**
+   * 思考流开关的**活配置端口**（q-reasoning-truth-source-unify；additive，
+   * envCadence/envChannel 热加载同族）。装配层注入
+   * `() => includeReasoningFor(getLiveConfig() ?? config)`；EU 在**每次 LLM 请求**
+   * 求值 ⇒ 热改 `ui.showReasoning` 下一请求生效（免 restart 快照）。
+   * 缺省不注入 ⇒ 回落静态 `includeReasoning`（旧 caller 零回归）。
+   * core 不认识配置键，只调注入函数。
+   */
+  resolveIncludeReasoning?: () => boolean;
   /**
    * 传输层 / 过载重试策略（指数退避 + 抖动）。缺省 = core
    * `DEFAULT_PROVIDER_RETRY_POLICY`（base 500ms / x2 / 4 次 / 单次封顶 8s）；

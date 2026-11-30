@@ -22,6 +22,20 @@ export function includeReasoningFor(config: VesselConfig): boolean {
 }
 
 /**
+ * 思考流开关的**活配置端口**（q-reasoning-truth-source-unify；envCadence/envChannel
+ * 热加载同族）。装配层注入 `profile.resolveIncludeReasoning`，EU 每请求求值 ⇒
+ * 热改 `ui.showReasoning` 下一请求生效（免 restart 快照）。getter 缺省 / 返回
+ * undefined 时回落装配期 config 快照（旧 caller 零回归）。
+ * 配置 → 布尔的映射仍只有 `includeReasoningFor` 一份（单一真相源 ui.showReasoning）。
+ */
+export function liveIncludeReasoningFor(
+  getLiveConfig: (() => VesselConfig | undefined) | undefined,
+  fallback: VesselConfig,
+): () => boolean {
+  return () => includeReasoningFor(getLiveConfig?.() ?? fallback);
+}
+
+/**
  * 给 `ExecutionUnit.create` 的选项补 `includeReasoning`。
  * 返回 `T & ReasoningRuntimeOption`，调用方无需改原有对象字面量类型。
  */

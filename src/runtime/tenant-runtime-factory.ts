@@ -130,7 +130,7 @@ import { createTimelineSessionLog, type TimelineSessionLog } from '../session/ti
 import { createMcpEngineFromConfig, type McpEngineShell } from '../tools-engine/mcp-engine-wiring';
 import { syncBasicToolsEngineWiring, syncCallbackToolsEngineWiring } from '../tools-engine/wiring';
 import { createProvider } from './provider-factory';
-import { includeReasoningFor } from './reasoning';
+import { includeReasoningFor, liveIncludeReasoningFor } from './reasoning';
 
 /** 构造一个 tenant 执行面的输入 */
 export interface BuildTenantRuntimeOptions {
@@ -1144,7 +1144,12 @@ export async function buildTenantRuntime(
     envChannel: (scope) =>
       resolveEnvChannel(scope, options.getEnvInjection?.() ?? config.envInjection),
     // 0.11.1：`ui.showReasoning` 显式 opt-in（默认 false，行为同 0.11.0）。
+    // q-reasoning-truth-source-unify：静态值仅作兜底；活端口读 getLiveConfig
+    // （envCadence/envChannel 热加载同族）⇒ 热改 ui.showReasoning 下一请求生效，
+    // 免 restart 快照。单一真相源 = ui.showReasoning（frontend toggle 写它读它，
+    // backend includeReasoning 读它；ADR-077 默认发射策略不动）。
     includeReasoning: includeReasoningFor(config),
+    resolveIncludeReasoning: liveIncludeReasoningFor(options.getLiveConfig, config),
     context: {
       ...(config.context?.maxTokens !== undefined ? { maxTokens: config.context.maxTokens } : {}),
       ...(config.context?.autoCompact !== undefined
