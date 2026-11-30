@@ -2,7 +2,7 @@
 title: 发布手册
 kind: current
 triggers: [发布, 发版, 版本号, 语义化版本, tag, 发布流程, 发布前置, 干跑, npm, 子包, 变更日志, 构建, web 控制台]
-paths: [package.json, .github/workflows/release.yml, .github/workflows/version-check.yml, .github/actions/quality/action.yml, scripts/version.ts, scripts/release.ts, scripts/latest-json.ts, src/shared/version.ts, scripts/publish-set.ts]
+paths: [package.json, .github/workflows/release.yml, .github/workflows/version-check.yml, .github/actions/quality/action.yml, scripts/version.ts, scripts/release.ts, scripts/latest-json.ts, src/shared/version.ts, scripts/publish-set.ts, scripts/pack-for-publish.ts]
 ---
 
 # 发布手册
@@ -195,8 +195,14 @@ git push origin v<version>
 2. 复跑 quality。
 3. `npm publish`：`publish-npm` 是独立 checkout，会再次构建 Web 控制台；
    **先全部子包**（`scripts/publish-set.ts` 动态枚举、目录排序：`packages/*` 先、`plugins/*/*` 后，
-   以 `bun run scripts/publish-set.ts` 输出为准），
-   **最后根 `vessel-agent`**（`--provenance --access public`，稳定版 `latest` / 预发布 `beta`）。
+   以 `bun run scripts/publish-set.ts` 输出为准），**最后根 `vessel-agent`**。
+   逐包管线：`bun pm pack`（按 `bun.lock` 改写 `workspace:*`；npm 不改写，故不用 `npm pack`，§2.1）
+   → `scripts/pack-for-publish.ts` 过滤安全网（解包 → 递归删 `node_modules` → 重 tar 保 `package/` 前缀；
+   三闸 fail-fast：tar 清单 `node_modules` 零命中 / manifest 无 `workspace:`|`file:` / 首条目 `package/` 前缀，
+   另加文件数差集断言；0 泄漏时过滤为 no-op 但恒在）
+   → `npm publish <tarball> --provenance --access public`（稳定版 `latest` / 预发布 `beta`；
+   tarball 型跳 prepack，provenance 纯 GHA 环境驱动、与 pack 工具无关；
+   pack 须在 publish job 同 checkout 内跑，保 `GITHUB_SHA` 同源）。
    根包名不是 `vessel-agent` 时 workflow fail-fast。
 4. 创建 GitHub Release：自动 notes + `latest.json`（`assets: {}`）。
 5. **不构建二进制、不产出 sha256**。
