@@ -19,6 +19,8 @@ vessel gateway start --instance 8643 # 多实例（缺省实例名 default）
 
 启动分段：① 平台自身就绪（实例锁 → 监听 `127.0.0.1:8642` → 写 `platform.pid`）；② phase A 按 `nodes.json` 顺序**并发**判定每个 `auto_start` 节点 adopt 还是 spawn（Hub 同理），只做文件读 + spawn，**不等就绪**；③ phase B（后台）并行等各节点 `gateway.pid` + `/health`，谁先好谁先报。「平台 ready」不含节点就绪时间：慢节点不拖住 WebUI/RPC；readiness 上界 180s 且不在关键路径，超时只标该节点 `failed`。
 
+**平台已在运行时的 start（q-start-semantics）**：`gateway start` 见平台活（already_running）不再一律早退——先按 `gateway.pid` + 进程判活逐 node 核态：**node 全 up** ⇒ 真 already running（打印 pid、exit 1，逐字旧行为）；**有 down** ⇒ 经 `/platform/rpc gateway.nodes.respawn` 让活 daemon 只重拉 down node（`supervisor.respawn` = stop-nodes marker 闸 + 重置 settle + `begin`+`settle`，活 node adopt 不重 spawn），**平台 pid 不变、不杀平台、不触实例锁**。并发两个 start 合并为同一次 respawn（单 in-flight）；老 build 未注入 respawn（`not_found`）回退旧早退，不假成功。respawn 唯 explicit start 触发——watchdog 不自动重拉干净停止的 node（stop 意图尊重）；`gateway restart` 恒平台-only，不经 respawn。
+
 前台 TTY 打印摘要（`Platform` / `Node` / `Hub` / `ready in N ms`），节点行尾带当时状态 `(starting|ready|failed: 原因|adopted|external)`。非 TTY（daemon 日志）逐行输出：
 
 ```

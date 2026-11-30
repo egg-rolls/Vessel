@@ -20,6 +20,7 @@ paths: [packages/serve/src/platform/**, src/cli/commands/gateway/gateway-command
 | --- | --- | --- | --- |
 | 进程列目录 | 半 | `node-supervisor.ts`、`gateway-command.ts:localNodeStatusViews` | `gateway status --json` 的 `nodes[]` 每项含 node_id/name/api_url/status（up/down/unknown）/auto_start（`LocalNodeStatusView`），缺一枚举失败 |
 | 启停 node/hub | 有 | `gateway-command.ts:runGatewayCommand` | 同 `dataDir` 第二次 `start` 以 `instance_locked` 退出，且不 kill 已在跑的子进程 |
+| node respawn（平台活+node down） | 有 | `gateway-command.ts:startDaemonCommand`（already_running 分支）、`node-supervisor.ts:respawn`、`platform/rpc.ts:gateway.nodes.respawn` | `gateway start` 见平台活：node 全 up ⇒ 真早退（exit 1）；有 down ⇒ respawn RPC 只重拉 down node，平台 pid 不变、无双 spawn；并发两 start 合并单 in-flight；老 build `not_found` 回退早退；watchdog/restart 不经此路径 |
 | 平台重启/handoff | 有 | `gateway-command.ts:runGatewayCommand`、`handoff.ts:HANDOFF_MARKER_TTL_MS` | restart 后 node/hub 的 pid 不变；marker 过期 120s 后新进程拒绝 adopt |
 | 健康探测 | 半 | `node-supervisor.ts:probeNodeHealth`（`HEALTH_TIMEOUT_MS`） | 单次探测硬上限 1000ms；超时不得阻塞 `/platform/rpc` 超过 1.5s |
 | 熔断 | 无 | — | 连续 3 次探测失败后 30s 内不再探测，`nodes.list` 返回 `down`+`probe_failed`，窗口内 RPC p95 <50ms |
@@ -48,7 +49,7 @@ paths: [packages/serve/src/platform/**, src/cli/commands/gateway/gateway-command
 | 能力 | 现状 | 代码位置 | 验收判据（可判定） |
 | --- | --- | --- | --- |
 | 注册表权威源 | 有 | `node-registry.ts:writeNodeRegistry`（原子写、0600） | `nodes.json` 损坏时启动失败并给出可修复提示，绝不重写为空表 |
-| 平台 RPC 视图 | 有 | `platform/rpc.ts:PLATFORM_RPC_METHODS` | 6 个方法集合冻结（5 个只读 `platform.*` + `gateway.shutdown` 唯一非只读，additive）；新增方法需改 ADR 而不是加分支 |
+| 平台 RPC 视图 | 有 | `platform/rpc.ts:PLATFORM_RPC_METHODS` | 7 个方法集合（5 个只读 `platform.*` + 写项 `gateway.shutdown`（Q4-C）与 `gateway.nodes.respawn`（q-start-semantics），均经批准 additive）；新增方法需改 ADR 而不是加分支 |
 | 机器级舰队读面 | 有 | `src/gateway/fleet-index.ts`、`src/cli/commands/fleet/fleet-inventory.ts`、`packages/serve/src/gateway/methods/fleet.ts` | `~/.vessel/fleets.json` 定位索引（P1）+ node canonical `platform.fleet.list|status`（P2，read，vessel op=rpc 一次查全；**不**扩平台入口 allowlist）；status 读时派生不落盘（K6），活 pid 记录优先 index_drift；心跳 = watchdog 探活成功顺带 touch last_heartbeat（节流 ≥10s，零新 timer，提示非权威）；索引缺失/损坏 fail-soft 空视图。契约见 [gateway-rpc](gateway-rpc.md) 舰队聚合读面节 |
 | 注册表热重载 | 无 | `gateway reload` 只跑 config / plugins scope，不重载 registry | 改 `nodes.json` 后 `gateway reload` 生效，`requires_restart` 列表里不再出现 nodes |
 | 多节点路由查询 | 无 | — | 查询无副作用（探测计数不变），返回候选 + 排因，不替调用方选 |
