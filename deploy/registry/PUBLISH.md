@@ -19,19 +19,24 @@
 
 | id | tarball | sha256 | size | 打包备注 |
 |---|---|---|---|---|
-| compose | compose-2.2.10.tgz | `3f512ff5dc5d19dc634b6633b41cbe8fe59f729a123aeefb0438e82ec0b74414` | 101646 | **bundled**（src/index.js + src/cli.js） |
-| file-refs | file-refs-2.2.10.tgz | `690b09f255d69ac51242d621107b0e4c46d851307fd4238607f3c3f8111d87a5` | 12844 | 可直接上传 |
-| marketplace | marketplace-2.2.10.tgz | `7bb6b259f958ace98269ddd106e677b4daa366a6f8c2d252e6d38b434f346339` | 173832 | **bundled**（src/index.js；registry-template 含修后 validate.mjs） |
-| model-registry | model-registry-2.2.10.tgz | `0a8c6b7436d05d4f77b49252fcd0829adc3c33adc3807ced2cc5071396182c35` | 237459 | **bundled**（src/index.js；main/exports 指向 bundle，无 vessel.entry，保持 in-process 模式） |
-| skills | skills-2.2.10.tgz | `a604b2ea3d0e1c4abbbe3bab1f107eac03a2e508a6e283953a3f3526658c2e78` | 151601 | 可直接上传 |
-| thinking-intensity | thinking-intensity-2.2.10.tgz | `91e11b5fc6978340ab167b62183421ceb695d46808141f9decf88a5dff5df62a` | 9039 | 可直接上传 |
-| usage | usage-2.2.10.tgz | `12206794ee132ce7479462651bcf2f2fa59ebb59865685c838a6ac3fd0534b48` | 173588 | 可直接上传 |
-| web-tools | web-tools-2.2.10.tgz | `5c5d2e37fb4e83fc7df0ed1f9b512481f80a09a3d29f9bb9af4b175a8ef8e84a` | 78591 | 可直接上传 |
+| compose | compose-2.2.10.tgz | `00942d2b013f185e9ef270524f44f09676460ba548dfa5aa08239d1797071b9e` | 101612 | **bundled**（src/index.js + src/cli.js） |
+| file-refs | file-refs-2.2.10.tgz | `8a401ee2de3336727c7673462ea551ae96816b9f7a9214a901ee0427cf6ead64` | 12831 | 可直接上传 |
+| marketplace | marketplace-2.2.10.tgz | `b8a8453cc8fc9fb59613b0087d38704323c4484ed9066323326d1bba5af214bd` | 173783 | **bundled**（src/index.js；registry-template 含修后 validate.mjs） |
+| model-registry | model-registry-2.2.10.tgz | `c8cff2f5abebb1354e967a3a0f283fbe20223339fcce46844d23694af6c89927` | 237482 | **bundled**（src/index.js；main/exports 指向 bundle，无 vessel.entry，保持 in-process 模式） |
+| skills | skills-2.2.10.tgz | `30ecf14c5c9b2259f17f558babd3f0914584b05400973060fe40776088f7cd2b` | 151561 | 可直接上传 |
+| thinking-intensity | thinking-intensity-2.2.10.tgz | `823420b5b00cfeb36b698141e3707602c59e693c35306da9e3d60c28c83db89c` | 9036 | 可直接上传 |
+| usage | usage-2.2.10.tgz | `2196899f558e15a4823420148d882fe8dea3e8a466f07af63d8296cfce1c90d0` | 173540 | 可直接上传 |
+| web-tools | web-tools-2.2.10.tgz | `e54c416d1d5eede74ebf9007cf55099d807f86b2a2daf9875991ac231694b0da` | 78580 | 可直接上传 |
 
-打包口径（可复现）：`tar --format=ustar -czf deploy/registry/assets/<id>-2.2.10.tgz -C <staging> package.json <files[]…>`；
+打包口径（可复现，**确定性**）：`tar --format=ustar --sort=name --owner=0 --group=0 --numeric-owner
+--mtime='2026-11-30 00:00:00 UTC' -C <staging> -cf - package.json <files[]…> | gzip -n > deploy/registry/assets/<id>-2.2.10.tgz`
+（mtime 归一 + gzip -n 去时间戳/文件名 ⇒ 同输入逐字节可复现）；
 sha256/size = `sha256sum` / `wc -c` 实测 staged 字节。**2026-11-30 全 8 件重打**（fix/p0-publish-prep）：
 bundle-required 三件先按 §3 bundle 再打包；其余 5 件从源目录直打。重打字节含文件 mtime，
 checksum 与旧 staging 不同属预期，index.json 已按实测字节全量同步（8/8 MATCH）。
+**2026-11-30 二次重打（fix/p0-publish-exec，发布执行单）**：staged tgz 随前序 worktree 清理已删
+（*.tgz gitignore 不进 git），按上述确定性口径全 8 件重打（bundle 三件按 §3 执行记录重 bundle）；
+checksum 与 prep 轮不同属预期（mtime 归一 + gzip -n），index.json 已按实测字节全量同步（8/8 MATCH，见 §7）。
 
 ## 2. 候裁项（发布前置，缺一不发）
 
@@ -154,3 +159,35 @@ CLI-only 插件，实码在 cli.js）。checksum/size 重算见 §1 表，index.
   后按通用 JSON 口径收数组）；补装 + `biome format --write` 3 件 manifest（JSON 语义逐键
   不变，与 shipped package.json 程序化比对 3/3 MATCH）后全绿。main checkout 只读对照：
   root tsc / biome ci 均绿，确认非存量债。
+
+## 7b. 发布执行段重打读数（2026-11-30，fix/p0-publish-exec，确定性口径）
+
+- **重打原因**：staged tgz 随前序 worktree 清理已删（`*.tgz` gitignore 不进 git）；
+  按 §1 确定性口径全 8 件重打，bundle 三件按 §3 执行记录重 bundle
+  （Windows bun interop，`--external` farm 三包；compose 另 cli.ts→cli.js；
+  model-registry 不加 vessel.entry）。staged package.json = deploy/registry/plugins/<id>/manifest.json
+  （bundled 三件，程序化比对与源 package.json 差异仅入口改写 + types 移除）；
+  其余 5 件 = 源 package.json 逐字节副本（5/5 语义一致）。
+- **确定性证伪**：thinking-intensity 同口径二次打包 `cmp` 逐字节一致（REPRO byte-identical）；
+  checksum 与 prep 轮不同 = mtime 归一 + gzip -n 所致，属预期。
+- **bundle 产物核验**：三件 bundle 残留裸 import 仅 `@vessel-agent/core`（farm 转发）+ node 内置模块；
+  `yaml`/`@vessel-agent/config` 已内联。compose index.js 8 字节属预期（源即 `export {}` 占位）。
+  bundle 读数：compose cli.js 0.48 MB（132 modules）；marketplace index.js 0.31 MB（82 modules）；
+  model-registry index.js 0.50 MB（133 modules）。
+- **checksum 核对**：index.json 8 条 sha256/size ↔ assets/*.tgz 实测字节程序化比对
+  **8/8 MATCH**（§1 表即实测值；sha256 均 64hex）。
+- **tarball 完整性（重打后复检）**：8/8 根含 package.json；零 symlink/hardlink；
+  最长相对路径 35 字符（USTAR 安全）；逐件解包 `diff -r` ↔ staging 目录 8/8 逐字节一致。
+- **字节一致**：`cmp` 模板 validate.mjs ↔ deploy/registry/validate.mjs ↔ staged marketplace
+  tarball 内 registry-template/validate.mjs 0 差异；validate.yml 模板（registry-template/validate.yml）
+  ↔ staging .github/workflows/validate.yml ↔ staged tarball 内副本 0 差异（VESSEL_STABLE 2.2.10）。
+- **schema 校验（重打后）**：`VESSEL_STABLE=2.2.10 node validate.mjs index.json`（Windows node
+  v22.19.0 interop）：schema 段 0 错；下载段 8/8 = download failed (fetch failed)——资产未发布
+  且 node fetch 不走 env proxy（直连 github.com 不通），属预期；全量 PASS 候发布（§4 步骤 4）。
+- **静态门禁（fix/p0-publish-exec HEAD 22443c16，Windows bun interop）**：`bun run typecheck`
+  exit **0**；`bun run build:web` exit **0**（dist 54 文件，index.html 引用 index-DBpqMMTx.js 存在）；
+  `bun run lint` exit **1** = **main 存量债**：唯一 error = apps/web/src/domains/chat/
+  useComposerEditorPort.ts:77 suppressions/unused（biome-ignore 无效果），main checkout 只读对照
+  逐数一致（1 error / 31 warnings / 42 infos），非本切片引入（本切片仅 deploy/registry 两文件；
+  scoped `biome ci deploy/registry/index.json deploy/registry/plugins` exit 0，9 文件干净）。
+  产品代码零改动边界下不修，候 lead 裁决（另卡修复或按基线等价放行）。
