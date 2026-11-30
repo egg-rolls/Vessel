@@ -56,6 +56,15 @@ Three honest prerequisites:
 - **Not distributed via npm yet**: `npm i -g vessel-agent` is not published; `npx vessel` / `npx vessel-agent` do not work today. Run from source or containers.
 - **Running an un-audited repository?** Set `VESSEL_NO_EXTERNAL_PLUGINS=1` first — repo-local and node_modules plugins load with full process privileges at startup. Details in the quickstart's security warnings.
 
+### Global install (after the beta release)
+
+Placeholder: **[npm install command lands with the beta release]** — nothing is published to npm yet; until then, use the source path above.
+
+Once published, global install will hard-require **[Bun](https://bun.sh) >= 1.3 on your PATH**. Bun is a runtime dependency, not a build-time tool: the `vessel` CLI is a TypeScript entry executed by bun (the npm shim picks the interpreter from its shebang — bun, not node), so **Vessel does not run in a node-only environment**.
+
+- Recommended: `bun install -g vessel-agent` — when bun is missing from PATH, its launcher fails with a clear install hint.
+- `npm i -g vessel-agent` will also work, but still requires bun on PATH; without it the shim fails with a bare `'"bun"' is not recognized` error. Install bun first: `npm i -g bun` or see [bun.sh](https://bun.sh).
+
 ## AX: Agent Experience
 
 **AX (Agent Experience) is one of Vessel's core ideas: the agent is a resident of the runtime, not a workload in a black box.** It has clear awareness of itself (self-observation), means to diagnose its environment (self-diagnosis), channels to discover capabilities (self-discovery), and autonomy over its lifecycle (self-service). All AX commands are read-only or explicit-intent, support `--json` pure-data output, and never print secrets — humans and AIs use the same surface.
