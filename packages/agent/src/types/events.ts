@@ -91,7 +91,7 @@ export type PeerStopKind = 'completed' | 'failed' | 'cancelled' | 'closed';
  *
  * 由 AgentService 产出（它判「真的停了」：终态后没有新消息 / 新 run / rotate 窗口），
  * 由装配层的 peer-notice router 转成一条定向到父 session 的 runtime.notice
- * （scope peer）：合并、延迟窗口、每轮一条都在 router 里。
+ * （scope agent，★D5 统一 agent 词）：合并、延迟窗口、每轮一条都在 router 里。
  *
  * peer 成员（owner=self、无 parent）没有父级，不产生变更。
  */

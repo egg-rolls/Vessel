@@ -206,7 +206,7 @@ export interface AgentServiceWiringOptions {
   /**
    * 成员停下 / 被关闭的通知端口（内部装配 / 非 wire）。
    *
-   * 收口不再自动回传正文：「停了」这个信号改走 `runtime.notice`（scope peer），
+   * 收口不再自动回传正文：「停了」这个信号改走 `runtime.notice`（scope agent，★D5），
    * 由装配层（bootstrap）把一个 PeerNoticeRouter 的 report 注入到这里。
    * 缺省 = 不报（纯内存 / 无通知总线的入口）。
    */

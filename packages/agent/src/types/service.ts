@@ -186,7 +186,7 @@ export interface AgentServiceOptions {
    * 成员停下 / 被关闭的通知端口（内部装配 / 非 wire）。
    *
    * 收口不再自动回传正文（deliverToParent 已删除）：「停了」这个信号改走环境信息，
-   * 由本端口交给装配层转成 runtime.notice（scope peer，定向父 session）。
+   * 由本端口交给装配层转成 runtime.notice（scope agent，★D5 统一词，定向父 session）。
    * 缺省 undefined = 不报（纯内存测试 / 未挂通知总线的入口）。
    */
   peerStops?: PeerStopSink;

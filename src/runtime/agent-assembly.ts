@@ -266,10 +266,12 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     // 注意入参是**上报变更的成员（子）id**（`PeerStopChange.agent_id`），不是父 id。
     // 晚绑定：router 建在 wiring 之前，闭包在 flush 时才读。
     resolveParentSession: (memberId) => resolveNoticeAgentService()?.peerParentSessionOf(memberId),
-    // q-peer-notice-cadence：发射 gating 的唯一真相源 = envGranularity 的 peer cadence。
+    // ★D5（subscription-unify errata 用户裁定 + main 裁 A 补注）：peer 停下是 agent 源类
+    // 隐式实例，cadence 统一读 agent 词（废 peer 独立旋钮）。默认 run = hold 到父 run
+    // 收口一轮一条（完全统一终态，不新增实例级默认机制）；逃生门 agent:request 恢复
+    // mid-run 即发（原 q-peer-notice-cadence 的 request 语义）；off = 静默。
     // live resolver：report / schedule / flush 实时求值 ⇒ 热改即时生效。
-    // request（内置缺省）= mid-run 可发；run = hold 到父 run 收口 + 一轮一条；off = 静默。
-    cadence: () => resolveEnvCadence('peer', liveConfigRef.current.envInjection),
+    cadence: () => resolveEnvCadence('agent', liveConfigRef.current.envInjection),
     // q-sub-unify-p2 M3c（D-4）：agent:<child> 静音闸——report 入口 + flush 复查。
     isMuted: (parentSessionId, childAgentId) =>
       isSubscriptionMuted(parentSessionId, `agent:${childAgentId}`),
@@ -362,7 +364,7 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     // 0.27（spec §5.1）：每 tenant 唯一 scheduler，由 tenant bundle 构造。
     scheduler: bundle.scheduler,
     ...(config.agent?.ownerId !== undefined ? { ownerId: config.agent.ownerId } : {}),
-    // 成员停下 / 被关闭 → 定向到父 session 的一条 runtime.notice（scope peer）。
+    // 成员停下 / 被关闭 → 定向到父 session 的一条 runtime.notice（scope agent，★D5）。
     ...(peerNotices !== undefined ? { peerStops: peerNotices.report } : {}),
     // tools-engine P2 批次 3：inbox 逐 body 接线（原闭包含 agentId，callback 经 pending
     // 关联执行，成员身份不由 engine 提供）。spawn / 热刷新都经 inboxTool() 触发；喂账本
