@@ -30,6 +30,8 @@ import type {
   PluginHost,
   PluginInitContext,
 } from '../../packages/core/src/index';
+import { ENV_SCOPES as DOC_SUBSCRIPTION_ENV_SCOPES } from '../../plugins/context/doc-subscription/src/implicit';
+import { ENV_SCOPES as BASIC_TOOLS_ENV_SCOPES } from '../../plugins/tools/basic-tools/src/write-coord';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { agentEventsPort } from '../runtime/agent-events-bridge';
@@ -338,22 +340,19 @@ function applySkillsLibraryIsolation(
 }
 
 /**
- * 插件产哪些 env scope（asm 知道，插件自己不声明）：doc-subscription → files / health /
- * agent / script / doc-lag / code-heaviness（health 源 q-health-subscription；agent 源
- * q-sub-unify-p1；script 源 q-subscription-script；内置检测器专词 q-subscription-script-p1 案 B），
- * basic-tools → lock / conflict（写协调 producer）。
+ * 插件产哪些 env scope（③F3 单源：插件自声明产词，asm 纯派生）：
+ * doc-subscription → ENV_SCOPES 7 词（files/health/agent/script/doc-lag/code-heaviness/team-log；
+ * health 源 q-health-subscription；agent 源 q-sub-unify-p1；script 源 q-subscription-script；
+ * 内置检测器专词 q-subscription-script-p1 案 B；team-log 源 q-sub-unify-p2 M6），
+ * basic-tools → ENV_SCOPES 2 词（lock/conflict，写协调 producer）。
+ *
+ * 依赖方向：src→plugins 出口合法（bus-source.ts 同范式）；插件仍不 import config
+ * resolver（非法向不碰），install 只读本表注入的字面量。插件加产词须同步其 ENV_SCOPES
+ * 声明，本表自动跟随——消「插件加词 asm 映射不跟 ⇒ 用户 cadence 配置静默无效」漂移。
  */
 const ENV_GRANULARITY_SCOPES: Readonly<Record<string, readonly string[]>> = {
-  'doc-subscription': [
-    'files',
-    'health',
-    'agent',
-    'script',
-    'doc-lag',
-    'code-heaviness',
-    'team-log',
-  ],
-  'basic-tools': ['lock', 'conflict'],
+  'doc-subscription': DOC_SUBSCRIPTION_ENV_SCOPES,
+  'basic-tools': BASIC_TOOLS_ENV_SCOPES,
 };
 
 /**
