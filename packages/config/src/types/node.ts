@@ -123,7 +123,7 @@ export interface GatewayConfig {
    * 回环停止不受本键影响。loader snake→camel 自动映射（enginePool 先例）。
    */
   remoteShutdown?: boolean;
-  /** 0.58：父进程侧存活看门狗（探活 + 受限重启）；缺省开。 */
+  /** 0.58：父进程侧存活看门狗（探活 + 受限重启）；缺省关。 */
   supervise?: GatewaySuperviseConfig;
   /** engine 池 S1：gateway 监督的共享 engine 池；缺省不建池（零回归）。 */
   enginePool?: GatewayEnginePoolConfig;
