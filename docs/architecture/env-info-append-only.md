@@ -47,7 +47,8 @@ serve `SETTABLE_KEYS`、Web `settings-registry` / `env-notice` 词表，漂移�
 i18n 标签（`chat.env.scope.*`）与插件副本（`SUBSCRIPTION_NOTICE_SCOPE` / `HEALTH_NOTICE_SCOPE` /
 `SCRIPT_NOTICE_SCOPE` / `DOC_LAG_NOTICE_SCOPE` / `CODE_HEAVINESS_NOTICE_SCOPE` / `SUBSCRIPTION_NOTICE_DETAIL_MARK` /
 `ENV_INFO_DETAIL_MARK` / `NOTICE_DETAIL_MARK` 逐字相同）。生产者加了词而 config 表没加，卡头静默退化「上下文」。
-Web 另留老词 `config` / `permission` / `mcp` / `update` / `peer` / `selfcard`（历史消息里都在用）。
+Web 另留老词 `config` / `permission` / `mcp` / `update` / `peer` / `selfcard`（历史消息里都在用；
+★D5 起成员停下通知新消息走 `agent` 词统一卡，`peer` 仅历史存量解析保留）。
 
 **files 的 line-level 例外**：通知默认只列 path / id / rev / bytes；**有 read 引用的条目**走 line-level
 观察（内容锚重定位 + 范围 diff，`hook.ts:analyzeReads`），元数据行 additive 带 `lines="a-b"`，且
@@ -76,7 +77,7 @@ health 源与 files **独立 gate**（files=off 时 health 仍观察，反之亦
 | 配置 | YAML `env_injection`（`default` + per-scope `scopes` + per-scope `channels`）；节奏优先级：显式 per-scope > `DEFAULT_ENV_CADENCE` > `default` > `'run'`；通道：显式 channels > `model+ui`。内置默认 = 今天行为（零回归）：`files` / `trim` / `health` / `script` / `doc-lag` / `code-heaviness` = `run`，其余 env 词与 bus legacy 词 = `request`；缺省表不含 off。三组键均进 `config.set` 白名单（`envInjection.default` / `scopes.*` / `channels.*`） |
 | 校验 | `validateEnvInjection`：未知 scope 键拒绝；节奏值只认 request / run / off，通道值只认 model+ui / ui-only；`trim` / `model` 显式配 `request` **报错拒绝**（自然节奏钉死：trim 段起点冻结 = 前缀不变量；model 钉在 EU 首 run 生命周期），**off 允许** |
 | core 端口 | core 只认识 `EnvCadence` / `EnvChannel` 叶类型（`types/env-cadence.ts`，领域无关）；`TenantRuntimeProfile.envCadence` / `envChannel` 由装配注入（`tenant-runtime-factory.ts`），缺省不注入 ⇒ 恒 request + model+ui。EU `envCadenceAllows`：off 先于 run gate 整段静默；`run` 时每 run 只放行首次观察（runId 未知放行；记帐环形上限 64 run）；**必须在 producer 观察 / diff 之前调**。`envScopeOff` / `envUiOnly`：pinned scope（model/trim）off 允许；ui-only 走 `emitNoticeFactOnly`（只落 `message.injected` 事实，不写上下文） |
-| 整 hook gate | 组内取最细（`finestCadence`：任一 request ⇒ request；**off 组忽略**，全 off ⇒ 'off' 整 hook 不注入）：`self-card-delta`（identity/fields/model/tools/context；混合配置里个别 scope off 由 per-scope off resolver 分组后过滤）、`runtime-notice-hook` bus（config/permission/tools/mcp/update/peer；off 不取通知不推游标；gate 在 `takeStored` 之前 ⇒ 通知不丢）。ui-only 通知按 scope 分组经 `ctx.emitFact` 落 UI 卡，游标已推进 |
+| 整 hook gate | 组内取最细（`finestCadence`：任一 request ⇒ request；**off 组忽略**，全 off ⇒ 'off' 整 hook 不注入）：`self-card-delta`（identity/fields/model/tools/context；混合配置里个别 scope off 由 per-scope off resolver 分组后过滤）、`runtime-notice-hook` bus（config/permission/tools/mcp/update/agent；off 不取通知不推游标；gate 在 `takeStored` 之前 ⇒ 通知不丢）。ui-only 通知按 scope 分组经 `ctx.emitFact` 落 UI 卡，游标已推进 |
 | 插件 per-scope | 装配 `plugin-config.ts:applyEnvGranularity` 按词表把解析好的节奏 + 通道注入 install config 的 `envGranularity` / `envChannels`（doc-subscription → files/health/script/doc-lag/code-heaviness；basic-tools → lock/conflict）；插件不 import config resolver，只读字面量（camel/snake 双拼写），缺省不注入 ⇒ 内置默认；显式插件配置已有时不覆盖。doc-subscription 另注入 **live 配置 getter**（`buildPluginConfigMap` 第 6 参 `getLiveConfig`，消费点同源：BeforeLlm hook / subscribe 工具 / edit-write-read 自动订阅入口）：cadence / channel / scripts allowlist / cwd / budgets 每次 hook run / 工具调用 / 自动订阅重新解析，成员持父 hook 引用也读活配置（hot-gate 同族修复；q-doc-subscription-hot-gate 收口 add 与 auto-sub 快照残留）。写协调 hook **每请求都跑**，cadence 过滤在 drain 内按条目 scope 生效 |
 | 热应用 | `hot-apply-assembly.ts:registerRuntimeNoticeHook` 入参是 **live 配置 getter**：cadence / channel 每次发射实时求值，热改 `env_injection` 即时生效（注册幂等，不靠重注册刷新） |
 

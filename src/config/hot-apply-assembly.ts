@@ -264,7 +264,10 @@ export function registerRuntimeNoticeHook(
       // live resolver（P1）：每次发射实时求值 finestCadence，入参是 live 配置 getter
       // （非注册时快照）⇒热改 env_injection 节奏即时生效（注册幂等，不靠重注册刷新）。
       cadence: () =>
-        finestCadence(['config', 'permission', 'tools', 'mcp', 'update', 'peer'], envInjection?.()),
+        finestCadence(
+          ['config', 'permission', 'tools', 'mcp', 'update', 'agent'],
+          envInjection?.(),
+        ),
       // P2 轴 C：per-scope 通道 live resolver（ui-only ⇒ hook 只落 UI 卡事实，不注入）。
       channel: (scope) => resolveEnvChannel(scope, envInjection?.()),
     }),

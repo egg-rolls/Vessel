@@ -100,6 +100,13 @@ const ALLOWED_RPC_NAMESPACES: ReadonlySet<string> = new Set([
   'kanban',
   'mcp',
   'metrics',
+  // q-notify-ack-proxy：人类通知已读确认（notify.ack 幂等收口为已读；不回流模型）。
+  // node 侧方法已就位（gateway/methods/interactions.ts），平台侧缺命名空间导致
+  // proxy_method_not_allowed（fail-closed）。重复 ack 沿用第一次结果（duplicate:true）
+  // 不再发事件；纯人类侧记账，不投放 / 不起新 run / 不投 inbox，不涉及进程生死 /
+  // 服务安装，无需进 DENIED_RPC_METHODS；与 jobs/kanban/images 先例同口径，
+  // 后续 notify.* 新方法同命名空间自动覆盖。
+  'notify',
   'permission',
   'permissions',
   // 插件数据面 RPC（plugin.<id>.<method>）：embed 契约 §11 承诺代理模式可用，

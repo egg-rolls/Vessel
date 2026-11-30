@@ -17,7 +17,7 @@
  * （总线单轮最多 5 条，总行数还有 `NOTICE_LINES_MAX` 上限）。解析留在 Web 侧，服务端
  * 契约不动；正文字面保留（不剥 scope 前缀）——这张卡的目的就是让用户看到上下文原文。
  * 一张卡的作用域 = **首行**（摘要）的 scope；details 行没有自己的作用域，恒为 `context`，
- * 因此在 `peer` 卡里也只会作为「成员」卡下面的一行行明细出现。
+ * 因此在成员活动（`agent`）卡里也只会作为卡头下面的一行行明细出现（历史 `peer` 卡同形）。
  *
  * 可见性不在这里判：`state/runtime-visibility.ts` 决定 `notice` / `source` 种类默认可见
  * （`ENV_MESSAGE_KINDS`，两侧对账），本模块只负责「解析成卡片内容」与「相邻同 scope 折叠」。
@@ -43,7 +43,8 @@ import { DEFAULT_ENV_CADENCE } from '@vessel-agent/config/env-injection';
  * 用户裁定（0.52）：模型上下文里只有**一类卡** —— 环境信息（首行的 scope 词只决定卡头标签
  * 与折叠分组）。词表的生产侧真相是 `packages/agent/src/env-info-scope.ts`（`ENV_INFO_SCOPES`）；
  * 核心词表派生 config `DEFAULT_ENV_CADENCE`（含 `config` / `permission` / `mcp` / `update` /
- * `peer` 这些 `runtime-notice-hook` bus 老词，历史消息里全都在用），这里额外保留两个
+ * `peer` 这些 `runtime-notice-hook` bus 老词，历史消息里全都在用；★D5 起成员停下通知
+ * 新消息走 `agent` 词统一卡，`peer` 仅历史存量解析保留），这里额外保留两个
  * 不在节奏表里的历史词：
  * - `selfcard`：0.52 之前 `self-card-delta` 的首词（改名 / 换 model / 换 prompt 都叫它），
  *   落盘消息里有存量 —— 删掉它等于让老消息的卡头静默退化成「上下文」；
@@ -119,7 +120,8 @@ export interface EnvNoticeBlock {
 /**
  * 卡片最多渲染多少行。
  *
- * 11 = **首行摘要 1 + 契约 §3 的 details 上限 10**：一条打满的 peer 通知正好是 11 行
+ * 11 = **首行摘要 1 + 契约 §3 的 details 上限 10**：一条打满的成员停下通知（agent 词，
+ * 原 peer）正好是 11 行
  * （`runtime-notice-hook.ts` 的 `NOTICE_DETAILS_MAX`）。取 10 会把最后一位成员的明细
  * 挤成「还有 1 行未显示」——那不是保护，是把刚补上的信息又藏起来。
  */

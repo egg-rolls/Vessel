@@ -1616,6 +1616,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.env.scope.tools': 'Tools',
   'chat.env.scope.mcp': 'MCP',
   'chat.env.scope.update': 'Update',
+  // ★D5 legacy: member-stop notices now use the `agent` scope (unified card); this
+  // label only renders historical persisted `peer:` messages (zero-regression gate).
   'chat.env.scope.peer': 'Peer',
   'chat.env.scope.inbox': 'Inbox',
   // 0.52: every environment change (identity / tools / model / fields / restart) is one
@@ -1630,6 +1632,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.env.scope.conflict': 'Write conflict',
   'chat.env.scope.files': 'File changes',
   'chat.env.scope.health': 'Node health',
+  // ★D5 unified agent word: explicit activity subscriptions AND implicit member-stop
+  // notices (formerly `peer`) render as this one card.
   'chat.env.scope.agent': 'Agent activity',
   'chat.env.scope.script': 'Subscription scripts',
   'chat.env.scope.doc-lag': 'Doc lag',
