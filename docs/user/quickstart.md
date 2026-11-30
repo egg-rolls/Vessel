@@ -9,7 +9,7 @@ paths: [src/cli.ts, deploy/docker-compose.quickstart.yml, deploy/README.md, pack
 
 **中文** | [English](quickstart.en.md)
 
-两条路径二选一：**路径 A 源码（Bun）** 适合开发者与想改代码的人；**路径 B Docker quickstart** 适合只想先看看 Web 控制台的人。两条路径终点相同：本机回环上的一个 Vessel 节点 + 浏览器控制台。
+当前可用的两条路径二选一：**路径 A 源码（Bun）** 适合开发者与想改代码的人；**路径 B Docker quickstart** 适合只想先看看 Web 控制台的人。两条路径终点相同：本机回环上的一个 Vessel 节点 + 浏览器控制台。（路径 C 全局安装是 beta 发布后的占位，见下。）
 
 > 诚实前提：真实模型调用需要可用的 API Key 与 Base URL；**当前不通过 npm 分发**（`npm i -g vessel-agent` / `npx vessel` 都不可用）。没有 Key 也能完成安装并跑 `vessel doctor` 自检。
 
@@ -67,6 +67,10 @@ docker compose -f docker-compose.quickstart.yml exec gateway vessel token show -
 ```
 
 在控制台连接设置里粘贴（只存 sessionStorage）。多容器/生产形态（split-hub、主形态）见 [deploy/README.md](../../deploy/README.md)。
+
+## 路径 C：全局安装（beta 发布后）
+
+占位：**beta 发布后补 npm i 命令**——npm 尚未发布，现在请走路径 A/B。发布后全局安装的硬前置是 **[Bun](https://bun.sh) ≥ 1.3 在 PATH 里**：`vessel` CLI 是由 bun 执行的 TypeScript 入口（npm shim 按 shebang 调 bun 而非 node），node-only 环境跑不了。届时推荐 `bun install -g vessel-agent`（缺 bun 时报错自带安装指引）；`npm i -g vessel-agent` 亦可，但同样要求 bun 在 PATH，缺 bun 只有裸报错——先装 bun（`npm i -g bun` 或 [bun.sh](https://bun.sh)）。详见 [README「全局安装」节](../../README.zh-CN.md#全局安装beta-发布后)。
 
 ## 首启向导与接入真实模型
 

@@ -9,7 +9,7 @@ paths: [src/cli.ts, deploy/docker-compose.quickstart.yml, deploy/README.md, pack
 
 [中文](quickstart.md) | **English**
 
-Pick one of two paths: **Path A — source (Bun)** for developers and anyone who wants to modify the code; **Path B — Docker quickstart** for anyone who just wants to see the web console first. Both end at the same place: one Vessel node on local loopback plus a browser console.
+Pick one of the two paths available today: **Path A — source (Bun)** for developers and anyone who wants to modify the code; **Path B — Docker quickstart** for anyone who just wants to see the web console first. Both end at the same place: one Vessel node on local loopback plus a browser console. (Path C, global install, is a placeholder for after the beta release — see below.)
 
 > Honest prerequisites: real model calls need a working API key and base URL; **not distributed via npm yet** (`npm i -g vessel-agent` / `npx vessel` do not work). You can finish the install and run `vessel doctor` without a key.
 
@@ -67,6 +67,10 @@ docker compose -f docker-compose.quickstart.yml exec gateway vessel token show -
 ```
 
 Paste it into the console's connection settings (stored in sessionStorage only). Multi-container / production profiles (split-hub, main) are in [deploy/README.md](../../deploy/README.md).
+
+## Path C: global install (after the beta release)
+
+Placeholder: **[npm install command lands with the beta release]** — nothing is published to npm yet; use Path A/B today. Once published, global install will hard-require **[Bun](https://bun.sh) >= 1.3 on your PATH**: the `vessel` CLI is a TypeScript entry executed by bun (the npm shim picks bun from the shebang, not node), so a node-only environment cannot run it. Recommended then: `bun install -g vessel-agent` (its launcher prints a clear install hint when bun is missing); `npm i -g vessel-agent` will also work but still needs bun on PATH and fails with a bare error without it — install bun first (`npm i -g bun` or [bun.sh](https://bun.sh)). Details: [README "Global install"](../../README.md#global-install-after-the-beta-release).
 
 ## First-run wizard & connecting a real model
 
