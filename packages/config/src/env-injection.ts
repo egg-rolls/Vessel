@@ -43,6 +43,8 @@ const ENV_CADENCE_TABLE = {
   files: 'run',
   health: 'run',
   // 成员活动（q-sub-unify-p1，★D5 统一 agent 词）：默认 run = 每 run 首请求观察活动快照。
+  // 隐式实例（peer 停下通知）同读此词此默认（main 裁 A 补注：完全统一，不另设实例级
+  // 默认；逃生门 agent:request 恢复 mid-run 即发）。
   agent: 'run',
   // 订阅脚本（q-subscription-script）：通用检测脚本订阅的兜底 scope 词（案 B 注册制）；
   // 默认 run = 每 run 首请求 kickoff/drain。
@@ -61,6 +63,8 @@ const ENV_CADENCE_TABLE = {
   permission: 'request',
   mcp: 'request',
   update: 'request',
+  // ★D5 legacy：peer 停下通知已迁 agent 词（agent 源隐式实例），无活生产者。
+  // 本词保留 = 历史落盘消息 Web 解析仍认（ENV_NOTICE_SCOPES 派生本表，零回归闸）。
   peer: 'request',
 } as const;
 

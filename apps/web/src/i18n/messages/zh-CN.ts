@@ -1540,6 +1540,7 @@ export const messages = {
   'chat.env.scope.tools': '工具',
   'chat.env.scope.mcp': 'MCP',
   'chat.env.scope.update': '更新',
+  // ★D5 legacy：成员停下通知已迁 agent 词（统一卡）；本标签只渲染历史落盘 peer: 消息（零回归闸）。
   'chat.env.scope.peer': '成员',
   'chat.env.scope.inbox': '收件箱',
   // 0.52：所有「环境信息」同一通道、同一张卡，scope 只决定卡头标签（词表的生产侧真相是
@@ -1552,6 +1553,7 @@ export const messages = {
   'chat.env.scope.conflict': '写冲突',
   'chat.env.scope.files': '文件变更',
   'chat.env.scope.health': '节点健康',
+  // ★D5 统一 agent 词：显式活动订阅 + 隐式成员停下通知（原 peer）同这一张卡。
   'chat.env.scope.agent': '成员活动',
   // 订阅脚本（q-subscription-script）：通用检测脚本订阅的检测结果（兜底 scope 词）。
   'chat.env.scope.script': '订阅脚本',

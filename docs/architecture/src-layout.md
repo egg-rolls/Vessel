@@ -124,7 +124,7 @@ import 网全平铺。本方案把 136 个文件按**语义**归入 **14 个领�
 | src/self-card.ts | src/agent/self-card.ts | 主 agent Self Card |
 | src/local-run-adapter.ts | src/agent/local-run-adapter.ts | AgentService → RunnableAgent（TUI 裸跑）适配器 |
 | src/team-human-delivery.ts | src/agent/team-human-delivery.ts | 发给人类的 send 落本机 Team 日志 |
-| src/peer-notices.ts | src/agent/peer-notices.ts | 成员停下的 peer 通知（成员语义） |
+| src/peer-notices.ts | src/agent/peer-notices.ts | 成员停下通知（agent 源隐式实例，★D5 统一 agent 词；成员语义） |
 | src/ask-answer-delivery.ts | src/agent/ask-answer-delivery.ts | async ask 答案投放（成员交互） |
 
 ### 2.4 session/（会话后端与读数面）

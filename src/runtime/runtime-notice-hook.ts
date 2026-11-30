@@ -48,7 +48,7 @@ export const NOTICE_INJECT_LIMIT = 5;
 /**
  * details 行的线格式前缀：两个空格 + `·`。
  *
- * 为什么要前缀：Web 的 `env-notice.ts` 按**行首 token** 认 scope（`config:` / `peer:` …），
+ * 为什么要前缀：Web 的 `env-notice.ts` 按**行首 token** 认 scope（`config:` / `agent:` …），
  * 若 details 行自己不带任何标记，某条 detail 恰好以 scope 词开头就会被误当成另一条通知。
  * 带一个 `·` 之后每条 detail 都落在 `context` 兜底里，卡头仍由首行 summary 决定。
  */
@@ -59,7 +59,7 @@ export const NOTICE_DETAIL_MARK = '  · ';
  *
  * 逐条上限（details ≤ `NOTICE_DETAILS_MAX` = 10，每行 ≤ `NOTICE_SUMMARY_MAX` = 200 字符）
  * 乘以单轮条数（`NOTICE_INJECT_LIMIT` = 5）的最坏形状是 55 行 ≈ 1.1 万字符写进上下文
- * 并持久化：这不是「几条提示」，是一整页。24 行 = 两条打满的 peer 通知（2 × 11 行）
+ * 并持久化：这不是「几条提示」，是一整页。24 行 = 两条打满的成员停下通知（2 × 11 行）
  * 加两条只有摘要的通知 —— 覆盖「一轮就能看全」的真实情况，同时把最坏量级压到 ≈ 4800 字符。
  *
  * 首行**永远保留**：丢掉 summary 等于丢掉「发生了什么」；能被省掉的只有 details，
@@ -87,7 +87,7 @@ export interface RuntimeNoticeHookOptions {
    *
    * 'run' ⇒ 每 run 只在首次请求取通知（`request_index > 0` 早退）。gate 在
    * `takeStored` **之前**：游标不推进，通知留在总线，下一 run 首请求照常取（不丢）。
-   * 整 hook 取最细：装配层传 `finestCadence(['config','permission','tools','mcp','update','peer'], …)`。
+   * 整 hook 取最细：装配层传 `finestCadence(['config','permission','tools','mcp','update','agent'], …)`。
    *
    * live resolver（P1）：可传 `() => EnvCadence` 闭包，每次发射实时求值⇒热改 cadence
    * 即时生效（装配层捕获 live 配置 getter，非注册时快照）；静态值仍兼容（旧 caller 零回归）。
@@ -118,8 +118,10 @@ export type FormattableNotice = Pick<RuntimeNotice, 'scope' | 'summary' | 'ok'> 
  */
 export function formatNoticeLine(notice: FormattableNotice): string {
   // summary / details 已由总线裁剪到 200 字符与 10 条；这里只加作用域与结果标记。
-  // peer 通知的 `ok: false` 表示「有成员失败」，不是「热应用没生效」，不加该前缀。
-  const applied = notice.ok || notice.scope === 'peer';
+  // agent 通知（★D5 统一词：成员停下 = agent 源隐式实例）的 `ok: false` 表示
+  // 「有成员失败」，不是「热应用没生效」，不加该前缀。peer legacy 词只存于历史落盘
+  // 消息（Web 解析保留），内存总线无 legacy 生产者，这里不认。
+  const applied = notice.ok || notice.scope === 'agent';
   const head = applied
     ? `[runtime] ${notice.summary}`
     : `[runtime] (not applied) ${notice.summary}`;
@@ -170,17 +172,17 @@ export function formatNotices(
 /**
  * 合并卡内的 scope **显示序**优先级（只排序，不改选择 / 游标）。
  *
- * 字面量副本：peer 最高（关键协调事实），其余按 agent `ENV_INFO_SCOPES` 词表顺序
- * （restart → identity → fields → model → tools → lock → conflict → files →
- * context → trim → pii）。**与 agent `env-info-scope.ts` 词表人工同步**（插件 / asm
- * 不引词表实体，避免耦合；词表变了这里要跟着改）。
+ * 字面量副本：agent 最高（成员停下 = 关键协调事实，★D5 统一 agent 词），其余按
+ * agent `ENV_INFO_SCOPES` 词表顺序（restart → identity → fields → model → tools →
+ * lock → conflict → files → context → trim → pii）。**与 agent `env-info-scope.ts`
+ * 词表人工同步**（插件 / asm 不引词表实体，避免耦合；词表变了这里要跟着改）。
  *
  * 不在表里的 bus legacy 词（config / permission / mcp / update / selfcard …）同落
- * 最低 rank，稳定排序保持彼此的原游标序。目的：关键卡（peer / tools）不被热应用
+ * 最低 rank，稳定排序保持彼此的原游标序。目的：关键卡（agent / tools）不被热应用
  * 摘要挤出 `NOTICE_LINES_MAX` 的 24 行预算（details 先存活）。
  */
 const NOTICE_SCOPE_PRIORITY: readonly string[] = [
-  'peer',
+  'agent',
   'restart',
   'identity',
   'fields',

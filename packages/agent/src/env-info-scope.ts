@@ -31,6 +31,10 @@
  * - `files`：文件变更（doc-subscription 的订阅文件被改动，只报元数据、不报正文）；
  * - `health`：node 健康变更（doc-subscription 的 health 源订阅：可达性翻转 / 版本 /
  *   重启 started_at；q-health-subscription，只报元数据，快照在 inspect）；
+ * - `agent`：成员活动（★D5 统一词，subscription-unify errata 用户裁定）——两类实例
+ *   同卡：显式活动订阅（doc-subscription agent 源，活动快照签名变化）+ 隐式实例
+ *   （peer 停下通知，target=子成员、定向父 session；原 `peer` 词废，历史消息 Web
+ *   legacy 解析保留）；
  * - `script`：订阅脚本检测结果（doc-subscription 的 script 源订阅：用户配置 allowlist
  *   的检测命令异步跑，stdout 差异/清单投递；q-subscription-script，空输出不出卡，
  *   全文在 inspect）；

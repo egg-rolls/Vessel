@@ -1,5 +1,6 @@
 /**
- * 成员停下的 peer 通知（`runtime.notice`，scope `peer`）。
+ * 成员停下的通知（`runtime.notice`，scope `agent` —— ★D5 统一 agent 词：peer 停下
+ * 是 agent 源类隐式实例，与显式活动订阅同卡；历史 `peer` 词消息 Web legacy 解析保留）。
  *
  * 0.41 之前成员的收口结论由 `AgentService.deliverToParent` 自动回传给父级；那条通路
  * 已删除（成员自己的报告才是权威，忘了父级可以自己读）。**「停了」这个信号仍然要
@@ -9,9 +10,10 @@
  *   的 `schedulePeerStop` / `flushPeerStop`），本模块不重做那个判定；
  * - 本模块负责**投递语义**：`to` 定向到父 session（总线按 session 游标注入，定向
  *   才不会先跑起来的别的 session 吃掉）、窗口内合并成一条；
- * - **发射时机的唯一真相源是 envGranularity 的 peer cadence**（q-peer-notice-cadence）：
- *   `request` = run 期间也可发（mid-run，下一 LLM 请求即注入）；`run` = hold 到父 run
- *   收口、同一父 session 一轮最多 1 条；`off` = 整段静默。路由器的判忙（running hold）
+ * - **发射时机的唯一真相源是 envGranularity 的 agent cadence**（★D5 统一 agent 词，
+ *   原 q-peer-notice-cadence 的 peer 旋钮废）：`request` = run 期间也可发（mid-run，
+ *   下一 LLM 请求即注入）；`run`（内置缺省，main 裁 A）= hold 到父 run 收口、同一父
+ *   session 一轮最多 1 条；`off` = 整段静默。路由器的判忙（running hold）
  *   与一轮一条（sentInRound）**只在 cadence=run 时启用**，不是独立决策；
  * - 不发新事件类型：就是 `runtime.notice` 加一个 scope，模型侧仍走既有
  *   `runtime-notice-hook` 的 `vessel:notice` 尾消息。
@@ -87,7 +89,7 @@ export interface PeerNoticeRouterOptions {
   resolveParentSession?: (memberId: string) => string | undefined;
   /**
    * 发射节奏（注入粒度框架轴 A）：**投递 gating 的唯一真相源**，装配层传
-   * `resolveEnvCadence('peer', …)` 的 live resolver（热改即时生效）。
+   * `resolveEnvCadence('agent', …)` 的 live resolver（热改即时生效；★D5 统一 agent 词）。
    *
    * - `request`：run 期间也发（mid-run）——不判忙、不限一轮一条；2s 合并窗保留，
    *   同 run 内重复正文由 notice hook 的 injectedByRun 去重；
@@ -364,15 +366,18 @@ export function buildPeerNotice(changes: readonly PeerStopChange[]): RuntimeNoti
   if (counts.closed > 0) parts.push(`${counts.closed} closed`);
   // 行首带 scope 词与其它 notice 同形（`config: ...` / `update ...`）：Web 的
   // `env-notice.ts` 按行首 token 认 scope，认不出就落到 `context`。
-  const summary = trimTo(`peer: ${parts.join(', ')}`, NOTICE_SUMMARY_MAX);
+  // ★D5（subscription-unify errata 2026-07-24 用户裁定）：peer 停下通知是 agent 源类
+  // 隐式实例（target=子成员，定向父 session），统一 agent 词 —— 与显式活动订阅同一张
+  // 成员活动卡，废 peer/agent 双卡并存。历史 peer 词消息 Web 仍解析（legacy 保留）。
+  const summary = trimTo(`agent: ${parts.join(', ')}`, NOTICE_SUMMARY_MAX);
 
   const { details } = peerNoticeLines(changes);
 
   return {
-    scope: 'peer',
+    scope: 'agent',
     summary,
     ...(details.length > 0 ? { details } : {}),
-    // ok=false 表示「有成员失败」，不是「没生效」；hook 对 peer scope 不加前缀。
+    // ok=false 表示「有成员失败」，不是「没生效」；hook 对 agent scope 不加前缀。
     ok: counts.failed === 0,
   };
 }
