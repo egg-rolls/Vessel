@@ -12,43 +12,179 @@
 
 ## [2.2.10] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 错误系统 E3 用户面/订阅统一 P1/file-ref P2-P3（q-error-e3/q-sub-unify-p1/q-file-ref-p2/p3/q-config-edit-bypass）。
+
+### Added
+
+- 错误系统 E3 用户面：web 87 码四段指引码表 + i18n，errorMeta errorId+candidates、RunFailureCard candidates 位；CLI `errors --id/--run` 四段下钻 + `doctor --errors` + 99 码 zh/en 四段指引；triggered_by 穿链（dispatch/mention/hire startup/session create/activate 五链 additive）。
+- 订阅统一 P1（q-sub-unify-p1）：agent 源订阅 detect/format/inspect 全链 + agent-activity-watch 双流事件驱动 watcher（状态/presence 翻转、角色变更、run 完成出通知）；好友边自动互记 + agent list 好友区；scope agent 词表五处登记。
+- file-ref P2/P3：图片卡片逐卡 inline 开关（默认关/能力探测/i18n）；暂存图片 ref 不带 sha256，inline=true 经发送时 ingest 入池；plugin-sdk ComposerRef.inline? + ComposerEditorPort.updateRef（additive）；attach UI 迁插件自有 sheet（paste/browse/drop 共享暂存链），宿主 attach UI 原子退役（无入口空窗）。
+
+### Fixed
+
+- 空差异热应用如实报 hot-applied + 变化键（q-config-edit-bypass，修 cosmetic notice 面误报）。
+- ui-settings addressStyle 重复登记清理（config-gaps/whitelist merge 残留，union+targets 去重）。
+- composer bridge 注入 plugin embed CSS（修 P2 开关塌缩）。
+- errors CLI 接线补 --connect/--connect-token/--ca（置全局 args，registry 既有消费面零改动）+ help/usage 同步。
+
+### Changed
+
+- 内部治理（q-error-e3 批 3-15）：全仓空 catch 归桶治理（A fail-loud / B degradation.used 有界+论证 / C benign 注释），覆盖 core/agent/config/serve/gateway/cli/tui/plugins/web；startup_failed warn-only 三处转 A 类 fail-loud；capabilities 读失败 B 桶 + nodeInfo source:'stale' 标注；reload additive field_report 三域+reason。
 
 ## [2.2.9] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 错误系统 E1/E2（registry 凭证链硬化/Windows 整树停止/config.set 白名单一致/异步作业对账等，18 个合并切片 + 多个独立微修）。
+
+### Fixed
+
+- Windows 进程停止统一整树杀（TP-1 同族）：gateway stop terminateProcess、pool killPid、CLI node stop 强杀均改 taskkill /PID /T /F 整棵子树，修停止后子进程残留。
+- registry 凭证链硬化（CHAIN-03/04/05/08）：env-only 凭证在 boot gate 与请求侧可用；VESSEL_MODEL 按运行时 env 优先解析；boot gate 用精确 legacyPresent；损坏凭证信封 fail-loud 而非静默缺失；envelope 读取防非对象 JSON 载荷。
+- config.set 白名单口径一致：ui.addressStyle 写路径补登记 + 枚举分支；本地 RPC config.get 视图读活配置引用（O5，修读旧值）。
+- agent 工具 members/messages schema 补 items（修 agent close 工具参数校验 bug，q-agent-close-tool-bug）。
+- 异步作业对账（q-async-job-reconcile）：启动对账孤儿 running 异步作业占位卡；异步 bash 收口兜底路径补唤醒投递与时间线事实。
+- stop-nodes drain 期间 start/restart 候 drain 毕再 adopt（意图 marker，修竞态）。
+- sqlite prune dry-run 用只读连接枚举会话，消除 blocked 盲区。
+- 静态资产缓存：无内容哈希静态资产降档 no-cache，修 icon immutable 1y 升级不刷新；哈希判定字符类排除连字符（apple-touch-icon 多段名不误判 immutable）。
+- Web 微修：补 nav.settings locale 键（设置按钮不再显示原始键名）；pinned scope radio 缺省选中态（model 行默认显示取钉死值 run）；Markdown 表格分隔行放宽单列；历史条目时间列 ≤680 折行后真正左对齐。
+
+### Added
+
+- 错误系统 E1/E2（q-error-e1/e2）：契约地基 + 定位元数据/spawn 契约/correlation/drain 证据；newErrorId RFC4648 位打包 8 字符 40bit。
+- `vessel help --search` 命令面搜索（CLI 静态表 + live capabilities.list，ranking + did-you-mean，不可达降级）。
+- release `--suggest-bump`：conventional commits → bump 类型推导辅助（只建议不强制）。
+- file-ref P1a：MessageRef.inline? additive（缺省不内联）；入池闸仅 inline===true 读图落 blob，历史 sha256 幂等透传；readRefsParam 一致性闸（token 路径集 ⊆ refs[]，越界以 refs[] 为准仅 warn）。
+- doc-subscription hot-gate 残留收口：interval 周期 idle 热改自 re-arm + 工具 add 与自动订阅入口 live 读。
+- 共享 Tooltip 复用：发送键/工具栏动作（含思考强度 pill）/引用文件 ICON 按钮撤浏览器默认 title；composer 菜单 hint 经 pluginT 通用解析（i18n key→插件 catalog，未命中回落原文）。
 
 ## [2.2.8] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 订阅脚本 P1（q-subscription-script-p1/q-bootstrap-followup/q-autogrowtextarea-retire/q-card-padding-relax）。
+
+### Fixed
+
+- 设置保存保留既有 YAML 注释：writeUserConfigRoot 经 yaml Document 对账（此前保存会丢用户注释）。
+- 空文档 contents 断言 Parsed 型（typecheck/lint 门禁修正）。
+
+### Added
+
+- 订阅脚本 P1：interval 真 timer + per-scope 分组出卡；内置专词 doc-lag/code-heaviness 登记（案B注册制）；doc-sync「确认无需改」标记机制（doc-refresh 建议⑤）。
+- bootstrap 顺手项：local manager 补 getConfig + 本地面读写联动（additive）。
+
+### Changed
+
+- 工具卡/环境卡上下 padding 各 +6px 防拥挤（用户裁定，scoped override 不动通用 event-block）。
+- 内部：syncInProcessRegistrationState 抽共享单实现（cli 纯移动+参数化）。
+
+### Removed
+
+- 删除 AutoGrowTextarea（0 应用消费方，RichComposer 已取代）并清理 barrel 出口与文档残留引用。
 
 ## [2.2.7] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批（R-5 Windows 监听句柄继承根治，socket-inherit-guard 族）。
+
+### Fixed
+
+- Windows 监听句柄继承根治（R-5）：新增 socket-inherit-guard，监听建立后清 HANDLE_FLAG_INHERIT（win32 ffi 双路：fd 直清/Ex 枚举按端口匹配；POSIX no-op），覆盖 gateway 主监听（Bun.serve 8642/WS/TLS）、node owner 监听（8644 生产僵尸端口）、tools-engine 控制监听——修子进程继承句柄致父进程退出后端口仍被占用的僵尸端口问题。
+- doctor/gateway-nodes 端口探针绑定窗口同防继承（全覆盖）。
+- ffi ptr 按运行时实证口径传 number（bun 1.3.9 传 bigint 反抛错）；模块双路僵尸对照通过。
 
 ## [2.2.6] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 订阅脚本/设计实验室（q-model-context-index/q-subscription-script/q-bash-card-blocks/q-design-lab-restore）。
+
+### Fixed
+
+- timeline system_context 读侧索引 O(1) 定位，修长会话模型栏显示「未知」（q-model-context-index）。
+
+### Added
+
+- 通用检测脚本订阅（doc-subscription script kind，q-subscription-script P0）：config allowlist fail-closed 声明脚本 + 按名订阅，输出变化出 vessel:notice 环境卡（空抑制 + diff 去重 + 首次全量）。
+- bash 异步卡展开体输入/输出分块，移除重复 JobHeader 与 log tail（q-bash-card-blocks）。
+- 设计实验室恢复整页路由 #/designLab（懒加载页面壳，命令面板/移动端 More 入口）；新增组件清单区——components/ui 复用度审计（消费方计数+预览覆盖+一次性/退役标记，构建期快照）；补 CardShell/MessageFold/SidebarShell/FilterPopover 4 个共享组件预览样例（glob 自动发现零注册）。
 
 ## [2.2.5] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 内嵌气泡/退休会话设置（q-inbox-admit-restore/q-settings-save-path-fix/q-retired-session-toggle/q-block-inline-bubble/q-tool-card-slot 等）。
+
+### Added
+
+- 退休会话默认隐藏：新增 `ui.showRetiredSessions` 设置（默认 false，config.set 白名单收录，zh/en 文案；搜索态绕过过滤）。
+- 内嵌气泡（q-block-inline-bubble）：InlineText 轻量内联渲染 + InlineRefChip 引用 chip（preview RPC 缓存/去重 + 视口懒加载），文件 lift 不再剥离正文；assistant vessel-ref 宿主原生接管，工具图片条目同形 chip。
+- 工具卡 markdown 内容插槽 + 工具附件 vessel-ref token 化（legacy 双认）；思考工具栏去重——历史侧近端 MessageActions+单复制菜单（撤远端整组），live 侧 run 级汇总+quote/retry 注入近端。
+
+### Fixed
+
+- UI 设置保存 EEXIST（D-3）：writeUserConfigRoot 目标路径绝对化（q-settings-save-path-fix）。
+- inbox 正文 admit 恢复（q-inbox-admit-restore）：completeAsyncJob 恢复正文投递——占位卡只管视觉，结果独立 wake 条目走 dispatchInbox；废 synthetic wake 全链；inbox 条目 additive origin 字段还原投递来源语义；预算拒绝留队列不点火。
+
+### Changed
+
+- 设置移除「常用」聚合分区——设置只在原分类显示一次（q-settings-remove-common，common 标志退役）。
+- 内部：MessageContentSurface 抽象——块区+正文统一渲染半，五消费点同形。
 
 ## [2.2.4] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + PDF 预览通道（q-pdf-preview-channel/q-pdf-csp-fix/q-bash-inbox-integrate 等；含 Wave2/Wave3 块 P2 与 bootstrap P2 内部架构）。
+
+### Added
+
+- PDF 附件站内预览：RefCard/composer chip 点击 PDF 打开 PdfLightbox 预览弹窗（复用 ModalShell/LightboxMeta）；预览 mime 白名单扩 application/pdf（image/*+pdf，同路 fail-closed）。
+- 异步 bash 作业收件箱整合：条带「收件箱 · N」计入 bash 作业行；done/failed 作业卡接 agents.claim 收口；完成态异步卡回归通用同步卡路径（用户裁定：功能=同步卡，不另造）。
+- agent send 工具面暴露 refs（A2A 结构化附件）；attachToolImages 泛化为 attachToolBlocks（typed blocks 注入通道）；vessel-block fence 扩 code type。
+
+### Fixed
+
+- CSP frame-src 放行 blob:，修 PdfLightbox PDF 预览被 CSP 拦截（D-2，q-pdf-csp-fix）。
+- RichComposer placeholder 改绝对定位不再占行内布局（修英文首字符反置其后）；beforeinput 同步清 placeholder（字符渲染前清 data-empty）。
+- 转录垂直节奏统一 8px（思考/正文/卡片等距）+ 角色切换行级邻接修复 + 历史思考防塌缩（q-chat-spacing）。
+
+### Changed
+
+- 内部架构（ADR-107 bootstrap P2）：AssemblyFeature 声明式收集器 + 第一批 attachments/jobs/kanban/restart 四 feature 迁移 + reloadAppliers 收编接缝（同名 fail-closed）。
 
 ## [2.2.3] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 内部架构 Wave2（CardShell 统一视觉 + bootstrap P1 机械拆分，q-block-cardshell-unify/q-bootstrap-p1-split）。
+
+### Changed
+
+- CardShell 统一视觉（Wave2，q-block-cardshell-unify）：用户正文 vessel-ref token lift + 统一 RefCard；ToolImageCard 图条目收敛 RefCardRow 统一行形；blocks.md §3.2 现态契约同步。
+- 内部架构（ADR-107 Wave2，q-bootstrap-p1-split）：bootstrap 3110→1117 行纯机械拆分（strangler）——bootstrap-types/bootstrap-connect/agent-assembly（LateRef 接线）/node-restart/shutdown-sequence/gc-assembly/repl-context（权限面/TUI 适配器/ReplContext）多批纯移动。
 
 ## [2.2.2] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 块 P1 信封收敛 + 面包屑/图片 chip/bash 卡 UI 修复（q-block-p1-envelope/q-breadcrumb-clickable/q-image-chip-inline/q-bash-card-collapse/q-enter-guard-fix）。
+
+### Added
+
+- 面包屑全路由全段可点击：统一 Breadcrumb 组件 + routeBreadcrumbSegments 结构化分段（agentTargetHash）；i18n 键拆分为父级+子段（q-breadcrumb-clickable）。
+- composer 图片 chip 行高融合 + 点击开宿主预览弹窗（ImageLightbox path/copy/staging；宿主 attachments.openPreview 接缝，q-image-chip-inline）。
+- 块 P1 信封收敛（q-block-p1-envelope）：blocks.md 块协议现态契约；vessel-block fence lift 最小试点（table type）。
+
+### Fixed
+
+- composer Enter 守卫放行 chip button 原生激活（D-1，q-enter-guard-fix）。
+- session-ref 信封 locale 固定标记（块 P1，main 裁④）。
+
+### Changed
+
+- bash 作业卡收缩为 StreamCard 单行条（与 agent 黄条同形同高，默认收缩展开看全文，q-bash-card-collapse）。
 
 ## [2.2.1] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 块渲染管线 Wave1 + bootstrap 插件面共享工厂 + ICON v2 资产（q-block-p0-render/q-bootstrap-p0-surface/q-icon-v2-assets）。
+
+### Added
+
+- 块渲染管线（Wave1-B，q-block-p0-render）：block registry + liftBlocks 统一 lift 管线，session-ref display lift；Transcript/StreamItems（AssistantText/UserBubble）/PendingBubble 三消费点同管线（streaming null 语义不变）。
+- 插件 link 贡献映射入 block registry（x:<pluginId>:<scheme> 命名，同一 bridge，统一注销）。
+
+### Changed
+
+- 内部架构（ADR-107 Wave1-A，q-bootstrap-p0-surface）：抽取 createPluginSurface 共享工厂（cli 插件读面三闭包纯移动）；本地插件读面换源——补 child 行 + plugins.catalog。
+- 共享 host 纯 helper 去重（truncateSnippet/occurrenceKeys/RefIcon）。
+- ICON v2 G5/G13 双资产替换（q-icon-v2-assets）。
 
 ## [2.2.0] - 2026-11-28
 
