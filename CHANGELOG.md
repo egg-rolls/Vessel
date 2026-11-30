@@ -20,7 +20,26 @@
 
 ## [2.2.8] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 订阅脚本 P1（q-subscription-script-p1/q-bootstrap-followup/q-autogrowtextarea-retire/q-card-padding-relax）。
+
+### Fixed
+
+- 设置保存保留既有 YAML 注释：writeUserConfigRoot 经 yaml Document 对账（此前保存会丢用户注释）。
+- 空文档 contents 断言 Parsed 型（typecheck/lint 门禁修正）。
+
+### Added
+
+- 订阅脚本 P1：interval 真 timer + per-scope 分组出卡；内置专词 doc-lag/code-heaviness 登记（案B注册制）；doc-sync「确认无需改」标记机制（doc-refresh 建议⑤）。
+- bootstrap 顺手项：local manager 补 getConfig + 本地面读写联动（additive）。
+
+### Changed
+
+- 工具卡/环境卡上下 padding 各 +6px 防拥挤（用户裁定，scoped override 不动通用 event-block）。
+- 内部：syncInProcessRegistrationState 抽共享单实现（cli 纯移动+参数化）。
+
+### Removed
+
+- 删除 AutoGrowTextarea（0 应用消费方，RichComposer 已取代）并清理 barrel 出口与文档残留引用。
 
 ## [2.2.7] - 2026-11-28
 
