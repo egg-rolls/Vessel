@@ -146,7 +146,12 @@
 
 ## [2.2.3] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 内部架构 Wave2（CardShell 统一视觉 + bootstrap P1 机械拆分，q-block-cardshell-unify/q-bootstrap-p1-split）。
+
+### Changed
+
+- CardShell 统一视觉（Wave2，q-block-cardshell-unify）：用户正文 vessel-ref token lift + 统一 RefCard；ToolImageCard 图条目收敛 RefCardRow 统一行形；blocks.md §3.2 现态契约同步。
+- 内部架构（ADR-107 Wave2，q-bootstrap-p1-split）：bootstrap 3110→1117 行纯机械拆分（strangler）——bootstrap-types/bootstrap-connect/agent-assembly（LateRef 接线）/node-restart/shutdown-sequence/gc-assembly/repl-context（权限面/TUI 适配器/ReplContext）多批纯移动。
 
 ## [2.2.2] - 2026-11-28
 
