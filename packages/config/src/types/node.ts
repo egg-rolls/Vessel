@@ -123,6 +123,14 @@ export interface GatewayConfig {
    * 回环停止不受本键影响。loader snake→camel 自动映射（enginePool 先例）。
    */
   remoteShutdown?: boolean;
+  /**
+   * q-start-semantics：是否允许非回环 `gateway.nodes.respawn`（YAML `gateway.remote_respawn`；
+   * 缺省 **false**）。与 remote_shutdown 独立的 opt-in —— respawn 与 shutdown 是不同
+   * 特权动作，最小授权各自开。开启后非回环仍必须经已配置共享密钥的 TLS 反代 + 平台
+   * token（平台 RPC 内 fail-closed）；回环重拉不受本键影响（仍恒要求 token）。
+   * loader snake→camel 自动映射（remoteShutdown 先例）。
+   */
+  remoteRespawn?: boolean;
   /** 0.58：父进程侧存活看门狗（探活 + 受限重启）；缺省关。 */
   supervise?: GatewaySuperviseConfig;
   /** engine 池 S1：gateway 监督的共享 engine 池；缺省不建池（零回归）。 */

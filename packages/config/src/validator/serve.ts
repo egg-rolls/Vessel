@@ -658,6 +658,16 @@ export function validateGatewaySettings(
     });
   }
 
+  // q-start-semantics：远程重拉开关同口径只认显式布尔（独立于 remoteShutdown；缺省 false）。
+  const remoteRespawn = (gateway as Record<string, unknown>).remoteRespawn;
+  if (remoteRespawn !== undefined && typeof remoteRespawn !== 'boolean') {
+    errors.push({
+      path: 'gateway.remoteRespawn',
+      message:
+        'gateway.remoteRespawn must be a boolean (true = 允许非回环 gateway.nodes.respawn；缺省 false)',
+    });
+  }
+
   // q-config-priority（用户裁定#2）：静态产物目录只认非空字符串（路径存在性由
   // 启动期 index.html fail-fast 判，这里不碰文件系统）。
   const webDist = (gateway as Record<string, unknown>).webDist;
