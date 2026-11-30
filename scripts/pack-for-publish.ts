@@ -46,8 +46,9 @@ function run(cmd: string, args: string[], cwd: string): string {
 }
 
 function tarEntries(tgz: string): string[] {
+  // Windows tar stdout 是 CRLF，按 \r?\n 切，否则尾 \r 会破坏目录条目判定。
   return run('tar', ['-tzf', tgz], process.cwd())
-    .split('\n')
+    .split(/\r?\n/)
     .filter((line) => line.length > 0);
 }
 
