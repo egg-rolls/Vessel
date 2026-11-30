@@ -3,9 +3,8 @@
   "version": "2.2.10",
   "description": "Plugin marketplace for Vessel: browse, install and update plugins from a static GitHub registry",
   "type": "module",
-  "types": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.js"
   },
   "files": ["src", "web", "registry-template"],
   "license": "MIT",
@@ -42,7 +41,7 @@
     "version": "2.2.10",
     "description": "Browse, install and update Vessel plugins from a static registry",
     "side": "both",
-    "entry": "src/index.ts",
+    "entry": "src/index.js",
     "ui": {
       "dir": "web"
     },

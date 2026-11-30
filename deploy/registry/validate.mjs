@@ -65,7 +65,12 @@ function compare(left, right) {
 function satisfies(version, range) {
   const parsed = parseVersion(version);
   if (!parsed) return false;
-  const release = { major: parsed.major, minor: parsed.minor, patch: parsed.patch };
+  const release = {
+    major: parsed.major,
+    minor: parsed.minor,
+    patch: parsed.patch,
+    prerelease: parsed.prerelease,
+  };
   for (const alternative of String(range).split('||')) {
     const comparators = alternative.trim().split(/\s+/).filter(Boolean);
     if (comparators.length === 0) continue;
@@ -77,6 +82,9 @@ function satisfies(version, range) {
         major: Number(match[2]),
         minor: match[3] !== undefined ? Number(match[3]) : 0,
         patch: match[4] !== undefined ? Number(match[4]) : 0,
+        // RANGE_RE comparators are release-only (no prerelease identifiers);
+        // compare() requires the field on both sides.
+        prerelease: [],
       };
       const delta = compare(release, target);
       const op = match[1] || '=';
