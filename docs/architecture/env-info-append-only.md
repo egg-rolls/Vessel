@@ -2,7 +2,7 @@
 title: 环境信息与 append-only 上下文
 kind: current
 triggers: [append-only, context, message, notice, env info, environment, self card, tool surface, model change, scope, files, health, script, doc-lag, code-heaviness, 订阅脚本, doc-subscription, prompt.system_context, changed, compaction, cleared tool result, lock, conflict, cadence, off, channel, ui-only, env_injection, 环境信息, 环境块, 增量视图, 占位, 旧工具结果, 追加写, 写锁, 注入节奏, 通道]
-paths: [packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/runtime.ts, packages/core/src/types/env-cadence.ts, packages/core/src/context/context-manager.ts, packages/core/src/context/model-change-notice.ts, packages/core/src/context/context-notice.ts, packages/core/src/pii/notice.ts, packages/agent/src/env-info-scope.ts, packages/agent/src/self-card-delta.ts, packages/config/src/env-injection.ts, plugins/context/doc-subscription/src/notice.ts, plugins/context/doc-subscription/src/hook.ts, plugins/context/doc-subscription/src/health.ts, plugins/context/doc-subscription/src/script.ts, plugins/context/doc-subscription/src/config.ts, plugins/tools/basic-tools/src/index.ts, plugins/tools/basic-tools/src/write-coord.ts, src/node/node-resume.ts, src/runtime/runtime-notice-hook.ts, src/plugin/plugin-config.ts, src/runtime/tenant-runtime-factory.ts, src/config/hot-apply-assembly.ts, apps/web/src/domains/chat/env-notice.ts]
+paths: [packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/runtime.ts, packages/core/src/types/env-cadence.ts, packages/core/src/context/context-manager.ts, packages/core/src/context/model-change-notice.ts, packages/core/src/context/context-notice.ts, packages/core/src/pii/notice.ts, packages/agent/src/env-info-scope.ts, packages/agent/src/self-card-delta.ts, packages/config/src/env-injection.ts, plugins/context/doc-subscription/src/notice.ts, plugins/context/doc-subscription/src/hook.ts, plugins/context/doc-subscription/src/health.ts, plugins/context/doc-subscription/src/script.ts, plugins/context/doc-subscription/src/config.ts, plugins/tools/basic-tools/src/index.ts, plugins/tools/basic-tools/src/write-coord.ts, src/node/node-resume.ts, src/runtime/runtime-notice-hook.ts, src/plugin/plugin-config.ts, src/runtime/tenant-runtime-factory.ts, src/config/hot-apply-assembly.ts, apps/web/src/domains/chat/env-notice.ts, apps/web/src/domains/chat/StreamItems.tsx]
 ---
 
 # 环境信息与 append-only 上下文
@@ -85,7 +85,10 @@ health 源与 files **独立 gate**（files=off 时 health 仍观察，反之亦
 `prompt.system_context` 仍把**全量**快照落盘（审计真相），additive 加 `changed: string[]`
 （与上一份发布过的快照差在哪；首次 / 换会话无可比对象 ⇒ 缺省）与 `previous_hash`。去重键是
 **整份环境快照**（两段原文 + 模型 + 工具个数）。客户端拿到 `changed` ⇒ 卡头「N 项变更」、
-摘要只列变了的项、展开仍全量；**缺省 = 不知道**，退回全量快照卡，绝不渲成「0 项变更」。
+摘要只列变了的项、**展开块只带 changed 段的原文**（q-env-notice-dedup P1：Self Card 未变
+就不重给用户看；审计在落盘 payload —— 它恒带两段全量，渲染层不是审计载体）。例外：hash
+变了但 `changed` 指不到段（跨进程重启只有指纹差，拿不到原文差）⇒ 仍全量两段，不猜哪段
+变了。**缺省 = 不知道**，退回全量快照卡，绝不渲成「0 项变更」。
 
 ## 旧工具结果的占位（请求级视图）
 
