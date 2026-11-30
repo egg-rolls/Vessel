@@ -39,6 +39,16 @@ export const WRITE_LOCK_SCOPE = 'lock';
 /** 环境信息 scope 词：expected_content 并发修改冲突 */
 export const WRITE_CONFLICT_SCOPE = 'conflict';
 
+/**
+ * basic-tools 插件产出的 env scope 词表（③F3 单源：谁知道产词谁声明）。
+ *
+ * 装配层（src/plugin/plugin-config.ts ENV_GRANULARITY_SCOPES）import 本表派生
+ * envGranularity / envChannels 注入（src→plugins 合法向）；install 仍只读字面量。
+ * 现态产词 = 写协调 lock / conflict 两词（bash-job 是固定推送 wake 源，
+ * 不走 envGranularity gate，不入本表）。
+ */
+export const ENV_SCOPES = [WRITE_LOCK_SCOPE, WRITE_CONFLICT_SCOPE] as const;
+
 /** 明细行标记：两个空格 + `·`（与 agent ENV_INFO_DETAIL_MARK 逐字同） */
 const ENV_DETAIL_MARK = '  · ';
 

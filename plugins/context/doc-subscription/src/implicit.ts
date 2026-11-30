@@ -11,6 +11,15 @@
  * 校验与键函数是 store 防御解析 / subscribe 工具 / 静音闸共用的唯一口径。
  */
 
+import {
+  AGENT_NOTICE_SCOPE,
+  CODE_HEAVINESS_NOTICE_SCOPE,
+  DOC_LAG_NOTICE_SCOPE,
+  HEALTH_NOTICE_SCOPE,
+  SCRIPT_NOTICE_SCOPE,
+  SUBSCRIPTION_NOTICE_SCOPE,
+} from './notice.js';
+
 /** 源级隐式源（target 恒 '*'） */
 export const SOURCE_LEVEL_IMPLICIT_SOURCES = ['inbox', 'bash-job'] as const;
 export type SourceLevelImplicitSource = (typeof SOURCE_LEVEL_IMPLICIT_SOURCES)[number];
@@ -31,6 +40,25 @@ export function implicitSubscriptionKey(source: SourceLevelImplicitSource): stri
 /** bus 源 scope 词表（设计 §1.1；peer 属 agent 源，不入此表） */
 export const BUS_SUBSCRIPTION_SCOPES = ['config', 'permission', 'tools', 'mcp', 'update'] as const;
 export type BusSubscriptionScope = (typeof BUS_SUBSCRIPTION_SCOPES)[number];
+
+/**
+ * doc-subscription 插件产出的 env scope 词表（③F3 单源：谁知道产词谁声明）。
+ *
+ * 装配层（src/plugin/plugin-config.ts ENV_GRANULARITY_SCOPES）import 本表派生
+ * envGranularity / envChannels 注入（src→plugins 合法向，bus-source 同范式）；
+ * 插件 install 仍只读 install config 字面量，不 import config resolver（非法向不碰）。
+ * 前六词派生自 notice.ts 线格式 scope 常量（零新字面量副本）；team-log 词现态
+ * 是 hook.ts 字面量（无导出常量），随本表声明，加词须同步 hook 消费点。
+ */
+export const ENV_SCOPES = [
+  SUBSCRIPTION_NOTICE_SCOPE,
+  HEALTH_NOTICE_SCOPE,
+  AGENT_NOTICE_SCOPE,
+  SCRIPT_NOTICE_SCOPE,
+  DOC_LAG_NOTICE_SCOPE,
+  CODE_HEAVINESS_NOTICE_SCOPE,
+  'team-log',
+] as const;
 
 /** bus scope 校验 */
 export function isValidBusScope(scope: string): scope is BusSubscriptionScope {

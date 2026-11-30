@@ -30,6 +30,7 @@ import type {
   ToolDefinition,
 } from '../../packages/core/src/index';
 import { MemoryPluginHost } from '../../packages/core/src/index';
+import { BUS_SUBSCRIPTION_SCOPES } from '../../plugins/context/doc-subscription/src/implicit';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import {
@@ -261,13 +262,11 @@ export function registerRuntimeNoticeHook(
       ...(eventLog !== undefined ? { eventLog } : {}),
       // bus 整体取最细（不做 per-scope 分裂）：任一 request ⇒ request；
       // 缺省配置全 request = 今天行为。要整体推迟须六个词全配 run。
+      // bus 五词派生自插件单源 BUS_SUBSCRIPTION_SCOPES（src→plugins 合法向，
+      // bus-source.ts 同范式）+ agent 词（peer/成员停下通知属 agent 源，D-4）。
       // live resolver（P1）：每次发射实时求值 finestCadence，入参是 live 配置 getter
       // （非注册时快照）⇒热改 env_injection 节奏即时生效（注册幂等，不靠重注册刷新）。
-      cadence: () =>
-        finestCadence(
-          ['config', 'permission', 'tools', 'mcp', 'update', 'agent'],
-          envInjection?.(),
-        ),
+      cadence: () => finestCadence([...BUS_SUBSCRIPTION_SCOPES, 'agent'], envInjection?.()),
       // P2 轴 C：per-scope 通道 live resolver（ui-only ⇒ hook 只落 UI 卡事实，不注入）。
       channel: (scope) => resolveEnvChannel(scope, envInjection?.()),
     }),
