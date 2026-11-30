@@ -193,9 +193,6 @@ export const messages: Record<keyof typeof zhMessages, string> = {
     'Delivery channel. "Model + UI" injects into the model context and shows a card; "UI only" shows the card but the model is not injected.',
   'settings.env.channel.modelUi': 'Model + UI',
   'settings.env.channel.uiOnly': 'UI only',
-  'settings.item.reasoning.title': 'Thinking process',
-  'settings.item.reasoning.desc':
-    'Show the model reasoning stream (live and history). Off hides reasoning blocks; verbosity=minimal still hides them.',
   'settings.item.tools.title': 'Tool cards',
   'settings.item.tools.desc':
     'Show tool call cards. Off keeps only a one-line running status; failed tool cards always show (failures are never silent).',
@@ -219,7 +216,9 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'settings.item.askUser.title': 'Allow ask',
   'settings.item.askUser.desc':
     'Registration setting: takes effect on a new connection or after a gateway restart.',
-  'settings.item.showReasoning.title': 'Show reasoning stream',
+  'settings.item.showReasoning.title': 'Thinking process',
+  'settings.item.showReasoning.desc':
+    'Show the model reasoning (live stream and history). Off by default (explicit opt-in); turning it on applies immediately without restart. verbosity=minimal still hides reasoning.',
   'settings.item.expandCards.title': 'Expand cards by default',
   'settings.item.expandCards.desc':
     'Tool, system and queued cards start expanded; permission and ask cards always do. A manual toggle on a card wins over the default.',

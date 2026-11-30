@@ -91,11 +91,13 @@ export function runningToolHint(
 }
 
 /**
- * 思考块可见性：live 与历史共用同一判定（minimal 隐藏；「思考过程」toggle 关闭隐藏）。
+ * 思考块可见性：live 与历史共用同一判定（minimal 隐藏；思考 toggle 关闭隐藏）。
  * live 侧由 `filterTimelineItems` 内联判定，历史侧（Transcript）直接调这里 ——
  * 两处不能各写一份，否则「跑的时候能看到、结束后消失」又会回来。
+ * q-reasoning-truth-source-unify：toggle 的单一真相源 = ui.showReasoning
+ * （默认 false，ADR-077 opt-in）；缺省参同口径 false。
  */
-export function reasoningVisible(verbosity: Verbosity, reasoning = true): boolean {
+export function reasoningVisible(verbosity: Verbosity, reasoning = false): boolean {
   return verbosity !== 'minimal' && reasoning;
 }
 
@@ -103,8 +105,9 @@ export function reasoningVisible(verbosity: Verbosity, reasoning = true): boolea
  * live 的渲染项过滤：foldToolItems(group.items) 的结果 → 实际渲染项。
  *
  * options.running 传入 run 是否仍在跑，仅用于调用侧一致性（见文件头不变量），
- * 不参与判定。options.tools / options.reasoning 是消息显示 toggle（缺省 true =
- * 改动前行为）；正文 / notice 恒显，事件行仍只跟档位。
+ * 不参与判定。options.tools 是消息显示 toggle（缺省 true）；options.reasoning
+ * 缺省 false（q-reasoning-truth-source-unify：单一真相源 ui.showReasoning，
+ * ADR-077 opt-in）；正文 / notice 恒显，事件行仍只跟档位。
  */
 export function filterTimelineItems(
   items: readonly ChatRenderItem[],
@@ -112,7 +115,7 @@ export function filterTimelineItems(
 ): ChatRenderItem[] {
   const verbosity = options.verbosity;
   const tools = options.tools !== false;
-  const reasoning = options.reasoning !== false;
+  const reasoning = options.reasoning === true;
   if (verbosity !== 'minimal' && tools && reasoning) return items.slice();
   return items.filter((item) => {
     if (item.kind === 'text' || item.kind === 'notice') return true;

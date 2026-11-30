@@ -83,7 +83,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   previousUser,
   source,
   cardsDefaultOpen,
-  showReasoning = true,
+  showReasoning = false,
   onCopy,
   onEdit,
   onRetry,
@@ -99,7 +99,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   /** A2A 消息的回信地址（由被吸收的 vessel:source 行提供）。 */
   source?: string;
   cardsDefaultOpen: boolean;
-  /** 思考过程可见（q-msg-visibility：minimal 档 / toggle 关闭时 false）。 */
+  /** 思考过程可见（单一真相源 ui.showReasoning；minimal 档 / 未 opt-in 时 false）。 */
   showReasoning?: boolean;
   onCopy: (text: string) => void;
   onEdit: (keepMessages: number, text: string) => void;
@@ -343,7 +343,7 @@ export function Transcript({
   allMessages,
   messageIndexOffset = 0,
   cardsDefaultOpen = false,
-  showReasoning = true,
+  showReasoning = false,
   renderItem,
   onEditMessage,
   onRetryMessage,
@@ -356,7 +356,7 @@ export function Transcript({
   /**  在完整  里的绝对下标。 */
   messageIndexOffset?: number;
   cardsDefaultOpen?: boolean;
-  /** 思考过程可见（q-msg-visibility；缺省 true = 改动前行为）。 */
+  /** 思考过程可见（单一真相源 ui.showReasoning；缺省 false = ADR-077 opt-in）。 */
   showReasoning?: boolean;
   /** 非消息类 item（正文 / 思考 / 工具 / notice / 排队）的渲染器。 */
   renderItem: TranscriptItemRenderer;
