@@ -16,7 +16,7 @@ paths: [packages/config/src/gateway.ts, packages/config/src/validator.ts, packag
 ```yaml
 gateway:
   supervise:
-    enabled: true            # 缺省开；false = 关（外部 systemd/k8s 已在做同一件事）
+    enabled: false           # 缺省关；true = 开（外部 systemd/k8s 已在做同一件事时不必开）
     probe_interval_ms: 2000
     probe_timeout_ms: 2000
     failure_threshold: 3     # 连续失败判僵死（成功一次清零）
