@@ -2,7 +2,7 @@
 title: 环境信息与 append-only 上下文
 kind: current
 triggers: [append-only, context, message, notice, env info, environment, self card, tool surface, model change, scope, files, health, script, doc-lag, code-heaviness, 订阅脚本, doc-subscription, prompt.system_context, changed, compaction, cleared tool result, lock, conflict, cadence, off, channel, ui-only, env_injection, 环境信息, 环境块, 增量视图, 占位, 旧工具结果, 追加写, 写锁, 注入节奏, 通道]
-paths: [packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/runtime.ts, packages/core/src/types/env-cadence.ts, packages/core/src/context/context-manager.ts, packages/core/src/context/model-change-notice.ts, packages/core/src/context/context-notice.ts, packages/core/src/pii/notice.ts, packages/agent/src/env-info-scope.ts, packages/agent/src/self-card-delta.ts, packages/config/src/env-injection.ts, plugins/context/doc-subscription/src/notice.ts, plugins/context/doc-subscription/src/hook.ts, plugins/context/doc-subscription/src/health.ts, plugins/context/doc-subscription/src/script.ts, plugins/context/doc-subscription/src/config.ts, plugins/tools/basic-tools/src/index.ts, plugins/tools/basic-tools/src/write-coord.ts, src/node/node-resume.ts, src/runtime/runtime-notice-hook.ts, src/plugin/plugin-config.ts, src/runtime/tenant-runtime-factory.ts, src/config/hot-apply-assembly.ts, apps/web/src/domains/chat/env-notice.ts]
+paths: [packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/runtime.ts, packages/core/src/runtime/resume-recovery.ts, packages/core/src/context/prompt-context.ts, packages/core/src/types/env-cadence.ts, packages/core/src/context/context-manager.ts, packages/core/src/context/model-change-notice.ts, packages/core/src/context/context-notice.ts, packages/core/src/pii/notice.ts, packages/agent/src/env-info-scope.ts, packages/agent/src/self-card-delta.ts, packages/config/src/env-injection.ts, plugins/context/doc-subscription/src/notice.ts, plugins/context/doc-subscription/src/hook.ts, plugins/context/doc-subscription/src/health.ts, plugins/context/doc-subscription/src/script.ts, plugins/context/doc-subscription/src/config.ts, plugins/tools/basic-tools/src/index.ts, plugins/tools/basic-tools/src/write-coord.ts, src/node/node-resume.ts, src/runtime/agent-assembly.ts, src/runtime/runtime-notice-hook.ts, src/plugin/plugin-config.ts, src/runtime/tenant-runtime-factory.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, apps/web/src/domains/chat/env-notice.ts]
 ---
 
 # 环境信息与 append-only 上下文
@@ -24,7 +24,7 @@ C0 判据自检、C1 真 core 端到端落盘逐对比、C2 静态钉住（生�
 
 | scope | 含义 | 生产者 |
 |---|---|---|
-| `restart` | 系统 / body 重启 | `node-resume.ts`（`restartCardText`：run_id + ISO 时刻进明细，兼作启动幂等去重键）；force/崩溃发有疤恢复卡 `abnormalExitCardText`（SIGKILL 无 resume 标记，liveness sweep 对账 running→interrupted 后如实告知非正常退出、工具结果未知；带 continuation 的自重启标记归 node-continuation 无感续作，不发有疤卡） |
+| `restart` | 系统 / body 重启 | `node-resume.ts`（`restartCardText`：run_id + ISO 时刻进明细，兼作启动幂等去重键；**跨重启工具面差一行** `tools: N → M`——落盘指纹 vs 当前活体面，q-env-notice-dedup P3 B-1：context 卡收窄后不再因工具数重发、EU tools 卡 diff 是内存态重启后无基线，差异事实由本行承载，无指纹/答不出/无变化不出行）；force/崩溃发有疤恢复卡 `abnormalExitCardText`（SIGKILL 无 resume 标记，liveness sweep 对账 running→interrupted 后如实告知非正常退出、工具结果未知；带 continuation 的自重启标记归 node-continuation 无感续作，不发有疤卡） |
 | `identity` | 改名 / Team / parent | `self-card-delta` |
 | `fields` | 其它基础字段 | `self-card-delta` |
 | `model` | 模型变更 | `self-card-delta`、core EU（首 run 指纹比较） |
@@ -83,9 +83,15 @@ health 源与 files **独立 gate**（files=off 时 health 仍观察，反之亦
 ## 增量视图（不在落盘上做手脚）
 
 `prompt.system_context` 仍把**全量**快照落盘（审计真相），additive 加 `changed: string[]`
-（与上一份发布过的快照差在哪；首次 / 换会话无可比对象 ⇒ 缺省）与 `previous_hash`。去重键是
-**整份环境快照**（两段原文 + 模型 + 工具个数）。客户端拿到 `changed` ⇒ 卡头「N 项变更」、
-摘要只列变了的项、展开仍全量；**缺省 = 不知道**，退回全量快照卡，绝不渲成「0 项变更」。
+（与上一份发布过的快照差在哪；首次 / 换会话无可比对象 ⇒ 缺省）与 `previous_hash`。去重键
+**只有 hash**（两段原文；q-env-notice-dedup P2 方案 B 单一事实单一所有者）：上下文卡专职
+「系统前缀变了没有」，`changed` 词表只有 `system_prompt` / `self_card` 两键；model / tools_count
+移出触发键与词表（payload 事实字段保留），各有专职卡——模型过渡归 model-change 卡、工具面
+变更归 EU tools 卡。持久指纹（`SessionState.prompt_context`）同形状 hash-only 判定，仍携带
+model / tools_count 事实供 model-change 卡与 restart 卡差异行比较。跨重启（无 live 快照）
+`changed` 恒缺省：指纹只有 hash 可比，原文差拿不到 ⇒ 全量卡 + previous_hash，不猜。
+客户端拿到 `changed` ⇒ 卡头「N 项变更」、摘要只列变了的项、展开仍全量；**缺省 = 不知道**，
+退回全量快照卡，绝不渲成「0 项变更」。
 
 ## 旧工具结果的占位（请求级视图）
 

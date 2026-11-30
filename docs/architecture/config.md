@@ -2,7 +2,7 @@
 title: 配置模型
 kind: current
 triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef]
-paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts]
+paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts]
 ---
 
 # 配置模型
@@ -94,7 +94,9 @@ evals / feishu / metrics / observability 全缺省时：CLI eval 不可用、不
 ## hot-apply 机制
 
 - **config-watch**（`config-watch.ts`）：`fs.watch` 用户配置，写入抖动 debounce 合并；校验通过后应用，差异行按行首
-  scope token 分组、每组独立一条 notice（无前缀行归 config 兜底组）。O7 直写竞态加固：`config.set` 写盘同步 trigger 已应用一遍，同一次写入迟到的 fs.watch 事件去重，不双应用。
+  scope token 分组、每组独立一条 notice（无前缀行归 config 兜底组）。**注册面摘要行冠 `config:`**
+  （`hot-apply-appliers.ts`，q-env-notice-dedup P3）：那是「配置已热应用」的审计事实，归 config
+  语义；工具面变更本身（名字 + description）由 EU tools 卡专职，摘要不再冠 `tools:` 重复回答。O7 直写竞态加固：`config.set` 写盘同步 trigger 已应用一遍，同一次写入迟到的 fs.watch 事件去重，不双应用。
   **空差异如实通知**（q-config-edit-bypass）：所有 scope applier 都报空差异、但配置内容确实变了（`ui.*` / `envInjection` 非 cadence 字段等无专属差异行的键）时，装配层报 `config: hot-applied (changed: <顶层键>)`（`changedConfigKeys`，与 `diffRestartFields` 同 `stableValue` 口径），不发无内容的 `reloaded` 致「未生效 / 被旁路」误读；内容未变（回声）保留旧 `reloaded` 兜底。agent edit/write 直写 config 无独立预应用 hook——唯一热应用入口就是 config-watch，直写经正常 `fs.watch` 路径应用。
 - **scope → applier 注入表**（`gateway-reload-wiring.ts`）：`config` / `plugins` 内建；
   `permission` / `tools` / `mcp` 由装配注入（只注册真实存在的 applier）。请求未注册 scope →
