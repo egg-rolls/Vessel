@@ -161,8 +161,9 @@ paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, s
 - **`platform.fleet.status`（read）**：`params: {}` → `{ as_of, index_present,
   fleets: [{ data_dir, kind, instance, node_id?, port, pid, version, state, reason?,
   uptime_seconds?, index_drift?, last_heartbeat? }] }`。派生运行态投影（同一份聚合，
-  不二次探测）：`state` ∈ running/degraded/stale/unknown/starting/foreign-host/down
-  （既有状态机七态 + down=索引在案但 pid/lock 全缺；`dead` 是 stale 的 reason 不是独立态）。
+  不二次探测）：`state` ∈ absent/starting/running/degraded/stale/unknown/foreign-host/down
+  （既有状态机七态 + down=索引在案但 pid/lock 全缺；聚合层将 absent 映射为 down，
+  enum 保留完整类型域与 schema 一致；`dead` 是 stale 的 reason 不是独立态）。
   **活 pid 记录优先**：索引条目与活记录漂移时字段以活记录为权威并标 `index_drift:true`。
 - **status 不落盘（K6）**：running/stale/down 读时派生，索引只存定位字段 +
   `last_heartbeat` 提示，防第二真相源。`last_heartbeat` 由既有 watchdog 2s tick 探活

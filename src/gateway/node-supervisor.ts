@@ -1195,7 +1195,7 @@ export class NodeSupervisor {
     if (atMs - last < FLEET_HEARTBEAT_MIN_MS) return;
     this.lastFleetHeartbeatAt.set(spec.nodeId, atMs);
     void touchFleetHeartbeat({ data_dir: spec.dataDir, kind: 'node', pid }, atMs).catch(
-      () => undefined, // benign: 心跳是观测侧车——失败下一拍重试。
+      () => undefined, // benign: 心跳是观测侧车——写失败静默；节流时刻已记，下次重试在 ≥10s 窗口后（非下一 2s 拍）。
     );
   }
 
