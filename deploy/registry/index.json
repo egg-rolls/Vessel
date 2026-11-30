@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-11-30T04:48:17Z",
+  "updated_at": "2026-11-30T05:38:17Z",
   "plugins": [
     {
       "id": "compose",
@@ -18,8 +18,8 @@
           "engines": { "vessel": ">=2.2.0 <3.0.0" },
           "asset": {
             "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/compose-v2.2.10/compose-2.2.10.tgz",
-            "sha256": "3f512ff5dc5d19dc634b6633b41cbe8fe59f729a123aeefb0438e82ec0b74414",
-            "size": 101646
+            "sha256": "00942d2b013f185e9ef270524f44f09676460ba548dfa5aa08239d1797071b9e",
+            "size": 101612
           },
           "permissions": {
             "fs": ["data-dir", "user-config"],
@@ -52,8 +52,8 @@
           "engines": { "vessel": ">=2.2.0 <3.0.0" },
           "asset": {
             "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/file-refs-v2.2.10/file-refs-2.2.10.tgz",
-            "sha256": "690b09f255d69ac51242d621107b0e4c46d851307fd4238607f3c3f8111d87a5",
-            "size": 12844
+            "sha256": "8a401ee2de3336727c7673462ea551ae96816b9f7a9214a901ee0427cf6ead64",
+            "size": 12831
           },
           "permissions": {
             "fs": [],
@@ -88,8 +88,8 @@
           "engines": { "vessel": ">=2.2.0 <3.0.0" },
           "asset": {
             "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/marketplace-v2.2.10/marketplace-2.2.10.tgz",
-            "sha256": "7bb6b259f958ace98269ddd106e677b4daa366a6f8c2d252e6d38b434f346339",
-            "size": 173832
+            "sha256": "b8a8453cc8fc9fb59613b0087d38704323c4484ed9066323326d1bba5af214bd",
+            "size": 173783
           },
           "permissions": {
             "fs": [
@@ -141,8 +141,8 @@
           "engines": { "vessel": ">=2.2.0 <3.0.0" },
           "asset": {
             "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/model-registry-v2.2.10/model-registry-2.2.10.tgz",
-            "sha256": "0a8c6b7436d05d4f77b49252fcd0829adc3c33adc3807ced2cc5071396182c35",
-            "size": 237459
+            "sha256": "c8cff2f5abebb1354e967a3a0f283fbe20223339fcce46844d23694af6c89927",
+            "size": 237482
           },
           "permissions": {
             "fs": ["data-dir", "user-config"],
@@ -185,8 +185,8 @@
           "engines": { "vessel": ">=2.2.0 <3.0.0" },
           "asset": {
             "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/skills-v2.2.10/skills-2.2.10.tgz",
-            "sha256": "a604b2ea3d0e1c4abbbe3bab1f107eac03a2e508a6e283953a3f3526658c2e78",
-            "size": 151601
+            "sha256": "30ecf14c5c9b2259f17f558babd3f0914584b05400973060fe40776088f7cd2b",
+            "size": 151561
           },
           "permissions": {
             "fs": ["data-dir"],
@@ -220,8 +220,8 @@
           "engines": { "vessel": ">=2.2.0 <3.0.0" },
           "asset": {
             "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/thinking-intensity-v2.2.10/thinking-intensity-2.2.10.tgz",
-            "sha256": "91e11b5fc6978340ab167b62183421ceb695d46808141f9decf88a5dff5df62a",
-            "size": 9039
+            "sha256": "823420b5b00cfeb36b698141e3707602c59e693c35306da9e3d60c28c83db89c",
+            "size": 9036
           },
           "permissions": {
             "fs": [],
@@ -255,8 +255,8 @@
           "engines": { "vessel": ">=2.2.0 <3.0.0" },
           "asset": {
             "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/usage-v2.2.10/usage-2.2.10.tgz",
-            "sha256": "12206794ee132ce7479462651bcf2f2fa59ebb59865685c838a6ac3fd0534b48",
-            "size": 173588
+            "sha256": "2196899f558e15a4823420148d882fe8dea3e8a466f07af63d8296cfce1c90d0",
+            "size": 173540
           },
           "permissions": {
             "fs": ["data-dir"],
@@ -289,8 +289,8 @@
           "engines": { "vessel": ">=2.2.0 <3.0.0" },
           "asset": {
             "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/web-tools-v2.2.10/web-tools-2.2.10.tgz",
-            "sha256": "5c5d2e37fb4e83fc7df0ed1f9b512481f80a09a3d29f9bb9af4b175a8ef8e84a",
-            "size": 78591
+            "sha256": "e54c416d1d5eede74ebf9007cf55099d807f86b2a2daf9875991ac231694b0da",
+            "size": 78580
           },
           "permissions": {
             "net": ["api.deepseek.com"]
