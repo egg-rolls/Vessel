@@ -1,7 +1,7 @@
 ---
 title: 订阅脚本（doc-subscription script 源）
 kind: current
-triggers: [subscription script, 订阅脚本, doc-sync, code-size, doc-lag, code-heaviness, allowlist, script source, interval, 真 timer, 空抑制, diff 去重, 首次全量, 单飞, fire-and-forget, ScriptRunner, 检测脚本, 厚重候选, 文档滞后, 确认无需改, doc-lag-marks]
+triggers: [subscription script, subscription, 订阅脚本, 订阅, doc-sync, code-size, doc-lag, code-heaviness, allowlist, script source, interval, 真 timer, 空抑制, diff 去重, 首次全量, 单飞, fire-and-forget, ScriptRunner, 检测脚本, 厚重候选, 文档滞后, 确认无需改, doc-lag-marks]
 paths: [plugins/context/doc-subscription/src/script.ts, plugins/context/doc-subscription/src/config.ts, plugins/context/doc-subscription/src/store.ts, plugins/context/doc-subscription/src/tool.ts, plugins/context/doc-subscription/src/hook.ts, plugins/context/doc-subscription/src/notice.ts, plugins/context/doc-subscription/src/index.ts, scripts/doc-sync.ts, scripts/code-size.ts]
 ---
 
