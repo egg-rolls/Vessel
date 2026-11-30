@@ -143,7 +143,8 @@ function closeWatcher(watcher: { close(): void } | undefined): void {
 
 /**
  * 差异行的行首 scope token：applier 的线格式是 `scope: <detail>`
- * （`permission: …` / `tools: …` / `config: …`，见 `hot-apply-appliers.ts`）。
+ * （`permission: …` / `config: …`，见 `hot-apply-appliers.ts`；注册面摘要冠 `config:`，
+ * 工具面变更事实归 EU tools 卡专职）。
  * 只认字母起头的词 + `: `——不带该前缀的行不是 scope 行，归兜底组。
  */
 const SUMMARY_SCOPE_TOKEN = /^([a-z][a-z0-9_-]*): /i;
