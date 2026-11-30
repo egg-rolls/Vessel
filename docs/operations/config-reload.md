@@ -31,9 +31,9 @@ vessel node reload --scope config                # 单 node
 | 域 | 生效行为 |
 |---|---|
 | `node.allowed_origins` | 经 web `gateway.reconfigure({ allowedOrigins })` 生效 |
-| `provider.*` / `models.*` | 重建 registry 快照 + 清 provider 缓存 + 替换**节点缺省模型**（owner profile + 成员宿主缺省）：新 body / 新 EU 立即用新值；live body / EU 的 model 是构造期只读快照（前缀不变量），本具仍旧值、下一具才生效；续接 run 真正换模型时追加模型环境卡。凭证轮换经 delegating wrapper 下一请求生效 |
+| `provider.*` / `models.*` | 重建 registry 快照 + 清 provider 缓存 + 替换**节点缺省模型**（owner profile + 成员宿主缺省）：新 body / 新 EU 立即用新值；live body / EU 的 model 是构造期只读快照（前缀不变量），本具仍旧值、下一具才生效；续接 run 真正换模型时追加模型环境卡。凭证轮换经 delegating wrapper 下一请求生效：注册链 = 信封 updatedAt 进缓存键；legacy 链（provider.apiKey / 顶层 apiKey）= q-credential-hot-reload 活端口每请求读 live config，指纹失配即重建，**不依赖 applyConfig 差分触发**（无端口旧 caller 读装配快照零回归） |
 | `federation` | `applyFederation` 原地更新入站/出站 peer |
-| `kanban` | `applyKanban` 重解析 boardPath 原地更新 deps（下一次 `kanban.get` 即用新板） |
+| `kanban` | handler 每次调用经 `liveBoardPath` 活端口读 live config 重解析（下一请求即用新板，不依赖差分触发）；`applyKanban` 保留原地更新静态兜底 deps + 差异行 notice |
 | `auto_prune` | `applyAutoPrune` 喂活配置引用 + **reschedule 立即重排**挂起定时器（enabled/interval/olderThan/dryRun 全活生效；enabled=false 只跳过趟、链不断） |
 | `env_injection` | live resolver：cadence/channel 每次发射实时求值，热改即时生效（不靠重注册） |
 | `observability.log` | 启动应用 + config-watch 热应用（差异行进 runtime.notice） |

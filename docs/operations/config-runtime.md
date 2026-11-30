@@ -2,7 +2,7 @@
 title: 运行期配置项（空响应 / 看板 / 视觉 / engine 双开关）
 kind: current
 triggers: [empty_response, 空响应, seamless, nudge, kanban, board_path, 看板, vision, 视觉, 图片预算, imageTokenBudgetRatio, blobGc, tools_engine, engine_pool, 双开关, 池]
-paths: [src/config/empty-response-settings.ts, src/config/hot-apply-appliers.ts, packages/config/src/types.ts, packages/config/src/types/**, packages/config/src/validator.ts, packages/config/src/validator/settings.ts]
+paths: [src/config/empty-response-settings.ts, src/config/hot-apply-appliers.ts, packages/config/src/types.ts, packages/config/src/types/**, packages/config/src/validator.ts, packages/config/src/validator/settings.ts, src/assembly/features/kanban.ts]
 ---
 
 # 运行期配置项
@@ -40,8 +40,12 @@ kanban:
   archive.json 恒取板同目录。校验：非空字符串，不做存在性校验（板不存在 `kanban.get` 回 `not_found`）。
 - 可写面：`kanban.boardPath` 进 `config.set` 白名单（`scope: 'project'` 写工作区覆盖层）；
   agent 经 `vessel op=set_config` 帮用户切换（照旧走审批闸）。
-- **热应用**：写后经 reload `config` scope 的 `applyKanban` 重解析路径原地更新 deps，
-  `config.set` 返回时下一次 `kanban.get` 即用新板；未注入 applier 进 `requires_restart`。
+- **热应用**（q-kanban-boardpath-hotapply）：handler 每次调用经 `liveBoardPath` 活端口读
+  live config 重解析（reasoning-unify 函数端口同族）⇒ 热改 `board_path` 下一请求即用新板，
+  **不依赖 `applyKanban` 差分触发**（watch 差分 current==next / 监听不可用等边缘免疫）。
+  reload `config` scope 的 `applyKanban` 保留：原地更新静态兜底 deps + 差异行 notice；
+  未注入 applier 进 `requires_restart`（差分面语义不变）。无活端口的旧 caller 读静态
+  `boardPath` 兜底（零回归）。
 - 平台代理：`kanban` 命名空间在 proxy 方法白名单内，`kanban.get`（read）/ `kanban.archive`
   （write，仅用户验收勾选触发）经 `/nodes/:nodeId/v1/rpc` 与代理 WS 均可达。
 

@@ -2,7 +2,7 @@
 title: models 块配置项与校验
 kind: current
 triggers: [models, 模型注册表, credentials, entries, 凭证, 别称, alias, wire, model list, model set, credential-set, models-validation, models-disk, provider 兼容, param, pricing, 模型价格]
-paths: [packages/config/src/models-validation.ts, packages/config/src/models-disk.ts, packages/config/src/types.ts, packages/config/src/types/**, src/cli/commands/model.ts]
+paths: [packages/config/src/models-validation.ts, packages/config/src/models-disk.ts, packages/config/src/types.ts, packages/config/src/types/**, src/cli/commands/model.ts, src/runtime/model-registry-wiring.ts]
 ---
 
 # models 块配置项与校验
@@ -54,6 +54,13 @@ models:
 - **凭证值**只经 `plugin.model-registry.credential_set` 写入 `<dataDir>/credentials.json`
   （AES-256-GCM 信封 v1，root-secret 派生 key）；yaml 永不存值。`credential_set` 一次写两处
   （先库值后 yaml 元数据）；`credentials_list` 回 `hasValue` / `usedBy`，值永不回显。
+- **热生效**（q-credential-hot-reload）：注册链凭证轮换经信封 `updatedAt` 进实例缓存键，
+  delegating wrapper 下一请求即重建用新值；legacy 链（`provider.apiKey` / 顶层 `apiKey`）
+  经 wiring `getLiveConfig` 活端口每请求求值（reasoning-unify 函数端口同族），生效 key
+  SHA-256 单向指纹失配即重建 ⇒ 热改凭证下一请求生效，不依赖 config scope 差分触发。
+  指纹仅作进程内缓存元数据（不进键串 / 日志 / RPC / 落盘，明文纪律不变）；无端口旧
+  caller（eval 等）读装配快照零回归。env 间接凭证（`api_key_env`）值在进程 env，
+  改 env 须 restart（进程 env 启动冻结，非本热应用面）。
 - **序列化口径**（`models-disk.ts`）：camelCase DTO → snake_case 磁盘形状，registry-store 写事务
   与一次性迁移共用；map 键（凭证 id / 条目键 / `param.extra` / info 未知键）原样保留。
   loader 反向映射（`preserveConfigMapKeys`）：`entries.<id>.info` 已知键 snake→camel，未知键原样。

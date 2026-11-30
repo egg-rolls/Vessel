@@ -10,8 +10,14 @@
  *   openai 插件缺失 → 裸 provider；未注册 + 无 baseUrl → `ProviderConfigError` fail-fast；
  * - `applyConfig(next)`：重建快照 + 清缓存（config scope applier 调用）。live EU/body 的
  *   model 是构造期只读快照（前缀不变量），热应用只影响下一具 body/EU/run。
+ * - q-credential-hot-reload：legacy 链凭证值（provider.apiKey / 顶层 apiKey）经
+ *   `getLiveConfig` 活端口每请求求值（reasoning-unify 函数端口同族）——指纹失配即重建
+ *   实例，热改凭证下一请求生效，**不依赖 applyConfig 差分触发**；缺省端口读装配快照
+ *   （旧 caller 零回归）。注册凭证链不变（信封 updatedAt 进缓存键，轮换本就下一请求生效）。
  *
  * 明文纪律：凭证值只在实例构造瞬间短暂解密，绝不进快照 / 缓存键 / 日志 / RPC。
+ * legacy 活端口指纹 = 生效 key 的 SHA-256 单向摘要，仅作进程内缓存元数据（不进键串、
+ * 不落盘、不打日志），与注册链 updatedAt 元数据同纪律。
  * 信封形状真源 = 上位契约 §2.2（M1c 写 / M1d 读）：`{v:1, entries:{id:{iv,tag,data,
  * createdAt,updatedAt}}}`，iv/tag/data base64；AES-256-GCM key = credentials purpose
  * 派生 token 去 `vsk_` 前缀后 base64url 解码（32B）。
@@ -19,7 +25,7 @@
  * @module vessel/model-registry-wiring
  */
 
-import { createDecipheriv } from 'node:crypto';
+import { createDecipheriv, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { ModelRefErrorInfo } from '../../packages/agent/src/index';
@@ -284,7 +290,11 @@ export interface ModelRegistryWiring {
    * 形状与 validateModelRef 自身均不动（q-registry-hardening 红线），merge 冲突面留 main。
    */
   validateModelRefDetailed: (ref: string) => ModelRefErrorInfo | undefined;
-  /** config scope 热应用：重建快照 + 清缓存；下一具 body/EU/run 生效，不动 live 请求。 */
+  /**
+   * config scope 热应用：重建快照 + 清缓存；下一具 body/EU/run 生效，不动 live 请求。
+   * q-credential-hot-reload：legacy 链凭证值另经 getLiveConfig 活端口每请求求值，
+   * 热改凭证下一请求生效不依赖本方法触发（注册链 updatedAt 轮换本就下一请求生效）。
+   */
   applyConfig: (next: VesselConfig) => void;
   /** provider 类 in-process 插件中声明 capabilityManifest 的（装配层 install 后登记）。 */
   readonly inProcessPlugins: readonly InProcessPluginEntry[];
@@ -303,10 +313,17 @@ export async function createModelRegistryWiring(options: {
    * 缺省 true = 保守透传（与今天字节等价）；false 时未命中 ref 走 ModelRefError。
    */
   legacyPresent?: boolean;
+  /**
+   * 活配置 getter（q-credential-hot-reload；reasoning-unify getLiveConfig 同族）：
+   * legacy 链凭证值每请求读它 ⇒ 热改 provider.apiKey 下一请求生效，不依赖
+   * applyConfig 差分触发。缺省 / 返回 undefined ⇒ 读装配期 config 快照（旧 caller 零回归）。
+   */
+  getLiveConfig?: () => VesselConfig | undefined;
 }): Promise<ModelRegistryWiring> {
   let config = options.config;
   let dataDir = resolveDataDir(config);
   let legacyPresent = options.legacyPresent ?? true;
+  const getLiveConfig = options.getLiveConfig;
 
   // provider 类插件单独装配（不进 plugins 列表）：它们只 registerProvider，贡献工厂。
   const providerHost = new MemoryPluginHost();
@@ -322,8 +339,22 @@ export async function createModelRegistryWiring(options: {
   }
 
   let snapshot = synthesizeLegacyRegistry(config, legacyPresent);
-  /** 实例缓存：键 = entryId + baseUrl + 凭证 updatedAt + promptCache + param 构造缺省。 */
-  const cache = new Map<string, LLMProvider>();
+  /**
+   * 实例缓存：键 = entryId + baseUrl + 凭证 updatedAt + promptCache + param 构造缺省。
+   * 值附 legacy 链凭证指纹（SHA-256 单向摘要，进程内元数据；明文纪律见模块头）：
+   * 活端口读到的生效 key 指纹失配 ⇒ 重建（q-credential-hot-reload）。注册链无指纹
+   * （轮换经 updatedAt 进键，语义不变）。
+   */
+  interface CachedInstance {
+    instance: LLMProvider;
+    credentialFingerprint?: string;
+  }
+  const cache = new Map<string, CachedInstance>();
+
+  /** 生效 key → 单向指纹（只作缓存元数据；绝不进键串 / 日志 / RPC / 落盘）。 */
+  function credentialFingerprintOf(apiKey: string): string {
+    return createHash('sha256').update(apiKey).digest('hex');
+  }
 
   /** 解密取明文：只在实例构造瞬间存在；失败（root-secret 轮换，D10 需重录）→ undefined。 */
   function decryptCredential(entry: CredentialEnvelopeEntry): string | undefined {
@@ -344,12 +375,20 @@ export async function createModelRegistryWiring(options: {
     }
   }
 
-  /** 凭证解析：legacy 走 resolveEffectiveApiKey（今天口径）；注册条目走信封 / env 间接。 */
-  function apiKeyFor(resolved: ResolvedModel, entry: CredentialEnvelopeEntry | undefined): string {
+  /**
+   * 凭证解析：legacy 走 resolveEffectiveApiKey（今天口径）；注册条目走信封 / env 间接。
+   * credentialConfig = 凭证读口配置（q-credential-hot-reload：活端口优先、装配快照兜底）；
+   * 只影响 legacy 链明文 key 读源，注册链信封 / env 间接不读 config。
+   */
+  function apiKeyFor(
+    resolved: ResolvedModel,
+    entry: CredentialEnvelopeEntry | undefined,
+    credentialConfig: VesselConfig,
+  ): string {
     // 用保留前缀判定而非当前快照 legacyCredentialId：provider.name 热切换后，live EU 的
     // wrapper 仍持旧 legacy 凭证 ref，凭证来源仍是全局 provider.*（live 凭证语义）。
     if (resolved.legacy || resolved.credentialRef?.startsWith('legacy:') === true) {
-      return resolveEffectiveApiKey(config) ?? '';
+      return resolveEffectiveApiKey(credentialConfig) ?? '';
     }
     if (resolved.credentialRef !== undefined) {
       // CHAIN-03：env-only 凭证（库值缺失 + apiKeyEnv 间接非空）与启动闸 / 管理 test 面
@@ -405,8 +444,9 @@ export async function createModelRegistryWiring(options: {
   function buildInstance(
     resolved: ResolvedModel,
     entry: CredentialEnvelopeEntry | undefined,
+    credentialConfig: VesselConfig,
   ): LLMProvider {
-    const apiKey = apiKeyFor(resolved, entry);
+    const apiKey = apiKeyFor(resolved, entry, credentialConfig);
     const baseUrl = resolved.baseUrl ?? '';
     const params = {
       api_key: apiKey,
@@ -457,7 +497,11 @@ export async function createModelRegistryWiring(options: {
     });
   }
 
-  /** 按当前键取/建实例：凭证信封 updatedAt 每请求只读元数据，轮换 → 键变 → 重建。 */
+  /**
+   * 按当前键取/建实例：凭证信封 updatedAt 每请求只读元数据，轮换 → 键变 → 重建。
+   * q-credential-hot-reload：legacy 链凭证值经活端口每请求求值（缺省读装配快照），
+   * 指纹失配 → 重建 ⇒ 热改 provider.apiKey 下一请求生效，不依赖 applyConfig 差分触发。
+   */
   function currentInstance(resolved: ResolvedModel): LLMProvider {
     // legacy 链凭证值来自 provider.*，不消费加密库：不读信封（损坏的库不得拖垮
     // legacy 请求，缓存键也与今天一致恒无 updatedAt）。注册凭证区分损坏与缺失
@@ -470,10 +514,20 @@ export async function createModelRegistryWiring(options: {
       entry = read.kind === 'ok' ? read.entry : undefined;
     }
     const key = cacheKeyOf(resolved, entry?.updatedAt);
+    // 凭证读口：活端口优先、装配快照兜底（旧 caller 无端口 ⇒ 恒快照，指纹恒稳，零回归）。
+    const credentialConfig = getLiveConfig?.() ?? config;
+    const fingerprint = legacyChain
+      ? credentialFingerprintOf(resolveEffectiveApiKey(credentialConfig) ?? '')
+      : undefined;
     const hit = cache.get(key);
-    if (hit !== undefined) return hit;
-    const instance = buildInstance(resolved, entry);
-    cache.set(key, instance);
+    if (
+      hit !== undefined &&
+      (fingerprint === undefined || hit.credentialFingerprint === fingerprint)
+    ) {
+      return hit.instance;
+    }
+    const instance = buildInstance(resolved, entry, credentialConfig);
+    cache.set(key, { instance, credentialFingerprint: fingerprint });
     return instance;
   }
 
