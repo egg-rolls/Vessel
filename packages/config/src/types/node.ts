@@ -175,7 +175,7 @@ export interface GatewayEnginePoolConfig {
  * recovery_probes`。
  */
 export interface GatewaySuperviseConfig {
-  /** 缺省 true；false = 完全不探活、不重启（交给外部看护）。 */
+  /** 缺省 false；false = 完全不探活、不重启（交给外部看护）。 */
   enabled?: boolean;
   /** 探活周期（毫秒，缺省 2000）。 */
   probeIntervalMs?: number;
