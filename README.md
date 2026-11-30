@@ -4,198 +4,178 @@
 
 # Vessel
 
-**多 agent 运行时，为 Agent Experience 而设计。** 一个节点内按工作目录组成 Team，成员可派生、定向通信、轮换身体；节点之间通过 Hub 与 federation 直接寻址。Agent 不只是被运行的对象——它能观测自己、诊断环境、发现能力、优雅地重启自己并续作。
+**English** | [简体中文](README.zh-CN.md)
 
-> A multi-agent runtime designed for Agent Experience (AX): teams form around working directories, members can spawn, message each other, and rotate bodies; nodes discover each other through a Hub and talk directly over federation. Agents are first-class residents, not just workloads — they can observe themselves, diagnose their environment, discover capabilities, and gracefully restart themselves with work continued.
+**A multi-agent runtime designed for Agent Experience (AX).** Teams form around working directories inside a node; members can spawn, message each other directly, and rotate bodies. Nodes discover each other through a Hub and talk directly over federation. Agents are first-class residents, not just workloads — they can observe themselves, diagnose their environment, discover capabilities, and gracefully restart themselves with work continued.
 
-[![Status: alpha](https://img.shields.io/badge/status-alpha-orange)](#状态)
+[![Status: alpha](https://img.shields.io/badge/status-alpha-orange)](#status)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Bun](https://img.shields.io/badge/Bun-%3E%3D1.3.9-black?logo=bun)](https://bun.sh)
 
-核心是 agent 之间的组织与通信：节点、Team、成员生命周期、定向消息与跨节点地址。单个 agent 的执行面保持最小——一个 tool-calling loop、一个工具注册表、四个能力工具（`bash` / `read` / `edit` / `write`），其余能力由模型组合或插件提供；默认装载的插件工具面还包含 `agent` / `inbox` / `ask` / `skills` / `subscribe` / `recall` / `web_search` / `web_fetch` / `media` 等组织与高频能力（见[默认插件工具面](#默认插件工具面)）。与组织面并列的另一半是 **AX（Agent Experience）**：agent 在运行时里自观测、自诊断、自发现、自服务。`@vessel-agent/core` 可单独引入；TUI / CLI / Web / Gateway 是自带的参考外壳。适合需要多 agent 协作、可自托管的团队与开发者。
+The core is organization and communication between agents: nodes, teams, member lifecycle, directed messages, and cross-node addresses. The execution surface of a single agent stays minimal — one tool-calling loop, one tool registry, four capability tools (`bash` / `read` / `edit` / `write`); everything else is composed by the model or provided by plugins. The default plugin set ships a broader tool surface including `agent` / `inbox` / `ask` / `skills` / `subscribe` / `recall` / `web_search` / `web_fetch` / `media` (see [Default plugin tool surface](#default-plugin-tool-surface)). The other half, alongside organization, is **AX (Agent Experience)**: agents self-observe, self-diagnose, self-discover, and self-serve inside the runtime. `@vessel-agent/core` can be embedded on its own; the TUI / CLI / Web / Gateway are reference shells that ship with it. Built for teams and developers who need multi-agent collaboration and self-hosting.
 
-## 目录
+## Table of contents
 
-- [为什么是 Vessel](#为什么是-vessel)
-- [快速开始](#快速开始)
-- [AX：Agent Experience](#axagent-experience)
-- [特性](#特性)
-- [使用示例](#使用示例)
-- [配置](#配置)
-- [架构与目录](#架构与目录)
-- [多节点与远程](#多节点与远程)
-- [能力边界](#能力边界)
+- [Why Vessel](#why-vessel)
+- [Quick start](#quick-start)
+- [AX: Agent Experience](#ax-agent-experience)
+- [Features](#features)
+- [Usage examples](#usage-examples)
+- [Configuration](#configuration)
+- [Architecture & layout](#architecture--layout)
+- [Multi-node & remote](#multi-node--remote)
+- [Capability boundaries](#capability-boundaries)
 - [FAQ](#faq)
-- [写给 AI](#写给-ai)
-- [文档](#文档)
-- [贡献](#贡献)
-- [许可证](#许可证)
+- [For AI agents](#for-ai-agents)
+- [Docs](#docs)
+- [Contributing](#contributing)
+- [License](#license)
 
-## 为什么是 Vessel
+## Why Vessel
 
-> 本节凝结自维护者团队长期使用 Vessel 做多 agent 协作开发的真实体验——不是设想，是每天在跑的工作方式。
+> This section is distilled from the maintainer team's daily experience building Vessel with Vessel — not a vision statement, but a way of working that runs every day.
 
-**Vessel 不是「跑一个 agent」，而是「组织一群 agent 像团队一样协作」。** 节点内按工作目录组成 Team，成员招即派（`hire` / `create`）、定向通信（`agent send` 的三段地址）、轮换身体（`rotate` 交接续作）。维护者用 Vessel 协调十几个实施 agent 并行开发：靠定向消息与看板，不靠广播，不乱。
+**Vessel is not "run one agent" — it is "organize a group of agents to collaborate like a team."** Teams form around working directories inside a node; members are dispatched on demand (`hire` / `create`), communicate directly (the three-part address of `agent send`), and rotate bodies (`rotate` hands off and continues). The maintainers coordinate a dozen-plus implementation agents in parallel with Vessel: directed messages and a kanban, not broadcasts — it stays orderly.
 
-几条设计信念，来自实践也约束实践：
+A few design beliefs, drawn from practice and enforced on it:
 
-- **信任 agent 自主。** 不去限制太多——agent 已经知道如何干好一件事、如何不犯错误和挽救。运行时给的是原语与边界（权限分级、人类审批、可见性对等），不是每一步的遥控。授权有常设分级（`allow` / `ask` / `deny`），小事不必逐次请示。
-- **优雅的生命周期。** 重启不是中断：drain-to-quiesce 等活跃 run 自然跑完，秒退、重启，嘱托与 inbox 自动续作。重启的权力可以下放给 agent 自己（`restart --self`），工作不断、run 不丢。为了做到「秒退」，我们甚至修掉了 Bun `server.stop` 残余连接挂起的问题——优雅不是口号，是一个个具体缺陷的闭环。
-- **真相源统一。** 服务端是唯一权威，前端只做 SWR（stale-while-revalidate）：事件触发 + 兜底轮询，数据永远来自 RPC，刷新不闪烁、不清空。inbox 是 **agent 级**而非会话级——消息发给 agent，跨会话、跨身体仍然可达；身体可以换，身份与消息不丢。
-- **可自托管的工程实践。** Vessel 的开发就跑在 Vessel 自己的原语上：主舰队开发 → 金丝雀舰队验收 → 晋升 main → 优雅重启生产。跨节点 federation 直接寻址，开发协调者与金丝雀 QA 跨舰队协作验收；金丝雀是独立节点、独立数据，破坏性操作双锁隔离，绝不伤生产。
+- **Trust agent autonomy.** Don't over-constrain — agents already know how to do a job well, avoid mistakes, and recover. The runtime provides primitives and boundaries (permission tiers, human approval, visibility parity), not step-by-step remote control. Standing permission tiers (`allow` / `ask` / `deny`) mean small things don't need per-call approval.
+- **Graceful lifecycle.** A restart is not an interruption: drain-to-quiesce lets active runs finish naturally, then a fast exit, restart, and automatic continuation of handoff prompts and inbox. The power to restart can be delegated to the agent itself (`restart --self`) — work continues, runs are not lost. To make "fast exit" real we even fixed Bun's `server.stop` lingering-connection hang — grace is not a slogan, it is a trail of concrete defects closed one by one.
+- **One source of truth.** The server is the only authority; the frontend only does SWR (stale-while-revalidate): event-triggered refresh plus a fallback poll, data always from RPC — refreshes don't flicker or blank out. The inbox is **agent-level**, not session-level: messages go to the agent and stay reachable across sessions and bodies. Bodies change; identity and messages don't get lost.
+- **Self-hostable engineering practice.** Vessel's own development runs on Vessel's primitives: main fleet develops → canary fleet accepts → promote to main → graceful production restart. Cross-node federation addresses peers directly; the development coordinator and canary QA collaborate across fleets. The canary is a separate node with separate data and double-locked destructive operations — production is never at risk.
 
-多 agent 协作在这里不是玩具：有组织、有通信、有验收、有优雅生命周期。agent 在其中被信任、能自主、可观测。
+Multi-agent collaboration here is not a toy: there is organization, communication, acceptance, and a graceful lifecycle. Agents are trusted, autonomous, and observable.
 
-## 快速开始
+## Quick start
 
-### 前置依赖
+Up and running in 5 minutes: **[docs/user/quickstart.en.md](docs/user/quickstart.en.md)** ([中文](docs/user/quickstart.md)) — pick either the source (Bun) path or the Docker quickstart path, with the first-run wizard, `vessel doctor` self-checks, and security warnings (loopback anonymous-admin default / not-a-sandbox posture / untrusted-repo opt-out).
 
-- [Bun](https://bun.sh) `>= 1.3.9`（`bun --version` 确认）
-- 真实模型调用需要可用的 API Key 与 Base URL
-- **当前不通过 npm 分发**：`npm i -g vessel-agent` 尚未发布，`npx vessel` / `npx vessel-agent` 当前都不可用，请从源码运行
+Three honest prerequisites:
 
-### 从源码运行
+- [Bun](https://bun.sh) `>= 1.3.9` (source path) or Docker + Compose (container path); real model calls need a working API key and base URL.
+- **Not distributed via npm yet**: `npm i -g vessel-agent` is not published; `npx vessel` / `npx vessel-agent` do not work today. Run from source or containers.
+- **Running an un-audited repository?** Set `VESSEL_NO_EXTERNAL_PLUGINS=1` first — repo-local and node_modules plugins load with full process privileges at startup. Details in the quickstart's security warnings.
 
-```bash
-git clone https://github.com/egg-rolls/Vessel.git
-cd Vessel
-bun install
-bun link            # 把根包的 bin 注册为全局 `vessel`
-vessel --version    # 读根 package.json
-```
+## AX: Agent Experience
 
-不想全局链接时，在仓库根用 `bun run src/cli.ts`，参数完全相同。
+**AX (Agent Experience) is one of Vessel's core ideas: the agent is a resident of the runtime, not a workload in a black box.** It has clear awareness of itself (self-observation), means to diagnose its environment (self-diagnosis), channels to discover capabilities (self-discovery), and autonomy over its lifecycle (self-service). All AX commands are read-only or explicit-intent, support `--json` pure-data output, and never print secrets — humans and AIs use the same surface.
 
-### 接入真实模型
+Three groups, six commands (all implemented):
 
-```bash
-vessel doctor   # 自检：配置 / provider key / data_dir / 端口 / 插件（不联网）
-vessel          # 首次启动走引导向导：API 地址、Key、模型，保存到 ~/.vessel/config.yaml
-```
-
-`vessel doctor` 列出 `ok` / `warn` / `fail` / `info` 检查项，退出码 0 = 无失败项、1 = 有失败项。也可以先 `vessel config init` 生成用户配置模板（不含真实密钥），再回填 `api_key_env` 指向的 Key。
-
-## AX：Agent Experience
-
-**AX（Agent Experience）是 Vessel 的核心理念之一：agent 是运行时的居民，不是黑盒里的负载。** 它对自己有清醒认知（自观测），对环境有诊断手段（自诊断），对能力有发现通道（自发现），对生命周期有自主权（自服务）。所有 AX 命令只读或显式意图、支持 `--json` 纯数据输出、不输出密钥——人和 AI 用同一套面。
-
-三组六命令（均已实现）：
-
-| 组 | 命令 | 一句话 |
+| Group | Command | One-liner |
 | --- | --- | --- |
-| 自观 | `vessel session status [--id <session>] [--json]` | 一屏看自己：state / run / token 用量 / 上下文预算（used / max / 百分比）/ queue 深度 / 最后活动；缺省解析调用者自身 |
-| 自观 | `vessel permission show [--member <id>] [--json]` | 有效权限矩阵一屏：工具 × auto/ask/never + 规则快照；缺省看自己 |
-| 诊断 | `vessel config explain <key> [--json]` | 一个配置键的逐层取值与「谁赢」，env 覆盖可溯源 |
-| 诊断 | `vessel doctor` | 配置 / provider / 数据根 / 端口 / 插件自检 + 舰队五项（env 一致性 / 锁 / 端口归属 / peer token 在位 / node 健康） |
-| 发现 | `vessel rpc list [--node <id>] [--json]` | 列出控制面 RPC 方法与 schema 摘要——不翻源码就知道「这个 node 能调什么」 |
-| 发现 | `vessel fleet status [--json]` | 本舰队一屏：身份 / 平台实例 / 节点注册表与探活 / federation peers |
+| Observe | `vessel session status [--id <session>] [--json]` | One screen about yourself: state / run / token usage / context budget (used / max / percent) / queue depth / last activity; defaults to the caller |
+| Observe | `vessel permission show [--member <id>] [--json]` | Effective permission matrix on one screen: tool × auto/ask/never + rule snapshot; defaults to yourself |
+| Diagnose | `vessel config explain <key> [--json]` | Layer-by-layer value of one config key and "who wins"; env overrides are traceable |
+| Diagnose | `vessel doctor` | Config / provider / data root / port / plugin checks + five fleet checks (env consistency / locks / port ownership / peer token presence / node health) |
+| Discover | `vessel rpc list [--node <id>] [--json]` | List control-plane RPC methods with schema summaries — know what a node can do without reading source |
+| Discover | `vessel fleet status [--json]` | One screen of the fleet: identity / platform instance / node registry with liveness / federation peers |
 
 ```bash
-vessel session status              # 我现在什么状态？上下文还剩多少？队列里有什么？
-vessel session status --json       # 同上，纯数据（给 AI / 脚本）
-vessel permission show             # 我的哪些工具是 auto / ask / never？
-vessel config explain provider.model   # 这个键每层取值是什么？谁赢？为什么？
-vessel doctor                      # 环境体检：配置 / key / 数据根 / 端口 / 插件 / 舰队
-vessel rpc list                    # 这个 node 能调什么 RPC？
-vessel fleet status                # 本舰队有哪些节点、平台、peer？都活着吗？
+vessel session status              # What state am I in? How much context is left? What's queued?
+vessel session status --json       # Same, pure data (for AIs / scripts)
+vessel permission show             # Which of my tools are auto / ask / never?
+vessel config explain provider.model   # Value at each layer? Who wins? Why?
+vessel doctor                      # Environment check: config / key / data root / ports / plugins / fleet
+vessel rpc list                    # What RPCs can this node call?
+vessel fleet status                # Which nodes, platforms, peers are in this fleet? Are they alive?
 ```
 
-这些命令不是第二套实现：它们是既有 RPC 的**只读包装**（`sessions.get` / `health.get` / `permissions.show` / `capabilities.list`……），与 Web 控制台同源同一份真相，不 bootstrap、不拿写锁、不输出密钥。`session status` 缺省解析调用者自身——agent 在 `bash` 里跑它，看到的就是自己的上下文预算（used / max / 百分比）、token 用量与 queue 深度，对自己有清醒认知。
+These commands are not a second implementation: they are **read-only wrappers** over existing RPCs (`sessions.get` / `health.get` / `permissions.show` / `capabilities.list`…), sharing one source of truth with the web console — no bootstrap, no write locks, no secrets in output. `session status` defaults to the caller itself: an agent running it inside `bash` sees its own context budget (used / max / percent), token usage, and queue depth — clear self-awareness.
 
-自服务还有两件随身原语：
+Two more portable self-service primitives:
 
-- **`agent rotate`** — 轮换身体：身份不变，换一个新会话继续。`startup_prompt` 是唯一的交接通道，新身体开局即带着嘱托。
-- **`inbox`** — agent 级收件箱（`<dataDir>/inbox/<agent>.json`）：消息发给 agent 而不是会话，跨身体可达。三档投递：`input`（作为下一轮输入）/ `wake`（只唤醒自己去读）/ `quiet`（只留档不唤醒）；`read` 就是拿走，同一段正文不会进两次上下文。
+- **`agent rotate`** — rotate the body: identity unchanged, a fresh session continues. `startup_prompt` is the only handoff channel; the new body starts with the handoff note already in hand.
+- **`inbox`** — agent-level inbox (`<dataDir>/inbox/<agent>.json`): messages go to the agent, not the session, and survive body changes. Three delivery modes: `input` (as next-turn input) / `wake` (just wake up to read) / `quiet` (archive only, no wake); `read` takes the message — the same text never enters context twice.
 
-自服务的关键一件：**优雅自重启续作**。
+And the key self-service move: **graceful self-restart with continuation**.
 
 ```bash
-vessel restart --self --prompt "重启后继续：先核对金丝雀验收报告，再推进晋升"
+vessel restart --self --prompt "After restart: verify the canary acceptance report first, then proceed with promotion"
 ```
 
-预约后立即返回，等待方向是反的：**重启等 run 跑完，run 不等重启**。agent 在自己的 run 里（经 `bash`）发起预约，收尾本回合、run 自然完成；detached 编排者这才动手 stop（drain-to-quiesce，其余活跃 run 缺省不限时等完）→ 秒退 → 重启 → 嘱托作为首轮输入自动投递，新身体续作，全程无需人类点火。`--self` 与 `--force` 互斥——自重启恒优雅。配合启动唤醒 sweep，重启后 inbox 里的待处理消息也会自动点火续作。
+The reservation returns immediately, and the waiting direction is inverted: **the restart waits for the run to finish; the run never waits for the restart**. The agent reserves from inside its own run (via `bash`), wraps up the turn, and the run completes naturally; only then does the detached orchestrator stop (drain-to-quiesce; other active runs wait unlimited by default) → fast exit → restart → the handoff prompt is delivered automatically as first-turn input, and the new body continues — no human ignition needed. `--self` and `--force` are mutually exclusive — self-restart is always graceful. With the startup wake sweep, pending inbox messages also fire automatically after restart.
 
-## 特性
+## Features
 
-- **极简核心** — 核心契约 + 1 个循环 + 1 个注册表（`PluginHost`）。`@vessel-agent/core` 不出现业务概念，`dependencies` 保持为空。
-- **四个能力工具** — `bash` / `read` / `edit` / `write`（`write` 逐字节落盘、不经 shell）。能被它们组合出来的能力不再单开工具；MCP 工具经插件注册进同一个 `PluginHost`。这是核心执行面的设计叙事，默认装载的完整工具面见[默认插件工具面](#默认插件工具面)。
-- **成员生命周期** — `create` / `hire` / `close` / `send` / `rotate` / `list` / `read`；peer 与 contractor 两条派生路径；成员关 peer 需人类审批。Team 日志走 CLI `vessel team post`。
-- **AX 自服务** — 自观测（`session status` / `permission show`）、自诊断（`config explain` / `doctor`）、自发现（`rpc list` / `fleet status`）、优雅自重启续作（`restart --self`）。见 [AX](#axagent-experience)。
-- **优雅生命周期** — stop / restart 缺省不限时优雅 drain，等活跃 run 自然跑完；`--force` 是唯一的非优雅退出且留审计。平台代码更新走 handoff，run 不断。
-- **上下文即消息** — skills 就是 Markdown 文件，`@路径` 在发送前展开为注入消息；`subscribe` 对具体文件做显式订阅（edit/write/read 默认自动订阅所改/所读范围，可 opt-out），变更只发短通知，`inspect` 时取 diff。
-- **Web 搜索与抓取** — `web_search`（多后端：deepseek / tavily / serper / bocha）+ `web_fetch`（本地抓取带 SSRF 守卫、尊重 robots.txt；限流 / 熔断 / 计费上限可配）。
-- **多模态解析** — `media` 工具：`view` 把图片直接交给主模型（零外部后端），`read` 解析 PDF / 文本，`ocr` / `describe` 走可选后端。
-- **压缩历史读回** — 上下文压缩（compaction）时写索引并留 `[compacted]` 占位；`recall` 工具按索引读回被压缩的原始消息，压缩不会不可逆地丢信息。
-- **Durable run** — run 在开始、每轮 tool-call 后、结束时写 checkpoint；中断后 `--resume-run` 恢复。
-- **可观测** — 事件流（`<domain>.<action>.<event>`）、trace、metrics、Web 控制台时间线；`/v1/events?since=` 支持 `seq` 续订与 `gap` 标记。
-- **用量与日志** — Usage / Logs 页与模型排行榜：token 用量、请求日志、可配价格（USD/1M tokens）。
-- **单一真相源** — 服务端是唯一权威；前端 SWR（stale-while-revalidate）：事件触发 + 兜底轮询，数据永远来自 RPC。刷新保留旧数据、原子替换，只有首次加载才显示 loading。
-- **可扩展** — 插件（10 类 20 包，见[包结构](#包结构)）、MCP、evals、飞书渠道；manifest 契约 fail-closed，per-capability 生命周期声明（`hot` / `restart`）：工具类插件热启停，不能热更的诚实标注「重启后生效」。装的插件默认开启（`plugins:` 只做覆盖）。
-- **插件市场** — Web 控制台 Plugins 页从 GitHub registry 浏览 / 安装 / 更新 / 启停插件。
-- **模型与凭证管理** — Credentials / Models 页：加密凭证库、模型注册表、连通性测试；写路径只落盘，热应用由装配层完成。
-- **思考强度控制** — per-provider 思考 effort / budget 热配置，composer toolbar 档位菜单；`auto` = 不注入。
-- **安全守卫** — 三个 Guardrail 插件：`guardrail-pii`（PII 脱敏，只发生在 append 侧）、`redact-secrets`（密钥 / Token / 密码脱敏）、`tool-policy`（工具 allowlist / denylist）。
-- **多机** — 独立 Hub 服务、节点间 federation、远程 gateway（显式 opt-in，非回环必须 token + TLS）。
-- **单公司数据根** — 一个 data dir 一个公司；成员 / Team 是使用范围，不再有 tenant 选择、隔离存储或 quota。
+- **Minimal core** — core contracts + 1 loop + 1 registry (`PluginHost`). `@vessel-agent/core` contains no business concepts and keeps `dependencies` empty.
+- **Four capability tools** — `bash` / `read` / `edit` / `write` (`write` lands bytes verbatim, never through a shell). Anything composable from them does not get its own tool; MCP tools register into the same `PluginHost` via a plugin. This is the design narrative of the core execution surface; the full default tool surface is in [Default plugin tool surface](#default-plugin-tool-surface).
+- **Member lifecycle** — `create` / `hire` / `close` / `send` / `rotate` / `list` / `read`; two spawn paths (peer and contractor); closing a peer requires human approval. Team log via CLI `vessel team post`.
+- **AX self-service** — self-observation (`session status` / `permission show`), self-diagnosis (`config explain` / `doctor`), self-discovery (`rpc list` / `fleet status`), graceful self-restart with continuation (`restart --self`). See [AX](#ax-agent-experience).
+- **Graceful lifecycle** — stop / restart drain gracefully with no time limit by default, waiting for active runs to finish naturally; `--force` is the only non-graceful exit and leaves an audit trail. Platform code updates go through handoff — runs are not interrupted.
+- **Context as messages** — skills are Markdown files; `@path` expands into injected messages before sending; `subscribe` makes explicit per-file subscriptions (edit/write/read auto-subscribe the touched/read ranges by default, opt-out available), changes emit short notices, `inspect` fetches the diff.
+- **Web search & fetch** — `web_search` (multiple backends: deepseek / tavily / serper / bocha) + `web_fetch` (local fetch with SSRF guard, respects robots.txt; rate limit / circuit breaker / cost cap configurable).
+- **Multimodal parsing** — the `media` tool: `view` hands images straight to the main model (zero external backends), `read` parses PDF / text, `ocr` / `describe` use optional backends.
+- **Compacted history read-back** — context compaction writes an index and leaves a `[compacted]` placeholder; the `recall` tool reads back the original messages by index — compaction never loses information irreversibly.
+- **Durable runs** — runs checkpoint at start, after every tool-call turn, and at completion; `--resume-run` recovers after interruption.
+- **Observable** — event stream (`<domain>.<action>.<event>`), traces, metrics, web console timeline; `/v1/events?since=` supports `seq` resumption and `gap` markers.
+- **Usage & logs** — Usage / Logs pages and a model leaderboard: token usage, request logs, configurable pricing (USD/1M tokens).
+- **Single source of truth** — the server is the only authority; the frontend does SWR: event-triggered refresh plus fallback polling, data always from RPC. Refreshes keep old data and swap atomically; only the first load shows a spinner.
+- **Extensible** — plugins (20 packages in 10 categories, see [Package layout](#package-layout)), MCP, evals, Feishu channel; manifest contracts are fail-closed with per-capability lifecycle declarations (`hot` / `restart`): tool plugins hot start/stop, anything that can't hot-reload is honestly labeled "takes effect after restart". Installed plugins are enabled by default (`plugins:` only overrides).
+- **Plugin marketplace** — the web console's Plugins page browses / installs / updates / toggles plugins from a GitHub registry.
+- **Model & credential management** — Credentials / Models pages: encrypted credential store, model registry, connectivity tests; write paths only persist, hot-apply is done by the assembly layer.
+- **Thinking intensity control** — per-provider thinking effort / budget hot configuration, composer toolbar level menu; `auto` = no injection.
+- **Security guardrails** — three guardrail plugins: `guardrail-pii` (PII redaction, append-side only), `redact-secrets` (key / token / password redaction), `tool-policy` (tool allowlist / denylist). Path boundaries and command-text checks are prompt-injection mitigations, **not a sandbox**; for isolation needs see [SECURITY.md](SECURITY.md) and run under a restricted user / container.
+- **Multi-machine** — standalone Hub service, inter-node federation, remote gateway (explicit opt-in; non-loopback requires token + TLS).
+- **Single-company data root** — one data dir, one company; members / teams are usage scopes — no tenant selection, isolated storage, or quotas.
 
-### 默认插件工具面
+### Default plugin tool surface
 
-「四个能力工具」是核心执行面的设计叙事；实际默认装载的工具面由默认插件集提供，开箱不止四个：
+"Four capability tools" is the design narrative of the core execution surface; the actual default tool surface comes from the default plugin set — more than four out of the box:
 
-| 工具 | 来源 | 用途 |
+| Tool | Source | Purpose |
 | --- | --- | --- |
-| `bash` / `read` / `edit` / `write` | `@vessel-agent/basic-tools` | 四个能力工具（唯一的基础工具包） |
-| `agent` / `inbox` | `@vessel-agent/agent` | 成员派发与定向通信 / agent 级收件箱 |
-| `ask` | 运行时外壳层 | 向人类提问（headless 挂起，exit 3） |
-| `skills` | `@vessel-agent/plugin-skills` | 技能库 list / search / load |
-| `subscribe` | `@vessel-agent/doc-subscription` | 文件订阅与变更通知 |
-| `recall` | `@vessel-agent/recall` | 压缩历史读回 |
-| `web_search` / `web_fetch` | `@vessel-agent/web-tools` | Web 搜索与抓取 |
-| `media` | `@vessel-agent/media` | 多模态 read / view / ocr / describe |
+| `bash` / `read` / `edit` / `write` | `@vessel-agent/basic-tools` | The four capability tools (the only basic-tools package) |
+| `agent` / `inbox` | `@vessel-agent/agent` | Member dispatch and directed messaging / agent-level inbox |
+| `ask` | runtime shell layer | Ask the human (headless suspends, exit 3) |
+| `skills` | `@vessel-agent/plugin-skills` | Skill library list / search / load |
+| `subscribe` | `@vessel-agent/doc-subscription` | File subscriptions and change notices |
+| `recall` | `@vessel-agent/recall` | Compacted history read-back |
+| `web_search` / `web_fetch` | `@vessel-agent/web-tools` | Web search and fetch |
+| `media` | `@vessel-agent/media` | Multimodal read / view / ocr / describe |
 
-装的插件默认开启（`plugins:` 只做覆盖）；MCP server 的工具经 `mcp-client` 注册进同一个 `PluginHost`。
+Installed plugins are enabled by default (`plugins:` only overrides); MCP server tools register into the same `PluginHost` via `mcp-client`.
 
-## 使用示例
+## Usage examples
 
-### Headless / 脚本
+### Headless / scripts
 
 ```bash
-vessel --run "帮我写个冒泡排序"      # 一次性执行后退出
-vessel --run @prompt.md             # 从文件读 prompt（.json = 多轮 seeding）
-echo "翻译这句话" | vessel --run     # 从管道读输入
+vessel --run "Write me a bubble sort"   # one-shot execution, then exit
+vessel --run @prompt.md                 # read the prompt from a file (.json = multi-turn seeding)
+echo "Translate this sentence" | vessel --run   # read input from a pipe
 ```
 
-### 会话续接
+### Session continuation
 
 ```bash
-vessel -c                           # 继续最近会话（--continue）
-vessel -r <id>                      # 恢复指定会话（--resume）
-vessel --session <id> --run "..."    # 续接指定会话
+vessel -c                           # continue the most recent session (--continue)
+vessel -r <id>                      # resume a specific session (--resume)
+vessel --session <id> --run "..."    # continue a specific session
 ```
 
-### Web 控制台
+### Web console
 
-> **源码 checkout 必须先构建一次 Web 控制台**：`bun run build:web`（= `bun run --cwd apps/web build`，即 `tsc --noEmit && vite build`）。apps/web 不在根 workspaces 里，依赖需先在 `apps/web/` 下单独安装（`npm ci` 或 `bun install`），本命令不含安装步骤。
-> 没有 `apps/web/dist/index.html` 时 `vessel gateway start` 会**直接失败并提示这条命令**
-> （`vessel doctor` 的 `web` 一行也会提前报出来）。
+> **A source checkout must build the web console once first**: `bun run build:web` (= `bun run --cwd apps/web build`, i.e. `tsc --noEmit && vite build`). apps/web is not in the root workspaces — install its dependencies separately inside `apps/web/` first (`npm ci` or `bun install`); this command does not install them.
+> Without `apps/web/dist/index.html`, `vessel gateway start` **fails immediately and prints this command**
+> (the `web` line of `vessel doctor` also flags it ahead of time).
 
 ```bash
-vessel gateway start --daemon       # 平台 8642 + Node API 8644（同进程）
-vessel node start --daemon          # 只起 Node API（缺省 8644）
-vessel gateway status --json        # 两个监听的状态
+vessel gateway start --daemon       # platform 8642 + Node API 8644 (same process)
+vessel node start --daemon          # Node API only (default 8644)
+vessel gateway status --json        # status of both listeners
 vessel node status --json
-vessel ps                           # docker ps 式进程清单（--all 含已停止，--json 机器可读）
-bun run build:web                   # 生产：Platform Gateway 托管 apps/web/dist
-bun run dev:web                     # 开发：http://127.0.0.1:5173
+vessel ps                           # docker-ps-style process list (--all includes stopped, --json machine-readable)
+bun run build:web                   # production: Platform Gateway serves apps/web/dist
+bun run dev:web                     # development: http://127.0.0.1:5173
 ```
 
-打开控制台后，配置了认证（`auth.backends`）就走登录页（口令 / TOTP / 第三方登录）；URL 里的 `#token=` / `#bootstrap=` 只是**一次性引导码**（单次 + 10 分钟），用于首次引导设置，不是常规登录方式。缺省平台代理 node 流量（`gateway.proxy_nodes`）：浏览器只连平台端口，node token 不出网关。支持运行提交 / 取消、事件时间线、会话列表、工具列表、run 内联权限卡片、`ask` 表单、Team 列表 / 群聊 / 成员侧栏 / `@` 补全 / Body 历史、看板（`#/kanban`）与 VSCode 式设置弹窗（插件设置域装上即出现）。
+Once the console is open: if authentication is configured (`auth.backends`) you get a login page (password / TOTP / third-party login); `#token=` / `#bootstrap=` in the URL are **one-time bootstrap codes** (single use + 10 minutes) for first-run setup, not a regular login method. By default the platform proxies node traffic (`gateway.proxy_nodes`): the browser only connects to the platform port, and node tokens never leave the gateway. Supported: run submit / cancel, event timeline, session list, tool list, inline per-run permission cards, `ask` forms, team list / group chat / member sidebar / `@` completion / body history, kanban (`#/kanban`), and a VSCode-style settings modal (plugin settings domains appear as soon as the plugin is installed).
 
-### Headless 提问（退出码 3）
+### Headless ask (exit code 3)
 
-`vessel --run` 中模型调用 `ask` 时，进程不等待人类：请求写入
-`<data_dir>/interactions-<id>.json`（`suspended: true`；`<id>` 是内部持久单 id，不是 wire 字段），run 的 checkpoint 落 `interrupted`，
-退出码为 **3**。
+When the model calls `ask` during `vessel --run`, the process does not wait for a human: the request is written to
+`<data_dir>/interactions-<id>.json` (`suspended: true`; `<id>` is the internal persistent request id, not a wire field), the run checkpoint lands as `interrupted`, and the exit code is **3**.
 
 ```bash
 vessel attention --json
@@ -203,24 +183,24 @@ vessel attention respond <request_id> --answers '[{"header":"Deploy","question":
 vessel --resume-run <run_id>
 ```
 
-回答以 `user.message`（`source=ask_resume`）注入下一轮。`ui.askUser: false` 会在所有入口关闭该工具。
+The answer is injected into the next turn as a `user.message` (`source=ask_resume`). `ui.askUser: false` disables the tool at every entry point.
 
-## 配置
+## Configuration
 
-- 优先级：`CLI > env > project > user > default`（显式 `--user-config` 的 `data_dir` 有例外，见 CONFIG.md）；没有 tenant overlay / `tenant` 配置块。命令 `vessel config path|init|show|set|explain`。详见 [CONFIG.md](docs/operations/CONFIG.md)。
-- 默认数据根 `~/.vessel/data`（`VESSEL_DATA_DIR` 覆盖）；单公司数据直接位于 `<data_dir>/{sessions,runs,events,inbox}/`，`tenant.json` 只保存内部持久单 id，没有 `tenants/<id>/` 层。
-- 默认 `session.backend: file`；sqlite 仍可用。旧 `.vessel/sessions.db` 不会自动迁移，见 [MIGRATION.md](docs/operations/MIGRATION.md)。
-- trace 默认开启 `full`，按 30 天 / 1000 runs / 1 GiB prune；详见 [TRACE.md](docs/operations/TRACE.md)。
-- 没有 `--tenant` / `VESSEL_TENANT`。`serve:` 配置块已移除（写它启动失败）：node token 用 `node.tokens`（token → `{ role }`）或 `node.token` / `node.token_env`；Platform Gateway token 独立用 `gateway.token`，两者互不通用。
-- 语言：默认 zh-CN。`VESSEL_LANG=en`（或 `ui.language: en`）切换到英文；Web 控制台语言在 Settings → Appearance。
+- Precedence: `CLI > env > project > user > default` (explicit `--user-config` has a `data_dir` exception, see CONFIG.md); no tenant overlay / `tenant` config block. Commands: `vessel config path|init|show|set|explain`. Details in [CONFIG.md](docs/operations/CONFIG.md).
+- Default data root `~/.vessel/data` (override with `VESSEL_DATA_DIR`); single-company data lives directly under `<data_dir>/{sessions,runs,events,inbox}/`; `tenant.json` only stores the internal persistent company id — there is no `tenants/<id>/` layer.
+- Default `session.backend: file`; sqlite still works. Old `.vessel/sessions.db` is not auto-migrated, see [MIGRATION.md](docs/operations/MIGRATION.md).
+- Tracing defaults to `full`, pruned at 30 days / 1000 runs / 1 GiB; see [TRACE.md](docs/operations/TRACE.md).
+- No `--tenant` / `VESSEL_TENANT`. The `serve:` config block is removed (writing it fails startup): node tokens use `node.tokens` (token → `{ role }`) or `node.token` / `node.token_env`; the Platform Gateway token is separate (`gateway.token`) — the two are not interchangeable.
+- Language: default zh-CN. `VESSEL_LANG=en` (or `ui.language: en`) switches to English; the web console language is in Settings → Appearance.
 
-### 插件与 MCP
+### Plugins & MCP
 
-- **MCP**：插件（`@vessel-agent/mcp-client`）。server 的工具经 `PluginHost` 注册，默认名 `mcp__<server>__<tool>`，权限默认 `ask`。密钥用 `<NAME>_env` 引用环境变量，配置层不做 `${VAR}` 插值。
-- **evals**：插件 + 运行器，默认完全离线；真实 provider 需 `evals.allowNetwork: true` 与 CLI `--allow-network` 双门控。
-- **飞书**：插件，官方 SDK WebSocket 长连接，文本回复；每个 chat 一个独立临时成员（id `feishu_<chat_id>`，run_id `feishu:<chat_id>`）。连接指南见 [FEISHU.md](plugins/im/feishu/FEISHU.md)。
-- **skills**：就是 Markdown 文件，放 `skills/`（项目级）或 `~/.vessel/skills/`（用户级）；`skills` 插件提供 list / search / load（TOFU 信任门控）与管理 UI。
-- 其余默认插件（web-tools / media / recall / doc-subscription / thinking-intensity / model-registry / marketplace / usage / security 三守卫等）的完整清单与职责见[包结构](#包结构)。
+- **MCP**: a plugin (`@vessel-agent/mcp-client`). Server tools register via `PluginHost`, default name `mcp__<server>__<tool>`, default permission `ask`. Secrets use `<NAME>_env` to reference environment variables; the config layer does no `${VAR}` interpolation.
+- **evals**: plugin + runner, fully offline by default; real providers need both `evals.allowNetwork: true` and CLI `--allow-network`.
+- **Feishu**: plugin, official SDK WebSocket long connection, text replies; one independent temporary member per chat (id `feishu_<chat_id>`, run_id `feishu:<chat_id>`). Connection guide in [FEISHU.md](plugins/im/feishu/FEISHU.md).
+- **skills**: just Markdown files, in `skills/` (project-level) or `~/.vessel/skills/` (user-level); the `skills` plugin provides list / search / load (TOFU trust gating) and a management UI.
+- The remaining default plugins (web-tools / media / recall / doc-subscription / thinking-intensity / model-registry / marketplace / usage / the three security guardrails, etc.) are listed with responsibilities in [Package layout](#package-layout).
 
 ```yaml
 mcp_servers:
@@ -228,255 +208,251 @@ mcp_servers:
     transport: stdio
     command: npx
     args: ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/allowed-dir"]
-    tool_prefix: true          # 工具名加 mcp__filesystem__ 前缀（默认 true）
-    auto_approve_tools: []     # 自动批准白名单；未列出的工具默认 ask
+    tool_prefix: true          # prefix tool names with mcp__filesystem__ (default true)
+    auto_approve_tools: []     # auto-approve allowlist; unlisted tools default to ask
 ```
 
-任何走 stdio 或 Streamable HTTP 的真实 MCP server 都可以这样接入（http 用 `url` / `headers` 代替 `command` / `args`）；超时用 `connect_timeout_ms` / `tool_timeout_ms`，`enabled: false` 可临时停用。
+Any real MCP server over stdio or Streamable HTTP can be attached this way (for http, use `url` / `headers` instead of `command` / `args`); timeouts via `connect_timeout_ms` / `tool_timeout_ms`, and `enabled: false` temporarily disables a server.
 
-## 架构与目录
+## Architecture & layout
 
-**语言空间是唯一的执行面。** Vessel 做两件事：把世界折成语言（system prompt + 消息 + 工具 schema），把语言折回世界（解析 `tool_calls` → 执行 → 结果折回消息）。
+**The language space is the only execution surface.** Vessel does two things: fold the world into language (system prompt + messages + tool schemas), and fold language back into the world (parse `tool_calls` → execute → fold results back into messages).
 
-当前分层（Stage 4，已落地）：
+Current layering (Stage 4, landed):
 
 ```text
-Assembly → Runtime（per-node 无状态工厂）→ ExecutionUnit（per-session）
-        → Run（瞬时，持 WorkingContext）→ ToolCallingLoop
+Assembly → Runtime (per-node stateless factory) → ExecutionUnit (per-session)
+        → Run (transient, holds WorkingContext) → ToolCallingLoop
 ```
 
-- `Runtime` 只持单 node profile 与 `(内部单 id, sessionId)` 的 EU 目录；唯一 EU 构造入口是 `Runtime.getOrCreateExecutionUnit`。
-- 事实事件 / `RunRecord` / `SessionState` 只由 Run 经 `RunJournal` 写；`WorkingContext` 每次 Run 新建。
-- 核心契约：`LLMProvider` / `WorkingContext` / `EventStream` / `ToolDefinition` / `SessionStore` / `LimitChecker` / `Guardrail` / `Hook` / `Plugin` / `PluginHost`。签名见 [interfaces.md](docs/architecture/interfaces.md) 与 [state.md](docs/architecture/state.md)。
+- `Runtime` holds only a single node profile and an EU directory keyed by `(internal company id, sessionId)`; the only EU construction entry is `Runtime.getOrCreateExecutionUnit`.
+- Fact events / `RunRecord` / `SessionState` are written only by Run via `RunJournal`; `WorkingContext` is created fresh for every Run.
+- Core contracts: `LLMProvider` / `WorkingContext` / `EventStream` / `ToolDefinition` / `SessionStore` / `LimitChecker` / `Guardrail` / `Hook` / `Plugin` / `PluginHost`. Signatures in [interfaces.md](docs/architecture/interfaces.md) and [state.md](docs/architecture/state.md).
 
-### 包结构
+### Package layout
 
-全仓共 **30 个包**：根包 `vessel-agent`（CLI 本身，bin `vessel` → `src/cli.ts`）+ `packages/*` 8 个 + `apps/web` 1 个 + `plugins/*/*` 20 个。workspaces 为 `packages/*` 与 `plugins/*/*`；**apps/web 不在 workspaces**（独立 npm 依赖安装，Vite 7 要求 Node ^20.19 || >=22.12）。
+The repo has **30 packages**: the root package `vessel-agent` (the CLI itself, bin `vessel` → `src/cli.ts`) + 8 in `packages/*` + 1 `apps/web` + 20 in `plugins/*/*`. Workspaces are `packages/*` and `plugins/*/*`; **apps/web is not in workspaces** (independent npm dependency install; Vite 7 requires Node ^20.19 || >=22.12).
 
-**packages/*（8 个 workspace 包）**
+**packages/* (8 workspace packages)**
 
-| 包 | 职责 |
+| Package | Responsibility |
 | --- | --- |
-| `@vessel-agent/core` | 运行时核心：tool-calling loop、provider 抽象、context/session、events、Guardrail/Hook、`PluginHost`（工具唯一注册表）；零 UI 依赖、`dependencies` 为空，可独立嵌入 |
-| `@vessel-agent/agent` | Agent 能力层：成员 registry、生命周期、消息队列与回复投递、可见性、快照、Team、inbox、conversation |
-| `@vessel-agent/config` | 声明式配置：YAML 解析/校验 → core 可消费对象；auth 策略、模型注册表、密钥库、配置溯源（explain） |
-| `@vessel-agent/permission` | 共享权限原语 `requestPermission`（事件驱动的人类授权），保留给外部插件 |
-| `@vessel-agent/plugin-sdk` | embedded 插件的宿主 API 契约 + 薄运行时：`createPluginHost` 冻结宿主对象、manifest 白名单校验 |
-| `@vessel-agent/plugin-ui` | 宿主与插件共享的纯展示 React 原语（Button / DataTable / Tabs 等 + `useStaleWhileRevalidate`） |
-| `@vessel-agent/serve` | 本地 HTTP/WS 服务网关：EventStream → WS+SSE 广播 + `/v1` 控制端点 |
-| `@vessel-agent/tui` | 终端外壳：Ink（React）组件式 REPL、命令注册表、首启向导与 i18n |
+| `@vessel-agent/core` | Runtime core: tool-calling loop, provider abstraction, context/session, events, Guardrail/Hook, `PluginHost` (the only tool registry); zero UI dependencies, empty `dependencies`, embeddable on its own |
+| `@vessel-agent/agent` | Agent capability layer: member registry, lifecycle, message queue and reply delivery, visibility, snapshots, Team, inbox, conversation |
+| `@vessel-agent/config` | Declarative config: YAML parse/validate → core-consumable objects; auth policy, model registry, secret store, config provenance (explain) |
+| `@vessel-agent/permission` | Shared permission primitive `requestPermission` (event-driven human authorization), kept for external plugins |
+| `@vessel-agent/plugin-sdk` | Host API contract for embedded plugins + thin runtime: `createPluginHost` freezes the host object, manifest allowlist validation |
+| `@vessel-agent/plugin-ui` | Pure presentation React primitives shared by host and plugins (Button / DataTable / Tabs, etc. + `useStaleWhileRevalidate`) |
+| `@vessel-agent/serve` | Local HTTP/WS service gateway: EventStream → WS+SSE broadcast + `/v1` control endpoints |
+| `@vessel-agent/tui` | Terminal shell: Ink (React) component REPL, command registry, first-run wizard and i18n |
 
-`apps/web`（`@vessel-agent/web`，private）：本地 Web 控制台，Vite 7 + React 19 + zustand + tailwind 4；`dist/` 不入 git，由 Platform Gateway 托管。
+`apps/web` (`@vessel-agent/web`, private): local web console, Vite 7 + React 19 + zustand + tailwind 4; `dist/` is not in git, served by the Platform Gateway.
 
-**plugins/*/*（20 个 workspace 插件，10 类）**
+**plugins/*/* (20 workspace plugins, 10 categories)**
 
-| 类别 | 插件包 | 一句话职责 |
+| Category | Plugin package | One-line responsibility |
 | --- | --- | --- |
-| context | `@vessel-agent/doc-subscription` | `subscribe` 显式文件订阅 + edit/write/read 自动订阅 + 变更通知 |
-| context | `@vessel-agent/plugin-skills` | 技能库三来源扫描/索引/TOFU 信任门控 load（`skills` 工具）+ 库 UI |
-| context | `@vessel-agent/thinking-intensity` | 模型思考强度热配置：per-provider effort/budget 注入 + composer 档位菜单 |
-| evals | `@vessel-agent/evals` | 默认离线 eval harness（库 + 运行器，不注册工具） |
-| im | `@vessel-agent/feishu` | 飞书 WebSocket 长连接文本 bot，per-chat 临时成员 |
-| marketplace | `@vessel-agent/plugin-marketplace` | 插件市场：GitHub registry 浏览/安装/更新（Plugins 页） |
-| mcp | `@vessel-agent/mcp-client` | MCP client：按 `mcp_servers` 配置把 server 工具注册进 `PluginHost` |
-| media | `@vessel-agent/media` | 多模态 `media` 工具：read / view / ocr / describe |
-| observability | `@vessel-agent/hook-logging` | 全操作日志 Hook（`VESSEL_DEBUG` 门控，不进默认集） |
-| observability | `@vessel-agent/plugin-usage` | 用量 / 请求日志 / 模型排行榜（Usage + Logs 页） |
-| provider | `@vessel-agent/provider-anthropic` | Anthropic Claude provider 薄工厂（retry/timeout 包装） |
-| provider | `@vessel-agent/model-registry` | 模型/凭证管理：加密凭证库、连通性测试（Credentials + Models 页） |
-| provider | `@vessel-agent/provider-openai` | OpenAI 兼容 provider 集合（openai / openai-compatible / gemini 及品牌兼容名） |
-| security | `@vessel-agent/guardrail-pii` | PII 守卫：脱敏只发生在 append 侧（落盘即占位符） |
-| security | `@vessel-agent/redact-secrets` | 密钥 / Token / 密码脱敏（ToolResult + Output 阶段） |
-| security | `@vessel-agent/tool-policy` | 工具 allowlist / denylist 策略（ToolCall 阶段拦截） |
-| tools | `@vessel-agent/basic-tools` | 四个能力工具 `bash` / `read` / `edit` / `write`（唯一的基础工具包） |
-| tools | `@vessel-agent/engine-client` | tools-engine 子进程工具引擎的 `PluginHost` 接入层（协议转译 / 注册表同步） |
-| tools | `@vessel-agent/recall` | 把被压缩（compaction）掉的历史按索引读回（`recall` 工具） |
-| tools | `@vessel-agent/web-tools` | `web_search`（多后端）+ `web_fetch`（SSRF 守卫 / robots / 限流） |
+| context | `@vessel-agent/doc-subscription` | `subscribe` explicit file subscriptions + edit/write/read auto-subscription + change notices |
+| context | `@vessel-agent/plugin-skills` | Skill library three-source scan/index/TOFU-gated load (`skills` tool) + library UI |
+| context | `@vessel-agent/thinking-intensity` | Model thinking intensity hot config: per-provider effort/budget injection + composer level menu |
+| evals | `@vessel-agent/evals` | Offline-by-default eval harness (library + runner, registers no tools) |
+| im | `@vessel-agent/feishu` | Feishu WebSocket long-connection text bot, per-chat temporary member |
+| marketplace | `@vessel-agent/plugin-marketplace` | Plugin marketplace: GitHub registry browse/install/update (Plugins page) |
+| mcp | `@vessel-agent/mcp-client` | MCP client: registers server tools into `PluginHost` per `mcp_servers` config |
+| media | `@vessel-agent/media` | Multimodal `media` tool: read / view / ocr / describe |
+| observability | `@vessel-agent/hook-logging` | Full operation logging Hook (`VESSEL_DEBUG` gated, not in the default set) |
+| observability | `@vessel-agent/plugin-usage` | Usage / request logs / model leaderboard (Usage + Logs pages) |
+| provider | `@vessel-agent/provider-anthropic` | Anthropic Claude provider thin factory (retry/timeout wrapper) |
+| provider | `@vessel-agent/model-registry` | Model/credential management: encrypted credential store, connectivity tests (Credentials + Models pages) |
+| provider | `@vessel-agent/provider-openai` | OpenAI-compatible provider family (openai / openai-compatible / gemini and branded compat names) |
+| security | `@vessel-agent/guardrail-pii` | PII guardrail: redaction happens append-side only (placeholders on disk) |
+| security | `@vessel-agent/redact-secrets` | Key / token / password redaction (ToolResult + Output stages) |
+| security | `@vessel-agent/tool-policy` | Tool allowlist / denylist policy (ToolCall-stage interception) |
+| tools | `@vessel-agent/basic-tools` | The four capability tools `bash` / `read` / `edit` / `write` (the only basic-tools package) |
+| tools | `@vessel-agent/engine-client` | `PluginHost` adapter for the tools-engine subprocess tool engine (protocol translation / registry sync) |
+| tools | `@vessel-agent/recall` | Read back compacted history by index (`recall` tool) |
+| tools | `@vessel-agent/web-tools` | `web_search` (multi-backend) + `web_fetch` (SSRF guard / robots / rate limit) |
 
-### 目录结构
+### Directory layout
 
 ```text
 .
 ├── packages/        core / agent / config / permission / plugin-sdk / plugin-ui / serve / tui
-├── plugins/         10 类 20 插件：context / evals / im / marketplace / mcp / media / observability / provider / security / tools
-├── apps/web/        浏览器控制台（非 workspace，独立 npm 依赖）
-├── src/             CLI 装配层（根包 vessel-agent 自身源码，bin vessel）
-├── scripts/         构建、检查与发布脚本
-├── docs/            架构、ADR、操作文档
-├── examples/        离线示例（真实代码路径 + mock provider，非生产用法）
-└── assets/          品牌资源
+├── plugins/         20 plugins in 10 categories: context / evals / im / marketplace / mcp / media / observability / provider / security / tools
+├── apps/web/        browser console (non-workspace, independent npm dependencies)
+├── src/             CLI assembly layer (root package vessel-agent's own source, bin vessel)
+├── scripts/         build, check and release scripts
+├── docs/            architecture, ADRs, operations docs
+├── examples/        offline examples (real code paths + mock provider, not production usage)
+└── assets/          brand assets
 ```
 
-细节见 [docs/architecture/INDEX.md](docs/architecture/INDEX.md)。
+Details in [docs/architecture/INDEX.md](docs/architecture/INDEX.md).
 
-### 核心概念
+### Core concepts
 
-| 概念       | 代码里的东西                                          | 职责                                                                                             |
-| ---------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| **节点**   | 一次 Vessel 进程，`node.json` 的 `node_id` + 数据目录 | 独立执行、授权、持久化；是唯一权威                                                               |
-| **Hub**    | 独立进程 `vessel hub start`                           | 登记节点 / Team / 成员 / 在线状态、推送指针；只接受 node → hub 出站 join；不代理正文、不替节点授权 |
-| **Team**   | `workspace` + `team_id` + roster + 日志 + policy      | 一个工作目录一个 Team（声明后按 `workspace` 匹配当前目录）；共享日志、预算、可见性               |
-| **Agent**  | 持久身份 + 可替换 Body                                | 主 Agent 可 `hire` / `close` 成员；成员可 `create` / `hire` / `close` / `send` / `list` / `read` / `rotate` |
-| **地址**   | `<principal>@<node_id>:<team_id>`                     | 跨节点定向投递；`principal` 是名字，不是 agent id                                                |
+| Concept | What it is in code | Responsibility |
+| ---------- | ----------------------------------------------------- | --------------------------------------------------------------- |
+| **Node** | One Vessel process, `node.json`'s `node_id` + data directory | Independent execution, authorization, persistence; the only authority |
+| **Hub** | Standalone process `vessel hub start` | Registers nodes / teams / members / presence, pushes pointers; only accepts outbound node → hub joins; never proxies message bodies, never authorizes on a node's behalf |
+| **Team** | `workspace` + `team_id` + roster + log + policy | One working directory, one team (declared, then matched against the current directory by `workspace`); shared log, budget, visibility |
+| **Agent** | Persistent identity + replaceable Body | The main agent can `hire` / `close` members; members can `create` / `hire` / `close` / `send` / `list` / `read` / `rotate` |
+| **Address** | `<principal>@<node_id>:<team_id>` | Cross-node directed delivery; `principal` is a name, not an agent id |
 
-成员增长与分工是**显式派发**：谁做什么由主 Agent 或人决定。这里没有内建的自治规划器或任务市场。
+Member growth and division of labor are **explicit dispatch**: who does what is decided by the main agent or a human. There is no built-in autonomous planner or task market.
 
-## 多节点与远程
+## Multi-node & remote
 
-一个 Vessel 进程 = 一个节点。Hub 是独立进程（`vessel hub start`，不随 gateway 启动），只做目录与指针；真正的消息走节点到节点的 federation。**默认是本机回环**，远程与跨节点都要显式配置。
+One Vessel process = one node. The Hub is a standalone process (`vessel hub start`, not started with the gateway) that only does directory and pointers; real messages travel node-to-node over federation. **The default is local loopback** — remote and cross-node both require explicit configuration.
 
-- **远程客户端**：`--connect <http(s)://origin>`（或 `VESSEL_CONNECT`）。回环允许明文；非回环必须 HTTPS + token；URL 只接受 origin。
-- **服务端**：`--serve-host` + `--allow-remote` + `--tls-cert` / `--tls-key`，或 `node.*` 配置。
-- **Hub 目录**：`vessel hub start` 独立启动目录进程；`vessel hub join-code` 生成一次性配对码，节点用 `vessel hub join <hub-url> --code <CODE>` 出站加入（NAT 友好）。只支持 node → hub；`hub pair` / `hub node add` / `hub token *` / `hub data-token` 已删除。
-- **跨节点投递**：只走 federation（`POST /v1/federation/messages`），静态 peer allowlist + `<principal>@<node_id>:<team_id>` 地址。
-- **已知限制**：没有 mDNS / 服务网格 / 自动发现 / mTLS / 全局 durable；跨节点 spawn / close / rotate / resume 未实现。
+- **Remote client**: `--connect <http(s)://origin>` (or `VESSEL_CONNECT`). Loopback allows plaintext; non-loopback requires HTTPS + token; the URL accepts an origin only.
+- **Server side**: `--serve-host` + `--allow-remote` + `--tls-cert` / `--tls-key`, or `node.*` config.
+- **Hub directory**: `vessel hub start` runs the directory process standalone; `vessel hub join-code` generates a one-time pairing code, and nodes join outbound with `vessel hub join <hub-url> --code <CODE>` (NAT-friendly). Only node → hub is supported; `hub pair` / `hub node add` / `hub token *` / `hub data-token` are removed.
+- **Cross-node delivery**: federation only (`POST /v1/federation/messages`), static peer allowlist + `<principal>@<node_id>:<team_id>` addresses.
+- **Known limits**: no mDNS / service mesh / auto-discovery / mTLS / global durability; cross-node spawn / close / rotate / resume are not implemented.
 
-完整证书、两机配置、独立前端部署与故障排查见 [REMOTE.md](docs/operations/REMOTE.md)。
+Full certificates, two-machine setup, standalone frontend deployment and troubleshooting in [REMOTE.md](docs/operations/REMOTE.md).
 
-## 能力边界
+## Capability boundaries
 
-### 核心设计不变量
+### Core design invariants
 
-两条**不可绕过**的产品不变量（完整说明见 [docs/architecture/message-invariants.md](docs/architecture/message-invariants.md)）：
+Two **non-bypassable** product invariants (full text in [docs/architecture/message-invariants.md](docs/architecture/message-invariants.md)):
 
-1. **可见性对等**：UI 里用户看到的消息，必须包含会话中 agent 看到的**全部**消息 —— 不存在
-   「agent 知道、用户看不见」的信息不对称。任何对模型侧内容的变形（脱敏 / 占位符 / 补充说明）
-   都必须在用户侧同样可见；「用户多看一点」只能来自显式动作（例如对真值做审批解锁）。
-2. **请求 messages append-only**：发给大模型的消息列表**只能追加，不许修改中间任何一条** ——
-   改写中间内容会让该点之后的 prefix 全部失效，**提示词缓存命中率被打掉**（长会话代价极高）。
-   所以「引用已失效」这类状态变化只能**追加一条环境信息消息**表达，不许回改历史。
+1. **Visibility parity**: the messages a user sees in the UI must include **every** message the agent sees in the session — there is no "the agent knows, the user can't see" information asymmetry. Any transformation of model-side content (redaction / placeholders / annotations) must be equally visible on the user side; "the user sees a bit more" can only come from an explicit action (e.g. an approval that unlocks the real value).
+2. **Request messages are append-only**: the message list sent to the LLM **may only be appended to; no middle entry may ever be modified** — rewriting the middle invalidates every prefix after that point and **kills prompt-cache hit rates** (extremely costly in long sessions). So state changes like "a reference went stale" can only be expressed by **appending an environment-info message**, never by editing history.
 
-> 为什么写进 README：这两条决定了「脱敏在哪一层做」（必须落在 **append 时**，不是发请求时）、
-> 「重启恢复怎么呈现」（追加一张环境信息卡，而不是塞隐藏输入）、以及「上下文压缩怎么做」
-> （追加摘要，不改旧消息）。它们不是实现细节，是产品承诺。
+> Why this is in the README: these two decide "which layer redaction happens in" (it must land **at append time**, not at request time), "how restart recovery is presented" (append an environment-info card, never sneak in hidden input), and "how context compaction works" (append a summary, never edit old messages). They are not implementation details — they are product promises.
 
-### 已实现
+### Implemented
 
-- 单节点 Agent 生命周期：`create` / `hire` / `send` / `close` / `list` / `rotate` / `read`（Team 日志走 CLI `vessel team post`）。
-- AX 三组六命令：`session status` / `permission show` / `config explain` / `doctor`（含舰队五项）/ `rpc list` / `fleet status`；优雅自重启 `restart --self --prompt` + 启动唤醒 sweep。
-- Platform Gateway（8642）+ Node API（8644）同进程双监听（G1）；本地多 Node 独立子进程 + `nodes.json` 注册表（G3）。
-- 会话分支、收件箱与三档投递：`sessions.create` / `restart` / `activate`；`inbox` 工具；`send` 的 work / urgent（`interrupt`）/ notify。
-- temporary 回收（`agent.temporary_ttl_hours`，默认 2 小时，`0` 关闭）。
-- peer（同 Team 平级）与 contractor（调用者拥有）两条派生路径；成员关闭 peer 经人类审批。
-- Team：按工作目录匹配；roster、共享日志、预算、可见性、`@` 投递；`team freeze|unfreeze` 停止增长。
-- Hub 目录：节点 / Team / 成员 / 在线状态、指针；node → hub 出站拨号（join-code / join），不接受入站。
-- 跨节点定向投递、远程控制面、Durable run、evals、飞书渠道、MCP、文件级订阅。
-- 高频插件工具面：`web_search` / `web_fetch`（多后端 + SSRF 守卫）、`media` 多模态（read / view / ocr / describe）、`recall` 压缩历史读回、思考强度热配置（thinking-intensity）。
-- 插件市场（Plugins 页浏览 / 安装 / 更新）、模型与凭证管理（Credentials / Models 页、加密凭证库、连通性测试）、用量 / 请求日志 / 模型排行榜（Usage / Logs 页）。
-- 安全守卫三插件：`guardrail-pii`（PII 脱敏，append 侧）、`redact-secrets`（密钥脱敏）、`tool-policy`（工具 allow / deny 策略）。
+- Single-node agent lifecycle: `create` / `hire` / `send` / `close` / `list` / `rotate` / `read` (team log via CLI `vessel team post`).
+- AX three groups / six commands: `session status` / `permission show` / `config explain` / `doctor` (incl. the five fleet checks) / `rpc list` / `fleet status`; graceful self-restart `restart --self --prompt` + startup wake sweep.
+- Platform Gateway (8642) + Node API (8644) dual listeners in one process (G1); local multi-node as independent subprocesses + `nodes.json` registry (G3).
+- Session branching, inbox with three delivery modes: `sessions.create` / `restart` / `activate`; the `inbox` tool; `send` with work / urgent (`interrupt`) / notify.
+- Temporary member reclamation (`agent.temporary_ttl_hours`, default 2 hours, `0` disables).
+- Two spawn paths: peer (same-team equal) and contractor (owned by the caller); closing a peer goes through human approval.
+- Teams: matched by working directory; roster, shared log, budget, visibility, `@` delivery; `team freeze|unfreeze` stops growth.
+- Hub directory: nodes / teams / members / presence, pointers; outbound node → hub dialing (join-code / join), no inbound accepted.
+- Cross-node directed delivery, remote control plane, durable runs, evals, Feishu channel, MCP, file-level subscriptions.
+- High-frequency plugin tools: `web_search` / `web_fetch` (multi-backend + SSRF guard), `media` multimodal (read / view / ocr / describe), `recall` compacted-history read-back, thinking-intensity hot config.
+- Plugin marketplace (Plugins page browse / install / update), model & credential management (Credentials / Models pages, encrypted credential store, connectivity tests), usage / request logs / model leaderboard (Usage / Logs pages).
+- Three security guardrail plugins: `guardrail-pii` (PII redaction, append-side), `redact-secrets` (secret redaction), `tool-policy` (tool allow / deny policy).
 
-### 部分实现
+### Partially implemented
 
-- **发现**：本机 roster 用 `agent(list)`；跨节点用 `vessel federation team-info`（opt-in）或 Hub 目录。没有一等公民的 Agent 发现工具。
-- **事件 / 文件订阅**：文件级显式订阅（`subscribe`）已实现；目录 / 事件订阅与 run 边界自动 diff 注入未实现。
+- **Discovery**: local roster via `agent(list)`; cross-node via `vessel federation team-info` (opt-in) or the Hub directory. No first-class agent-discovery tool.
+- **Event / file subscriptions**: explicit file-level subscription (`subscribe`) is implemented; directory / event subscriptions and run-boundary auto diff injection are not.
 
-### 未实现（暂不承诺）
+### Not implemented (no promises yet)
 
-- 跨节点 spawn / close / rotate / resume；spawn 预算与跨 Team 派生。
-- 自动发现 / mesh / 中继 / 离线队列 / 跨重启 exactly-once。
-- A2A 协议兼容。
-- 多公司 federation：当前跨节点 Team 控制面为单公司 / admin-only。
-- G4 分布式 Node / G5 legacy `--serve` 清理 / Workspace 插件独立包 / Workspace=公司数据目录：未排期或未实现（见 [topology](docs/architecture/topology.md)）。
-- 自治调度：自动分工、任务市场。
+- Cross-node spawn / close / rotate / resume; spawn budgets and cross-team spawning.
+- Auto-discovery / mesh / relaying / offline queues / exactly-once across restarts.
+- A2A protocol compatibility.
+- Multi-company federation: the cross-node team control plane is currently single-company / admin-only.
+- G4 distributed nodes / G5 legacy `--serve` cleanup / standalone Workspace plugin package / Workspace-as-company-data-dir: unscheduled or unimplemented (see [topology](docs/architecture/topology.md)).
+- Autonomous scheduling: automatic division of labor, task markets.
 
-### 明确不做
+### Explicitly out of scope
 
-- mDNS / 服务网格 / mTLS / 客户端证书等自动网络发现与强身份。
-- 飞书富媒体 / 卡片 / 多机器人 / OAuth。
-- 独立二进制 / 二进制自替换更新（ADR-006）；`vessel update` 只对 npm / bun 全局安装执行包级更新。
-- Web 全量本地化：壳层已支持 zh-CN / en，功能页未覆盖文案回退中文。
-- tag / publish 不在日常晋升节奏内；发布决定由维护者做（见 [docs/operations/RELEASE.md](docs/operations/RELEASE.md)）。
+- mDNS / service mesh / mTLS / client certificates and similar automatic network discovery and strong identity.
+- Feishu rich media / cards / multi-bot / OAuth.
+- Standalone binaries / binary self-replacing updates (ADR-006); `vessel update` only performs package-level updates for npm / bun global installs.
+- Full web localization: the shell supports zh-CN / en; feature pages fall back to Chinese for uncovered strings.
+- tag / publish is not part of the daily promotion cadence; release decisions are made by the maintainers (see [docs/operations/RELEASE.md](docs/operations/RELEASE.md)).
 
 ## FAQ
 
-### `npx vessel` / `npm i -g vessel-agent` 为什么用不了？
+### Why don't `npx vessel` / `npm i -g vessel-agent` work?
 
-尚未发布到 npm。从源码 `bun install && bun link`，或直接用 `bun run src/cli.ts`。
+Not published to npm yet. From source: `bun install && bun link`, or just `bun run src/cli.ts`.
 
-### 没有 API Key 能跑吗？
+### Can I run without an API key?
 
-真实模型调用需要可用的 API Key 与 Base URL。没有 Key 时可以先跑 `vessel doctor` 做环境自检（配置 / 数据根 / 端口 / 插件，不联网、不需要 Key），或 `vessel config init` 生成配置模板后再回填。
+Real model calls need a working API key and base URL. Without a key you can still run `vessel doctor` for environment self-checks (config / data root / ports / plugins — no network, no key needed), or `vessel config init` to generate a config template and fill it in later.
 
-### headless 命令为什么返回 exit 3？
+### Why does a headless command return exit 3?
 
-模型调用了 `ask`，run 已挂起等待人类回答。按 [Headless 提问](#headless-提问退出码-3) 的步骤回答后 `--resume-run`。
+The model called `ask`; the run is suspended waiting for a human answer. Follow the steps in [Headless ask](#headless-ask-exit-code-3), then `--resume-run`.
 
-### Web 页面还是旧界面？
+### The web page still shows the old UI?
 
-`apps/web/dist` 不入 git，源码改动后需要重新构建：
+`apps/web/dist` is not in git; rebuild after source changes:
 
 ```bash
 cd apps/web && bun run build
 ```
 
-### 怎么开放远程访问？
+### How do I enable remote access?
 
-必须显式开启：`--serve-host` + `--allow-remote` + token；非回环还必须有 TLS。见 [REMOTE.md](docs/operations/REMOTE.md)。
+It must be explicit: `--serve-host` + `--allow-remote` + token; non-loopback also requires TLS. See [REMOTE.md](docs/operations/REMOTE.md).
 
-### 为什么没有独立二进制？
+### Why is there no standalone binary?
 
-见 ADR-006：只做源码与包级分发，不做独立二进制；`vessel update` 只更新 npm / bun 全局安装。
+See ADR-006: source and package-level distribution only, no standalone binary; `vessel update` only updates npm / bun global installs.
 
-### 模型思考过程去哪了？
+### Where did the model's thinking go?
 
-`reasoning_content` 会保存并回传，但 TUI / 事件流不展示；需要查看时设 `ui.showReasoning: true`。
+`reasoning_content` is saved and passed back, but the TUI / event stream don't display it; set `ui.showReasoning: true` to see it.
 
-### agent 怎么知道自己的状态？
+### How does an agent know its own state?
 
-`vessel session status`（缺省解析调用者自身）一屏看 state / token 用量 / 上下文预算 / queue 深度，`--json` 纯数据。权限矩阵用 `vessel permission show`，配置溯源用 `vessel config explain <key>`，能力发现用 `vessel rpc list`。见 [AX](#axagent-experience)。
+`vessel session status` (defaults to the caller) shows state / token usage / context budget / queue depth on one screen, `--json` for pure data. Permission matrix: `vessel permission show`; config provenance: `vessel config explain <key>`; capability discovery: `vessel rpc list`. See [AX](#ax-agent-experience).
 
-### 怎么更新代码而不丢正在跑的工作？
+### How do I update code without losing running work?
 
-平台代码更新用 `vessel gateway restart`（handoff，run 不断）；整舰队重启用 `vessel restart`，缺省不限时优雅 drain，等活跃 run 自然跑完。整舰队启动用 `vessel start`（平台 + auto_start 节点/hub；已运行的跳过，失败如实报告不回滚；组件级启动仍用 `vessel gateway|node|hub start`）。agent 也可以在自己的 run 里预约优雅自重启：`vessel restart --self --prompt "<续作嘱托>"`，重启后嘱托自动投递续作。`--force` 是唯一的非优雅退出，会留审计。
+Platform code updates use `vessel gateway restart` (handoff, runs uninterrupted); whole-fleet restart uses `vessel restart`, graceful drain with no time limit by default, waiting for active runs to finish naturally. Whole-fleet startup uses `vessel start` (platform + auto_start nodes/hub; already-running components are skipped, failures are reported honestly without rollback; component-level startup remains `vessel gateway|node|hub start`). An agent can also reserve a graceful self-restart from inside its own run: `vessel restart --self --prompt "<continuation note>"` — after restart the note is delivered automatically and work continues. `--force` is the only non-graceful exit and leaves an audit trail.
 
-## 写给 AI
+## For AI agents
 
-如果你是一个 AI agent，正在读这份 README 以了解或接入 Vessel：
+If you are an AI agent reading this README to understand or integrate with Vessel:
 
-- **先读 [AGENTS.md](AGENTS.md)**：本仓的 AI 行为约定（风格、硬安全规则、怎么跑、红线）。开工前用 `bun run scripts/docs-find.ts --goal "<目标>" --paths <路径>` 检索相关架构模块。
-- **两条产品不变量不可绕过**：消息可见性对等（用户看到的 ⊇ agent 看到的）与请求 messages append-only（见[能力边界](#核心设计不变量)）。
-- **机器可读面**：AX 命令全部支持 `--json`（纯数据、无 ANSI、不输出密钥）；控制面能力经 `vessel rpc list --json` 或 RPC `capabilities.list` 发现，与 WebUI 同源。
-- **文档是给检索用的**：`docs/architecture/` 每篇头部有 frontmatter（`title` / `kind` / `triggers` / `paths`），按 triggers 命中，不必整读。
-- **你在运行时里是被信任的居民**：可以 `session status` 看自己的上下文预算，`config explain` 溯源配置，`restart --self --prompt` 优雅重启并给自己留续作嘱托。授权分级见 [docs/constitution/12-autonomy.md](docs/constitution/12-autonomy.md)。
+- **Read [AGENTS.md](AGENTS.md) first**: this repo's AI behavior conventions (style, hard safety rules, how to run, red lines). Before starting work, search the relevant architecture modules with `bun run scripts/docs-find.ts --goal "<goal>" --paths <paths>`.
+- **Two product invariants are non-bypassable**: message visibility parity (what the user sees ⊇ what the agent sees) and append-only request messages (see [Capability boundaries](#core-design-invariants)).
+- **Machine-readable surface**: every AX command supports `--json` (pure data, no ANSI, no secrets); control-plane capabilities are discoverable via `vessel rpc list --json` or RPC `capabilities.list`, same source as the WebUI.
+- **Docs are for retrieval**: every leaf under `docs/architecture/` has frontmatter (`title` / `kind` / `triggers` / `paths`) — match by triggers, don't read whole files.
+- **You are a trusted resident of the runtime**: check your own context budget with `session status`, trace config with `config explain`, and gracefully restart yourself with a continuation note via `restart --self --prompt`. Authorization tiers in [docs/constitution/12-autonomy.md](docs/constitution/12-autonomy.md).
 
-## 文档
+## Docs
 
-| 文档                                                         | 作用                                                   |
-| ------------------------------------------------------------ | ------------------------------------------------------ |
-| [docs/PRODUCT.md](docs/PRODUCT.md)                           | 产品定位、概念模型与路线                               |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                 | 架构总入口（重定向到模块索引与历史/决策入口）          |
-| [docs/architecture/INDEX.md](docs/architecture/INDEX.md)     | 技术架构：分层、循环、接口、扩展、事件、Gateway        |
-| [docs/agents/INDEX.md](docs/agents/INDEX.md)                 | 按路径的 agent 领域告诫索引                            |
-| [docs/adr/README.md](docs/adr/README.md)                     | 架构决策记录：每个关键选择的「为什么」                 |
-| [docs/FILE-MANAGEMENT.md](docs/FILE-MANAGEMENT.md)           | 文件放哪里、路径归属、分支与发布规则                   |
-| [docs/DOC-MANAGEMENT.md](docs/DOC-MANAGEMENT.md)             | 文档生命周期、拆分规则与结构门禁                       |
-| [docs/DESIGN.md](docs/DESIGN.md)                             | 跨外壳设计系统：页面骨架、表格控件、时间戳、插件 i18n  |
-| [docs/WEB-UI.md](docs/WEB-UI.md)                             | Web 控制台 UI 规范与交互约定                           |
-| [docs/operations/INDEX.md](docs/operations/INDEX.md)         | 运维索引：按目标或故障现象命中对应 runbook              |
-| [docs/operations/CONFIG.md](docs/operations/CONFIG.md)       | 配置位置、优先级、单公司数据根与密钥                   |
-| [docs/operations/REMOTE.md](docs/operations/REMOTE.md)       | 跨机器远程：证书 / CA、两机配置、独立前端、故障排查    |
-| [docs/operations/TRACE.md](docs/operations/TRACE.md)         | trace 留存、脱敏与重放                                 |
-| [docs/operations/MIGRATION.md](docs/operations/MIGRATION.md) | sqlite / file-v1 → file-v2 迁移                        |
-| [docs/operations/RELEASE.md](docs/operations/RELEASE.md)     | 发布流程                                               |
-| [docs/operations/CI-CD.md](docs/operations/CI-CD.md)         | CI / CD / 自动更新                                     |
-| [CHANGELOG.md](CHANGELOG.md)                                 | 变更记录                                               |
-| [AGENTS.md](AGENTS.md)                                       | AI 行为约定：风格、硬规矩、怎么跑、红线                |
+| Document | Purpose |
+| ------------------------------------------------------------ | -------------------------------------------------------- |
+| [docs/user/quickstart.en.md](docs/user/quickstart.en.md)     | 5-minute quickstart: source / Docker, wizard, doctor, security warnings ([中文](docs/user/quickstart.md)) |
+| [docs/user/smoke.en.md](docs/user/smoke.en.md)               | User smoke checklist: confirming the install is alive ([中文](docs/user/smoke.md)) |
+| [docs/PRODUCT.md](docs/PRODUCT.md)                           | Product positioning, concept model and roadmap           |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                 | Architecture entry point (redirects to module index and history/decisions) |
+| [docs/architecture/INDEX.md](docs/architecture/INDEX.md)     | Technical architecture: layering, loop, interfaces, extension, events, Gateway |
+| [docs/agents/INDEX.md](docs/agents/INDEX.md)                 | Path-keyed index of agent-domain caveats                 |
+| [docs/adr/README.md](docs/adr/README.md)                     | Architecture decision records: the "why" of each key choice |
+| [docs/FILE-MANAGEMENT.md](docs/FILE-MANAGEMENT.md)           | Where files go, path ownership, branch and release rules |
+| [docs/DOC-MANAGEMENT.md](docs/DOC-MANAGEMENT.md)             | Doc lifecycle, splitting rules and structure gates       |
+| [docs/DESIGN.md](docs/DESIGN.md)                             | Cross-shell design system: page skeletons, table controls, timestamps, plugin i18n |
+| [docs/WEB-UI.md](docs/WEB-UI.md)                             | Web console UI spec and interaction conventions          |
+| [docs/operations/INDEX.md](docs/operations/INDEX.md)         | Operations index: hit the right runbook by goal or symptom |
+| [docs/operations/CONFIG.md](docs/operations/CONFIG.md)       | Config locations, precedence, single-company data root and secrets |
+| [docs/operations/REMOTE.md](docs/operations/REMOTE.md)       | Cross-machine remote: certificates / CA, two-machine setup, standalone frontend, troubleshooting |
+| [docs/operations/TRACE.md](docs/operations/TRACE.md)         | Trace retention, redaction and replay                    |
+| [docs/operations/MIGRATION.md](docs/operations/MIGRATION.md) | sqlite / file-v1 → file-v2 migration                     |
+| [docs/operations/RELEASE.md](docs/operations/RELEASE.md)     | Release process                                          |
+| [docs/operations/CI-CD.md](docs/operations/CI-CD.md)         | CI / CD / auto-update                                    |
+| [CHANGELOG.md](CHANGELOG.md)                                 | Change log                                               |
+| [AGENTS.md](AGENTS.md)                                       | AI behavior conventions: style, hard rules, how to run, red lines |
 
-> 运维文档的完整索引见 [docs/operations/INDEX.md](docs/operations/INDEX.md)；本表只列常用入口。
+> The full operations index is [docs/operations/INDEX.md](docs/operations/INDEX.md); this table lists common entries only. Most operations docs are written in Chinese.
 
-## 状态
+## Status
 
-**2.x 滚动开发。** 代码在 `main` 上滚动；tag / `npm publish` 由维护者决定（见 [docs/operations/RELEASE.md](docs/operations/RELEASE.md)），不做独立二进制（ADR-006）。当前版本与已合入能力见 [docs/versions/CURRENT.md](docs/versions/CURRENT.md)，历史见 [docs/versions/INDEX.md](docs/versions/INDEX.md)。
+**2.x rolling development.** Code rolls on `main`; tags / `npm publish` are decided by the maintainers (see [docs/operations/RELEASE.md](docs/operations/RELEASE.md)); no standalone binary (ADR-006). Current version and landed capabilities in [docs/versions/CURRENT.md](docs/versions/CURRENT.md), history in [docs/versions/INDEX.md](docs/versions/INDEX.md).
 
-## 贡献
+## Contributing
 
-见 [CONTRIBUTING.md](CONTRIBUTING.md)。提交 Issue / PR 前请先跑：
+See [CONTRIBUTING.md](CONTRIBUTING.md). Before opening an issue / PR, run:
 
 ```bash
 bun run typecheck
 bunx @biomejs/biome ci .
 ```
 
-## 许可证
+## License
 
-MIT © 2026 Vessel Contributors · 见 [LICENSE](LICENSE)。
+MIT © 2026 Vessel Contributors · see [LICENSE](LICENSE).
