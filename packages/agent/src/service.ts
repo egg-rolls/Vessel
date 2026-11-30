@@ -23,6 +23,7 @@ import {
   compactMessagesForSeed,
   declareProjection,
   type EventStream,
+  forEachBounded,
   forgetProjectionDeclaration,
   knownProjectionMode,
   LeaseExpiredError,
@@ -391,6 +392,16 @@ const TURN_DIMENSIONS: ReadonlySet<string> = new Set(['turns', 'tokens']);
  * 「一开机所有 agent 一起跑」。超出的会话条目保持 unread，下次启动顺延。
  */
 const RECOVER_MAX_SESSIONS = 8;
+
+/**
+ * 启动恢复枚举成员 inbox 的**有界并发**度（q-slow-startup-probe §4/§6.3）。
+ *
+ * `recoverPendingInputs` 候选段逐成员 `inbox.list()` 读盘，串行 for 在数百成员 ×
+ * 冷 IO 下放大启动耗时。改为先有界并发 `warm()`（异步读盘重叠等待），再走原串行
+ * 判据循环（此时 list 命中内存）。16 路与侧车 `LIST_RICH_CONCURRENCY` 同款：买的是
+ * 「重叠等待」不是 CPU，对本地盘不抢带宽。**只加速读盘，不改任何投递判据 / 顺序**。
+ */
+const RECOVER_LIST_CONCURRENCY = 16;
 
 /**
  * `status: 'deferred'` 的建议重问间隔（毫秒，0.57）。
@@ -4795,8 +4806,18 @@ export class AgentServiceImpl implements AgentService {
       string,
       { record: MemberRecord; entries: { id: string; ts: number }[] }
     >();
-    for (const record of this.registry.all()) {
-      if (record.membership === 'left' || record.state === 'closed') continue;
+    // 候选成员（保持 registry.all() 顺序）：退役 / closed 不参与，与原判据一致。
+    const candidates = this.registry
+      .all()
+      .filter((record) => record.membership !== 'left' && record.state !== 'closed');
+    // 有界并发预热 inbox 读盘（q-slow-startup-probe §6.3）：把串行 readFileSync 换成
+    // 重叠等待的异步读。warm 绝不抛（缺失/损坏同 loadSync 口径），预热后下面的 list
+    // 命中内存。**判据循环本身不变**：bySession 仍按 candidates 顺序构建，重放顺序 /
+    // replayed_inputs 语义零回归。
+    await forEachBounded(candidates, RECOVER_LIST_CONCURRENCY, async (record) => {
+      await store.warm(record.id);
+    });
+    for (const record of candidates) {
       const listed = store.list(record.id, { includeHeld: false });
       for (const entry of listed.messages) {
         const sessionId = entry.session_id;

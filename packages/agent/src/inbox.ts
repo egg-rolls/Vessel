@@ -80,6 +80,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   atomicWrite,
@@ -1359,7 +1360,8 @@ export class AgentInboxStore implements AgentInboxPort {
     });
   }
 
-  private stateFor(agentId: string): AgentInboxState {
+  /** 取 / 建内存条目（**不读盘**）：同步懒加载与异步 warm 共用的入口。 */
+  private stateEntry(agentId: string): AgentInboxState {
     let state = this.agents.get(agentId);
     if (state === undefined) {
       state = {
@@ -1371,6 +1373,11 @@ export class AgentInboxStore implements AgentInboxPort {
       };
       this.agents.set(agentId, state);
     }
+    return state;
+  }
+
+  private stateFor(agentId: string): AgentInboxState {
+    const state = this.stateEntry(agentId);
     if (!state.loaded) this.loadSync(state);
     return state;
   }
@@ -1390,6 +1397,43 @@ export class AgentInboxStore implements AgentInboxPort {
       });
       return;
     }
+    this.applyRaw(state, raw);
+  }
+
+  /**
+   * 异步预热（启动恢复有界并发用）：把懒加载的读盘从同步 `readFileSync` 换成
+   * `await readFile`，让多个成员的 inbox 读盘**重叠等待**（q-slow-startup-probe §4/§6.3）。
+   * 解析 / 校验 / 裁剪与 `loadSync` 共用 `applyRaw`，语义逐字节相同；预热后 `list()`
+   * 命中内存条目，不再读盘。**绝不抛**：缺失 / 损坏 / 不可读与 `loadSync` 同口径
+   * （ENOENT 当空、其它记日志 + available=false），不让启动恢复因单个 inbox 失败。
+   *
+   * 竞态守卫：`await` 期间若别的路径（`stateFor` / 另一次 warm）已加载，直接返回，
+   * 不用可能更旧的 raw 覆盖更新的内存态。
+   */
+  async warm(agentId: string): Promise<void> {
+    const state = this.stateEntry(agentId);
+    if (state.loaded) return;
+    let raw: string;
+    try {
+      raw = await readFile(state.path, 'utf8');
+    } catch (error) {
+      if (state.loaded) return;
+      state.loaded = true;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      state.available = false;
+      this.logger.error('agent.inbox.load_failed', {
+        path: state.path,
+        error: errorText(error),
+      });
+      return;
+    }
+    if (state.loaded) return;
+    state.loaded = true;
+    this.applyRaw(state, raw);
+  }
+
+  /** 解析 + 形状校验 + 裁剪（同步 / 异步加载共用，保证两条路口径一致）。 */
+  private applyRaw(state: AgentInboxState, raw: string): void {
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
