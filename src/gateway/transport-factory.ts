@@ -8,8 +8,7 @@ import type { VesselConfig } from '../../packages/config/src/index';
 
 /**
  * 解析 gateway/本地客户端 token（绝不返回 node.tokens 条目）：
- * `node.token` / `node.token_env` → `node.admin_token(_env)` →
- * `VESSEL_GATEWAY_TOKEN` → `transport.token`。
+ * `node.token` / `node.token_env` → `VESSEL_GATEWAY_TOKEN` → `transport.token`。
  * `node.tokens` 是客户端认证凭据，不能当作 gateway token。
  * 返回 undefined 表示交给 gateway 生成。
  */
