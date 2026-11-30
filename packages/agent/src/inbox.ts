@@ -495,11 +495,12 @@ export interface AgentInboxPort {
    */
   markConsumed(agentId: string, ids: readonly string[], sessionId: string): Promise<void>;
   /**
-   * 按 job_id **原位更新**异步作业占位（q-async-bash-viz，单一真相源，kind 无关）：
+   * 按 job_id **原位更新**异步作业占位（q-async-bash-viz，kind 无关）：
    * running→done/failed，填结果正文（重算 summary）+ 合并 kind 专属 payload + ended_at。
-   * 不另插条目 —— 完成结果只存这一条。找不到对应占位（未起过 / 已被裁）返回 false
-   * （调用方据此退回旧投递路径，不丢结果）。更新后条目转可消费（done/failed 离开 running
-   * 排除集），发 `updated` 变更帧。`payload` 浅合并进既有 payload（机制层不解释内部字段）。
+   * 本方法只改占位这一条；结果投递由 service.completeAsyncJob 另落独立条目，并在投递
+   * 成功后把占位 markConsumed 退场（q-bash-job-dup-notify，单路单卡）。找不到对应占位
+   * （未起过 / 已被裁）返回 false（调用方据此退回旧投递路径，不丢结果）。更新后条目
+   * 离开 running 排除集，发 `updated` 变更帧。`payload` 浅合并进既有 payload（机制层不解释）。
    */
   updateAsyncJob(
     agentId: string,
@@ -1092,7 +1093,8 @@ export class AgentInboxStore implements AgentInboxPort {
         : {}),
       ...(patch.ended_at !== undefined ? { ended_at: patch.ended_at } : {}),
     };
-    // 填结果正文（单一真相源）：重算 summary，条目随即离开 running 排除集 → 可消费。
+    // 填结果正文（留档）：重算 summary，条目离开 running 排除集。可见投递由
+    // service.completeAsyncJob 的结果条目承担，占位随后 markConsumed 退场（单路单卡）。
     if (patch.text !== undefined) {
       message.text = patch.text;
       message.summary = summaryOf(patch.text);

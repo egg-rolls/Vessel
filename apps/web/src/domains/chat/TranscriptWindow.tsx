@@ -63,7 +63,9 @@ const AUTO_PAGE_BUDGET = 20;
  * inbox read 承接卡的固定标签来源 → 人话（inbox 统一批 §5.2）。
  *
  * `ask` / `bash` / `system` 不是「谁说的话」，走工具来源卡（「来自 X」，与 bash 作业
- * run-input 卡同形）；文案复用条带同一组 i18n（`chat.pending.identity.*`），不新造同义词。
+ * run-input 卡同形）。`ask` / `system` 文案复用条带同一组 i18n（`chat.pending.identity.*`），
+ * 不新造同义词；`bash` 例外——直接返回来源名 `bash`（=直投 `tool:bash` 的 alias），与直投
+ * 「来自 bash」逐字一致（`chat.pending.identity.bash` 为条带 / InboxView 共用，勿动）。
  * 非固定标签（principal 地址 / 老数据的成员 id）返回 undefined，走 roster 查表分支。
  */
 function fixedSourceLabel(source: string): string | undefined {
@@ -71,7 +73,10 @@ function fixedSourceLabel(source: string): string | undefined {
     case ASK_SOURCE:
       return t('chat.pending.identity.ask');
     case BASH_SOURCE:
-      return t('chat.pending.identity.bash');
+      // 与直投卡逐字一致：直投 `tool:bash` 的 alias 就是 'bash'（「来自 bash」）。
+      // 不复用 `chat.pending.identity.bash`（'bash 作业'）——那是条带 / InboxView 共用
+      // 的待行条人话，只在此处改映射、不动全局 i18n，防待行条误伤。
+      return BASH_SOURCE;
     case SYSTEM_SOURCE:
       return t('chat.pending.identity.system');
     default:
