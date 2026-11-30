@@ -1,15 +1,16 @@
 # Registry 发布 runbook（staging → egg-rolls/vessel-plugins）
 
-> 状态：**staging，未发布**。本目录是默认 registry
-> `https://egg-rolls.github.io/vessel-plugins/index.json` 的仓内准备产物
-> （P0 硬化期 R5 registry 修复单，fix/p0-registry）。对外发布候用户授权 + proxy 恢复，
-> 不在准备单内执行。源仓 = `egg-rolls/Vessel`（monorepo，插件在 `plugins/<category>/<name>/`）。
+> 状态：**已发布**（2026-11-30，fix/p0-publish-exec，用户授权 + lead GO）。
+> 默认 registry `https://egg-rolls.github.io/vessel-plugins/index.json` 已上线
+> （Pages main/root；8 资产走 egg-rolls/vessel-plugins releases；发布读数见 §7c）。
+> 本目录保留为仓内 staging 镜像（index.json 与线上逐字节一致）。
+> 源仓 = `egg-rolls/Vessel`（monorepo，插件在 `plugins/<category>/<name>/`）。
 
 ## 1. staging 产物清单
 
 | 路径 | 内容 |
 |---|---|
-| `index.json` | schema 1 索引，8 个插件条目（真实元数据 + 真实 sha256/size + 未来 release URL）；每个 version 带 `x_pending: true`（发布时删除，见 §4 步骤 5） |
+| `index.json` | schema 1 索引，8 个插件条目（真实元数据 + 真实 sha256/size + release URL）；发布时已删全部 `x_pending`/`x_packaging`（§4 步骤 5，§7c），与线上逐字节一致 |
 | `assets/<id>-2.2.10.tgz` | 8 个源码 tarball（USTAR；根 = `package.json` + `files[]` 所列 `src/`、`web/`；web 产物是 git 已提交的构建结果，无需再 build） |
 | `plugins/<id>/manifest.json` | 各插件完整 manifest（供 reviewer；= shipped package.json 的 **biome 格式化副本**，JSON 语义逐键一致；bundled 三件随 staged 入口同步） |
 | `validate.mjs` | 模板校验器**逐字节副本**（已同步 prerelease 修后模板，cmp 0 差异） |
@@ -38,13 +39,14 @@ checksum 与旧 staging 不同属预期，index.json 已按实测字节全量同
 （*.tgz gitignore 不进 git），按上述确定性口径全 8 件重打（bundle 三件按 §3 执行记录重 bundle）；
 checksum 与 prep 轮不同属预期（mtime 归一 + gzip -n），index.json 已按实测字节全量同步（8/8 MATCH，见 §7）。
 
-## 2. 候裁项（发布前置，缺一不发）
+## 2. 候裁项（发布前置）——已全部解决（2026-11-30，fix/p0-publish-exec）
 
-1. **用户授权创建 GitHub 仓库 `egg-rolls/vessel-plugins`**（公开；本单未建）。
-2. **proxy 恢复**：准备段实测 `127.0.0.1:7890` 不通（curl 000）；github.com 直连被墙
-   （npmjs 直连 200 对照）。push / release 上传 / Pages 验证都需 proxy。
-3. **GitHub 凭据**：Windows git interop + proxy push（ops guide §4）；release 上传需
-   `gh` CLI 或网页手传（token 不落仓）。
+1. ~~**用户授权创建 GitHub 仓库 `egg-rolls/vessel-plugins`**~~ **已建**（公开，gh repo create，
+   https://github.com/egg-rolls/vessel-plugins）。
+2. ~~**proxy 恢复**~~ **已恢复**（127.0.0.1:7890 实测 github.com/api.github.com 200；
+   push/release/Pages 验证全经 proxy；node validate 直连亦通）。
+3. ~~**GitHub 凭据**~~ **已就绪**（gh 登录 egg-rolls，scopes repo+workflow；Windows git
+   interop + APPDATA/proxy 包装 push；token 零落显零落盘）。
 4. ~~**bundle-required 三件的打包裁定**（§3）~~ **已解决**（2026-11-30，fix/p0-publish-prep：
    三件已 bundle + 重算 checksum + index.json 同步，见 §3/§6）。
 
@@ -190,4 +192,32 @@ CLI-only 插件，实码在 cli.js）。checksum/size 重算见 §1 表，index.
   useComposerEditorPort.ts:77 suppressions/unused（biome-ignore 无效果），main checkout 只读对照
   逐数一致（1 error / 31 warnings / 42 infos），非本切片引入（本切片仅 deploy/registry 两文件；
   scoped `biome ci deploy/registry/index.json deploy/registry/plugins` exit 0，9 文件干净）。
-  产品代码零改动边界下不修，候 lead 裁决（另卡修复或按基线等价放行）。
+  产品代码零改动边界下不修。**lead 裁决（2026-11-30）：基线等价放行**——lead 亲跑 main
+  checkout（HEAD 已推进 5a26bb99，SVG title blocker 已 main 直落修复）lint exit 0；
+  worktree 同基线 1 error 属环境因（install 态差异），非本切片回归，不另卡。
+
+## 7c. 对外发布执行读数（2026-11-30，fix/p0-publish-exec，lead GO 后）
+
+- **建仓**：`gh repo create egg-rolls/vessel-plugins --public` exit 0（建前 repo view
+  确认不存在）→ https://github.com/egg-rolls/vessel-plugins。
+- **staging push**：初始提交 070922a（11 文件：index.json / validate.mjs /
+  .github/workflows/validate.yml / 8 manifest；assets 不进 git；与仓内 staging cmp 0 差异）
+  → Windows git interop push main 成功。
+- **release 8/8**：tag `<id>-v2.2.10`，逐件 gh release create + 上传对应 tgz，各 exit 0；
+  gh release list 8 条；逐 release assets 核验 8/8 单资产，name/size 与 index.json 逐条吻合。
+  URL 口径 = releases/download/<id>-v2.2.10/<id>-2.2.10.tgz。
+- **全量 validate（§4 步骤 4）**：`VESSEL_STABLE=2.2.10 node validate.mjs index.json`
+  （Windows node interop，registry 仓本地副本）：**registry OK: 8 plugin(s), Vessel 2.2.10，
+  exit 0**——schema + 下载字节级全量 PASS（直连即通，未用 proxy 预案）；
+  删 x_pending/x_packaging 后复跑亦 PASS。
+- **清理 PR**：release/2.2.10-index（477d18d，删 8 x_pending + 3 x_packaging，
+  updated_at bump 06:06:39Z）→ PR #1 → validate.yml CI **pass（11s）** → merge
+  （ecec5545，--delete-branch）。
+- **Pages**：gh api POST pages（source main/root）→ https_enforced true；
+  build commit = ecec5545（合并提交）。
+- **线上验证（§4 步骤 7）**：`curl -x 127.0.0.1:7890
+  https://egg-rolls.github.io/vessel-plugins/index.json` → **HTTP 200**，与
+  raw.githubusercontent.com main/index.json **逐字节一致**（cmp），8 插件、
+  零 x_pending/x_packaging；compose 资产经 proxy 下载 200 / 101612 字节（= index size）。
+- **仓内同步**：deploy/registry/index.json ← 线上合并后 index（逐字节）；
+  PUBLISH 状态 staging→已发布，§2 候裁项全结。
