@@ -2,7 +2,7 @@
 title: CLI 入口与装配 wiring
 kind: current
 triggers: [bootstrap, cli, args, wiring, repl, headless, resume, update, eval, feishu, factory, ReplContext, 装配, 启动, 命令行, 参数, 无头, 恢复会话, 退出码, 工厂]
-paths: [src/cli.ts, src/cli/args.ts, src/config/cli-overrides.ts, src/cli/help-spec.ts, src/cli/help-search.ts, src/cli/commands/cli-update.ts, src/runtime/bootstrap.ts, src/cli/headless-runner.ts, src/cli/commands/resume-command.ts, src/tools-engine/tools-list.ts, src/cli/commands/**, src/update/**, src/session/session-factory.ts, src/run/run-record-store-factory.ts, src/gateway/transport-factory.ts, src/plugin/mcp-wiring.ts, src/run/durable-wiring.ts, src/gateway/serve-config.ts, src/runtime/tenant-runtime-factory.ts, src/agent/local-run-adapter.ts, src/cli/commands/eval-command.ts, src/plugin/eval-wiring.ts, src/cli/feishu-command.ts, src/plugin/plugin-surface.ts, src/plugin/plugin-host-assembly.ts, src/assembly/**, src/runtime/local-rpc-surface.ts]
+paths: [src/cli.ts, src/cli/args.ts, src/config/cli-overrides.ts, src/cli/help-spec.ts, src/cli/help-search.ts, src/cli/commands/cli-update.ts, src/runtime/bootstrap.ts, src/cli/headless-runner.ts, src/cli/commands/resume-command.ts, src/tools-engine/tools-list.ts, src/cli/commands/**, src/update/**, src/session/session-factory.ts, src/run/run-record-store-factory.ts, src/gateway/transport-factory.ts, src/plugin/mcp-wiring.ts, src/tools-engine/mcp-engine-wiring.ts, src/run/durable-wiring.ts, src/gateway/serve-config.ts, src/runtime/tenant-runtime-factory.ts, src/agent/local-run-adapter.ts, src/cli/commands/eval-command.ts, src/plugin/eval-wiring.ts, src/cli/feishu-command.ts, src/plugin/plugin-surface.ts, src/plugin/plugin-host-assembly.ts, src/assembly/**, src/runtime/local-rpc-surface.ts]
 ---
 
 # CLI 入口与装配 wiring（`src/`）
@@ -30,6 +30,7 @@ paths: [src/cli.ts, src/cli/args.ts, src/config/cli-overrides.ts, src/cli/help-s
 - `run-record-store-factory.ts`：`durable.backend/path` → `FileRunRecordStore` / `MemoryRunRecordStore`；未启用返回 null。单公司根布局，不透传 tenant 字段。
 - `durable-wiring.ts`：checkpoint / resume 的装配适配：Host 成员优先，其次单 agent runtime。
 - `mcp-wiring.ts`：读取 `mcp_servers` → `createMcpPlugin`；构造 TUI / gateway 需要的状态适配器。
+- `mcp-engine-wiring.ts`（engine 模式，有 `engineClient` 时）：host shell = 注册权威 + 控制面代理。初始 configure **后台发起**（q-mcp-configure-async：不阻塞启动临界路径，冷 codegraph 建连 8-10s 出 runtime 段），建连完成回包到达才经既有 `reconcileServer` 增删注册工具——回包前 tools 缺位是预期行为（execution-unit 每轮 live `listTools`，晚到工具下一轮即可用）；configure 失败/超时 fail-honest 日志、工具不注册（fail-closed），`reconnect` 控制面与 engine 重启 `onReady` reconcile 仍可用。generation 守卫丢弃过期回包（背景化后初始 configure 与 onReady reconcile 的新重叠窗）。library 路径（`plugin.ts`）仍同步等建连（本批不扩，backlog 候选）。
 - `serve-config.ts:resolveServeOptions`：`serve.*` 默认值补全、远程/TLS 校验、证书文件检查；不再接收 argv，CLI 层已由 loader 合并（语义见 [config.md](config.md#config-model)）。
 - `transport-factory.ts`：gateway / connect token 解析；loopback / remote transport 装配已删除。
 
