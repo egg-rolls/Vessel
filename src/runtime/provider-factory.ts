@@ -48,6 +48,11 @@ export async function createProvider(
   scenario?: MockScenarioName,
   /** provider.* 非 default 层来源（§7.4 legacyPresent；缺省 true = 保守透传） */
   legacyPresent?: boolean,
+  /**
+   * 活配置 getter（q-credential-hot-reload）：透传 registry wiring，legacy 链凭证值
+   * 每请求读活配置 ⇒ 热改 provider.apiKey 下一请求生效。缺省 ⇒ 装配快照（旧 caller 零回归）。
+   */
+  getLiveConfig?: () => VesselConfig | undefined,
 ): Promise<ResolvedProvider> {
   if (useMock) {
     return {
@@ -60,7 +65,7 @@ export async function createProvider(
     };
   }
 
-  const registry = await createModelRegistryWiring({ config, loader, legacyPresent });
+  const registry = await createModelRegistryWiring({ config, loader, legacyPresent, getLiveConfig });
   // 默认解析经 resolver（P0 接缝）：legacy 合成 → 同实例同 model。env 优先级（契约 §2.6
   // 冻结）：VESSEL_MODEL 与 models.default 并存时 env 赢——wiring.resolveModel 把 env
   // model 值作为 ref 解析即实现该优先级。无 model 时抛 ProviderConfigError（fail-fast）。
