@@ -76,6 +76,7 @@ import {
   synthesizeImplicitNode,
 } from '../../../gateway/node-registry';
 import {
+  DEFAULT_READINESS_TIMEOUT_MS,
   type DrainSkippedInfo,
   type ForcedStopInfo,
   type HubSupervisorBeginResult,
@@ -170,6 +171,7 @@ import { nodeJsonPath } from '../../../node/node-identity';
 // 0.56：派生 token（显式配置永远优先；未配置时自动派生，绝不再「未配置就挂」）。
 import { effectiveNodeToken, effectivePlatformToken } from '../../../node/token-derive';
 import { assertUniqueFeishuAppIds } from '../../../plugin/feishu-wiring';
+import { RpcClientError } from '../../../rpc';
 import { createHttpRpcClient } from '../../../rpc/http-client';
 import { sanitizeToolOutputEnv } from '../../../runtime/tool-output-env';
 import { readPackageVersion } from '../../../shared/version';
@@ -2573,6 +2575,144 @@ async function startupNodeName(
   return record.node_id;
 }
 
+/**
+ * q-start-semantics：`gateway start` already_running 分支的 respawn 路径（仅 platform）。
+ *
+ * 区分 node 全 up vs down：
+ * - 全 up / 无平台 record / node 解析失败 / 老 build 未注入 respawn（not_found）
+ *   ⇒ 返回 undefined，调用方**逐字保留**既有 already_running 早退（不假成功）；
+ * - 有 down ⇒ 调 `gateway.nodes.respawn` 让活 daemon 只重拉 down node（platform 不杀、
+ *   pid 不变），据 report 渲染并返回退出码（number = 本路径已渲染结果）。
+ *
+ * 判活与 supervisor claim 同判据（gateway.pid record + isProcessAlive）；node 枚举
+ * 复用 resolveLocalNodes（foreground 同源）。客户端复用 shutdownGateway 同款
+ * createHttpRpcClient + effectivePlatformToken 平台链。
+ */
+async function respawnDownNodes(options: {
+  context: ResolvedContext;
+  instance: string;
+  snapshot: GatewayStateSnapshot;
+  runningPid: number;
+  print: (line: string) => void;
+  printErr: (line: string) => void;
+}): Promise<number | undefined> {
+  const { context, instance, snapshot, print, printErr } = options;
+  const record = findStateEntry(snapshot.entries, instance)?.record;
+  // 无平台 record（lock-only 等）⇒ 无法构建 RPC 目标，保留早退。
+  if (record === undefined) return undefined;
+  const platformPid = options.runningPid > 0 ? options.runningPid : record.pid;
+  const resolution = effectivePlatformToken({
+    config: context.config,
+    dataDir: context.dataDir,
+    env: context.env,
+  });
+  let nodes: ResolvedLocalNode[];
+  try {
+    nodes = await resolveLocalNodes({
+      config: context.config,
+      env: context.env,
+      gatewayDataDir: context.dataDir,
+      platformPort: record.port,
+      ...(resolution.ok && resolution.value.token !== undefined
+        ? { platformToken: resolution.value.token }
+        : {}),
+    });
+  } catch (error) {
+    // node 解析失败 ⇒ 无法判 up/down：保留早退（不假成功），原因可见。
+    printErr(ui.warn(`respawn skipped: ${errorMessage(error)}`));
+    return undefined;
+  }
+  const autoStart = nodes.filter((node) => node.entry.auto_start);
+  if (autoStart.length === 0) return undefined;
+  const down: ResolvedLocalNode[] = [];
+  for (const node of autoStart) {
+    const pidRecord = await readGatewayPidRecord(node.entry.data_dir).catch(() => null); // benign: pid record 探针——读不出按无记录（保守判定，与 claim 同）。
+    if (pidRecord === null || !isProcessAlive(pidRecord.pid)) down.push(node);
+  }
+  // node 全 up ⇒ 真 already running（早退逐字保留，不调 respawn RPC）。
+  if (down.length === 0) return undefined;
+  const token = resolution.ok ? (resolution.value.token ?? '') : '';
+  // N1：requestTimeoutMs 随 node 数伸缩 —— settle 并发等就绪，单节点上界 = supervisor
+  // 就绪预算（DEFAULT_READINESS_TIMEOUT_MS 单源）+ 20s/节点伸缩余量 + 15s 传输余量；
+  // 勿固定 60s（F3 证伪条件覆盖：同步等 settle 超客户端超时 ⇒ 调超时）。
+  const requestTimeoutMs = DEFAULT_READINESS_TIMEOUT_MS + 20_000 * autoStart.length + 15_000;
+  const client = createHttpRpcClient({
+    baseUrl: gatewayBaseUrl(record, false),
+    token,
+    subscribe: false,
+    requestTimeoutMs,
+    rpcPath: '/platform/rpc',
+  });
+  let raw: unknown;
+  try {
+    raw = await client.request('gateway.nodes.respawn', {});
+  } catch (error) {
+    if (
+      error instanceof RpcClientError &&
+      (error.code === 'not_found' || error.code === 'method_not_found')
+    ) {
+      // 老 build 未暴露 respawn ⇒ 回退既有早退（不假成功，reload method_not_found 同口径）。
+      return undefined;
+    }
+    const detail =
+      error instanceof RpcClientError ? `${error.code}: ${error.message}` : errorMessage(error);
+    printErr(ui.err(t('gateway.startFailed', { detail })));
+    return 1;
+  } finally {
+    await client.close().catch(() => undefined); // benign: 客户端关闭失败不掩盖 respawn 结果。
+  }
+  if (
+    !isRecordValue(raw) ||
+    typeof raw.spawned !== 'number' ||
+    typeof raw.adopted !== 'number' ||
+    typeof raw.failed !== 'number' ||
+    !Array.isArray(raw.nodes)
+  ) {
+    printErr(
+      ui.err(
+        t('gateway.startFailed', {
+          detail: 'gateway.nodes.respawn returned an unexpected result shape',
+        }),
+      ),
+    );
+    return 1;
+  }
+  const portByNodeId = new Map(autoStart.map((node) => [node.entry.node_id, node.listen.port]));
+  if (raw.failed > 0) {
+    for (const entry of raw.nodes) {
+      if (!isRecordValue(entry) || entry.state !== 'failed') continue;
+      printErr(
+        ui.warn(
+          t('gateway.respawnNodeFailed', {
+            name: typeof entry.name === 'string' ? entry.name : String(entry.node_id ?? 'node'),
+            reason: typeof entry.reason === 'string' ? entry.reason : 'unknown',
+          }),
+        ),
+      );
+    }
+    return 1;
+  }
+  if (raw.spawned > 0) {
+    print(ui.ok(t('gateway.respawnOk', { count: raw.spawned, pid: platformPid })));
+    for (const entry of raw.nodes) {
+      if (!isRecordValue(entry) || entry.state !== 'ready') continue;
+      const port = portByNodeId.get(typeof entry.node_id === 'string' ? entry.node_id : '');
+      print(
+        ui.dim(
+          t('gateway.respawnNodeLine', {
+            name: typeof entry.name === 'string' ? entry.name : String(entry.node_id ?? 'node'),
+            port: port ?? 0,
+          }),
+        ),
+      );
+    }
+    return 0;
+  }
+  // spawned===0 && failed===0：respawn 时 node 已全 up（并发 start 先拉起等）⇒ start 意图已满足。
+  print(ui.info(t('gateway.respawnAllUp', { pid: platformPid })));
+  return 0;
+}
+
 export async function startDaemonCommand(
   options: GatewayCommandDeps & {
     instance?: string;
@@ -2690,6 +2830,21 @@ export async function startDaemonCommand(
   }
 
   if (result.error === 'already_running') {
+    // q-start-semantics：platform 活 ⇒ 区分 node 全 up（真早退逐字保留）vs 有 down
+    // （respawn RPC 让活 daemon 只重拉 down node，platform pid 不变）。
+    // node daemon 模式（stateKind==='node'）不受影响，早退逐字不变。
+    const respawnExit =
+      stateKind === 'platform'
+        ? await respawnDownNodes({
+            context,
+            instance,
+            snapshot,
+            runningPid: result.runningPid ?? 0,
+            print,
+            printErr,
+          })
+        : undefined;
+    if (respawnExit !== undefined) return respawnExit;
     printErr(
       ui.err(
         t('gateway.alreadyRunningPid', {
@@ -3791,6 +3946,32 @@ export async function runPlatformGatewayForeground(
             process.exit(0);
           },
           remoteAllowed: config.gateway?.remoteShutdown === true,
+        },
+        // q-start-semantics：gateway.nodes.respawn 重拉注入 —— handle 闭包捕获
+        // supervisor + specs（与 performPlatformShutdown 捕获 supervisor 同理），
+        // 薄包装 respawn = marker 闸 + 重置 settle + begin + settle（只 spawn down
+        // node，不触 platform 锁/pid）。同步等 report（非 defer）；投影成平台面契约。
+        respawnNodes: {
+          handle: async () => {
+            const current = supervisor;
+            if (current === undefined) {
+              throw new Error('supervisor is not initialized');
+            }
+            const report = await current.respawn(specs);
+            return {
+              spawned: report.counts.ready,
+              adopted: report.counts.adopted,
+              failed: report.counts.failed,
+              nodes: report.nodes.map((info) => ({
+                node_id: info.nodeId,
+                name: info.name,
+                state: info.state,
+                ...(info.pid !== undefined ? { pid: info.pid } : {}),
+                ...(info.reason !== undefined ? { reason: info.reason } : {}),
+              })),
+            };
+          },
+          remoteAllowed: config.gateway?.remoteRespawn === true,
         },
         version,
         auth: {

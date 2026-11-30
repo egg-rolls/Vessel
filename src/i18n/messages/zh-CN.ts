@@ -367,6 +367,11 @@ export const zhCN = {
   'gateway.running': '运行中',
   'gateway.alreadyRunning': 'Gateway 已在运行（pid {pid}）：{url}',
   'gateway.alreadyRunningPid': 'Gateway 已在运行（pid {pid}）。',
+  // q-start-semantics：platform 活但 node down ⇒ respawn 渲染（additive）。
+  'gateway.respawnOk': '已拉起 {count} 个 node（平台 pid {pid} 不变）。',
+  'gateway.respawnNodeLine': '节点：{name}（端口 {port}）',
+  'gateway.respawnAllUp': 'node 全在跑（平台 pid {pid}）。',
+  'gateway.respawnNodeFailed': 'node 拉起失败：{name}：{reason}',
   'gateway.stopSelf': '不能在 gateway 进程内停止它自己。',
   'gateway.stopFailed': '停止 gateway（pid {pid}）失败：{detail}',
   'gateway.stopped': 'Gateway 已停止（pid {pid}）。',

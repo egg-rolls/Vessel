@@ -393,6 +393,11 @@ export const en: Record<MessageKey, string> = {
   'gateway.running': 'running',
   'gateway.alreadyRunning': 'Gateway is already running (pid {pid}): {url}',
   'gateway.alreadyRunningPid': 'Gateway is already running (pid {pid}).',
+  // q-start-semantics: platform alive but node down ⇒ respawn rendering (additive).
+  'gateway.respawnOk': 'Respawned {count} node(s) (platform pid {pid} unchanged).',
+  'gateway.respawnNodeLine': 'node: {name} (port {port})',
+  'gateway.respawnAllUp': 'All nodes are running (platform pid {pid}).',
+  'gateway.respawnNodeFailed': 'node respawn failed: {name}: {reason}',
   'gateway.stopSelf': 'Cannot stop the gateway from inside its own process.',
   'gateway.stopFailed': 'Failed to stop the gateway (pid {pid}): {detail}',
   'gateway.stopped': 'Gateway stopped (pid {pid}).',
