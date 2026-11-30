@@ -35,6 +35,8 @@ import type { EnvInjectionConfig } from './types.js';
 const ENV_CADENCE_TABLE = {
   restart: 'request',
   identity: 'request',
+  // 历史词（零活生产者：agent FIELD_SCOPE 值域仅 identity/model/context/tools）。
+  // 保留 = 历史落盘消息 Web 解析仍认（peer retired 先例同口径，读兼容留）。
   fields: 'request',
   model: 'request',
   tools: 'request',
