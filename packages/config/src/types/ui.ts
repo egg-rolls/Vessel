@@ -26,7 +26,10 @@ export type UiAddressStyle = 'name' | 'compact' | 'full';
  * 用户消息 / AI 正文恒显，不在此列。缺省值 = 现行默认行为（未配置不改变观感）。
  *
  * 兼容映射：`system` 未配置时回退旧键 `ui.showInternalEvents`（存量配置无损）；
- * 解析口在 Web `state/message-visibility.ts`，消费方不各自读旧键。
+ * 解析口在 Web `state/message-visibility.ts`。**消费方并非都走该解析口**（如实注记，
+ * q-single-source-derive ①F4）：TUI `errors-command.ts` resolveErrorLevel 持同一兼容
+ * 映射的独立副本（现态一致，漂移风险；共享纯叶收敛另批），Web `display-settings.ts`
+ * 特键回显亦自读旧键（③F9 另批）。
  */
 export interface MessageVisibilityConfig {
   /**

@@ -65,8 +65,9 @@ observability:
 ```
 
 - `verbosity: debug` 等同 `showInternalEvents: true` + `expandCards: true` 并显示 L3 原始事件。
-- `messageVisibility.system` 接管 `showInternalEvents`（解析口在 Web `state/message-visibility.ts`，
-  消费方不各自读旧键）；旧键保留给存量配置与脚本写路径。
+- `messageVisibility.system` 接管 `showInternalEvents`（解析口在 Web `state/message-visibility.ts`；
+  消费方并非都走该口：TUI `errors-command.ts` 持同一兼容映射独立副本、Web `display-settings.ts`
+  特键回显自读旧键——现态一致，共享纯叶收敛另批）；旧键保留给存量配置与脚本写路径。
 - `messageVisibility.reasoning` **retired**（q-reasoning-truth-source-unify，用户裁定）：
   思考显隐单一真相源 = `ui.showReasoning`（默认 false）；Web 解析口改读它（snake 回退），
   旧键不再消费、仅 schema/白名单保留兼容存量配置（showInternalEvents 先例同口径）。
