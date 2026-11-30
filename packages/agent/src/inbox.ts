@@ -550,8 +550,6 @@ export interface AgentInboxPort {
    * 往往早已 consumed。`limit` 缺省 = 全部；返回克隆，调用方改不动库里状态。
    */
   history(agentId: string, limit?: number): StoredInboxMessage[];
-  /** 未消费且未被持有的条数（= `counts().unread`）。 */
-  unreadCount(agentId: string): number;
   flush(): Promise<void>;
 }
 
@@ -1203,12 +1201,6 @@ export class AgentInboxStore implements AgentInboxPort {
       });
     }
     return { deleted, skipped };
-  }
-
-  unreadCount(agentId: string): number {
-    const state = this.stateFor(agentId);
-    if (!state.available) return 0;
-    return this.counts(state).unread;
   }
 
   async flush(): Promise<void> {

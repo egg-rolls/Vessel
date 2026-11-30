@@ -3,8 +3,8 @@
  *
  * 硬口径：**事件只当触发器，数据永远来自那次 `agents.inbox` RPC 读**。归属按 **agent**
  * 匹配（用户裁定：inbox 是 agent 级的消息，收件箱真相视图不做会话过滤）。消费点：
- * InboxView（真相视图）与 ChatView → PendingStrip（条带，I-1 agent 级取数后触发器同口径；
- * 会话级 `useInboxRefresh.ts` 已退役删除，不留两套触发器）。
+ * ChatView → PendingStrip（条带，I-1 agent 级取数后触发器同口径；会话级
+ * `useInboxRefresh.ts` 与遗留独立视图 `InboxView` 均已退役删除，不留两套触发器）。
  *
  * 认三类事件（§6.4 完整词汇，主判据 + 补充）：
  * - `agent.inbox.changed` 且 `data.agent_id === agentId`：**主判据**（新 gateway）。
