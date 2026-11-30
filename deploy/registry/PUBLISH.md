@@ -13,7 +13,7 @@
 | `assets/<id>-2.2.10.tgz` | 8 个源码 tarball（USTAR；根 = `package.json` + `files[]` 所列 `src/`、`web/`；web 产物是 git 已提交的构建结果，无需再 build） |
 | `plugins/<id>/manifest.json` | 各插件完整 manifest（供 reviewer；bundled 三件 = shipped package.json 字节副本，其余 = 源 `package.json` 字节副本） |
 | `validate.mjs` | 模板校验器**逐字节副本**（已同步 prerelease 修后模板，cmp 0 差异） |
-| `.github/workflows/validate.yml` | 模板 CI 副本，仅 `VESSEL_STABLE` 0.33.0 → 2.2.10（当前 stable） |
+| `.github/workflows/validate.yml` | 模板 CI **逐字节副本**（模板与 staging 均 `VESSEL_STABLE` 2.2.10，cmp 0 差异） |
 
 8 个插件（id / sha256 / size，与 `index.json` 一致）：
 
