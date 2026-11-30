@@ -37,6 +37,8 @@ vessel gateway start --daemon            # platform 8642 + Node API 8644 (same p
 
 Without `apps/web/dist/index.html`, `vessel gateway start` fails immediately and prints the build command — that is intentional fail-closed behavior, not a bug.
 
+Mind the two different "builds": **`bun run build:web` is the web build that produces `apps/web/dist`** (required by the gateway); `bun run build` is the full typecheck + lint static gate (`scripts/build.ts`) and **does not produce dist** — run it after code changes as a check, not as the web build.
+
 ## Path B: Docker quickstart (single container)
 
 Prerequisites: Docker + Compose. The quickstart profile = one gateway container (implicit node + local hub), **all loopback, zero certificates, zero registration**, publishing only `127.0.0.1:8642`. It is the demo / trial / development entry point, not a production profile.
@@ -73,7 +75,14 @@ vessel doctor   # self-check: config / provider key / data_dir / ports / plugins
 vessel          # first run launches the wizard: API base URL, key, model — saved to ~/.vessel/config.yaml
 ```
 
-Alternatively, run `vessel config init` first to generate a user config template (no real secrets), then fill in the environment variable referenced by `api_key_env`. Config precedence and all keys: [CONFIG.md](../operations/CONFIG.md).
+Alternatively, run `vessel config init` first to generate a user config template (no real secrets), then fill in the environment variable referenced by `api_key_env`. It writes to `~/.vessel/config.yaml` by default; to target a different file, **pass the `--user-config` flag explicitly**, and the target file must already exist — an explicitly given path that cannot be read exits with an error (exit 2) and never silently falls back to the default path. Create an empty file first, then overwrite it with the template via `--force`:
+
+```bash
+echo {} > my-vessel.yaml    # an explicit path must already exist; an empty file is fine
+vessel config init --user-config my-vessel.yaml --force
+```
+
+Config precedence and all keys: [CONFIG.md](../operations/CONFIG.md). Secrets can also live in a file referenced by `env_file` (the config holds only the path); **an explicitly configured `env_file` must exist** — if it cannot be read, startup fails loudly instead of silently ignoring it. See [config-secrets](../operations/config-secrets.md).
 
 `vessel doctor` lists `ok` / `warn` / `fail` / `info` checks: exit code 0 = no failures, 1 = at least one failure. Two lines are directly security-relevant:
 

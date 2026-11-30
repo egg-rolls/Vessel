@@ -37,6 +37,8 @@ vessel gateway start --daemon            # 平台 8642 + Node API 8644（同进�
 
 没有 `apps/web/dist/index.html` 时 `vessel gateway start` 会直接失败并提示构建命令——这是有意的 fail-closed，不是 bug。
 
+注意区分两个「build」：**`bun run build:web` 才是产 `apps/web/dist` 的 Web 构建**（gateway 必需）；`bun run build` 是 typecheck + lint 全量静态门禁（`scripts/build.ts`），**不产 dist**——改完代码跑它做检查，别拿它当 Web 构建。
+
 ## 路径 B：Docker quickstart（单容器）
 
 前置：Docker + Compose。quickstart 形态 = 一个 gateway 容器（隐式 node + 本地 hub），**全回环、零证书零注册**，只发布 `127.0.0.1:8642`，是演示/试用/开发入口，不是生产形态。
@@ -73,7 +75,14 @@ vessel doctor   # 自检：配置 / provider key / data_dir / 端口 / 插件（
 vessel          # 首次启动走引导向导：API 地址、Key、模型，保存到 ~/.vessel/config.yaml
 ```
 
-也可以先 `vessel config init` 生成用户配置模板（不含真实密钥），再回填 `api_key_env` 指向的环境变量。配置优先级与全部键见 [CONFIG.md](../operations/CONFIG.md)。
+也可以先 `vessel config init` 生成用户配置模板（不含真实密钥），再回填 `api_key_env` 指向的环境变量。默认写到 `~/.vessel/config.yaml`；要生成到别的文件，**显式带 `--user-config` 旗标指向目标文件**，且目标文件须先存在——显式给出的路径读不到会直接报错退出（exit 2），绝不静默回落默认路径。先建空文件，再用 `--force` 覆盖为模板：
+
+```bash
+echo {} > my-vessel.yaml    # 显式路径必须已存在，空文件即可
+vessel config init --user-config my-vessel.yaml --force
+```
+
+配置优先级与全部键见 [CONFIG.md](../operations/CONFIG.md)。密钥也可放 `env_file` 指向的文件（配置里只写路径）；**显式配置的 `env_file` 文件必须存在**——读不到会启动报错（fail-loud），不会静默忽略，详见 [config-secrets](../operations/config-secrets.md)。
 
 `vessel doctor` 列出 `ok` / `warn` / `fail` / `info` 检查项：退出码 0 = 无失败项，1 = 有失败项。其中两行与安全直接相关：
 
