@@ -223,6 +223,34 @@ export interface PlatformGatewayOptions {
    * `remoteAllowed` = config `gateway.remote_shutdown === true`（缺省 false）。
    */
   shutdown?: { handle: () => Promise<void>; remoteAllowed: boolean };
+  /**
+   * q-start-semantics：`gateway.nodes.respawn` 的进程内重拉序列（组合根注入，
+   * 闭包捕获 supervisor + node specs）。省略 = 方法不暴露（RPC 回 not_found，零表面，
+   * 老 build 兼容）。与 shutdown 的差异：**同步等 report**（begin+settle 有界），
+   * 非 defer 一拍；客户端 requestTimeoutMs 须覆盖 settle 预算。
+   * `remoteAllowed` = config `gateway.remote_respawn === true`（缺省 false，独立于
+   * remote_shutdown —— 不同特权动作独立 opt-in）；回环仍恒要求平台 token。
+   */
+  respawnNodes?: { handle: () => Promise<PlatformRespawnReport>; remoteAllowed: boolean };
+}
+
+/**
+ * q-start-semantics：`gateway.nodes.respawn` 的结果（NodeSupervisorReport 的
+ * counts + list 投影；平台面契约，不 import node dispatcher / supervisor 类型）。
+ * `spawned` = 本次重拉后本进程 spawn 且就绪的 node 数；`adopted` = 活 node 接管数；
+ * `failed` = 失败 node 数（原因在 nodes[].reason）。
+ */
+export interface PlatformRespawnReport {
+  spawned: number;
+  adopted: number;
+  failed: number;
+  nodes: Array<{
+    node_id: string;
+    name: string;
+    state: string;
+    pid?: number;
+    reason?: string;
+  }>;
 }
 
 /**

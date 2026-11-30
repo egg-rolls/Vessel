@@ -957,6 +957,8 @@ export function startPlatformGateway(opts: PlatformGatewayOptions): PlatformGate
             proxy: { enabled: proxy.enabled, basePath: PROXY_BASE_PATH },
             // Q4-C：优雅退出注入 + 反代密钥「已配置」位（远程闸 4 fail-closed 用）。
             shutdown: opts.shutdown,
+            // q-start-semantics：down node 重拉注入（同步等 report；未注入 = not_found 零表面）。
+            respawn: opts.respawnNodes,
             proxySecretConfigured: opts.proxySecret !== undefined && opts.proxySecret !== '',
             // R1.2：原始 socket 回环（与 resolvePlatformAuth 同源 address；先于 proxySecretOk 合取）。
             socketLoopback: isLoopbackAddress(address),

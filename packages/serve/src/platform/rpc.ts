@@ -11,16 +11,18 @@ import { logEvent } from '../log-event.js';
 import { RPC_VERSION, type RpcRequest } from '../rpc.js';
 import type { PlatformAuthResult } from './auth.js';
 import { PlatformNodeNotFoundError, type PlatformRegistry } from './registry.js';
-import type { PlatformNodeCredential } from './types.js';
+import type { PlatformNodeCredential, PlatformRespawnReport } from './types.js';
 
-/** 平台方法 allowlist（契约 §2.3 冻结；Q4-C 表尾 additive `gateway.shutdown`，唯一非只读项）。 */
+/** 平台方法 allowlist（契约 §2.3 冻结；Q4-C 表尾 additive `gateway.shutdown`；
+ * q-start-semantics 表尾 additive `gateway.nodes.respawn`，写操作同归 gateway.* 族）。 */
 export type PlatformRpcMethod =
   | 'platform.nodes.list'
   | 'platform.nodes.get'
   | 'platform.nodes.credentials'
   | 'platform.whoami'
   | 'platform.health.get'
-  | 'gateway.shutdown';
+  | 'gateway.shutdown'
+  | 'gateway.nodes.respawn';
 
 export const PLATFORM_RPC_METHODS: readonly PlatformRpcMethod[] = [
   'platform.nodes.list',
@@ -29,6 +31,7 @@ export const PLATFORM_RPC_METHODS: readonly PlatformRpcMethod[] = [
   'platform.whoami',
   'platform.health.get',
   'gateway.shutdown',
+  'gateway.nodes.respawn',
 ];
 
 /** 平台侧错误码；只新增平台码，不改 node 冻结错误码。 */
@@ -38,7 +41,10 @@ export type PlatformRpcErrorCode =
   | 'platform_unauthorized'
   | 'platform_credentials_unavailable'
   | 'node_not_found'
-  | 'node_unreachable';
+  | 'node_unreachable'
+  // q-start-semantics：respawn 执行失败（handler 抛错，如本进程已在停止）。
+  // 与冻结 RPC 码同名同义（客户端信封校验可解析；HTTP 500）。
+  | 'internal';
 
 export interface PlatformRpcContext {
   auth: PlatformAuthResult;
@@ -59,6 +65,16 @@ export interface PlatformRpcContext {
   shutdown?: {
     handle: () => Promise<void>;
     /** config gateway.remote_shutdown === true；缺省 false。 */
+    remoteAllowed: boolean;
+  };
+  /**
+   * q-start-semantics：组合根注入的 down node 重拉序列（闭包捕获 supervisor + specs）。
+   * 省略 = `gateway.nodes.respawn` 回 not_found（零表面，老 build 兼容）。
+   * 与 shutdown 不同：**同步等 report**（begin+settle 有界），非 defer。
+   */
+  respawn?: {
+    handle: () => Promise<PlatformRespawnReport>;
+    /** config gateway.remote_respawn === true；缺省 false（独立于 remote_shutdown）。 */
     remoteAllowed: boolean;
   };
   /**
@@ -347,6 +363,80 @@ export async function handlePlatformRpc(
         void shutdown.handle().catch(() => undefined);
       }, 0);
       return success(id, { stopping: true }, extra);
+    }
+    case 'gateway.nodes.respawn': {
+      // q-start-semantics：平台活但 node down 时，explicit start 经本方法触活 daemon
+      // 重跑 supervisor.begin（只 spawn down node，不触 platform 锁/pid）。六闸逐字
+      // 复用 gateway.shutdown 的鉴权形状；差异 = **同步等 report**（begin+settle 有界，
+      // 客户端 requestTimeoutMs 覆盖 settle 预算），非 defer 一拍。
+      const respawn = ctx.respawn;
+      // 「非回环」谓词与 shutdown 统一 isRemote（原始 socket 非回环，或经已配置反代）。
+      const isRemote =
+        !ctx.socketLoopback || (ctx.proxySecretConfigured === true && ctx.auth.proxySecretOk);
+      const source = isRemote ? 'remote' : 'loopback';
+      // 闸 1：未注入 = 与未知方法完全相同（not_found 200，零表面，不打日志）。
+      if (respawn === undefined) {
+        return failure(id, 'not_found', 'Unknown platform method', 200, extra);
+      }
+      // 闸 2：params 省略或空对象通过；非对象 → invalid_params。
+      if (paramsRecord(request.params) === null) {
+        logEvent('warn', 'platform.respawn.rejected', { code: 'invalid_params', source });
+        return failure(id, 'invalid_params', 'params must be an object', 400, extra);
+      }
+      // 闸 3/4 先于闸 5：不向未授权远程调用者泄露 token 是否有效。
+      // 闸 3：非回环必须显式 opt-in（gateway.remote_respawn；缺省 false，独立旗标）。
+      if (isRemote && !respawn.remoteAllowed) {
+        logEvent('warn', 'platform.respawn.rejected', {
+          code: 'remote_respawn_disabled',
+          source,
+        });
+        return failure(
+          id,
+          'platform_unauthorized',
+          'remote_respawn_disabled: 非回环 gateway.nodes.respawn 未开启。配置 gateway.remote_respawn: true ' +
+            '并经已配置共享密钥的 TLS 反代访问；或 SSH 到主机跑 `vessel gateway start`（本机兜底）。',
+          401,
+          extra,
+        );
+      }
+      // 闸 4：非回环必须经已配置密钥的 TLS 反代（fail-closed）。
+      if (isRemote && (ctx.proxySecretConfigured !== true || !ctx.auth.proxySecretOk)) {
+        logEvent('warn', 'platform.respawn.rejected', {
+          code: 'remote_respawn_requires_proxy',
+          source,
+        });
+        return failure(
+          id,
+          'platform_unauthorized',
+          'remote_respawn_requires_proxy: 非回环 gateway.nodes.respawn 必须经已配置共享密钥的 TLS 反代' +
+            '（gateway.proxy_secret_env + 反代注入 X-Vessel-Proxy-Secret 头）；裸公网直连一律拒绝。',
+          401,
+          extra,
+        );
+      }
+      // 闸 5：token 恒要求 —— 回环匿名 / 浏览器会话 cookie 一律拒，无迁移豁免。
+      if (ctx.auth.mode !== 'token') {
+        logEvent('warn', 'platform.respawn.rejected', { code: 'respawn_token_required', source });
+        return failure(
+          id,
+          'platform_unauthorized',
+          'respawn_token_required: gateway.nodes.respawn 需要 Authorization: Bearer <平台 token>' +
+            '（gateway.token 或 gateway.token_env 的值；浏览器会话 cookie 不构成重拉能力）。',
+          401,
+          extra,
+        );
+      }
+      // 闸 6：受理日志（无 token）→ 同步执行重拉 → 返回 report。
+      logEvent('info', 'platform.respawn.accepted', { source });
+      try {
+        const report = await respawn.handle();
+        return success(id, report, extra);
+      } catch (error) {
+        // handler 抛错（如本进程已在停止）：fail loud，不假成功。
+        const message = error instanceof Error ? error.message : String(error);
+        logEvent('warn', 'platform.respawn.failed', { source, message });
+        return failure(id, 'internal', `gateway.nodes.respawn failed: ${message}`, 500, extra);
+      }
     }
     default:
       // 未列出的方法（含任意 node 方法名）一律 not_found，不触达 node dispatcher。
