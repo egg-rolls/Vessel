@@ -12,6 +12,7 @@
 
 import type { AssemblyFeature } from './feature';
 import { attachmentsFeature } from './features/attachments';
+import { fleetFeature } from './features/fleet';
 import { jobsFeature } from './features/jobs';
 import { kanbanFeature } from './features/kanban';
 import { restartFeature } from './features/restart';
@@ -19,8 +20,9 @@ import { subscriptionFeature } from './features/subscription';
 
 export const ASSEMBLY_FEATURES: readonly AssemblyFeature[] = [
   // id 字典序，一行一 feature（P2 第一批：attachments / jobs / kanban / restart；
-  // q-sub-unify-p2 M7：subscription）
+  // q-sub-unify-p2 M7：subscription；q-fleet-registry P2 F1：fleet）
   attachmentsFeature,
+  fleetFeature,
   jobsFeature,
   kanbanFeature,
   restartFeature,

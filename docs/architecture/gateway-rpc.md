@@ -144,7 +144,8 @@ paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, s
 **复用第一**：两个方法都不新造判活逻辑，handler 只调装配层注入的 P1 `fleetInventory`
 聚合函数（`src/cli/commands/fleet/fleet-inventory.ts`）——读机器根索引 `~/.vessel/fleets.json`
 定位 + 逐舰队既有 `collectGatewayState` 权威核态（pid 存活 + started_at + bootTime，L-024
-防线原样）。注入点 `src/cli.ts` gatewayOptions.fleet；未注入 = 方法仍进 manifest，handler
+防线原样）。注入走 ADR-107 收集器单源（`src/assembly/features/fleet.ts`，网络面 +
+本地面 vessel op=rpc 同份展开）；未注入 = 方法仍进 manifest，handler
 返回 `not_supported`（kanban/teams 先例）。隔离 seam `VESSEL_FLEETS_INDEX` 经进程 env 生效。
 
 - **命名边界（K3）**：`platform.fleet.*` 是 **node canonical 表**方法（`POST /v1/rpc`，

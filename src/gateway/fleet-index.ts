@@ -191,7 +191,8 @@ export async function registerFleetEntry(
  * 永远是 pid+started_at+bootTime，心跳新不构成 running 判据。
  *
  * 读-改-写 + 0600 atomicWrite（进程内 per-file 串行写链）；跨进程竞态最坏
- * 丢一次心跳或一条他舰队条目（fail-soft，下次启动/心跳补写，设计 §2.3 同口径）。
+ * 丢一次心跳或一条他舰队条目（fail-soft，**下次启动补写**——touch 绝不创建
+ * 条目，注册只归启动接缝；读侧回退 compose manifest/显式 --data-dir，设计 §2.3 同口径）。
  * 失败静默返回 false（索引非权威，绝不阻断 watchdog 判定）。
  */
 export async function touchFleetHeartbeat(
