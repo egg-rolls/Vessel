@@ -57,6 +57,7 @@ import {
   snapshotActiveRuns,
   waitForProcessExit,
 } from './stop-drain';
+import { waitForStopNodesDrain } from './stop-nodes-marker';
 import {
   DEFAULT_STALL_WATCHDOG_CONFIG,
   NodeWatchdog,
@@ -73,8 +74,10 @@ import {
  * 慢机器上的正常节点判死；这里按 5s 的 36 倍留余量，覆盖慢磁盘 + 大 registry。
  * 超时**只**把该节点标 `failed`（原因带毫秒数），平台照常 ready；超过 3 分钟
  * 仍拿不到 `/health` 基本可判定为卡死，可由 `gateway restart` 显式重来。
+ *
+ * q-start-semantics N1：导出供 CLI respawn 客户端预算伸缩（settle 就绪上界单源）。
  */
-const DEFAULT_READINESS_TIMEOUT_MS = 180_000;
+export const DEFAULT_READINESS_TIMEOUT_MS = 180_000;
 const DEFAULT_STOP_TIMEOUT_MS = 5_000;
 /**
  * P0-run-stops P1：`gateway.shutdown` 请求本身的超时（只受理，不等退出）。
@@ -1118,6 +1121,11 @@ export class NodeSupervisor {
   private pending: PendingNode[] = [];
   private hubPending: PendingHub | undefined;
   private settlePromise: Promise<NodeSupervisorReport> | undefined;
+  /**
+   * q-start-semantics B1：respawn 单 in-flight promise 合并 —— 两个 CLI start 并发
+   * 调 `gateway.nodes.respawn` 时，并发调用 await 同一次 respawn（begin 交错会双 spawn）。
+   */
+  private respawnInFlight: Promise<NodeSupervisorReport> | undefined;
   /** manifest 写入串行化：并发就绪的节点不能互相覆盖对方条目。 */
   private manifestWrites: Promise<void> = Promise.resolve();
   /**
@@ -1445,6 +1453,14 @@ export class NodeSupervisor {
       this.pending.push({ spec, pid: existing.pid, spawned: false });
       return;
     }
+    // q-start-semantics：respawn 重臂看门狗 —— 旧对象 pid 陈旧，不停掉会继续按旧
+    // pid 探活同一 apiUrl、甚至对新进程触发 restart；stop + 摘除后由 finishSpawned
+    // 的 startWatchdog 按新 pid 建新对象。正常启动路径 map 空，此段 no-op（两路径同语义）。
+    const staleWatchdog = this.watchdogs.get(spec.nodeId);
+    if (staleWatchdog !== undefined) {
+      staleWatchdog.stop();
+      this.watchdogs.delete(spec.nodeId);
+    }
     const manifestEntry = await this.spawnOnly(spec);
     if (manifestEntry === null) return;
     this.setState(spec, 'starting', { spawned: true, pid: manifestEntry.pid });
@@ -1459,6 +1475,51 @@ export class NodeSupervisor {
   async settle(): Promise<NodeSupervisorReport> {
     if (this.settlePromise === undefined) this.settlePromise = this.runSettle();
     return this.settlePromise;
+  }
+
+  /**
+   * q-start-semantics：explicit start 触发的 down node 重拉（唯一入口 =
+   * `gateway.nodes.respawn` RPC，组合根注入）。**薄包装复用 begin+settle，非新编排**：
+   *
+   * 1. marker 闸（守卫①）：与前台 begin 前同口径，候 stop --stop-nodes drain 毕
+   *    再 adopt/spawn（停止方死即失效，不永久阻塞）；
+   * 2. 重置 `settlePromise`（settle 幂等复用同一次等待；不重置则重跑 begin 后
+   *    settle 返回旧报告、不等新 spawn 节点就绪）；
+   * 3. `begin(specs)` 全量 per-node claim 单源判据：活 node adopt、down node spawn
+   *    （claim spawn 分支停摘旧看门狗，finishSpawned 按新 pid 建新对象）；
+   * 4. `settle()` 重新并发等就绪，返回全量报告（失败只标该节点，不抛错）。
+   *
+   * B1 并发重入守卫：单 in-flight promise 合并 —— 并发调用 await 同一次 respawn，
+   * 防两个 CLI start 并发触发 begin 交错双 spawn（claim 判活窗口竞态）。
+   *
+   * 活 node 重跑 begin 的 ready→adopted 重分类 benign：两者皆 up、watchdog
+   * `paused()` 覆盖两者、manifest/stop 所有权不变（stopSpawnedChildren 读盘上
+   * manifest 非内存 spawned 旗标）。本进程已在停止（stopping/noRestart）⇒ 拒绝，
+   * 不在关停窗口里 spawn。
+   */
+  async respawn(specs: readonly LocalNodeSpec[]): Promise<NodeSupervisorReport> {
+    if (this.respawnInFlight !== undefined) return this.respawnInFlight;
+    if (this.stopping || this.noRestart) {
+      throw new Error('gateway is stopping');
+    }
+    const run = (async () => {
+      await waitForStopNodesDrain(this.options.gatewayDataDir, this.options.instance, {
+        sleep: this.sleep,
+      });
+      // drain 候等可能很长：窗口内本进程进入关停 ⇒ 不再 spawn（与 restartStalledNode 同闸）。
+      if (this.stopping || this.noRestart) {
+        throw new Error('gateway is stopping');
+      }
+      this.settlePromise = undefined;
+      await this.begin(specs);
+      return await this.settle();
+    })();
+    this.respawnInFlight = run;
+    try {
+      return await run;
+    } finally {
+      this.respawnInFlight = undefined;
+    }
   }
 
   private async runSettle(): Promise<NodeSupervisorReport> {
