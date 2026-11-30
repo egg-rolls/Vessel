@@ -111,11 +111,17 @@ if (import.meta.main) {
     run('tar', ['-czf', finalTgz, '-C', workDir, 'package'], process.cwd());
 
     // ③ 三闸 + 差集断言，全部对最终 tarball 校验（fail-fast，不发布）。
+    // 差集只数文件条目（不以 / 结尾）：bun pm pack 不含显式目录条目，
+    // 重 tar 会补目录条目（npm 自产 tarball 同样含目录条目，无害），
+    // 全条目差集会误报；文件面差 = 被删 node_modules 文件数才是 R2 本义。
     const after = gateCheck(finalTgz);
-    if (before.length - after.length !== nmCount) {
+    const filesBefore = before.filter((e) => !e.endsWith('/'));
+    const filesAfter = after.filter((e) => !e.endsWith('/'));
+    const nmFiles = filesBefore.filter((e) => e.includes('node_modules')).length;
+    if (filesBefore.length - filesAfter.length !== nmFiles) {
       fail(
         'R2 (entry diff)',
-        `before=${before.length} after=${after.length} removed-node_modules=${nmCount}`,
+        `files-before=${filesBefore.length} files-after=${filesAfter.length} removed-node-modules-files=${nmFiles}`,
       );
     }
     console.error(`[pack-for-publish] gates OK: ${after.length} entries, removed=${nmCount}`);
