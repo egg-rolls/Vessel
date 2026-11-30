@@ -43,7 +43,7 @@ project 写工作区 `vessel.yaml` 覆盖层，未注入项目路径 → `not_fo
 | 组 | 键 |
 |---|---|
 | ui | `ui.language` / `ui.showReasoning` / `ui.statusBars` / `ui.verbosity` / `ui.showInternalEvents` / `ui.showArchived` / `ui.showRetiredSessions` / `ui.errorLevel` / `ui.addressStyle`（`name\|compact\|full`；YAML `ui.address_style`） / `ui.askUser` / `ui.expandCards` |
-| ui 消息显隐 | `ui.messageVisibility.{reasoning,tools,environment,source,system}`（YAML 子块 `message_visibility`） |
+| ui 消息显隐 | `ui.messageVisibility.{reasoning,tools,environment,source,system}`（YAML 子块 `message_visibility`）。**reasoning retired**（q-reasoning-truth-source-unify）：写入仍被白名单接受（存量兼容），但不再被消费——思考显隐单一真相源 `ui.showReasoning`（默认 false，热应用免 restart；见 [config-ui](config-ui.md)） |
 | ui 深度配色 | `ui.depthColor.{enabled,rootHue,hueStep,lightnessLight,chromaLight,lightnessDark,chromaDark}`（YAML `ui.depth_color`） |
 | observability | `observability.showProcessErrors` / `observability.log.{level,color,format,time}` |
 | agent | `agent.cwd` / `agent.teamMemberLimit`（正整数 ≥1；YAML `agent.team_member_limit`） |

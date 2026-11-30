@@ -21,7 +21,7 @@ paths: [apps/web/src/domains/chat/transcript-items.ts, apps/web/src/domains/chat
 
 - 排序唯一实现 `timeline-order.ts:compareTimelineEntries`：ts 主序（缺 ts 排最后），同 ts 回退 wire seq，再退回插入序。run 级落位规则（live 块 / 伪 run 组 / 失败卡位置）见 WEB-UI.md「时间线渲染顺序」。seq 语义 = **到达序**（TimelineWriter 写 WAL 时分配），全部依赖点清单在 `timeline-order.ts` 头注释。
 - `chat-visibility.ts`：live 与 history **共用同一判定**（`toolVisible` / `reasoningVisible` / `eventRowVisible` / `filterTimelineItems`），运行中与终态必须同时可见或同时隐藏。minimal 档只留正文 / notice / **失败**（失败永不静默）；工具卡被藏（minimal 或 tools toggle 关）且 run 在跑且最后工具项 running → `runningToolHint` 一行补偿。
-- 五类消息 toggle（`ui.messageVisibility`）与 verbosity 档位的解析口在 `state/`（见 [gateway-web.md#state](gateway-web.md#state)）；本链只消费，不另写判定。
+- 消息 toggle（`ui.messageVisibility`）与 verbosity 档位的解析口在 `state/`（见 [gateway-web.md#state](gateway-web.md#state)）；本链只消费，不另写判定。**思考 toggle 例外**：单一真相源 `ui.showReasoning`（默认 false，ADR-077 opt-in；q-reasoning-truth-source-unify）——解析口 `resolveMessageVisibility.reasoning` 读它（`messageVisibility.reasoning` retired 不消费），backend 发射闸同读此键 ⇒ live/history 同源；minimal 档仍隐藏（档位 ∧ toggle）。
 
 ## 3. 投影卡渲染侧（`projection.ts` / `projection-card.tsx` / `projection-readback.tsx`）
 

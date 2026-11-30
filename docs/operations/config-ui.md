@@ -24,8 +24,13 @@ paths: [packages/config/src/types.ts, packages/config/src/types/**, packages/con
 
 ## 思考流与状态栏
 
-- `ui.showReasoning`（默认 false）：显式 true 才把 provider `reasoning_content` 转 `reasoning_delta`
-  发布；TUI / Web 折叠展示。`trace.includeStreamChunks` 仍默认 false（思考增量默认不落 trace）。
+- `ui.showReasoning`（默认 false，ADR-077 显式 opt-in）：思考显隐的**单一真相源**
+  （q-reasoning-truth-source-unify）。两侧同读此键：backend `includeReasoning`
+  （显式 true 才把 provider `reasoning_content` 转 `reasoning_delta` 发布）与 Web 渲染
+  （设置「思考过程」toggle 写它读它，live/history 同判定）。**热应用免 restart**：
+  EU 经 `resolveIncludeReasoning` 活端口每请求读 `getLiveConfig()`（envCadence/envChannel
+  热加载同族），config.set 后下一请求即生效。`trace.includeStreamChunks` 仍默认 false
+  （思考增量默认不落 trace）。
 - `ui.status_bars`（TS `statusBars`）：`top | bottom | both | none`，缺省按终端高度自动。
   上栏：状态/模型/context 用量/时长/压缩次数/路径+branch；下栏：`perm ask · N auto` / `waiting`、
   `bash N`、`sub N`、`sess · Ctrl+R`、queue（<40 列不渲染、<18 行默认隐藏；超宽按
@@ -47,8 +52,10 @@ ui:
   expand_cards: false          # Web 时间线卡片默认展开；可操作卡片始终展开
   show_archived: false         # 列表展示已归档 Team / 已停用 agent
   show_retired_sessions: false # 会话卡片列表展示退休会话（默认隐藏；搜索/直链仍可访问）
-  message_visibility:          # 五类消息独立 toggle（缺省 = 现行默认）
-    reasoning: true            # 思考过程；minimal 档仍隐藏
+  show_reasoning: false        # 思考显隐单一真相源（ADR-077 opt-in；热应用免 restart）
+  message_visibility:          # 消息独立 toggle（reasoning retired，见下）
+    # reasoning: 已 retired——思考显隐唯一读 ui.show_reasoning（q-reasoning-truth-source-unify）；
+    # 键仅保留 schema 兼容存量配置，不再被消费
     tools: true                # 工具卡；关闭后失败卡仍显（失败永不静默）
     environment: true          # 环境信息卡（vessel:notice）
     source: true               # 来源卡（vessel:source）
@@ -60,6 +67,10 @@ observability:
 - `verbosity: debug` 等同 `showInternalEvents: true` + `expandCards: true` 并显示 L3 原始事件。
 - `messageVisibility.system` 接管 `showInternalEvents`（解析口在 Web `state/message-visibility.ts`，
   消费方不各自读旧键）；旧键保留给存量配置与脚本写路径。
+- `messageVisibility.reasoning` **retired**（q-reasoning-truth-source-unify，用户裁定）：
+  思考显隐单一真相源 = `ui.showReasoning`（默认 false）；Web 解析口改读它（snake 回退），
+  旧键不再消费、仅 schema/白名单保留兼容存量配置（showInternalEvents 先例同口径）。
+  存量显式 `message_visibility.reasoning: true` 不迁移——需经统一 toggle 重新 opt-in。
 - `show_archived`：**隐藏不是删除**——直接 URL 始终能打开归档对象（带待移除提示）；会话列表不受
   此键影响（用户历史永不隐藏），只给归属已停用 agent 的会话加标记。
 - `show_retired_sessions`（默认 false）：会话卡片列表是否显示退休会话（子标题灰色）。默认隐藏；
