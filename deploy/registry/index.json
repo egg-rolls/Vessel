@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-11-30T05:38:17Z",
+  "updated_at": "2026-11-30T06:06:39Z",
   "plugins": [
     {
       "id": "compose",
@@ -30,9 +30,7 @@
           },
           "contributes": {
             "cli": ["compose config", "compose up", "compose down", "compose ps"]
-          },
-          "x_pending": true,
-          "x_packaging": "bundled"
+          }
         }
       ]
     },
@@ -67,8 +65,7 @@
           "contributes": {
             "toolbar": ["attach"],
             "composer": ["refs", "drop", "link"]
-          },
-          "x_pending": true
+          }
         }
       ]
     },
@@ -119,9 +116,7 @@
               "set-enabled",
               "configure"
             ]
-          },
-          "x_pending": true,
-          "x_packaging": "bundled"
+          }
         }
       ]
     },
@@ -163,9 +158,7 @@
               "credentials_list",
               "test"
             ]
-          },
-          "x_pending": true,
-          "x_packaging": "bundled"
+          }
         }
       ]
     },
@@ -199,8 +192,7 @@
           "contributes": {
             "pages": ["skills"],
             "rpc": ["list", "get", "search", "loads", "rescan", "trust_set"]
-          },
-          "x_pending": true
+          }
         }
       ]
     },
@@ -234,8 +226,7 @@
           "contributes": {
             "rpc": ["get_state", "set_level", "capabilities"],
             "toolbar": ["thinking-level"]
-          },
-          "x_pending": true
+          }
         }
       ]
     },
@@ -268,8 +259,7 @@
           "contributes": {
             "pages": ["usage", "logs"],
             "rpc": ["summary", "logs", "leaderboard"]
-          },
-          "x_pending": true
+          }
         }
       ]
     },
@@ -295,8 +285,7 @@
           "permissions": {
             "net": ["api.deepseek.com"]
           },
-          "contributes": {},
-          "x_pending": true
+          "contributes": {}
         }
       ]
     }
