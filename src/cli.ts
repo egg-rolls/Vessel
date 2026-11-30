@@ -1709,6 +1709,8 @@ async function runWithConfig(result: BootstrapResult) {
       // 可变 deps 与本地面同一对象，applyKanban 热应用原地更新）。
       // q-async-bash-viz：jobs.* 已迁 P2 收集器（src/assembly/features/jobs.ts，
       // 经下方 result.assembly.dispatcher 展开；本地面同份 additive 获得 jobs.*）。
+      // q-fleet-registry P2（F1 修）：platform.fleet.* 走收集器单源
+      // （src/assembly/features/fleet.ts），网络面+本地面（vessel op=rpc）同份展开。
       // 0.12 / CONTRACT-hot-apply：`gateway.reload` 的唯一热应用入口。
       // serve 只做 scope 枚举校验；这里注入 `scope -> applier`。
       reload: reloadRunner.reload,

@@ -1,14 +1,14 @@
 ---
 title: 统一 RPC 方法表
 kind: current
-triggers: [rpc, method, canonical, envelope, permission, agents.create, sessions.create, sessions.restart, sessions.activate, agents.dispatch, allow_auto_create, teams.spawnFrozen, manifest, 方法表, 信封, 权限, 契约, 生命周期契约, 附件, 冻结]
+triggers: [rpc, method, canonical, envelope, permission, agents.create, sessions.create, sessions.restart, sessions.activate, agents.dispatch, allow_auto_create, teams.spawnFrozen, manifest, platform.fleet.list, platform.fleet.status, fleet inventory, 方法表, 信封, 权限, 契约, 生命周期契约, 附件, 冻结, 舰队索引]
 paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, src/agent/agent-owner-server.ts, src/agent/agent-owner-client.ts, src/rpc/http-client.ts, src/data/attachments-list.ts, src/cli/control-plane-target.ts, src/session/session-events.ts]
 ---
 
 # 统一 RPC 方法表 <a id="rpc-methods"></a>
-- **0.49 入口**：本文方法表属 **Node API**，入口 `POST /v1/rpc`（node 端口，缺省 8644）。Platform Gateway 的 `POST /platform/rpc` 是独立 allowlist（5 个只读 `platform.nodes.list|get|credentials`、`platform.whoami`、`platform.health.get` + `gateway.shutdown` 唯一非只读，Q4-C additive；平台入口走平台自己的门控，见下方 `gateway.shutdown` 条），**不复用**本表、不透传到 node dispatcher。G3：`platform.nodes.credentials({ node_id? })` 在注册多个节点时省略 `node_id` → HTTP 400 `invalid_params`；本地多 node 由 `vessel gateway nodes list|add|remove` 维护 `nodes.json`，`vessel node start --config <path>` 用独立配置启动。`platform.*` 方法不进 canonical 表；`gateway.shutdown` 与 node 侧同名，但平台入口的受理/门控独立（非回环三门控见 [GATEWAY](../operations/GATEWAY.md)）。
+- **0.49 入口**：本文方法表属 **Node API**，入口 `POST /v1/rpc`（node 端口，缺省 8644）。Platform Gateway 的 `POST /platform/rpc` 是独立 allowlist（5 个只读 `platform.nodes.list|get|credentials`、`platform.whoami`、`platform.health.get` + `gateway.shutdown` 唯一非只读，Q4-C additive；平台入口走平台自己的门控，见下方 `gateway.shutdown` 条），**不复用**本表、不透传到 node dispatcher。G3：`platform.nodes.credentials({ node_id? })` 在注册多个节点时省略 `node_id` → HTTP 400 `invalid_params`；本地多 node 由 `vessel gateway nodes list|add|remove` 维护 `nodes.json`，`vessel node start --config <path>` 用独立配置启动。`platform.*` 平台入口方法不进 canonical 表（**例外**：`platform.fleet.list|status` 是 node 侧 canonical 只读方法，K3 命名借 platform 前缀，与平台入口 allowlist 无关，见下方舰队聚合读面节）；`gateway.shutdown` 与 node 侧同名，但平台入口的受理/门控独立（非回环三门控见 [GATEWAY](../operations/GATEWAY.md)）。
 - **信封**：请求 `{ v: 1, id, method, params? }`；成功 `{ v: 1, id, ok: true, result }`；失败 `{ v: 1, id, ok: false, error: { code, message, details? } }`。HTTP 入口 `POST /v1/rpc`；WS 复用 `req` / `res`。
-- **canonical 方法（v1.1）**：`health.get`；`capabilities.list`；`config.get|sources|set`；`sessions.list|get|search|delete|rename|compact|create|restart|activate|composition`；`runs.list|get|start|cancel|resume`；`agents.list|get|tree` / `agents.create|update|close|send|dispatch`；`attachments.list`；`images.blob`；`events.list|subscribe`；`tools.list`；`plugins.list|reload|catalog`；`metrics.get|reset`；`trace.prune`；`permission.respond` / `ask.respond` / `notify.ack` / `permissions.setToolPolicy`；`interactions.list`；`evals.run|latest`；`feishu.status`；`mcp.list|reconnect`；`gateway.reload`（admin-only，缺省 `not_supported`）；`gateway.shutdown`（admin-only，缺省 `not_supported`）；`gateway.restart`（write，缺省 `not_supported`；q-restart-tool self-restart 的 vessel 工具面入口）；`teams.list|get|post|retract|members|budget` / `teams.create|update|archive|spawnFrozen`。permission 以表格为准。
+- **canonical 方法（v1.1）**：`health.get`；`capabilities.list`；`config.get|sources|set`；`sessions.list|get|search|delete|rename|compact|create|restart|activate|composition`；`runs.list|get|start|cancel|resume`；`agents.list|get|tree` / `agents.create|update|close|send|dispatch`；`attachments.list`；`images.blob`；`events.list|subscribe`；`tools.list`；`plugins.list|reload|catalog`；`metrics.get|reset`；`trace.prune`；`permission.respond` / `ask.respond` / `notify.ack` / `permissions.setToolPolicy`；`interactions.list`；`evals.run|latest`；`feishu.status`；`mcp.list|reconnect`；`platform.fleet.list|status`（q-fleet-registry P2，read）；`gateway.reload`（admin-only，缺省 `not_supported`）；`gateway.shutdown`（admin-only，缺省 `not_supported`）；`gateway.restart`（write，缺省 `not_supported`；q-restart-tool self-restart 的 vessel 工具面入口）；`teams.list|get|post|retract|members|budget` / `teams.create|update|archive|spawnFrozen`。permission 以表格为准。
 <!-- rpc-methods:begin -->
 | 方法 | permission |
 |---|---|
@@ -82,6 +82,8 @@ paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, s
 | `teams.spawnFrozen` | write |
 | `kanban.get` | read |
 | `kanban.archive` | write |
+| `platform.fleet.list` | read |
+| `platform.fleet.status` | read |
 <!-- rpc-methods:end -->
 当前方法计数与演进历史见 `docs/versions/0.24.0.md`–`0.26.2.md`；契约以本表为准。新增 canonical 方法必须发 addendum，并同时写 `result_schema`（ADR-066）。`plugins.catalog`（read）返回单视图（与 `plugins.list` 同源），`params: {}`、`result: { items: PluginCatalogItem[] }`；只读插件目录，不写 config、不访问网络、不触发 reload、不查 registry。`tools.list` 只有一份资源形状 `{ tools: [{ name, description, input_schema, has_permission_check }] }`：0.51 起不区分节点工具面与成员工具面（用户裁定），也没有 `surface` / `source` / `unavailable` 之类第二层字段。可选 `agent_id`（deprecated，仅诊断）只决定按哪具成员身体读同一份清单，响应形状不变；未知 `agent_id` → `not_found`（不返回空列表）；装配层没注入透传（老装配 / agent 关闭）→ 退化成节点口径，响应仍是同一个形状。判据只在执行内核（`MemberExecutionHost.toolSurface` + `selectTools`）一处，serve 只做形状透传。详见 [tools](tools.md)。
 - **`gateway.shutdown`（P0-run-stops P1 addendum，优雅关闭）**：`params: {}` → `result: { stopping: boolean }`；permission `admin`；装配层未注入退出序列 → `not_supported`（与 `gateway.reload` 同口径）。**语义是「受理」不是「已退出」**：handler 先回 `{stopping:true}`，下一拍才跑 asm 注入的现成 `shutdownServeStack`（beginDrain 写 resume 标记 + interrupt('shutdown') → gateway.stop → 关栈 → 进程退出）。**为什么需要它**：Windows 上外部 `process.kill(pid)` 是无条件终止，进程内 SIGTERM 处理器永远跑不到 ⇒ `gateway stop` / `node stop` 先经本方法请 node 自己 drain，再在预算内（请求 3s + 等死 10s）等它自死；**超时/失败一律回退既有强杀 + 补偿清理**（失败模式是「停不掉」，不是「没杀成」），并由停止方代打一行 `node.drain.skipped`（pid + reason）。老服务端没有本方法 → `not_found` → 调用方直接强杀（版本偏斜安全）。停止侧客户端 = `src/gateway/reload.ts` 的 `shutdownGateway`；触发点 = `node stop`、legacy 单进程 `gateway stop`、`stopSpawnedChildren` / `NodeSupervisor.stop` 的 node 子进程、**platform entry**（Q4-C：`gateway stop` 的平台入口同样经 `/platform/rpc gateway.shutdown` 让平台进程内跑退出序列（跑到 owned 池 stop），等死预算 = 停止方 `timeoutMs`，超时/拒绝/老版本 `not_found` 回退强杀 + 一行 `platform.drain.skipped`）与 `vessel stop --connect` 远程停（只认显式 `--connect`，远程不强杀；非回环三门控见 [GATEWAY](../operations/GATEWAY.md)）。hub 没有 run 面，不触发；stall-restart 的 force 路径不触发。headless 一次性进程退出**不打** resume 标记（会话无 agent 绑定，标记永不可准入）；启动恢复对「`no_member` + 会话已完成」的僵尸标记经 RunJournal 单写口清理，`recover_done` 日志附 per-session skip 原因。
@@ -135,3 +137,42 @@ paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, s
 - **`kanban.archive`（write，用户验收专用）**：`params: { id, cycle? }` → `{ ok: true, id, archived_at, board, mtime_ms, size_bytes }`（board = 归档后的新板归一化形状，UI 一次 RPC 即更新）。**触发纪律（用户裁定）：绝不自动归档**——只有用户在 KanbanView 卡片上勾选验收（经确认弹窗）才调本方法。语义 = 把 task 从 board.tasks 移除 + 追加进 archive.json entries（条目 = 原始 task **全字段快照** + `archivedAt`（ISO，必填）+ `cycle?`），并刷新 board.updated。**写序 = 先 archive 后 board**：中途失败最坏留「两侧都有」的重复（可恢复），不丢任务；id 已在 archive entries → 跳过追加只删板（重试自愈，append-only 不重复）。archive 存在但损坏 / 不可读 → `conflict` fail-closed（绝不覆盖，维护者负责修复）；archive 不存在 → 新建（archive/note/entries 形状与现有约定一致）。板任务不存在 → `not_found`。**并发**：进程内 mutex 串行化读改写 + 写前重读板（最小化窗口）；跨进程并发（维护者 agent 同时编辑 board.json）无文件锁——data-lock 是 dataDir 级不适用，冲突窗口 = 重读到 rename 之间，最坏维护者该次编辑被覆盖（板文件 git 可恢复）；接受该风险，不做跨进程锁。两文件写均走 core `atomicWrite`（temp+rename，按路径排队）。
 - **错误码**：复用冻结集，不扩 union——`not_found`（板文件 / 任务缺 / 未注入）、`invalid_params`（参数形状）、`quota_exceeded`（板超 2 MiB）、`conflict`（archive 损坏 / 读失败）、`internal`（parse / IO）。
 - **UI**：apps/web `domains/kanban/KanbanView.tsx`，导航 Chat 组独立项「看板 / Kanban」（`#/kanban`）；三列按 board.columns 序 + 未分类兜底；GHOST 样式（ghost-control utilities）；手动刷新无条件读，可见期 30s 轮询带双条件，document.hidden 暂停。
+
+## canonical 舰队聚合读面契约（q-fleet-registry P2 addendum）
+
+机器级舰队「一次查全」热读面（设计稿 `docs/dev/design/fleet-registry-design.md` §2.5，外层仓）。
+**复用第一**：两个方法都不新造判活逻辑，handler 只调装配层注入的 P1 `fleetInventory`
+聚合函数（`src/cli/commands/fleet/fleet-inventory.ts`）——读机器根索引 `~/.vessel/fleets.json`
+定位 + 逐舰队既有 `collectGatewayState` 权威核态（pid 存活 + started_at + bootTime，L-024
+防线原样）。注入走 ADR-107 收集器单源（`src/assembly/features/fleet.ts`，网络面 +
+本地面 vessel op=rpc 同份展开）；未注入 = 方法仍进 manifest，handler
+返回 `not_supported`（kanban/teams 先例）。隔离 seam `VESSEL_FLEETS_INDEX` 经进程 env 生效。
+
+- **命名边界（K3）**：`platform.fleet.*` 是 **node canonical 表**方法（`POST /v1/rpc`，
+  vessel op=rpc 可达，permission read→allow），**不是** Platform Gateway `POST /platform/rpc`
+  的方法——平台入口 6 方法 allowlist 冻结不变（新增平台入口方法仍须改 ADR，见
+  [gateway-capabilities](gateway-capabilities.md) C 组）。
+- **`platform.fleet.list`（read）**：`params: {}` → `{ as_of, index_path, index_present,
+  fleets: [{ data_dir, kind: 'platform'|'node', instance, node_id?, host, port, pid,
+  started_at, version, daemon?, state, reason?, uptime_seconds?, index_drift?,
+  last_heartbeat? }] }`。索引聚合视图原样：索引里登记的舰队全部**只读**列出（含 compose
+  manifest 未声明者——K7 unmanaged 只读不碰，编排边界不变）。`index_present:false` =
+  索引缺失/损坏（fail-soft，fleets 为空，不抛错）。
+- **`platform.fleet.status`（read）**：`params: {}` → `{ as_of, index_present,
+  fleets: [{ data_dir, kind, instance, node_id?, port, pid, version, state, reason?,
+  uptime_seconds?, index_drift?, last_heartbeat? }] }`。派生运行态投影（同一份聚合，
+  不二次探测）：`state` ∈ absent/starting/running/degraded/stale/unknown/foreign-host/down
+  （既有状态机七态 + down=索引在案但 pid/lock 全缺；聚合层将 absent 映射为 down，
+  enum 保留完整类型域与 schema 一致；`dead` 是 stale 的 reason 不是独立态）。
+  **活 pid 记录优先**：索引条目与活记录漂移时字段以活记录为权威并标 `index_drift:true`。
+- **status 不落盘（K6）**：running/stale/down 读时派生，索引只存定位字段 +
+  `last_heartbeat` 提示，防第二真相源。`last_heartbeat` 由既有 watchdog 2s tick 探活
+  **成功**后顺带 touch（节流 ≥10s，零新 timer；`src/gateway/node-supervisor.ts`
+  touchNodeHeartbeat → `fleet-index.ts` touchFleetHeartbeat，只更新既有自己条目、绝不
+  创建）。**心跳是缓存提示不是权威**（L-024：PID 复用毒化纯时间戳判据）；watchdog 关闭
+  （`gateway.supervise.enabled:false`，缺省即关）时无心跳，读侧回退 pid 探测，语义不降级。
+  心跳只覆盖被监督 node 的条目；platform 自身条目无心跳（读侧 pid 探测）。
+- **冷启动悖论诚实声明**：全舰队停 → 无 RPC 可打。索引文件是冷读面（CLI `compose ps`
+  本地读），RPC 是热读面，两者共用同一聚合函数。「RPC 可查」不承诺「全停时可查」。
+- **错误码**：复用冻结集——`not_supported`（未注入）；索引缺失/损坏不是错误（fail-soft
+  空视图）。只读：不写索引、不 bootstrap、不 spawn/停止任何进程。

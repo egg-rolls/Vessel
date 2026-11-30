@@ -245,6 +245,11 @@ export interface NodeWatchdogOptions {
   sleep?: (ms: number) => Promise<void>;
   onEvent?: (event: WatchdogEvent) => void;
   onChange?: (snapshot: WatchdogNodeSnapshot) => void;
+  /**
+   * q-fleet-registry P2/K2：探活**成功**后的顺带挂点（心跳用；节流由调用方做）。
+   * 零新 timer——复用本看门狗既有 2s tick；异常不影响判定（同 onChange 口径）。
+   */
+  onProbeOk?: (pid: number, atMs: number) => void;
 }
 
 function iso(at: number | null): string | null {
@@ -383,6 +388,12 @@ export class NodeWatchdog {
       this.failures = 0;
       this.lastOkAt = at;
       this.oks += 1;
+      // K2 心跳挂点：探活成功顺带通知（节流在调用方）；异常不影响判定。
+      try {
+        this.options.onProbeOk?.(this.pid, at);
+      } catch {
+        // 观察者异常不影响看门狗本身（同 emitChange 口径）。
+      }
       if (this.inRecovery && this.oks >= this.config.recoveryProbes) {
         // 连续成功够次数：退出退避，退避重置回起点（下一次僵死仍然反应得快）。
         this.inRecovery = false;
