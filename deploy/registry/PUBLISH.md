@@ -181,3 +181,13 @@ CLI-only 插件，实码在 cli.js）。checksum/size 重算见 §1 表，index.
 - **字节一致**：`cmp` 模板 validate.mjs ↔ deploy/registry/validate.mjs ↔ staged marketplace
   tarball 内 registry-template/validate.mjs 0 差异；validate.yml 模板（registry-template/validate.yml）
   ↔ staging .github/workflows/validate.yml ↔ staged tarball 内副本 0 差异（VESSEL_STABLE 2.2.10）。
+- **schema 校验（重打后）**：`VESSEL_STABLE=2.2.10 node validate.mjs index.json`（Windows node
+  v22.19.0 interop）：schema 段 0 错；下载段 8/8 = download failed (fetch failed)——资产未发布
+  且 node fetch 不走 env proxy（直连 github.com 不通），属预期；全量 PASS 候发布（§4 步骤 4）。
+- **静态门禁（fix/p0-publish-exec HEAD 22443c16，Windows bun interop）**：`bun run typecheck`
+  exit **0**；`bun run build:web` exit **0**（dist 54 文件，index.html 引用 index-DBpqMMTx.js 存在）；
+  `bun run lint` exit **1** = **main 存量债**：唯一 error = apps/web/src/domains/chat/
+  useComposerEditorPort.ts:77 suppressions/unused（biome-ignore 无效果），main checkout 只读对照
+  逐数一致（1 error / 31 warnings / 42 infos），非本切片引入（本切片仅 deploy/registry 两文件；
+  scoped `biome ci deploy/registry/index.json deploy/registry/plugins` exit 0，9 文件干净）。
+  产品代码零改动边界下不修，候 lead 裁决（另卡修复或按基线等价放行）。
