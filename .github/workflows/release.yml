@@ -172,10 +172,19 @@ jobs:
       # 发布后根包安装必坏。version.ts --check 的闭包校验与本步共用同一枚举。
       # 每包按自身 manifest 版本查重/发布：plugin-sdk 走 ADR-102 独立版本线
       # （1.0.0），不钉仓库 release 版本；其余包已由 version.ts 同步到引擎版本。
+      #
+      # 工具口径（R4 ✗1/✗2，architect 快评裁定①全量版）：npm 不改写
+      # workspace:*（16/17 子包运行态依赖受影响，非仅根包），必须逐包
+      # bun pm pack（按 lock 改写）→ scripts/pack-for-publish.ts 过滤
+      # node_modules/.bin + 三闸 fail-fast → npm publish <tarball>
+      # --provenance（tarball 型跳 prepack，全仓无 prepack 安全；provenance
+      # 只依赖 GHA 环境变量，与 pack 工具无关）。pack 在本 job 同 checkout
+      # 内跑，保 GITHUB_SHA 同源 provenance（快评 R3）。
       - name: Publish public packages
         shell: bash
         run: |
           set -euo pipefail
+          bun --version
           mapfile -t publish_lines < <(bun run scripts/publish-set.ts)
           if [ "${#publish_lines[@]}" -eq 0 ]; then
             echo "publish set is empty" >&2
@@ -194,8 +203,10 @@ jobs:
               cd "$dir"
               npm pkg set repository.type=git
               npm pkg set repository.url="git+https://github.com/${GITHUB_REPOSITORY}.git"
-              npm publish --provenance --access public --tag "$DIST_TAG"
             )
+            tarball=$(bun run scripts/pack-for-publish.ts "$dir")
+            npm publish "$tarball" --provenance --access public --tag "$DIST_TAG"
+            rm -rf "$(dirname "$tarball")"
           done
 
       # 根 CLI 包依赖上面动态枚举的全部子包，必须最后发布；发布名 `vessel-agent`，
@@ -218,7 +229,9 @@ jobs:
           echo "publishing $name@$VERSION"
           npm pkg set repository.type=git
           npm pkg set repository.url="git+https://github.com/${GITHUB_REPOSITORY}.git"
-          npm publish --provenance --access public --tag "$DIST_TAG"
+          tarball=$(bun run scripts/pack-for-publish.ts .)
+          npm publish "$tarball" --provenance --access public --tag "$DIST_TAG"
+          rm -rf "$(dirname "$tarball")"
 
   # ── GitHub Release（notes + latest.json）─────────
   github-release:
