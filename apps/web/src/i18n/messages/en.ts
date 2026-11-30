@@ -535,16 +535,15 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'ask.submit': 'Submit',
   'ask.customPlaceholder.options': 'Or type a custom answer',
   'ask.customPlaceholder.open': 'Type an answer',
-  // 待批（permission + ask 汇集页）：来源 / 聚类 / 逐条裁决 / 逐题回复
+  // 消息（permission + ask + notify 统一聚簇页）：来源 / 聚类 / 优先级 / 逐条裁决 / 逐题回复
   'pending.title': 'Messages',
   'pending.subtitle':
-    'The top section holds pending permission approvals and ask questions (grouped by agent; permissions decided one by one, each question answered on its own). The bottom section holds notices that need no reply — just read and acknowledge.',
+    'Permission approvals, ask questions and notices share one clustered list (grouped by agent), ordered by priority: requests blocking a run come first, notices last. Permissions are decided one by one, each question answered on its own, notices just read and acknowledged.',
   'pending.empty': 'No pending requests',
   'pending.empty.hint':
     'Permission requests, ask questions and notices show up here as soon as an agent raises them.',
-  // q-human-notify P1: messages page bottom section (notices).
-  'pending.notice.section': 'Notices',
-  'pending.notice.sectionHint': 'No reply needed — read and acknowledge.',
+  // q-message-card-priority-sort P1: notice section removed; kind badge carries the semantics.
+  'pending.kind.notify': 'Notice',
   'pending.notice.empty': 'No unread notices',
   'pending.notice.ack': 'Acknowledge',
   'pending.notice.ackAll': 'Mark all read',

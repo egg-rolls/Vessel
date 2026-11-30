@@ -33,7 +33,7 @@ applies_to: [N, M]
 
 - `notify` 工具（「通知」形，与 ask「问」形互补）：薄生产者，发 `notify.user.requested` 即返回成功（同 ask 的 `deliverAsync` 形），**无答案回流**（fire-and-forget）。定义在 `packages/tui/src/renderer/notify-user.ts`。
 - 注册门 `ui.notify`（镜像 `ui.askUser`，缺省 allow）；复用同一客户端入口信号。权限缺省 allow（autoApprove 含 `notify`）。必要性闸：工具描述纪律主闸 + 每 run ≤3 / 同内容短窗去重（工具侧显式拒绝）+ 每 agent 未读 cap 50（注册表侧）。
-- 人在 Web「消息」页下半区查看 + `notify.ack` 确认已读（纯人类侧记账，不起新 run）。语义 / 持久 / 收口以 [serve.md](serve.md) 与 [gateway-rpc.md](../architecture/gateway-rpc.md) 为准。
+- 人在 Web「消息」页统一聚簇列表查看（notify 混入同 agent 簇、带「通知」类型徽标，q-message-card-priority-sort P1 废独立通知区）+ `notify.ack` 确认已读（纯人类侧记账，不起新 run）。语义 / 持久 / 收口以 [serve.md](serve.md) 与 [gateway-rpc.md](../architecture/gateway-rpc.md) 为准。
 
 ## 指针
 
