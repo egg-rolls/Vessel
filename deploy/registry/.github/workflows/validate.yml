@@ -21,7 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Stable Vessel line the registry targets; bump when the stable line moves.
-      # 2026-11-30 staging: bumped 0.33.0 -> 2.2.10 (current stable, root package.json).
       VESSEL_STABLE: "2.2.10"
     steps:
       - name: Checkout
