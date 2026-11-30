@@ -137,12 +137,11 @@
 
 - CSP frame-src 放行 blob:，修 PdfLightbox PDF 预览被 CSP 拦截（D-2，q-pdf-csp-fix）。
 - RichComposer placeholder 改绝对定位不再占行内布局（修英文首字符反置其后）；beforeinput 同步清 placeholder（字符渲染前清 data-empty）。
-- composer Enter 守卫放行 chip button 原生激活（D-1，q-enter-guard-fix）。
 - 转录垂直节奏统一 8px（思考/正文/卡片等距）+ 角色切换行级邻接修复 + 历史思考防塌缩（q-chat-spacing）。
 
 ### Changed
 
-- 内部架构（ADR-107 bootstrap P2）：AssemblyFeature 声明式收集器 + 第一批 attachments/jobs/kanban/restart 四 feature 迁移 + reloadAppliers 收编接缝（同名 fail-closed）；Wave2 CardShell 统一/bootstrap 拆分。
+- 内部架构（ADR-107 bootstrap P2）：AssemblyFeature 声明式收集器 + 第一批 attachments/jobs/kanban/restart 四 feature 迁移 + reloadAppliers 收编接缝（同名 fail-closed）。
 
 ## [2.2.3] - 2026-11-28
 
