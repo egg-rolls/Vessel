@@ -33,7 +33,7 @@
 
 ## [2.2.9] - 2026-11-28
 
-> 修复批 + 错误系统 E1/E2（registry 凭证链硬化/Windows 整树停止/config.set 白名单一致/异步作业对账等，约 20 切片）。
+> 修复批 + 错误系统 E1/E2（registry 凭证链硬化/Windows 整树停止/config.set 白名单一致/异步作业对账等，18 个合并切片 + 多个独立微修）。
 
 ### Fixed
 
@@ -81,7 +81,7 @@
 
 ## [2.2.7] - 2026-11-28
 
-> 修复批（R-5 Windows 监听句柄继承根治，q-socket-inherit-guard 族）。
+> 修复批（R-5 Windows 监听句柄继承根治，socket-inherit-guard 族）。
 
 ### Fixed
 
