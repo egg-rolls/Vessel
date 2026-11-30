@@ -674,6 +674,52 @@ export class FileSessionStore implements SessionStore {
   }
 
   /**
+   * 存在性 + 损坏校验的**元数据快路径**（q-prune-metadata-path：prune 枚举 / delete
+   * 校验别再 `load()` 整份壳）。口径与 {@link load} 的 null 分支 / 损坏分支一致：
+   * - 两处路径都不在 ⇒ `false`（一次 stat，不读内容）；
+   * - 壳在且**头部元数据可确认**（前 64 KiB 标量解析出 `session_id` 与本 id 一致）⇒ `true`，
+   *   免读 / 免 parse 占 ~94% 字节的 messages（复用 c+P2 `readFilePrefix` / `parseHeaderScalars`）；
+   * - 头部不足（旧壳 / 形状不认 / id 不符 / 前缀切断）或 stat 报 unknown ⇒ **退回 `load()`**
+   *   （fail-safe，宁慢勿误删）：损坏照旧抛 `SessionCorruptError`，绝不把错误读成「不存在」。
+   *
+   * 与 {@link exists} 的差别：exists 只 stat（损坏壳也说「在」）；本方法对头部损坏 / 读错误
+   * 抛 `SessionCorruptError`，与 load 同口径，故**需要损坏守卫的删除 / 枚举路径**该用它。
+   * 信任模型与 c+P2 头部快路径一致：头部完整即认壳有效（正文损坏的极端情形见报告证伪节）。
+   */
+  async existsVerified(sessionId: string): Promise<boolean> {
+    const primaryPath = this.filePath(sessionId);
+    const primary = await this.statForCache(primaryPath);
+    if (primary.kind === 'unknown') return (await this.load(sessionId)) !== null;
+    if (primary.kind === 'present') return this.confirmedShell(primaryPath, sessionId);
+
+    const legacyPath = this.legacyFilePath(sessionId);
+    if (legacyPath === undefined || legacyPath === primaryPath) return false;
+    const legacy = await this.statForCache(legacyPath);
+    if (legacy.kind === 'unknown') return (await this.load(sessionId)) !== null;
+    if (legacy.kind === 'present') return this.confirmedShell(legacyPath, sessionId);
+    return false;
+  }
+
+  /**
+   * 头部元数据确认「这份壳存在且归属本 id」；不足 / 损坏退回 `load()`（fail-safe）。
+   * 读错误（非 ENOENT）抛 `SessionCorruptError`，与 `readInfoCold` 同口径。
+   */
+  private async confirmedShell(path: string, sessionId: string): Promise<boolean> {
+    let prefix: string | null;
+    try {
+      prefix = await readFilePrefix(path, INFO_HEADER_PREFIX_BYTES);
+    } catch (error) {
+      throw new SessionCorruptError(path, error);
+    }
+    if (prefix !== null) {
+      const parsed = parseHeaderScalars(prefix);
+      if (parsed !== undefined && parsed.fields.session_id === sessionId) return true;
+    }
+    // 头部不足（旧壳 / 形状不认 / id 不符 / 前缀切断）：退回整份 load 校验（损坏照旧抛）。
+    return (await this.load(sessionId)) !== null;
+  }
+
+  /**
    * 读一侧的会话壳快照：同一份文件（path + size + mtime 都没变）只 parse 一次。
    *
    * 返回的**字段与形状与 {@link load} 逐字段相同**（同一个 `toSessionState`、同一条
@@ -1066,10 +1112,16 @@ export class FileSessionStore implements SessionStore {
   /**
    * 删除会话
    *
-   * tenant 模式先 `load()` 校验归属：缺失或 foreign 均直接 no-op，
+   * tenant 模式先校验归属：缺失或 foreign 均直接 no-op，
    * 避免通过显式 storagePath 共享目录跨 tenant 删除（0.6.1 P0-1）。
+   * file 后端归属由目录隔离承载（每 tenant 独立 sessions 目录），壳内无 tenant 键；
+   * 校验 = 存在性 + 头部 `session_id` 归属确认（{@link existsVerified}）。
    *
-   * 0.8.1：`load()` 对损坏文件抛 `SessionCorruptError`，此处不捕获——
+   * q-prune-metadata-path：存在性 / 归属校验改走元数据快路径（stat + 头部标量），
+   * 不再 `load()` 整份壳（~94% 字节是 messages，删除只看「在不在 / 是不是本 id」）。
+   * 头部不足 / 归属不明 ⇒ existsVerified 内部退回 `load()` 全量校验（fail-safe，宁慢勿误删）。
+   *
+   * 0.8.1：损坏文件抛 `SessionCorruptError`，此处不捕获——
    * 既不静默保留，也不静默删除归属未知的文件。
    * @param sessionId 会话 ID
    * @throws {SessionCorruptError} 文件存在但不可读或 JSON 不合法
@@ -1079,9 +1131,9 @@ export class FileSessionStore implements SessionStore {
     if (previous) await previous;
     this.stateCache.delete(sessionId);
 
-    // 先校验存在性与归属；损坏文件在此抛错，绝不 unlink。
-    const state = await this.load(sessionId);
-    if (!state) return;
+    // 先校验存在性与归属（元数据快路径，不足退回 load）；损坏文件在此抛错，绝不 unlink。
+    const present = await this.existsVerified(sessionId);
+    if (!present) return;
 
     const candidates = [this.filePath(sessionId), this.legacyFilePath(sessionId)];
     for (const candidate of candidates) {

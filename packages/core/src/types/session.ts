@@ -276,6 +276,17 @@ export interface SessionStore {
    */
   exists?(sessionId: string): Promise<boolean>;
   /**
+   * 存在性 + 损坏校验的元数据快路径（可选；q-prune-metadata-path：prune 枚举 / delete
+   * 校验别再 `load()` 整份壳）。口径与 {@link load} 的 null / 损坏分支一致：
+   * 两处路径都不在 ⇒ false；壳在且头部元数据可确认归属 ⇒ true（免读 messages 正文）；
+   * 头部不足 / 归属不明 ⇒ 实现方退回 `load()` 全量校验（fail-safe，宁慢勿误删）；
+   * 损坏抛 `SessionCorruptError`（与 load 同口径）。没实现的后端由调用方退回 `load() !== null`。
+   *
+   * 与 {@link exists} 的差别：exists 只 stat（损坏壳也说「在」），本方法带损坏守卫，
+   * 故**需要「损坏不删」语义的删除 / 枚举路径**该用它，而非 exists。
+   */
+  existsVerified?(sessionId: string): Promise<boolean>;
+  /**
    * 读一侧的会话壳快照（可选；0.56：`sessions.get` 的固定开销别再每次 parse 1.8 MB）
    *
    * 与 {@link load} 的返回**逐字段相同**（同一个 `toSessionState`、同一份 tenant 判定、

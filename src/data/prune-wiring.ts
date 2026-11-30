@@ -565,9 +565,16 @@ async function inspectSession(
   runStore: RunRecordStore | undefined,
   sessionId: string,
 ): Promise<SessionVerdict> {
-  let state: Awaited<ReturnType<SessionStore['load']>>;
+  // q-prune-metadata-path：存在性判据走元数据快路径（stat + 头部标量），不再 `load()` 整份壳
+  // （壳 ~94% 字节是 messages，枚举只看「在不在」，closed 判据来自 agent 快照而非壳）。
+  // 损坏照旧 refused（不猜、不删）；头部不足 / 后端未实现 existsVerified ⇒ 退回 `load() !== null`
+  // （fail-safe，宁慢勿误删，语义与改造前逐字节相同）。
+  let present: boolean;
   try {
-    state = await sessionStore.load(sessionId);
+    present =
+      sessionStore.existsVerified !== undefined
+        ? await sessionStore.existsVerified(sessionId)
+        : (await sessionStore.load(sessionId)) !== null;
   } catch {
     // 损坏的会话文件：不猜、不删
     return { kind: 'refused' };
@@ -576,7 +583,7 @@ async function inspectSession(
   const shellPath = sessionShellPath(ctx, sessionId);
   const shellExists = shellPath !== undefined && (await fileExists(shellPath));
   const logDir = await sessionLogDirExists(ctx.tenantPaths.sessions_dir, sessionId);
-  if (state === null && !shellExists && !logDir && runs.length === 0) return { kind: 'absent' };
+  if (!present && !shellExists && !logDir && runs.length === 0) return { kind: 'absent' };
 
   // 还能 resume 的 run / 活写者都算活跃：宁可留，不可错删。
   const resumable = runs.some((run) => run.status === 'running' || run.status === 'interrupted');
