@@ -383,10 +383,12 @@ export function RunFailureCard({
  * 外壳、卡头、展开机制全归 `EnvCard`。这样「环境信息只有一张卡」是结构事实，不是约定。
  *
  * 两种形态（同一张卡，数据决定形状）：
- * - **有 `changed`（增量）**：摘要只列「这次变了什么」（`模型: A → B`、`工具: 12 → 14`），
- *   展开仍是**全量快照** —— 用户要能一眼看出变化，也要能核对模型到底看到了什么；
+ * - **有 `changed`（增量）**：摘要只列「这次变了什么」（`模型: A → B`、`工具: 12 → 14`）；
+ *   展开块**只带 changed 段的原文**（q-env-notice-dedup P1：Self Card 未变就不重给用户看；
+ *   审计在服务端事件 payload —— 它恒带两段全量，渲染层不是审计载体）。例外：hash 变了
+ *   但 `changed` 指不到段（跨进程重启只有指纹差）⇒ 仍全量两段，不猜哪段变了；
  * - **没有 `changed`**（首次 / 旧日志 = 不知道）：退回全量摘要（模型 · 消息数 · 工具数 ·
- *   token）。**绝不**渲成「0 项变更」：那是编造结论。
+ *   token）+ 全量两段原文块。**绝不**渲成「0 项变更」：那是编造结论。
  *
  * 数据来源只有一个：事件流（live + 回放投影，见 `transcript-items.ts` 的
  * `promptContextOfEvent`）。它不是 message，所以刷新后的可见性靠事件回放或
@@ -406,6 +408,21 @@ export function PromptContextCard({
 }) {
   const changes = contextChangeEntries(context.changed ?? []);
   const hasChanges = changes.length > 0;
+  // q-env-notice-dedup P1（方案 B③）：展开块**只带 changed 段** —— Self Card 一字未变
+  // 就不让用户重读一遍。审计事实在服务端事件 payload（恒带两段全量原文），渲染层不是
+  // 审计载体；这里只收窄「给用户看什么」，不动 payload。
+  const changedKeys = new Set(changes.map((entry) => entry.key));
+  // 全量两段的两种情形：① 首卡 / 旧日志（无 changed = 不知道）；② hash 变了但 changed
+  // 指不到任何一段 —— 跨进程重启只有指纹差（model/tools），拿不到原文差，不猜是哪段
+  // 变了（服务端契约见 prompt-context.ts systemContextChangesFromFingerprint 注释）。
+  const unattributedTextChange =
+    context.previousHash !== undefined &&
+    context.previousHash !== context.hash &&
+    !changedKeys.has('system_prompt') &&
+    !changedKeys.has('self_card');
+  const fullBlocks = !hasChanges || unattributedTextChange;
+  const showSystemPrompt = fullBlocks || changedKeys.has('system_prompt');
+  const showSelfCard = fullBlocks || changedKeys.has('self_card');
   // 增量形态的摘要 = 只列变了的项；否则退回全量摘要（首次 / 不知道）。
   // 全量摘要这几条**只进折叠态那一行**（facts），不进展开体：展开体给的是证据
   // （原文块 / hash / 窗口上限），不把摘要再抄一遍（用户 0.52 裁定）。
@@ -426,10 +443,10 @@ export function PromptContextCard({
   return (
     <EnvCard
       env={envCardOfPromptContext(hasChanges ? summaryParts : [], [
-        ...(context.systemPrompt !== undefined
+        ...(showSystemPrompt && context.systemPrompt !== undefined
           ? [{ labelKey: 'chat.modelContext.system', text: context.systemPrompt }]
           : []),
-        ...(context.selfCard !== undefined
+        ...(showSelfCard && context.selfCard !== undefined
           ? [{ labelKey: 'chat.modelContext.selfCard', text: context.selfCard }]
           : []),
       ])}
