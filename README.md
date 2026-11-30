@@ -50,10 +50,11 @@ Multi-agent collaboration here is not a toy: there is organization, communicatio
 
 Up and running in 5 minutes: **[docs/user/quickstart.en.md](docs/user/quickstart.en.md)** ([中文](docs/user/quickstart.md)) — pick either the source (Bun) path or the Docker quickstart path, with the first-run wizard, `vessel doctor` self-checks, and security warnings (loopback anonymous-admin default / not-a-sandbox posture / untrusted-repo opt-out).
 
-Two honest prerequisites:
+Three honest prerequisites:
 
 - [Bun](https://bun.sh) `>= 1.3.9` (source path) or Docker + Compose (container path); real model calls need a working API key and base URL.
 - **Not distributed via npm yet**: `npm i -g vessel-agent` is not published; `npx vessel` / `npx vessel-agent` do not work today. Run from source or containers.
+- **Running an un-audited repository?** Set `VESSEL_NO_EXTERNAL_PLUGINS=1` first — repo-local and node_modules plugins load with full process privileges at startup. Details in the quickstart's security warnings.
 
 ## AX: Agent Experience
 
@@ -114,7 +115,7 @@ The reservation returns immediately, and the waiting direction is inverted: **th
 - **Plugin marketplace** — the web console's Plugins page browses / installs / updates / toggles plugins from a GitHub registry.
 - **Model & credential management** — Credentials / Models pages: encrypted credential store, model registry, connectivity tests; write paths only persist, hot-apply is done by the assembly layer.
 - **Thinking intensity control** — per-provider thinking effort / budget hot configuration, composer toolbar level menu; `auto` = no injection.
-- **Security guardrails** — three guardrail plugins: `guardrail-pii` (PII redaction, append-side only), `redact-secrets` (key / token / password redaction), `tool-policy` (tool allowlist / denylist).
+- **Security guardrails** — three guardrail plugins: `guardrail-pii` (PII redaction, append-side only), `redact-secrets` (key / token / password redaction), `tool-policy` (tool allowlist / denylist). Path boundaries and command-text checks are prompt-injection mitigations, **not a sandbox**; for isolation needs see [SECURITY.md](SECURITY.md) and run under a restricted user / container.
 - **Multi-machine** — standalone Hub service, inter-node federation, remote gateway (explicit opt-in; non-loopback requires token + TLS).
 - **Single-company data root** — one data dir, one company; members / teams are usage scopes — no tenant selection, isolated storage, or quotas.
 

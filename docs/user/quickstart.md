@@ -82,7 +82,7 @@ vessel          # 首次启动走引导向导：API 地址、Key、模型，保�
 
 ## 安全警示（跑之前读一遍）
 
-**1. 回环默认是匿名的，node 面默认匿名 admin。** 默认配置只绑本机回环，且未显式配 token 时：node API 的回环无凭据请求 = **anonymous admin**（HTTP 与 WS 相同）；平台面回环匿名只读。这是本机上其他进程也能拿到的权限——共享机器/有不可信本机进程时请显式配 token。非回环是 fail-closed 的：平台绑 `0.0.0.0`/网卡 IP 而无显式 `gateway.token` 会**拒绝启动**（`platform_listen_insecure`）；node 远程必须 `allow_remote` + token + TLS 缺一不起。完整入口凭据矩阵见 [exposure-hardening](../operations/exposure-hardening.md)。
+**1. 回环默认是匿名的，node 面默认匿名 admin。** 默认配置只绑本机回环，且未显式配 token 时：node API 的回环无凭据请求 = **anonymous admin**（HTTP 与 WS 相同）；平台面回环匿名只读。回环的信任边界是**本机任意进程**，不是「同用户」——实现只判回环不判用户，多用户主机上其他用户的进程同样拿得到。多用户主机/有不可信本机进程时建议显式配 token 或反代密钥（`proxy_secret`）。非回环是 fail-closed 的：平台绑 `0.0.0.0`/网卡 IP 而无显式 `gateway.token` 会**拒绝启动**（`platform_listen_insecure`）；node 远程必须 `allow_remote` + token + TLS 缺一不起。完整入口凭据矩阵见 [exposure-hardening](../operations/exposure-hardening.md)。
 
 **2. Vessel 不是沙箱。** 它是会执行工具（文件/shell/代码）的 Agent Harness。`read`/`edit`/`bash cwd` 有路径边界：内置 denylist（`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.vessel/config.yaml`）是硬拒绝，但 `bash` 只校验 cwd，命令文本检查是 best-effort 字符串匹配，**不构成隔离**。需要真隔离时在受限用户/容器或外部沙箱中运行。危险工具默认 `ask` 由人类应答；用 UsageLimits 限制预算。详见 [SECURITY.md](../../SECURITY.md)。
 

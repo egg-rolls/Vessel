@@ -52,10 +52,11 @@
 
 5 分钟跑起来：**[docs/user/quickstart.md](docs/user/quickstart.md)**（[English](docs/user/quickstart.en.md)）——源码 Bun 路径与 Docker quickstart 路径二选一，含首启向导、`vessel doctor` 自检与安全警示（回环匿名 admin 默认 / 非沙箱口径 / 不可信仓库 opt-out）。
 
-两个诚实前提：
+三个诚实前提：
 
 - [Bun](https://bun.sh) `>= 1.3.9`（源码路径）或 Docker + Compose（容器路径）；真实模型调用需要可用的 API Key 与 Base URL。
 - **当前不通过 npm 分发**：`npm i -g vessel-agent` 尚未发布，`npx vessel` / `npx vessel-agent` 当前都不可用，请从源码或容器运行。
+- **在未审计的仓库中运行前**先设 `VESSEL_NO_EXTERNAL_PLUGINS=1`——仓库本地与 node_modules 插件启动即以完整进程权限加载。详见快速开始的安全警示节。
 
 ## AX：Agent Experience
 
@@ -116,7 +117,7 @@ vessel restart --self --prompt "重启后继续：先核对金丝雀验收报告
 - **插件市场** — Web 控制台 Plugins 页从 GitHub registry 浏览 / 安装 / 更新 / 启停插件。
 - **模型与凭证管理** — Credentials / Models 页：加密凭证库、模型注册表、连通性测试；写路径只落盘，热应用由装配层完成。
 - **思考强度控制** — per-provider 思考 effort / budget 热配置，composer toolbar 档位菜单；`auto` = 不注入。
-- **安全守卫** — 三个 Guardrail 插件：`guardrail-pii`（PII 脱敏，只发生在 append 侧）、`redact-secrets`（密钥 / Token / 密码脱敏）、`tool-policy`（工具 allowlist / denylist）。
+- **安全守卫** — 三个 Guardrail 插件：`guardrail-pii`（PII 脱敏，只发生在 append 侧）、`redact-secrets`（密钥 / Token / 密码脱敏）、`tool-policy`（工具 allowlist / denylist）。路径边界与命令文本检查是提示注入缓解，**不是沙箱**；隔离需求见 [SECURITY.md](SECURITY.md) 与受限用户/容器部署建议。
 - **多机** — 独立 Hub 服务、节点间 federation、远程 gateway（显式 opt-in，非回环必须 token + TLS）。
 - **单公司数据根** — 一个 data dir 一个公司；成员 / Team 是使用范围，不再有 tenant 选择、隔离存储或 quota。
 
