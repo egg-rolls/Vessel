@@ -24,6 +24,8 @@ paths: [packages/config/src/secrets.ts, packages/config/src/root-secret.ts, pack
 
 - 根密钥：`<data_dir>/root-secret`，32 字节，首次启动自动生成、权限 0600；
   `security.root_secret_env` 指向的环境变量优先。权限宽于 0600 → **拒绝启动**并给 `chmod 600` 文案。
+  Windows 上 POSIX mode 为合成值，该权限检查跳过、由 NTFS ACL 负责实际隔离
+  （`root-secret.ts:isInsecureRootSecretMode` 注释同口径）。
 - 派生（`root-secret.ts` / `token-derive.ts`）：`HKDF-SHA256(root, salt="vessel/v1", info="vessel:<purpose>[:<id>]")`
   → 32 字节，base64url 加 `vsk_` 前缀；**不落盘、不缓存**，用时现算。
 - 显式配置**不算**被派生值覆盖：只配一部分用途完全正常，其余照旧派生。
