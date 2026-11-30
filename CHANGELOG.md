@@ -28,7 +28,17 @@
 
 ## [2.2.6] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 订阅脚本/设计实验室（q-model-context-index/q-subscription-script/q-bash-card-blocks/q-design-lab-restore）。
+
+### Fixed
+
+- timeline system_context 读侧索引 O(1) 定位，修长会话模型栏显示「未知」（q-model-context-index）。
+
+### Added
+
+- 通用检测脚本订阅（doc-subscription script kind，q-subscription-script P0）：config allowlist fail-closed 声明脚本 + 按名订阅，输出变化出 vessel:notice 环境卡（空抑制 + diff 去重 + 首次全量）。
+- bash 异步卡展开体输入/输出分块，移除重复 JobHeader 与 log tail（q-bash-card-blocks）。
+- 设计实验室恢复整页路由 #/designLab（懒加载页面壳，命令面板/移动端 More 入口）；新增组件清单区——components/ui 复用度审计（消费方计数+预览覆盖+一次性/退役标记，构建期快照）；补 CardShell/MessageFold/SidebarShell/FilterPopover 4 个共享组件预览样例（glob 自动发现零注册）。
 
 ## [2.2.5] - 2026-11-28
 
