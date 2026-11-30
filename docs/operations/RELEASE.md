@@ -2,7 +2,7 @@
 title: 发布手册
 kind: current
 triggers: [发布, 发版, 版本号, 语义化版本, tag, 发布流程, 发布前置, 干跑, npm, 子包, 变更日志, 构建, web 控制台]
-paths: [package.json, .github/workflows/release.yml, .github/workflows/version-check.yml, .github/actions/quality/action.yml, scripts/version.ts, scripts/release.ts, scripts/latest-json.ts, src/shared/version.ts]
+paths: [package.json, .github/workflows/release.yml, .github/workflows/version-check.yml, .github/actions/quality/action.yml, scripts/version.ts, scripts/release.ts, scripts/latest-json.ts, src/shared/version.ts, scripts/publish-set.ts]
 ---
 
 # 发布手册
@@ -97,9 +97,9 @@ paths: [package.json, .github/workflows/release.yml, .github/workflows/version-c
 >
 > **不做**：不创建 tag、不 push、不 `npm publish`、不上传 artifact。
 
-发布顺序在 `.github/workflows/release.yml` 中固定为：
-**先全部子包**（core → permission → config → agent → serve → tui → plugins），
-**最后根 `vessel-agent`**（它依赖所有子包的精确版本）。
+发布顺序由 `scripts/publish-set.ts` 动态枚举（目录排序：`packages/*` 先、`plugins/*/*` 后，
+以 `bun run scripts/publish-set.ts` 输出为准，不再手工枚举包名序）：
+**先全部子包**，**最后根 `vessel-agent`**（它依赖所有子包的精确版本）。
 
 ## 2.3 运行形态与发布前确认
 
@@ -194,8 +194,8 @@ git push origin v<version>
    tarball 内容 / 安装解析按 §2.1 / §2.2 清单**人工核对**。
 2. 复跑 quality。
 3. `npm publish`：`publish-npm` 是独立 checkout，会再次构建 Web 控制台；
-   **先全部子包**
-   （core → permission → config → agent → serve → tui → plugins），
+   **先全部子包**（`scripts/publish-set.ts` 动态枚举、目录排序：`packages/*` 先、`plugins/*/*` 后，
+   以 `bun run scripts/publish-set.ts` 输出为准），
    **最后根 `vessel-agent`**（`--provenance --access public`，稳定版 `latest` / 预发布 `beta`）。
    根包名不是 `vessel-agent` 时 workflow fail-fast。
 4. 创建 GitHub Release：自动 notes + `latest.json`（`assets: {}`）。

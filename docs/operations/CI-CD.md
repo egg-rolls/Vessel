@@ -2,7 +2,7 @@
 title: CI / CD 手册
 kind: current
 triggers: [CI, CD, 持续集成, 持续交付, 发布流水线, 工作流, workflow, release.yml, 质量门禁, lint, typecheck, build, 烟测, 端到端, 干跑, 本地校验]
-paths: [package.json, .github/workflows/**, .github/actions/quality/action.yml, scripts/version.ts, scripts/latest-json.ts, src/cli/commands/cli-update.ts, src/update/**]
+paths: [package.json, .github/workflows/**, .github/actions/quality/action.yml, scripts/version.ts, scripts/latest-json.ts, src/cli/commands/cli-update.ts, src/update/**, scripts/publish-set.ts]
 ---
 
 # CI / CD 手册
