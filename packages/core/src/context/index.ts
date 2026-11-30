@@ -157,7 +157,6 @@ export {
   normalizePromptContextFingerprint,
   samePromptContext,
   shouldPublishSystemContext,
-  systemContextChangesFromFingerprint,
 } from './prompt-context.js';
 export {
   applyReadSideMaskers,

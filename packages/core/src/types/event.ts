@@ -208,7 +208,9 @@ export interface LlmStreamSummaryPayload extends BaseEventPayload {
  *   见 `LlmRequestPayload` 与 `run-journal.ts` 的写盘裁剪）。把 prompt 塞回那里等于复活
  *   55MB/run 的老问题；本事件**每会话只发几次**（hash 去重），单条约 1–2 KB。
  * - **`hash` 去重**：`sha256(system_prompt + '\0' + self_card)` 的前 16 位。同一份系统
- *   消息只发一次；工具 / 权限 / limits / 预算 / 模型任一变化都会换 hash ⇒ 再发一条。
+ *   消息只发一次；系统前缀原文（含 Self Card 里的身份/limits/预算行）变了才换 hash ⇒
+ *   再发一条。**model / tools_count 变化不触发本事件**（q-env-notice-dedup P2）：
+ *   模型过渡归 model-change 卡、工具面变更归 EU tools 卡，两字段只是 payload 携带事实。
  *   rotate 之后的新 body 是新实例 ⇒ 会重发一次（那本来就是一份新上下文）。
  * - **正文可派生**：模型看到的 system 消息 = `system_prompt`（有则取）+
  *   `'\n\n'` + `self_card`（有则取），与 `composeRunSystemPrompt()` 逐字一致。
@@ -240,9 +242,10 @@ export interface PromptSystemContextPayload extends BaseEventPayload {
   /**
    * 「这一份快照与**上一份发布过的**快照差在哪」（additive，0.52）。
    *
-   * 每条一个 `键: 值` 的短句（`system_prompt: replaced` / `self_card: added` /
-   * `model: A → B` / `tools: 12 → 14`）；键取自固定词表，读侧据此本地化。
-   * **首次没有这个字段**（同会话第一份快照没有可比对象），客户端按「首次 = 渲全量卡」处理。
+   * 每条一个 `键: 值` 的短句（`system_prompt: replaced` / `self_card: added`）；键取自
+   * 固定词表（只有系统前缀两段原文；model / tools 已移出词表，各有专职卡），读侧据此
+   * 本地化。**首次没有这个字段**（同会话第一份快照没有可比对象），客户端按「首次 = 渲全量卡」
+   * 处理；跨重启（无 live 快照）也恒缺省——指纹只有 hash 可比，原文差拿不到，不猜。
    *
    * 存在理由：要展示的是「环境变了什么」，而不是每次把整段系统消息重画一遍。快照本身仍然
    * 全量落盘（审计用的真相），`changed` 只是给增量视图用的索引。

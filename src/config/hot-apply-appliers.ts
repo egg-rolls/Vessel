@@ -569,15 +569,18 @@ export async function applyRegistrations(
       // 管辖域并入本次目标名（后续 reload 才能把消失的名判成 removed）。
       for (const name of targetByName.keys()) face.managed.add(name);
       if (added.length + removed.length + updated.length > 0) {
-        summaries.push(`tools: ${face.label} +${added.length} -${removed.length}`);
+        // 注册面摘要冠 `config:`（q-env-notice-dedup P3，B-3 保审计不抑制）：这是「配置
+        // 已热应用」的审计事实，归 config 语义（EU appendToolSurfaceNotice 注释声称的分界）。
+        // 工具面变更本身（名字 + description）由 EU tools 卡专职回答，不在这里重复。
+        summaries.push(`config: ${face.label} +${added.length} -${removed.length}`);
         if (removed.length > 0)
-          summaries.push(`tools: ${face.label} removed ${removed.join(', ')}`);
-        if (added.length > 0) summaries.push(`tools: ${face.label} added ${added.join(', ')}`);
+          summaries.push(`config: ${face.label} removed ${removed.join(', ')}`);
+        if (added.length > 0) summaries.push(`config: ${face.label} added ${added.join(', ')}`);
         if (updated.length > 0)
-          summaries.push(`tools: ${face.label} refreshed ${updated.join(', ')}`);
+          summaries.push(`config: ${face.label} refreshed ${updated.join(', ')}`);
         if (degraded && toUnregister.length > 0) {
           summaries.push(
-            `tools: ${face.label} kept ${toUnregister.join(', ')} (restart to remove)`,
+            `config: ${face.label} kept ${toUnregister.join(', ')} (restart to remove)`,
           );
         }
       }

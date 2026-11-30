@@ -17,6 +17,7 @@
  * @module @vessel-agent/core/runtime
  */
 
+import type { PromptContextFingerprint } from '../types/context.js';
 import type { SessionEventRecord } from '../types/event.js';
 import type { Message } from '../types/provider.js';
 import type { ResumeAfterRestart, SessionState } from '../types/session.js';
@@ -113,6 +114,12 @@ export function restartCardAdmitted(
 export interface RestartCandidate {
   session_id: string;
   marker: ResumeAfterRestart;
+  /**
+   * 该会话落盘的环境快照指纹（additive，q-env-notice-dedup P3 B-1）：
+   * restart 卡环境差异摘要行的比较基准（上一份发布过的 tools_count）。
+   * 缺省 = 老会话无指纹 ⇒ 无比较基础，不出差异行（未知 ≠ 变更）。
+   */
+  prompt_context?: PromptContextFingerprint;
 }
 
 /**
@@ -129,7 +136,11 @@ export function restartCandidates(states: readonly SessionState[]): RestartCandi
     if (typeof marker.run_id !== 'string' || marker.run_id === '') continue;
     if (typeof marker.interrupted_at !== 'number' || !Number.isFinite(marker.interrupted_at))
       continue;
-    candidates.push({ session_id: state.session_id, marker });
+    candidates.push({
+      session_id: state.session_id,
+      marker,
+      ...(state.prompt_context !== undefined ? { prompt_context: state.prompt_context } : {}),
+    });
   }
   return candidates;
 }
