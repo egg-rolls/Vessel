@@ -635,6 +635,15 @@ export async function finishAgentAssembly(
             })),
             // q-restart-p2b：逃生门同口径——auto_resume=false 时不跳过任何标记（全发卡）。
             autoResume: ctx.config.node?.drain?.autoResume !== false,
+            // q-env-notice-dedup P3（B-1）：跨重启工具面差入 restart 卡摘要行。
+            // 经 service.toolSurface 真实注册路径取数（活体实读 / 无活体按 spawn 同一套
+            // 推导），与 EU 请求 pin 同源；答不出 ⇒ undefined ⇒ 不出行（未知 ≠ 变更）。
+            currentToolsCount: async (sessionId) => {
+              const members = await wiring.service.list();
+              const record = members.find((member) => member.session_id === sessionId);
+              if (record === undefined) return undefined;
+              return wiring.service.toolSurface(record.id)?.length;
+            },
             announce: (sessionId, text) => wiring.service.announceEnvironmentCard(sessionId, text),
             // 清标记：只清「还是同一份标记」的那一个；拷贝里去掉该字段，
             // 落盘仍走 RunJournal（`saveSessionState` 是 SessionState 的唯一写口）。

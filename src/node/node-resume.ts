@@ -140,6 +140,12 @@ export interface NodeResumeSources {
    * false ⇒ 不跳过任何标记（逃生门：全部走有疤卡片）。
    */
   autoResume?: boolean;
+  /**
+   * q-env-notice-dedup P3（B-1，additive）：该会话当前活体的工具个数（装配层经
+   * `service.toolSurface` 真实注册路径实读，与 EU 请求 pin 同源）。undefined = 答不出
+   * （无活体 / 老内核未实现）⇒ 不出差异行。缺省 = 不做环境差异（探针 / headless 替身）。
+   */
+  currentToolsCount?: (sessionId: string) => Promise<number | undefined>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   settleBudgetMs?: number;
@@ -203,6 +209,13 @@ export function restartCardText(
     background_stopped?: boolean;
     /** q-restart-pa：上一进程 exit sweep 杀掉的 live job 清单（有疤卡明细，additive）。 */
     background_jobs?: readonly { job_id: string; command: string }[];
+    /**
+     * q-env-notice-dedup P3（B-1）：跨重启工具面差异（上一份发布指纹 vs 当前活体面）。
+     * 收窄后 context 卡不再因 tools_count 变化重发、EU tools 卡的 diff 是内存态
+     * （重启后无基线）⇒ 工具面差异事实由本行承载（零新卡）。缺省 = 无指纹 / 答不出
+     * 当前面 / 无变化 ⇒ 不出行（未知 ≠ 变更）。
+     */
+    tools_delta?: { from: number; to: number };
   },
   locale: Locale = getLocale(),
 ): string {
@@ -212,6 +225,10 @@ export function restartCardText(
     tIn(locale, 'resume.card.interrupted_at', { time }),
     tIn(locale, 'resume.card.verify_first'),
   ];
+  if (ctx.tools_delta !== undefined) {
+    // 事实行（与 changed 词表同键 `tools:`，读侧可本地化）；值原样，不翻译。
+    details.push(`tools: ${String(ctx.tools_delta.from)} → ${String(ctx.tools_delta.to)}`);
+  }
   if (marker.background_stopped === true || ctx.background_stopped === true) {
     details.push(tIn(locale, 'resume.card.background_stopped'));
     // 清单明细（事实行：jobId + 命令）；上界 8 条，超出折 +N more（与写协调卡同口径）。
@@ -341,6 +358,23 @@ export function createNodeResumer(sources: NodeResumeSources): NodeResumer {
         mark.card = 'deduped';
         continue;
       }
+      // q-env-notice-dedup P3（B-1）：跨重启工具面差 = 落盘指纹 vs 当前活体面。
+      // 无指纹 / 答不出 / 无变化 ⇒ 不出行（未知 ≠ 变更）；解析失败不阻断发卡。
+      let toolsDelta: { from: number; to: number } | undefined;
+      const previousTools = candidate.prompt_context?.tools_count;
+      if (sources.currentToolsCount !== undefined && previousTools !== undefined) {
+        try {
+          const currentTools = await sources.currentToolsCount(candidate.session_id);
+          if (currentTools !== undefined && currentTools !== previousTools) {
+            toolsDelta = { from: previousTools, to: currentTools };
+          }
+        } catch (error) {
+          warn('node.resume.env_delta_failed', {
+            session_id: candidate.session_id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
       const text = restartCardText(
         marker,
         {
@@ -351,6 +385,7 @@ export function createNodeResumer(sources: NodeResumeSources): NodeResumer {
               (job) => job.session_id === undefined || job.session_id === candidate.session_id,
             )
             .map((job) => ({ job_id: job.job_id, command: job.command })),
+          ...(toolsDelta !== undefined ? { tools_delta: toolsDelta } : {}),
         },
         sources.locale,
       );
