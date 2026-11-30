@@ -98,7 +98,7 @@ export const ENV_INFO_MESSAGE_NAME = 'vessel:notice';
 /**
  * details 行的线格式前缀：两个空格 + `·`。
  *
- * **必须**与 `src/runtime-notice-hook.ts` 的 `NOTICE_DETAIL_MARK` 逐字相同 —— Web 的
+ * **必须**与 `src/runtime/runtime-notice-hook.ts` 的 `NOTICE_DETAIL_MARK` 逐字相同 —— Web 的
  * `env-notice.ts` 按这个标记认「这一行是明细」；对不上时整条消息会被读成一整行（明细全挤进
  * 卡头的单行 ellipsis，展开区空着）。两边分属 packages 与应用层，不能互相 import，
  * 改动任一侧时人工核对另一侧逐字相同，防止哪天单边改动。

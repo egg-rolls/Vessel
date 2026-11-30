@@ -25,7 +25,8 @@ import type { EnvInjectionConfig } from './types.js';
  * 内置默认节奏表（= 今天行为，零回归基线）。
  *
  * env 词（agent `ENV_INFO_SCOPES`）+ bus legacy 词（config/permission/mcp/update/peer，
- * 不在 agent 词表里、历史消息仍在用）。files / trim / health 默认 run，其余默认 request。
+ * 不在 agent 词表里、历史消息仍在用）。files / trim / health / agent / script /
+ * doc-lag / code-heaviness / team-log 默认 run，其余默认 request。
  * 缺省配置（无 `env_injection`）时 `resolveEnvCadence` 走本表 ⇒ producer 行为不变。
  *
  * 表体先在 `ENV_CADENCE_TABLE` 上 `as const` 固化字面量，再以 `Record<string, EnvCadence>`

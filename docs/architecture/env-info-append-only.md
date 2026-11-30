@@ -39,7 +39,7 @@ C0 判据自检、C1 真 core 端到端落盘逐对比、C2 静态钉住（生�
 | `trim` | 工具结果被换成占位 / 被归档（只报条数与 call id，不含工具输出正文） | core EU（placeholder 的 trim 卡 `renderContextTrimNotice`；archive_notice 的归档卡 `renderArchiveNotice`，首词同为 `trim`） |
 | `pii` | PII 句柄失效 / 容量耗尽（只列占位符 id + 类别，不含真值） | `packages/core/src/pii/notice.ts`（`ExecutionUnit.appendPiiDeadNotice`） |
 
-**词表单一事实源 = config `DEFAULT_ENV_CADENCE`**（`env-injection.ts`，20 词含 script / doc-lag / code-heaviness；R-10 单源）：
+**词表单一事实源 = config `DEFAULT_ENV_CADENCE`**（`env-injection.ts`，22 词含 script / doc-lag / code-heaviness / team-log；R-10 单源）：
 config 侧消费点一律派生（`Object.keys`）——ui-settings `ENV_GRANULARITY_SCOPES` / `SettableConfigKey`、
 serve `SETTABLE_KEYS`、Web `settings-registry` / `env-notice` 词表，漂移结构上不可能；类型层用
 `EnvScopeWord`（与值表同一对象派生）。agent 词表 `ENV_INFO_SCOPES`（有序子集，顺序即同轮落盘顺序）
@@ -74,7 +74,7 @@ health 源与 files **独立 gate**（files=off 时 health 仍观察，反之亦
 
 | 环节 | 事实 |
 |---|---|
-| 配置 | YAML `env_injection`（`default` + per-scope `scopes` + per-scope `channels`）；节奏优先级：显式 per-scope > `DEFAULT_ENV_CADENCE` > `default` > `'run'`；通道：显式 channels > `model+ui`。内置默认 = 今天行为（零回归）：`files` / `trim` / `health` / `script` / `doc-lag` / `code-heaviness` = `run`，其余 env 词与 bus legacy 词 = `request`；缺省表不含 off。三组键均进 `config.set` 白名单（`envInjection.default` / `scopes.*` / `channels.*`） |
+| 配置 | YAML `env_injection`（`default` + per-scope `scopes` + per-scope `channels`）；节奏优先级：显式 per-scope > `DEFAULT_ENV_CADENCE` > `default` > `'run'`；通道：显式 channels > `model+ui`。内置默认 = 今天行为（零回归）：`files` / `trim` / `health` / `agent` / `script` / `doc-lag` / `code-heaviness` / `team-log` = `run`，其余 env 词与 bus legacy 词 = `request`；缺省表不含 off。三组键均进 `config.set` 白名单（`envInjection.default` / `scopes.*` / `channels.*`） |
 | 校验 | `validateEnvInjection`：未知 scope 键拒绝；节奏值只认 request / run / off，通道值只认 model+ui / ui-only；`trim` / `model` 显式配 `request` **报错拒绝**（自然节奏钉死：trim 段起点冻结 = 前缀不变量；model 钉在 EU 首 run 生命周期），**off 允许** |
 | core 端口 | core 只认识 `EnvCadence` / `EnvChannel` 叶类型（`types/env-cadence.ts`，领域无关）；`TenantRuntimeProfile.envCadence` / `envChannel` 由装配注入（`tenant-runtime-factory.ts`），缺省不注入 ⇒ 恒 request + model+ui。EU `envCadenceAllows`：off 先于 run gate 整段静默；`run` 时每 run 只放行首次观察（runId 未知放行；记帐环形上限 64 run）；**必须在 producer 观察 / diff 之前调**。`envScopeOff` / `envUiOnly`：pinned scope（model/trim）off 允许；ui-only 走 `emitNoticeFactOnly`（只落 `message.injected` 事实，不写上下文） |
 | 整 hook gate | 组内取最细（`finestCadence`：任一 request ⇒ request；**off 组忽略**，全 off ⇒ 'off' 整 hook 不注入）：`self-card-delta`（`SELF_CARD_SCOPES` 派生 `FIELD_SCOPE` 值域 = identity/model/context/tools 四活词；幽灵词 `fields` 不入最细计算，四活词全配 run 整 hook 才真推迟；混合配置里个别 scope off 由 per-scope off resolver 分组后过滤）、`runtime-notice-hook` bus（config/permission/tools/mcp/update/agent；off 不取通知不推游标；gate 在 `takeStored` 之前 ⇒ 通知不丢）。ui-only 通知按 scope 分组经 `ctx.emitFact` 落 UI 卡，游标已推进 |

@@ -72,7 +72,7 @@ export const CODE_HEAVINESS_NOTICE_SCOPE = 'code-heaviness';
  *
  * 必须与 `packages/agent/src/env-info-scope.ts` 的 `ENV_INFO_DETAIL_MARK` 逐字相同，也要与
  * Web 解析侧的 `DETAIL_MARK` 对得上；对不上时整条通知会被读成一整行（明细全挤进卡头的
- * 单行 ellipsis，展开区空着）。C3 门禁做这个对拍。
+ * 单行 ellipsis，展开区空着）。旧 C3/parity 门禁已按宪法删除不重建，改动时人工核对另两侧逐字相同。
  */
 export const SUBSCRIPTION_NOTICE_DETAIL_MARK = '  · ';
 

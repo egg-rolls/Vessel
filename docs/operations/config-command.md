@@ -55,7 +55,7 @@ project 写工作区 `vessel.yaml` 覆盖层，未注入项目路径 → `not_fo
 
 - `envInjection.scopes.*` 值 `request|run|off`；`trim` / `model` 钉死 run，拒 `request`（前缀不变量），
   `off` 允许。`envInjection.channels.*` 值 `model+ui|ui-only`。scope 词表派生自 config
-  `DEFAULT_ENV_CADENCE`（17 词含 health）；框架语义见
+  `DEFAULT_ENV_CADENCE`（22 词含 health / team-log 与 bus legacy 词）；框架语义见
   [env-info-append-only](../architecture/env-info-append-only.md#cadence)。
 - 键语义的家在各域叶子；本表只登记「可写面」。TUI `/settings` 与 WebUI Settings 写同一白名单。
 
