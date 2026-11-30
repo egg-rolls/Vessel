@@ -58,6 +58,15 @@
 - **当前不通过 npm 分发**：`npm i -g vessel-agent` 尚未发布，`npx vessel` / `npx vessel-agent` 当前都不可用，请从源码或容器运行。
 - **在未审计的仓库中运行前**先设 `VESSEL_NO_EXTERNAL_PLUGINS=1`——仓库本地与 node_modules 插件启动即以完整进程权限加载。详见快速开始的安全警示节。
 
+### 全局安装（beta 发布后）
+
+占位：**beta 发布后补 npm i 命令**——npm 尚未发布，现在请走上面的源码路径。
+
+发布后全局安装的硬前置：**[Bun](https://bun.sh) ≥ 1.3 在 PATH 里**。bun 是运行时硬依赖，不是构建期工具：`vessel` CLI 是由 bun 执行的 TypeScript 入口（npm 生成的 shim 按 shebang 选解释器——调的是 bun，不是 node），**node-only 环境跑不了 Vessel**。
+
+- 推荐：`bun install -g vessel-agent`——缺 bun 时其启动器报错自带安装指引。
+- `npm i -g vessel-agent` 亦可，但同样要求 bun 在 PATH；缺 bun 时只有裸报错（`'"bun"' is not recognized`）。先装 bun：`npm i -g bun` 或见 [bun.sh](https://bun.sh)。
+
 ## AX：Agent Experience
 
 **AX（Agent Experience）是 Vessel 的核心理念之一：agent 是运行时的居民，不是黑盒里的负载。** 它对自己有清醒认知（自观测），对环境有诊断手段（自诊断），对能力有发现通道（自发现），对生命周期有自主权（自服务）。所有 AX 命令只读或显式意图、支持 `--json` 纯数据输出、不输出密钥——人和 AI 用同一套面。
