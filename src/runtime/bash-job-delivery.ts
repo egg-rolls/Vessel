@@ -41,6 +41,7 @@ import { isSubscriptionMuted } from './subscription-mute-bridge';
  *
  * 为什么要有：admit 会起 run，run 有预算。超限时直接返回 false（交给 hook 兜底），
  * 而不是排队 —— 排队会让「作业完成」和「模型看到结果」之间的延迟无上界。
+ * 拒绝档仍原位回写占位卡（quiet 留档视觉，不起 run）——卡不恒 running（q-job-inflight-reject）。
  */
 
 /** 装配依赖：admit + identify + 占位插入 / 原位完成四个口（不把整个 AgentService 契约绑进来）。 */
@@ -103,6 +104,37 @@ export function registerBashJobDelivery(deps: BashJobDeliveryDeps): () => void {
           job_id: completion.jobId,
           reason: 'inflight_limit',
         });
+        // q-job-inflight-reject：拒投档卡回写——占位卡原位更新 done/failed（quiet 留档，
+        // 复用静音档同款 completeAsyncJob quiet 回写：只改卡片视觉，不插结果条目、不 wake、
+        // 不 dispatchInbox ⇒ 不起 run，投递并发闸的预算语义不变）。仍返回 false 交 hook
+        // 兜底注入结果（宁可晚到不可不到）；此前直接 return false 占位卡恒 running，
+        // 只能等下次启动 reconcileAsyncJobs 当孤儿标 lost（有疤卡）。回写失败只记日志，
+        // 不改拒绝判定（出口失败绝不影响作业本身，与全链同口径）。
+        try {
+          const filled = await deps.service.completeAsyncJob({
+            jobId: completion.jobId,
+            sessionId: completion.sessionId,
+            status:
+              completion.timedOut || (completion.exitCode !== null && completion.exitCode !== 0)
+                ? 'failed'
+                : 'done',
+            content: completion.content,
+            endedAt: Date.now(),
+            payload: { exit_code: completion.exitCode },
+            quiet: true,
+          });
+          deps.logger?.debug('agent.bash_job.reject_card_filled', {
+            job_id: completion.jobId,
+            session_id: completion.sessionId,
+            placeholder_filled: filled,
+          });
+        } catch (error) {
+          deps.logger?.warn('agent.bash_job.reject_card_failed', {
+            job_id: completion.jobId,
+            session_id: completion.sessionId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
         return false;
       }
       inflight += 1;
