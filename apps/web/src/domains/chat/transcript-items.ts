@@ -331,7 +331,8 @@ export interface NoticeItem extends ItemMeta {
  * prompt，用户完全看不到；这条事件把原文落盘，这张卡把它折叠着摆到时间线上。
  *
  * 为什么是独立 item kind 而不是普通 notice 行：用户要的是「默认可见、但默认折叠的一张
- * 卡」，展开体是**两段原文**（不是 markdown，也不是原始 JSON 载荷）。notice 行承载不了
+ * 卡」，展开体是**原文块**（不是 markdown，也不是原始 JSON 载荷；只带 changed 段，
+ * 首卡 / 不知道全量两段 —— 取舍见 `PromptContextCard`）。notice 行承载不了
  * 这种层级（它的展开体是原始载荷）。
  *
  * 历史侧（刷新后）没有对应 message：它是事件，不是消息（`sessions.get.messages` 里
