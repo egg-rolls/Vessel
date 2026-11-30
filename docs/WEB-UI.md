@@ -133,7 +133,7 @@ class 与同一个阈值，不要给某一页复制第二份。
 
 1. **会话**：Composer 槽位的 `AskCard`（原同步等待语义不变），会话栏头部「待批」按钮带当前会话计数；
 2. **团队**：`TeamPendingBar`（成员会话的请求）；
-3. **本页（`#/pending`，「待批」）**：所有来源的总汇集，按 agent（无则会话、再退 run）聚簇，
+3. **本页（`#/pending`，导航名「消息」）**：所有来源的总汇集，按 agent（无则会话、再退 run）聚簇，
    簇内**每题独立作答、独立勾选**：**已答（已落定）的题按请求收进一个默认折叠的「已答 (n)」
    分组，未答置顶** —— 分组判据就是载荷剔除用的同一个 `settled`（`askRowGroups`），
    分组只改变「一眼看到多少未答」，已答行的输入照旧锁住；团队面（`TeamPendingBar` 的
@@ -150,7 +150,11 @@ class 与同一个阈值，不要给某一页复制第二份。
 
 问题正文是文本：markdown 图片语法只有同源路径 / `data:image/*` 会渲染成图片
 （CSP 是 `img-src 'self' data:`），其余与裸链接一样降级成链接。权限通道
-（`tool.permission`）仍走自己的卡片，不汇入本页。
+（`tool.permission`）与 notify 通知**都汇入本页**（q-message-card-priority-sort P1
+废「需确认/不需确认」硬分区）：permission/ask/notify 混入同 agent 簇，簇间序 =
+单源优先级比较器（`domains/pending/priority.ts`，动作阻塞度 tier），簇内序与
+Composer 槽位同源；类型徽标承接原分区语义（详见
+[gateway-web.md](architecture/gateway-web.md)）。
 
 ## UI 选择状态持久化（刷新 / 切回来回到上次打开的那一个）
 
