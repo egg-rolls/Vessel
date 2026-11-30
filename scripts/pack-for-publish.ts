@@ -117,13 +117,16 @@ if (import.meta.main) {
     // version.ts:248「tarball 的精确版本由 bun pm pack 负责」）。
     run('bun', ['pm', 'pack', '--destination', packDir], pkgDir);
     const packed = readdirSync(packDir).filter((f) => f.endsWith('.tgz'));
-    if (packed.length !== 1) {
+    const packedName = packed[0];
+    if (packed.length !== 1 || !packedName) {
       throw new Error(`expected exactly one .tgz from bun pm pack, got ${packed.length}`);
     }
-    const rawTgz = join(packDir, packed[0]!);
+    const rawTgz = join(packDir, packedName);
     const before = tarEntries(rawTgz);
     const nmCount = before.filter((e) => e.includes('node_modules')).length;
-    console.error(`[pack-for-publish] ${pkgDir}: ${before.length} entries, node_modules=${nmCount}`);
+    console.error(
+      `[pack-for-publish] ${pkgDir}: ${before.length} entries, node_modules=${nmCount}`,
+    );
 
     // ② .bin 后过滤安全网恒在：解包 → 删全部层级 node_modules → 重 tar 保 package/ 前缀。
     run('tar', ['-xzf', rawTgz, '-C', workDir], process.cwd());
