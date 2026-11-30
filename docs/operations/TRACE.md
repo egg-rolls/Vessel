@@ -62,6 +62,7 @@ trace:
 - **能力边界**：redactor 只能降低泄漏面，不是合规保证；新字段/新格式可能绕过默认规则。
 - 明确不脱敏：run checkpoint（resume 需要完整上下文）、eval 报告、飞书回复内容。
 - POSIX 下文件权限 best-effort 0600，不是强制访问控制；需要更强隔离时用独立 `data_dir` 与操作系统权限。
+  Windows 上 POSIX mode 为合成值，实际隔离由 NTFS ACL 负责；Windows 生产请用独立数据目录并收紧 ACL。
 
 ## 7. 读取、重放与 metrics
 

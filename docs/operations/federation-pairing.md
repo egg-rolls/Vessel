@@ -24,8 +24,9 @@ vessel --user-config D:/Application/APP/Vessel/fleets/canary-config.yaml \
 
 - 目标节点在握手内**自动写好它那一侧**的 peer（含 token）；initiator 收到响应后写自己这一侧
   并 best-effort `gateway.reload`。两侧 `token_secret: true`（`federation-pairing.ts`）。
-- 无码放行**仅限回环 socket**（`srv.requestIP` 判定）：信任边界 = 同机同用户，与
-  `/v1/local/token` 既有拍板同口径。非回环无码 → 400 `code_required`。
+- 无码放行**仅限回环 socket**（`srv.requestIP` 判定）：信任边界 = **本机任意进程**（实现只判
+  loopback，不判用户身份），与 `/v1/local/token` 既有拍板同口径。多用户主机上任何本机用户 /
+  进程都可免码配对拿到 peer token，建议显式带码配对。非回环无码 → 400 `code_required`。
 - 缺省 team 两侧都是 `vessel`；不同名用 `--team-id <本机> --peer-team-id <对端>`（自动写
   `local_team_id` 映射）。对端 team 不存在 → 404 `federation_unknown_team`（校验在消费之前，不烧码）。
 - 重复 join = **轮转 token**（幂等修复）：secret 覆盖写、peer 条目整条替换。
@@ -53,6 +54,9 @@ vessel federation join https://node.example.com:8644 --code ABCD-EFGH
 码语义与 hub join-code 同范式（`pairing_expired` / `pairing_used` → 410；校验失败不烧码）。
 pair 端点独立限流（全局 12 次/分钟，`packages/serve/src/federation.ts`）。
 
+> 提示：`--code` 会进入 argv / shell history / 进程列表，同机其他进程在码有效期内可见。
+> TTL 300s + 单次消费 + hash-only 已收敛泄露窗口，用后仍注意清理 shell history。
+
 ## token 存哪 / 安全红线
 
 - 共享 token 存 **node SecretStore**（复用 hub 适配器：Windows DPAPI / macOS keychain /
@@ -64,6 +68,9 @@ pair 端点独立限流（全局 12 次/分钟，`packages/serve/src/federation.
 - 解析点（启动 / 热应用 / CLI）预加载 secret 进内存后仍走同步 resolver；缺 secret 的 peer
   照旧 fail-closed 丢弃（`missing_token`）。`vessel federation peers` 对 secret peer 显示
   `secret-store` + set/missing，绝不打印值。
+- **安全边界**：peer token 是 team 级共享秘密，不是成员级认证——`from.principal` 为发送方
+  自证字段，持有效 peer token 者可写发送侧任意成员名（含 `human`），接收侧无法区分真实
+  发送者。信任模型详见 [federation-hub](../architecture/federation-hub.md) 安全边界节。
 
 ## 失败分流（join 的 stderr）
 
