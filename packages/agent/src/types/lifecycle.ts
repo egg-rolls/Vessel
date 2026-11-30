@@ -190,7 +190,8 @@ export interface AdmitInput {
   /**
    * q-error-e2 §3.7（仅内部装配，不暴露为 RPC 参数）：RPC 触发的 run correlation。
    * 由 runs.start / agents.send handler 从 ctx.request_id + ctx.method 构建；
-   * admit 拷贝进 AgentMessage（内存元数据）→ RunOptions → run.started.triggered_by。
+   * admit 拷贝进 AgentMessage → RunOptions → run.started.triggered_by，并随 inbox
+   * 条目落盘：重启恢复 / 队头直投重投时原样带回（correlation 跨重启不丢）。
    */
   triggered_by?: RunTrigger;
 }
