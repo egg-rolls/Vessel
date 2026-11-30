@@ -114,7 +114,7 @@ jobs:
       - name: Run quality checks
         uses: ./.github/actions/quality
 
-  # ── npm 发布（先 17 个子包，最后根 CLI `vessel-agent`；共 18 个非 private 包）──
+  # ── npm 发布（先动态枚举的非 private 子包，最后根 CLI `vessel-agent`）──
   publish-npm:
     name: Publish to npm
     needs: [verify, quality]
@@ -140,6 +140,24 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Cache Bun install
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      # publish-npm 是独立 checkout：apps/web 的 tsc/build 依赖根 node_modules
+      # （R4 演练观察 4：无根安装时首跑 exit 2），发布集枚举脚本也要 bun 跑。
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
       # 根 tarball 的 files 包含 apps/web/dist；publish-npm 是独立 checkout，
       # 必须在这里重新构建，否则发布出去的根包缺少 Web 控制台。
       - name: Build web console
@@ -148,38 +166,30 @@ jobs:
           npm ci
           npm run build
 
+      # 发布集单一真相源 = scripts/publish-set.ts 动态枚举非 private workspace
+      # 子包（packages/* + plugins/*/*，读各 manifest private 标志）。不再手工
+      # 维护白名单——R4 演练 ✗3：静态 17 包列表漏根依赖 engine-client/plugin-sdk，
+      # 发布后根包安装必坏。version.ts --check 的闭包校验与本步共用同一枚举。
+      # 每包按自身 manifest 版本查重/发布：plugin-sdk 走 ADR-102 独立版本线
+      # （1.0.0），不钉仓库 release 版本；其余包已由 version.ts 同步到引擎版本。
       - name: Publish public packages
         shell: bash
         run: |
           set -euo pipefail
-          packages=(
-            packages/core
-            packages/permission
-            packages/config
-            packages/agent
-            packages/serve
-            packages/tui
-            plugins/tools/basic-tools
-            plugins/context/doc-subscription
-            plugins/mcp/client
-            plugins/evals/harness
-            plugins/im/feishu
-            plugins/provider/openai
-            plugins/provider/anthropic
-            plugins/security/guardrail-pii
-            plugins/security/redact-secrets
-            plugins/security/tool-policy
-            plugins/observability/hook-logging
-          )
+          mapfile -t publish_lines < <(bun run scripts/publish-set.ts)
+          if [ "${#publish_lines[@]}" -eq 0 ]; then
+            echo "publish set is empty" >&2
+            exit 1
+          fi
 
-          for dir in "${packages[@]}"; do
-            name=$(node -p "require('./$dir/package.json').name")
-            if npm view "$name@$VERSION" version >/dev/null 2>&1; then
-              echo "skip $name@$VERSION (already published)"
+          for line in "${publish_lines[@]}"; do
+            IFS=$'\t' read -r dir name version <<< "$line"
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "skip $name@$version (already published)"
               continue
             fi
 
-            echo "publishing $name@$VERSION"
+            echo "publishing $name@$version"
             (
               cd "$dir"
               npm pkg set repository.type=git
@@ -188,7 +198,7 @@ jobs:
             )
           done
 
-      # 根 CLI 包依赖上面 17 个包（共 18 个非 private 包），必须最后发布；发布名 `vessel-agent`，
+      # 根 CLI 包依赖上面动态枚举的全部子包，必须最后发布；发布名 `vessel-agent`，
       # bin 仍是 `vessel`。名称不符时 fail-fast，避免把过渡名发到 npm。
       - name: Publish root CLI package
         shell: bash
