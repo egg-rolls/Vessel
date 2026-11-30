@@ -57,7 +57,7 @@ export {
   SessionDeleteConflictError,
   type SessionLogDirectoryPort,
 } from './delete-session.js';
-export { FileSessionStore, SessionCorruptError } from './file-backend.js';
+export { FileSessionStore, forEachBounded, SessionCorruptError } from './file-backend.js';
 export {
   askAnswerMessageIdOf,
   assignMessageIdentities,

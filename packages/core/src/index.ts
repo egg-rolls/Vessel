@@ -396,6 +396,7 @@ export {
   FileProjectionCache,
   FileRunRecordStore,
   FileSessionStore,
+  forEachBounded,
   injectedHookMessageIdOf,
   injectedMessageIdOf,
   MemoryRunRecordStore,
