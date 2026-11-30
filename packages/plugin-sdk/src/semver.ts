@@ -3,7 +3,9 @@
  *
  * 版本范围支持比较符（`>=x` / `>x.y` / `<=x.y.z` / `=x`，端点缺位补 0）、
  * `^` / `~`（标准 caret / tilde 语义），空格分隔为 AND、`||` 分隔为 OR；
- * `x` 单独出现等同 `=x.0.0`。不支持预发布排序（`1.0.0-beta`）—— unsupported
+ * `x` 单独出现等同 `=x.0.0`。版本可带 prerelease / build metadata 后缀
+ * （`1.0.0-beta.1` / `1.0.0+build.5`，semver.org 规范），但**不支持预发布排序**——
+ * 后缀接受后忽略，比较只用 major/minor/patch 数值段；unsupported
  * 语法一律返回 null / false（fail-closed）。
  *
  * 纯函数、零依赖：宿主 manifest 校验与 Web embed loader 共用同一份实现。
@@ -24,7 +26,13 @@ export interface VersionComparator {
   version: SemverParts;
 }
 
-const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+/**
+ * 完整 semver（semver.org §9/§10）：`x.y.z` 三段必填，prerelease（`-beta.1`）
+ * 与 build metadata（`+build.5`）可选。捕获组仍只有 major/minor/patch 三段——
+ * prerelease/build 接受但忽略（已知局限：不做 prerelease 排序，
+ * `2.3.0-beta.1` 与 `2.3.0` 数值段相等；范围端点仍只认 x.y.z，见 RANGE_VERSION_RE）。
+ */
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 /** 范围端点允许 `x` / `x.y` / `x.y.z`（缺位补 0，契约示例 `>=0.43 <0.45`） */
 const RANGE_VERSION_RE = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?$/;
 const COMPARATOR_RE = /^(>=|<=|>|<|=|\^|~)?(\d+(?:\.\d+)?(?:\.\d+)?)$/;
@@ -50,7 +58,7 @@ export function parseRangeVersion(value: string): SemverParts | null {
   };
 }
 
-/** 是否为支持的完整 semver（`x.y.z`） */
+/** 是否为合法完整 semver（`x.y.z`，可带 prerelease / build metadata 后缀） */
 export function isValidSemver(value: string): boolean {
   return parseSemver(value) !== null;
 }

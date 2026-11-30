@@ -1739,7 +1739,10 @@ export function parsePluginManifest(raw: unknown, options: PluginManifestOptions
   const name = requireString(raw.name, 'name');
   const version = requireString(raw.version, 'version');
   if (!isValidSemver(version)) {
-    fail('plugin_manifest_invalid', `version "${version}" is not a full semver (x.y.z)`);
+    fail(
+      'plugin_manifest_invalid',
+      `version "${version}" is not a valid semver (x.y.z with optional -prerelease/+build metadata)`,
+    );
   }
 
   // engines.vessel 版本门禁只对外部插件生效（external: true，非 repo 源）。
