@@ -5216,11 +5216,7 @@ export class ExecutionUnit {
     // 上下文卡专职回答「系统前缀变了没有」。model / toolsCount 不再参与判定——模型过渡
     // 归 model-change 卡、工具面变更归 EU tools 卡（appendToolSurfaceNotice），同一事实
     // 不再由上下文卡重复回答（L-019）。payload 的 model / tools_count 事实字段保留。
-    if (
-      last !== undefined &&
-      last.sessionId === execution.sessionId &&
-      last.hash === hash
-    ) {
+    if (last !== undefined && last.sessionId === execution.sessionId && last.hash === hash) {
       return;
     }
     // 0.52：同进程没有上一份快照（= 刚重启 / 新 body）时，用**持久指纹**判断要不要发。
@@ -5254,8 +5250,7 @@ export class ExecutionUnit {
     // 全量卡 + previous_hash，客户端按「环境已更新」处理。
     const livePrevious =
       last !== undefined && last.sessionId === execution.sessionId ? last : undefined;
-    const changed =
-      livePrevious !== undefined ? systemContextChanges(livePrevious, snapshot) : [];
+    const changed = livePrevious !== undefined ? systemContextChanges(livePrevious, snapshot) : [];
     const previousHash = livePrevious !== undefined ? livePrevious.hash : restoredFingerprint?.hash;
     this.lastSystemContext = snapshot;
     this.promptContextFingerprint = nextFingerprint;
