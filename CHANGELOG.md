@@ -24,7 +24,13 @@
 
 ## [2.2.7] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批（R-5 Windows 监听句柄继承根治，q-socket-inherit-guard 族）。
+
+### Fixed
+
+- Windows 监听句柄继承根治（R-5）：新增 socket-inherit-guard，监听建立后清 HANDLE_FLAG_INHERIT（win32 ffi 双路：fd 直清/Ex 枚举按端口匹配；POSIX no-op），覆盖 gateway 主监听（Bun.serve 8642/WS/TLS）、node owner 监听（8644 生产僵尸端口）、tools-engine 控制监听——修子进程继承句柄致父进程退出后端口仍被占用的僵尸端口问题。
+- doctor/gateway-nodes 端口探针绑定窗口同防继承（全覆盖）。
+- ffi ptr 按运行时实证口径传 number（bun 1.3.9 传 bigint 反抛错）；模块双路僵尸对照通过。
 
 ## [2.2.6] - 2026-11-28
 
