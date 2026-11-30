@@ -87,13 +87,13 @@ export function gateCheck(tgz: string): string[] {
   if (leaked.length > 0) {
     fail('1 (node_modules)', `${leaked.length} entries, first: ${leaked[0]}`);
   }
+  if (!entries[0]?.startsWith('package/')) {
+    fail('3 (package/ prefix)', `first entry is '${entries[0] ?? '<empty>'}'`);
+  }
   const manifest = run('tar', ['-xzOf', tgz, 'package/package.json'], process.cwd());
   const badProtocol = manifest.match(/workspace:|file:/g);
   if (badProtocol) {
     fail('2 (workspace:/file:)', `${badProtocol.length} hits in tarball manifest`);
-  }
-  if (!entries[0]?.startsWith('package/')) {
-    fail('3 (package/ prefix)', `first entry is '${entries[0] ?? '<empty>'}'`);
   }
   return entries;
 }
