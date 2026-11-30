@@ -1,7 +1,8 @@
 /**
  * q-fleet-registry P1：`fleetInventory` 跨舰队聚合读函数（设计 §2.5）。
  *
- * 一个聚合函数、两个投影（P1 只落 CLI 冷读面；RPC 投影候 P2）：
+ * 一个聚合函数、两个投影（P1 CLI 冷读面；P2 起 RPC 热读面 platform.fleet.list|status
+ * 经装配层注入本函数，packages/serve/src/gateway/methods/fleet.ts）：
  * 1. 读机器根索引 `~/.vessel/fleets.json`（缺失/损坏 → 空，fail-soft）；
  * 2. 逐条目走既有 `collectGatewayState`（权威核态，状态机原样复用，
  *    pid 存活 + started_at + bootTime，L-024 防线不新造判活逻辑）；
@@ -54,6 +55,8 @@ export interface FleetInventoryEntry {
   uptime_seconds?: number;
   /** 索引条目与活 pid 记录漂移（pid/started_at 不一致）：展示以活记录为权威。 */
   index_drift?: boolean;
+  /** 心跳提示（P2/K2：watchdog 顺带 touch，节流 ≥10s）；判活权威永远是 pid 探测。 */
+  last_heartbeat?: number;
 }
 
 export interface FleetInventory {
@@ -143,6 +146,7 @@ function deriveEntry(
       version: item.version,
       ...(item.node_id !== undefined ? { node_id: item.node_id } : {}),
       ...(item.daemon !== undefined ? { daemon: item.daemon } : {}),
+      ...(item.last_heartbeat !== undefined ? { last_heartbeat: item.last_heartbeat } : {}),
       state: 'down',
       reason: 'no-pid-record',
     };
@@ -172,6 +176,7 @@ function deriveEntry(
       ? { uptime_seconds: Math.max(0, Math.floor((nowMs - startedMs) / 1000)) }
       : {}),
     ...(drift ? { index_drift: true } : {}),
+    ...(item.last_heartbeat !== undefined ? { last_heartbeat: item.last_heartbeat } : {}),
   };
 }
 

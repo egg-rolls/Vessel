@@ -35,6 +35,7 @@ import { SAFEPOINT_BUDGET_MS } from '../node/node-drain';
 import { effectiveNodeToken } from '../node/token-derive';
 import { sanitizeToolOutputEnv } from '../runtime/tool-output-env';
 import { buildDaemonArgv } from './daemon';
+import { touchFleetHeartbeat } from './fleet-index';
 import { loadNodeRegistry } from './node-registry';
 import {
   type CommandRunner,
@@ -95,6 +96,8 @@ const ADOPT_WAIT_MS = 2_000;
 const MANIFEST_VERSION = 1;
 /** 0.58：看门狗快照的最小落盘间隔（事件/相位变化不受限）。 */
 const WATCHDOG_STATE_WRITE_MIN_MS = 5_000;
+/** q-fleet-registry P2/K2：舰队索引心跳的最小 touch 间隔（2s tick 顺带，防写放大）。 */
+const FLEET_HEARTBEAT_MIN_MS = 10_000;
 
 /** 已解析的本地 node 运行参数（组合根从 registry + 各 node config 推导）。 */
 export interface LocalNodeSpec {
@@ -1134,6 +1137,8 @@ export class NodeSupervisor {
   private watchdogWrites: Promise<void> = Promise.resolve();
   /** 落盘节流：探活每 2s 一次，但文件没必要每 2s 重写一遍。 */
   private lastWatchdogWriteAt = 0;
+  /** K2 心跳节流：每节点最近一次 touch 舰队索引 last_heartbeat 的时刻。 */
+  private readonly lastFleetHeartbeatAt = new Map<string, number>();
 
   constructor(options: NodeSupervisorOptions) {
     this.options = options;
@@ -1179,6 +1184,22 @@ export class NodeSupervisor {
   }
 
   /**
+   * q-fleet-registry P2/K2：watchdog 探活成功顺带刷新该 node 在机器根索引
+   * （`~/.vessel/fleets.json`）里的 last_heartbeat。**缓存提示不是权威**——
+   * 读侧判活永远走 pid+started_at+bootTime（L-024）；watchdog 关闭时无心跳，
+   * 读侧回退 pid 探测，语义不降级。节流 ≥10s 防写放大；fire-and-forget，
+   * 写失败静默（索引非权威，绝不阻断探活判定）。
+   */
+  private touchNodeHeartbeat(spec: LocalNodeSpec, pid: number, atMs: number): void {
+    const last = this.lastFleetHeartbeatAt.get(spec.nodeId) ?? 0;
+    if (atMs - last < FLEET_HEARTBEAT_MIN_MS) return;
+    this.lastFleetHeartbeatAt.set(spec.nodeId, atMs);
+    void touchFleetHeartbeat({ data_dir: spec.dataDir, kind: 'node', pid }, atMs).catch(
+      () => undefined, // benign: 心跳是观测侧车——失败下一拍重试。
+    );
+  }
+
+  /**
    * 0.58：给一个「本进程负责的」节点起看门狗（`ready` / `adopted` 之后调用）。
    *
    * 只覆盖本进程 spawn 或从 manifest 接管的节点；`external`（手工/外部启动）
@@ -1216,6 +1237,8 @@ export class NodeSupervisor {
         this.publishWatchdogState(true);
       },
       onChange: () => this.publishWatchdogState(),
+      // K2 心跳：探活成功顺带 touch 该 node 的索引条目（节流 ≥10s，零新 timer）。
+      onProbeOk: (pid, atMs) => this.touchNodeHeartbeat(spec, pid, atMs),
       restart: () => this.restartStalledNode(spec),
     });
     this.watchdogs.set(spec.nodeId, watchdog);

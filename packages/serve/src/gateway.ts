@@ -117,6 +117,7 @@ import {
 } from './gateway/methods/config.js';
 import { createEvalMethods } from './gateway/methods/evals.js';
 import { createFeishuMethods } from './gateway/methods/feishu.js';
+import { createFleetMethods, type FleetMethodsDeps } from './gateway/methods/fleet.js';
 import { createInteractionMethods } from './gateway/methods/interactions.js';
 import { createJobMethods, type JobsPort } from './gateway/methods/jobs.js';
 import { createKanbanMethods, type KanbanMethodsDeps } from './gateway/methods/kanban.js';
@@ -360,6 +361,12 @@ export interface GatewayOptions {
    * 缺省 = `kanban.*` 仍进 manifest，但 handler 返回 `not_supported`（q-error-e1 D4）。
    */
   kanban?: KanbanMethodsDeps;
+  /**
+   * q-fleet-registry P2：机器级舰队聚合热读面（canonical platform.fleet.list|status，
+   * read）。装配层注入 P1 fleetInventory 聚合函数（索引定位 + collectGatewayState
+   * 权威核态）；缺省 = 方法仍进 manifest，但 handler 返回 `not_supported`。
+   */
+  fleet?: FleetMethodsDeps;
   /**
    * q-async-bash-viz：异步 bash 作业只读观察面（canonical jobs.*；asm 注入 basic-tools
    * 的进程级作业表快照 + log tail）。缺省 = `jobs.*` 仍进 manifest，但 handler 返回
@@ -2912,6 +2919,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
     ...createTeamMethods({ teams: opts.teams }),
     // q-kanban-view：任务看板（canonical kanban.*；additive，排在表尾）。
     ...createKanbanMethods(opts.kanban ?? {}),
+    // q-fleet-registry P2：机器级舰队聚合热读面（canonical platform.fleet.*；additive，表尾）。
+    ...createFleetMethods(opts.fleet ?? {}),
     // q-async-bash-viz：异步 bash 作业只读观察面（canonical jobs.*；additive，排在表尾）。
     ...createJobMethods({ ...(opts.jobs !== undefined ? { jobs: opts.jobs } : {}) }),
     ...createSubscriptionMethods({

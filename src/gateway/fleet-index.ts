@@ -60,7 +60,7 @@ export interface FleetIndexEntry {
   version: string;
   node_id?: string;
   daemon?: boolean;
-  /** 可选提示字段（P1 留位不写；心跳候 P2/K2 裁定）。读侧判活权威永远是 pid 探测。 */
+  /** 可选提示字段（P2/K2：watchdog 探活成功顺带 touch，节流 ≥10s）。读侧判活权威永远是 pid 探测。 */
   last_heartbeat?: number;
 }
 
@@ -179,6 +179,46 @@ export async function registerFleetEntry(
     ensureDir: true,
     mode: 0o600,
   });
+}
+
+/**
+ * 心跳 touch（q-fleet-registry P2/K2）：只更新既有自己条目的 last_heartbeat，
+ * **绝不创建条目**（注册只归 writeForegroundGatewayPid 接缝）。
+ *
+ * 命中判据 = data_dir + kind + pid（instance 不猜：条目里存的是什么就匹配什么）。
+ * pid 复用注记（L-024）：调用方是 watchdog 探活**成功**后的顺带 touch（刚经
+ * /health 证实该 pid 活着），且 last_heartbeat 只是缓存提示——读侧判活权威
+ * 永远是 pid+started_at+bootTime，心跳新不构成 running 判据。
+ *
+ * 读-改-写 + 0600 atomicWrite（进程内 per-file 串行写链）；跨进程竞态最坏
+ * 丢一次心跳或一条他舰队条目（fail-soft，下次启动/心跳补写，设计 §2.3 同口径）。
+ * 失败静默返回 false（索引非权威，绝不阻断 watchdog 判定）。
+ */
+export async function touchFleetHeartbeat(
+  identity: Pick<FleetIndexEntry, 'data_dir' | 'kind' | 'pid'>,
+  atMs: number,
+  options: FleetIndexOptions = {},
+): Promise<boolean> {
+  const filePath = resolveIndexPath(options);
+  try {
+    const existing = await readFleetIndex({ indexPath: filePath });
+    let touched = false;
+    const fleets = existing.map((item) => {
+      if (item.kind !== identity.kind || item.pid !== identity.pid) return item;
+      if (!sameDataDir(item.data_dir, identity.data_dir)) return item;
+      touched = true;
+      return { ...item, last_heartbeat: atMs };
+    });
+    if (!touched) return false;
+    const body: FleetIndexFile = { v: FLEET_INDEX_VERSION, fleets };
+    await atomicWrite(filePath, `${JSON.stringify(body, null, 2)}\n`, {
+      ensureDir: true,
+      mode: 0o600,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

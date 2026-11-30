@@ -49,6 +49,7 @@ paths: [packages/serve/src/platform/**, src/cli/commands/gateway/gateway-command
 | --- | --- | --- | --- |
 | 注册表权威源 | 有 | `node-registry.ts:writeNodeRegistry`（原子写、0600） | `nodes.json` 损坏时启动失败并给出可修复提示，绝不重写为空表 |
 | 平台 RPC 视图 | 有 | `platform/rpc.ts:PLATFORM_RPC_METHODS` | 6 个方法集合冻结（5 个只读 `platform.*` + `gateway.shutdown` 唯一非只读，additive）；新增方法需改 ADR 而不是加分支 |
+| 机器级舰队读面 | 有 | `src/gateway/fleet-index.ts`、`src/cli/commands/fleet/fleet-inventory.ts`、`packages/serve/src/gateway/methods/fleet.ts` | `~/.vessel/fleets.json` 定位索引（P1）+ node canonical `platform.fleet.list|status`（P2，read，vessel op=rpc 一次查全；**不**扩平台入口 allowlist）；status 读时派生不落盘（K6），活 pid 记录优先 index_drift；心跳 = watchdog 探活成功顺带 touch last_heartbeat（节流 ≥10s，零新 timer，提示非权威）；索引缺失/损坏 fail-soft 空视图。契约见 [gateway-rpc](gateway-rpc.md) 舰队聚合读面节 |
 | 注册表热重载 | 无 | `gateway reload` 只跑 config / plugins scope，不重载 registry | 改 `nodes.json` 后 `gateway reload` 生效，`requires_restart` 列表里不再出现 nodes |
 | 多节点路由查询 | 无 | — | 查询无副作用（探测计数不变），返回候选 + 排因，不替调用方选 |
 | hub 配对 | 有 | `src/cli/commands/hub-command.ts`（pairing TTL / pairing id） | 出站必须显式 opt-in；配对 id 过期即失效，未配置不发起连接 |

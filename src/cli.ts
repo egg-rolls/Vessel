@@ -59,6 +59,7 @@ import {
 import { createAskAnswerDelivery } from './agent/ask-answer-delivery';
 import { DEFAULT_SERVE_PORT, type GatewayCommand, type NodeCommand } from './cli/args';
 import { COMMAND_SCHEMA } from './cli/command-spec';
+import { fleetInventory } from './cli/commands/fleet/fleet-inventory';
 import {
   deriveGatewayInstance,
   prepareForegroundGatewayStart,
@@ -1709,6 +1710,10 @@ async function runWithConfig(result: BootstrapResult) {
       // 可变 deps 与本地面同一对象，applyKanban 热应用原地更新）。
       // q-async-bash-viz：jobs.* 已迁 P2 收集器（src/assembly/features/jobs.ts，
       // 经下方 result.assembly.dispatcher 展开；本地面同份 additive 获得 jobs.*）。
+      // q-fleet-registry P2：platform.fleet.list|status 热读面——直接注入 P1
+      // fleetInventory 聚合函数（索引定位 + collectGatewayState 权威核态，复用不重写）；
+      // 隔离 seam VESSEL_FLEETS_INDEX 经进程 env 生效，生产 ~/.vessel 零触碰。
+      fleet: { inventory: () => fleetInventory() },
       // 0.12 / CONTRACT-hot-apply：`gateway.reload` 的唯一热应用入口。
       // serve 只做 scope 枚举校验；这里注入 `scope -> applier`。
       reload: reloadRunner.reload,
