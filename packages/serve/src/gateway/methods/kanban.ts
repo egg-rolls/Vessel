@@ -22,6 +22,10 @@
  * 错误码复用冻结集：not_found（文件/任务缺）、invalid_params、quota_exceeded
  * （超 2 MiB）、conflict（archive 损坏，fail-closed 不覆盖）、internal（parse/IO）。
  *
+ * 热应用（q-kanban-boardpath-hotapply）：boardPath 每次调用经 `boardPathOf` 求值——
+ * 活端口 `liveBoardPath`（装配层读 live config）优先，静态 `boardPath` 兜底；
+ * 改 `kanban.board_path` 下一请求即用新板，不依赖 applyKanban 差分触发。
+ *
  * @module @vessel-agent/serve
  */
 
@@ -37,8 +41,23 @@ export interface KanbanMethodsDeps {
    * board.json 绝对路径（装配层解析 config kanban.board_path → 缺省
    * <cwd>/docs/dev/kanban/board.json）。未注入 = `kanban.*` 返回 `not_found`。
    * archive.json 恒取板同目录（不读文件内指针，杜绝不可信路径）。
+   * q-kanban-boardpath-hotapply 起仅作**静态兜底**：活端口在时每次调用读活端口。
    */
   boardPath?: string;
+  /**
+   * boardPath 活配置端口（q-kanban-boardpath-hotapply；reasoning-unify
+   * resolveIncludeReasoning / envCadence 函数端口同族）：装配层注入
+   * `() => resolveKanbanBoardPath(liveConfig.kanban)`，handler 每次调用求值 ⇒
+   * 热改 `kanban.board_path` 下一请求即用新板，**不依赖 applyKanban 差分触发**
+   * （watch 差分 current==next / 监听不可用等边缘不再冻结板路径）。
+   * 缺省 / 返回 undefined ⇒ 回落静态 boardPath（旧 caller 零回归）。
+   */
+  liveBoardPath?: () => string | undefined;
+}
+
+/** 每次调用求值：活端口优先，静态 boardPath 兜底（旧 caller 逐字节不变）。 */
+function boardPathOf(deps: KanbanMethodsDeps): string | undefined {
+  return deps.liveBoardPath?.() ?? deps.boardPath;
 }
 
 /** 归一化后的任务（RPC 返回形状；字段与 board.json 逐字同名）。 */
@@ -352,7 +371,7 @@ export function createKanbanMethods(deps: KanbanMethodsDeps): RpcMethodDefinitio
         },
       },
       handler: async (params) => {
-        const boardPath = requireBoardPath(deps.boardPath);
+        const boardPath = requireBoardPath(boardPathOf(deps));
         const ifMtimeMs = optionalNumberParam(params, 'if_mtime_ms');
         const ifSizeBytes = optionalNumberParam(params, 'if_size_bytes');
         const st = await statBoard(boardPath);
@@ -400,7 +419,7 @@ export function createKanbanMethods(deps: KanbanMethodsDeps): RpcMethodDefinitio
         },
       },
       handler: async (params) => {
-        const boardPath = requireBoardPath(deps.boardPath);
+        const boardPath = requireBoardPath(boardPathOf(deps));
         const column = optionalStringParam(params, 'column');
         const owner = optionalStringParam(params, 'owner');
         // status 是 column 的别名（板内状态即列）；两者同传且不同值 = 矛盾参数。
@@ -472,7 +491,7 @@ export function createKanbanMethods(deps: KanbanMethodsDeps): RpcMethodDefinitio
         },
       },
       handler: async (params) => {
-        const boardPath = requireBoardPath(deps.boardPath);
+        const boardPath = requireBoardPath(boardPathOf(deps));
         const id = stringParam(params, 'id');
         const { board, raw, st } = await loadBoard(boardPath);
         // 归一化判存在（重复 id 取首条，与 get/archive 同口径），返回原始全字段。
@@ -517,7 +536,7 @@ export function createKanbanMethods(deps: KanbanMethodsDeps): RpcMethodDefinitio
         },
       },
       handler: async (params) => {
-        const boardPath = requireBoardPath(deps.boardPath);
+        const boardPath = requireBoardPath(boardPathOf(deps));
         const id = stringParam(params, 'id');
         const cycle = optionalStringParam(params, 'cycle');
         return withArchiveLock(async () => {

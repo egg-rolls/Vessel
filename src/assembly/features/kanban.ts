@@ -4,8 +4,13 @@
  *
  * P2 迁移（ADR-107 第一批）：原 cli 网络面与 bootstrap 本地面各持一份可变
  * kanbanDeps，cli applyKanban 热应用双写两份。现单点声明**一个**可变对象：
- * dispatcher.kanban 与 result.kanbanDeps 同一引用，两表面共消费——热应用原地
- * 改这一份即两路同时活生效（handler 每次调用读 deps.boardPath）。
+ * dispatcher.kanban 与 result.kanbanDeps 同一引用，两表面共消费。
+ *
+ * q-kanban-boardpath-hotapply：handler 每次调用经 serve 侧 liveBoardPath 活端口
+ * 读 ctx.liveConfig 重解析（reasoning-unify resolveIncludeReasoning 函数端口同族）
+ * ⇒ 热改 board_path 下一请求生效，**不依赖 applyKanban 差分触发**（watch 差分
+ * current==next / 监听不可用等边缘不再冻结板路径）。applyKanban 保留：原地更新
+ * 静态兜底值 + 差异行 notice（语义逐字不变）。
  *
  * 惰性纪律（ADR-107 决策 4）：可变对象原地改 = 本仓晚绑定先例（kanbanDeps 模式）
  * 的接口化；解析走共享 resolveKanbanBoardPath（~ 展开、相对进程 cwd → 缺省板，
@@ -23,8 +28,13 @@ export const kanbanFeature: AssemblyFeature = {
   phase: 'dispatcher',
   register(ctx) {
     // 可变对象：同一引用进收集结果 dispatcher.kanban 与 result.kanbanDeps。
-    const kanbanDeps: { boardPath: string } = {
+    // q-kanban-boardpath-hotapply：liveBoardPath 活端口每次调用读 ctx.liveConfig
+    // （reasoning-unify 函数端口同族；ADR-107 决策 4 惰性纪律）⇒ 热改 board_path
+    // 下一请求生效，不依赖 applyKanban 差分触发（watch current==next 边缘免疫）。
+    // boardPath 静态值保留：旧 caller 兜底 + applyKanban 原地更新 / 差异行语义不变。
+    const kanbanDeps: { boardPath: string; liveBoardPath: () => string } = {
       boardPath: resolveKanbanBoardPath(ctx.config.kanban),
+      liveBoardPath: () => resolveKanbanBoardPath(ctx.liveConfig.current.kanban),
     };
     return {
       dispatcher: { kanban: kanbanDeps },
