@@ -1,7 +1,7 @@
 ---
 title: 上下文与消息注入
 kind: current
-triggers: [context, message, injection, compaction, system prompt, self card, vessel:source, notice, token, prefix, history, composition, whitelist, 上下文, 消息注入, 前缀缓存, 压缩, 系统提示词, 环境块, 组成, 白名单]
+triggers: [context, message, injection, compaction, system prompt, self card, self-card, vessel:source, notice, token, prefix, history, composition, whitelist, 上下文, 消息注入, 前缀缓存, 压缩, 系统提示词, 环境块, 组成, 白名单]
 paths: [packages/core/src/context/**, packages/core/src/runtime/execution-unit.ts, packages/core/src/session/project-messages.ts, packages/agent/src/runtime.ts, packages/agent/src/self-card-delta.ts, src/runtime/runtime-notice-hook.ts, plugins/context/doc-subscription/**, src/data/attachment-ingest.ts, src/session/context-ratio-source.ts, src/session/image-delivery.ts, src/data/refs-notice-hook.ts, src/runtime/runtime-notice.ts, src/agent/self-card.ts]
 ---
 
