@@ -3413,7 +3413,7 @@ export async function runPlatformGatewayForeground(
       nodes.map((node) => [node.entry.node_id, node.token]),
     );
     const singleNodeId = nodes.length === 1 ? nodes[0]?.entry.node_id : undefined;
-    // 0.58：父进程侧存活看门狗（`gateway.supervise`；缺省开，环境变量可显式覆盖）。
+    // 0.58：父进程侧存活看门狗（`gateway.supervise`；缺省关，环境变量可显式覆盖）。
     const supervise = resolveStallWatchdogConfig(config.gateway?.supervise, env);
 
     supervisor = new NodeSupervisor({
