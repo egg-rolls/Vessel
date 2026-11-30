@@ -520,7 +520,10 @@ export async function createModelRegistryWiring(options: {
       ? credentialFingerprintOf(resolveEffectiveApiKey(credentialConfig) ?? '')
       : undefined;
     const hit = cache.get(key);
-    if (hit !== undefined && (fingerprint === undefined || hit.credentialFingerprint === fingerprint)) {
+    if (
+      hit !== undefined &&
+      (fingerprint === undefined || hit.credentialFingerprint === fingerprint)
+    ) {
       return hit.instance;
     }
     const instance = buildInstance(resolved, entry, credentialConfig);

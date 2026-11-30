@@ -790,7 +790,14 @@ export async function buildTenantRuntime(
     'runtime.provider',
     // q-credential-hot-reload：活配置端口透传 registry wiring（reasoning-unify
     // getLiveConfig 同族）⇒ legacy 链凭证热改下一请求生效，不依赖 applyConfig 差分。
-    createProvider(config, loader, useMock, options.mockScenario, legacyPresent, options.getLiveConfig),
+    createProvider(
+      config,
+      loader,
+      useMock,
+      options.mockScenario,
+      legacyPresent,
+      options.getLiveConfig,
+    ),
   );
   const { provider, providerName, providerModel, providerModelRef, providerBaseUrl, registry } =
     resolvedProvider;
