@@ -33,5 +33,10 @@
     "at": "2026-11-28",
     "reason": "q-doc-micro-residuals 逐窗语义确认（12 commits，基线 b9c34ba2）：全部仅 messages/zh-CN.ts 与 en.ts 键增删，i18n/index.ts 机制零改动（locale 解析 / t / hasMessage 已对现态码核对一致），确认无需改",
     "sha": "7ab31996"
+  },
+  "docs/operations/RELEASE.md": {
+    "at": "2026-11-30",
+    "reason": "R4 发布修复批（A/B/C/D，#9/#10/#11）lag 7 commits 属基线时序伪影：RELEASE.md 内容已由 docsync-ac（09726faa/6682294e）+docsync-b（5f1cd970）语义同步逐包 pack 管线口径（§4 步3 bun pm pack+pack-for-publish 三闸+paths 补绑），文档基线早于 merge 致 lag 计数虚高，语义确认无需改",
+    "sha": "f782aec2"
   }
 }
