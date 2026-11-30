@@ -54,12 +54,14 @@ paths: [package.json, .github/workflows/release.yml, .github/workflows/version-c
 > 是它当年逐条检查的内容，现在发布前**人工核对**（或由 1 决定重写替代物）。
 
 - **目标版本 = 当时的根 `package.json` 版本**。
-- 枚举所有非 `private` workspace 包；文件清单可用 `npm pack --dry-run` 自己看，
+- 动态枚举非 `private` workspace 包（`scripts/publish-set.ts` 单一真相源，与 `release.yml`
+  publish-npm、`version.ts --check` 闭包校验共用同一发布集）；文件清单可用 `npm pack --dry-run` 自己看，
   tarball 落到 OS 临时目录、结束即清理，不进入仓库。
 - 检查项：
-  1. 包版本与根版本一致；
+  1. 查重/发布版本取各包自身 manifest 版本（不钉仓库 release 版本；plugin-sdk 走 ADR-102
+     独立版本线，其余包由 version.ts 同步到引擎版本）；
   2. tarball manifest 的任何依赖字段不含 `workspace:*` / `file:`；
-  3. `@vessel-agent/*` 内部依赖的精确版本等于根版本；
+  3. `@vessel-agent/*` 内部依赖的精确版本等于被依赖包自身 manifest 版本，且被依赖包在发布集内（依赖闭包）；
   4. 必填字段 `name` / `version` / `main` 或 `exports` / `types`；
   5. tarball 不含 `.env`、密钥、数据库、日志、覆盖率/测试产物；
   6. `CHANGELOG.md` 含 `## [<根版本>]`。
@@ -143,7 +145,7 @@ bun run scripts/release.ts --suggest-bump            # 只推导 bump 建议（c
 
 规则：
 
-- `--check` 同时校验所有可发布包版本一致，以及 `CHANGELOG.md` 含 `## [<version>]`。
+- `--check` 同时校验所有可发布包版本一致（plugin-sdk ADR-102 独立版本线豁免）、`CHANGELOG.md` 含 `## [<version>]`，以及发布集依赖闭包：根包与各发布包 `dependencies` / `peerDependencies` 中的 `@vessel-agent/*` 必须 ⊆ `scripts/publish-set.ts` 动态枚举的发布集（`devDependencies` 不查）。
 - 根 `package.json` 的 `version` 与所有 workspace 包一起校验；`--version` 也从这里读取。
 - 写模式会机械改写各包 `package.json`，**只在发布收口执行**；日常开发不运行写模式。
 - `version.ts` 本身不做 git 操作；git（commit / tag）由 `release.ts` 编排：

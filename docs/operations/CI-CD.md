@@ -45,9 +45,9 @@ paths: [package.json, .github/workflows/**, .github/actions/quality/action.yml, 
 
 - 触发：`push` tag `v*`（稳定版与预发布）；同一 tag 的发布不可取消（`concurrency.cancel-in-progress: false`）。
 - 步骤固定顺序 `verify → quality → publish-npm → github-release`：
-  1. `verify`：tag 必须在 `main` 上（`git merge-base --is-ancestor`）；从 tag 提取版本；`version.ts --check <version>`（所有可发布包版本一致 + `CHANGELOG.md` 含 `## [<version>]`）；Node 22 + `apps/web` 的 `npm ci` / `npm run build`。**任一步失败即停止，`publish-npm` 不会执行。**
+  1. `verify`：tag 必须在 `main` 上（`git merge-base --is-ancestor`）；从 tag 提取版本；`version.ts --check <version>`（所有可发布包版本一致 + `CHANGELOG.md` 含 `## [<version>]` + 发布集依赖闭包校验：根包与各发布包 `dependencies` / `peerDependencies` 中的 `@vessel-agent/*` 必须 ⊆ 发布集，`devDependencies` 不查）；Node 22 + `apps/web` 的 `npm ci` / `npm run build`。**任一步失败即停止，`publish-npm` 不会执行。**
   2. `quality`：复用 `.github/actions/quality`，发布前再验一次。
-  3. `publish-npm`：独立 checkout，先 Node 22 + `apps/web` 构建；**先全部可发布子包**（core → permission → config → agent → serve → tui → plugins，清单以各 workspace 非 `private` 的 `package.json` 为准），**最后根 `vessel-agent`**（依赖全部子包精确版本；根 `name` 不是 `vessel-agent` 时 fail-fast）；`npm publish --provenance --access public`（OIDC）；稳定版 dist-tag `latest`，预发布（tag 含 `-`）`beta`；已存在版本跳过，便于部分失败后重跑。
+  3. `publish-npm`：独立 checkout，先 Setup Bun + 根 `bun install --frozen-lockfile`（web 构建与发布集枚举依赖根 `node_modules`），再 Node 22 + `apps/web` 构建；发布清单 = **动态枚举非 `private` 的 workspace 子包**（`scripts/publish-set.ts` 单一真相源，`packages/*` + `plugins/*/*`，不再手工维护白名单），**子包先行、最后根 `vessel-agent`**（依赖全部子包精确版本；根 `name` 不是 `vessel-agent` 时 fail-fast）；每包按**自身 manifest 版本**查重/发布（plugin-sdk 走 ADR-102 独立版本线，不钉仓库 release 版本）；`npm publish --provenance --access public`（OIDC）；稳定版 dist-tag `latest`，预发布（tag 含 `-`）`beta`；已存在版本跳过，便于部分失败后重跑。
   4. `github-release`：`bun run scripts/latest-json.ts` 生成 `latest.json`；创建 GitHub Release（自动 notes；tag 含 `-` 标记 prerelease）。
 - **不做**：不构建 `bun build --compile` 二进制、不产出 `SHA256SUMS`、不做二进制自更新；重启二进制方案需先解决插件目录解析并写新 ADR。
 - 失败处理：不自动重试；`verify` / `quality` 失败 = 什么都没发布，修复后重新打 tag；npm 部分成功不回滚，重跑跳过已发布版本；`github-release` 失败补发 Release 或发下一个 patch；已发布 tag 不删除、不移动；任何情况不 force-push `main` / `release/*`。
