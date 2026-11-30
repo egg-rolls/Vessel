@@ -17,13 +17,13 @@
  *   槽位不跟改（D7：单会话队列语义不同）。
  */
 import type { AskUserRequest, NotifyRequest, PermissionRequest } from '../../gateway/types';
-import { compareMessagePriority } from './priority';
 import {
   type AttributedInteraction,
   type AttributionIndex,
   attributedSessionId,
   EMPTY_ATTRIBUTION_INDEX,
 } from './attribution';
+import { compareMessagePriority } from './priority';
 
 /** 请求的来源面：成员 bridge（团队）还是普通会话。 */
 export type PendingSource = 'session' | 'team';
