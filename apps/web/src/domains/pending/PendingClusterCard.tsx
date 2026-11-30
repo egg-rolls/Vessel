@@ -1,11 +1,13 @@
 /**
- * 「待批」里的一簇：同一 agent / 会话的 permission 审批 + ask 提问聚在一起。
+ * 「消息」里的一簇：同一 agent / 会话的 permission 审批 + ask 提问 + notify 通知
+ * 聚在一起（q-message-card-priority-sort P1 废硬分区，notify 混入同簇，D3）。
  *
  * 混合渲染（用户指示：权限卡也汇集进待批页）：
  * - permission 项**原样复用 PermissionCard**（TeamPendingBar 同款先例），逐条裁决、
  *   不进批量勾选（安全口径）；onDecide → respondPermission，失败收口（toast + hydrate
  *   一致化）内置其中，与 composer 槽位完全同语义；run_ended / orphaned 的卡随
  *   hydrate 自然消失，这里不做额外清理；
+ * - notify 项复用 NotifyCard：类型徽标 + 查看 + 确认已读（notify.ack），不进批量；
  * - ask 题块保持原样：逐题勾选 + 分批提交（usePendingBatch），见下。
  *
  * - 折叠时只显示摘要与计数（列表态）；
@@ -46,6 +48,7 @@ import { type AskDraftValue, isAskDraftAnswered } from './ask-drafts';
 import { toggleAskOption } from './ask-selection';
 import { askIncludedAnswers, askPlanRows, askRowGroups } from './ask-submit-plan';
 import type { PendingCluster } from './cluster';
+import { NotifyCard } from './NotifyCard';
 import { questionBlocks } from './question-blocks';
 import { usePendingBatch } from './usePendingBatch';
 
@@ -53,7 +56,10 @@ function shortId(value: string): string {
   return value.length > 16 ? `${value.slice(0, 16)}…` : value;
 }
 
-/** 折叠态的一行预览：簇内第一条（permission = 工具 + 参数摘要；ask = 首题 header + 正文）。 */
+/**
+ * 折叠态的一行预览：簇内第一条（permission = 工具 + 参数摘要；ask = 首题
+ * header + 正文；notify = 标题 + 正文）。
+ */
 function collapsedPreview(cluster: PendingCluster): string {
   const first = cluster.items[0];
   if (first === undefined) return '';
@@ -62,6 +68,9 @@ function collapsedPreview(cluster: PendingCluster): string {
     const summary = permissionInputSummary(first.request.input);
     const label = t('pending.queue.permission', { tool: first.request.tool });
     return summary.length > 0 ? `${label}: ${summary}` : label;
+  }
+  if (first.kind === 'notify') {
+    return `${first.request.title}: ${first.request.body}`;
   }
   const question = first.request.questions[0];
   return question === undefined ? '' : `${question.header}: ${question.question}`;
@@ -413,6 +422,10 @@ export function PendingClusterCard({
                   />
                 </div>
               );
+            }
+            if (item.kind === 'notify') {
+              // 通知混入同簇（D3）：卡面自带类型徽标 + 确认已读键，不进批量。
+              return <NotifyCard key={item.request.requestId} request={item.request} />;
             }
             const request = item.request;
             const pendingRespond = responding.has(request.requestId);
