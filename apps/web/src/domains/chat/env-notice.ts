@@ -448,7 +448,8 @@ export function contextChangeEntries(changed: readonly string[]): ContextChangeE
  *
  * 为什么由调用方给摘要文本（`summaryParts`）而不是这里拼：摘要要本地化
  * （模型 · 消息数 · 工具数），而本模块是纯函数、不碰 i18n。本函数只做「装配」：
- * 首行 = 摘要，明细 = 每一行摘要各自的条目（展开区能读全），原文块 = 全量快照。
+ * 首行 = 摘要，明细 = 每一行摘要各自的条目（展开区能读全），原文块 = 原文快照（带哪些段
+ * 由调用方决定 —— context 卡只带 changed 段，见 `PromptContextCard`）。
  *
  * 形态是「一张环境信息卡」而不是「另一种卡」：`EnvCard` 是唯一渲染入口，`prompt.system_context`
  * 只是它的一个数据来源（事件而不是 `vessel:notice` 消息）。

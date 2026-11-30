@@ -80,7 +80,8 @@ export const EVENT_TIERS: Readonly<Record<string, EventSpec>> = {
   'user.message': { tier: 'content', live: true, 承接: 'card' },
   // 「模型这一轮看到的系统消息」（基底 system prompt + Self Card 原文）。
   // 宗旨：**模型能看到的内容，用户也要能看到** —— 但它不能是常驻正文，所以是
-  // 默认可见 + **默认折叠的一张卡**（`PromptContextCard`，展开是两段原文）。
+  // 默认可见 + **默认折叠的一张卡**（`PromptContextCard`，展开是原文块：只带 changed
+  // 段，首卡 / 不知道全量两段 —— q-env-notice-dedup P1）。
   // 登记为 `content` 而不是 `internal` 的理由：它不是「run 内部状态同步」，而是
   // 「模型这一轮被喂了什么」这一条事实本身；藏进开关后面等于把洞留着。
   // 体积：同一份系统消息只发一次（hash 去重），每会话通常 1–3 条、单条 1–2 KB。

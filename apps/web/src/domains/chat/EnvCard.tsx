@@ -5,7 +5,8 @@
  * 都是它的 scope，标题就叫「环境信息」，scope 只决定卡头标签。数据有三条来源，渲染只有这一处：
  * - `vessel:notice` 消息（`env-notice.ts` 解析出的行）；
  * - `vessel:source` 消息（`sourceNoticeCard` 组织的来源地址行 + 原文块，q-from-card 裁定）；
- * - `prompt.system_context` 事件（`envCardOfPromptContext` 装配的行 + 全量快照原文块）。
+ * - `prompt.system_context` 事件（`envCardOfPromptContext` 装配的行 + 原文块；context 卡
+ *   只带 changed 段，首卡 / 不知道全量 —— 取舍在 `PromptContextCard`，本壳只画给定的块）。
  *
  * 与「来自 agent X」卡（`AgentMessageCard`）是同一张卡（`StreamCard`），同一套样式与
  * 同一套展开机制 —— 用户裁决：上下文卡复用 agent 卡的样式，别再给环境信息单独换肤。
@@ -21,7 +22,7 @@
  *   这些事实 —— 展开体是证据（原文块 / hash / 窗口上限），不是把摘要再抄一遍；
  *   缺省仍是首行原文，与 agent 卡同一截断规则；
  * - 展开体 = **全部**行的原文（含首行）+ 未生效标记 + 超出上限的省略提示 + 原文块
- *   （`blocks`：全量快照，不渲染 markdown —— 原文就是事实）；
+ *   （`blocks`：原文快照，不渲染 markdown —— 原文就是事实；带哪些段由调用方决定）；
  *   时间（与 agent 卡的来源地址 / 时间同位置）在展开体首行的 mono 小字里，`footnote`
  *   同一行补 hash 之类的事实；
  * - 单行 / 多行同一套交互：有展开体就可展开（chevron + 点击整行 + `<details>` 原生可访问），
@@ -70,7 +71,7 @@ export function EnvCard({
    * 展开里只留原文块 / hash / 窗口上限）。
    */
   facts?: readonly string[];
-  /** 展开区的原文块（0.52，additive）：全量快照 / 来源原文（`vessel:source`）。 */
+  /** 展开区的原文块（0.52，additive）：原文快照 / 来源原文（`vessel:source`）。 */
   blocks?: readonly EnvNoticeBlock[];
 }) {
   const clock = formatClock(ts);
@@ -135,7 +136,7 @@ export function EnvCard({
           </li>
         )}
       </ul>
-      {/* 原文块：全量快照（不渲染 markdown —— 原文就是事实），自带最大高度与滚动。 */}
+      {/* 原文块：原文快照（不渲染 markdown —— 原文就是事实），自带最大高度与滚动。 */}
       {(blocks ?? env.blocks)?.map((block) => (
         <div className="min-w-0" key={block.labelKey}>
           <div className="event-raw-label">{t(block.labelKey as never)}</div>
