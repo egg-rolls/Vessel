@@ -417,6 +417,7 @@ If you are an AI agent reading this README to understand or integrate with Vesse
 | Document | Purpose |
 | ------------------------------------------------------------ | -------------------------------------------------------- |
 | [docs/user/quickstart.en.md](docs/user/quickstart.en.md)     | 5-minute quickstart: source / Docker, wizard, doctor, security warnings ([中文](docs/user/quickstart.md)) |
+| [docs/user/smoke.en.md](docs/user/smoke.en.md)               | User smoke checklist: confirming the install is alive ([中文](docs/user/smoke.md)) |
 | [docs/PRODUCT.md](docs/PRODUCT.md)                           | Product positioning, concept model and roadmap           |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                 | Architecture entry point (redirects to module index and history/decisions) |
 | [docs/architecture/INDEX.md](docs/architecture/INDEX.md)     | Technical architecture: layering, loop, interfaces, extension, events, Gateway |

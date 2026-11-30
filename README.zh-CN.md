@@ -425,6 +425,8 @@ cd apps/web && bun run build
 
 | 文档                                                         | 作用                                                   |
 | ------------------------------------------------------------ | ------------------------------------------------------ |
+| [docs/user/quickstart.md](docs/user/quickstart.md)           | 5 分钟快速开始：源码 / Docker、向导、doctor、安全警示（[English](docs/user/quickstart.en.md)） |
+| [docs/user/smoke.md](docs/user/smoke.md)                     | 用户冒烟清单：装完怎么确认活着（[English](docs/user/smoke.en.md)） |
 | [docs/PRODUCT.md](docs/PRODUCT.md)                           | 产品定位、概念模型与路线                               |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                 | 架构总入口（重定向到模块索引与历史/决策入口）          |
 | [docs/architecture/INDEX.md](docs/architecture/INDEX.md)     | 技术架构：分层、循环、接口、扩展、事件、Gateway        |
