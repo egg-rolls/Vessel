@@ -16,7 +16,28 @@
 
 ## [2.2.9] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 错误系统 E1/E2（registry 凭证链硬化/Windows 整树停止/config.set 白名单一致/异步作业对账等，约 20 切片）。
+
+### Fixed
+
+- Windows 进程停止统一整树杀（TP-1 同族）：gateway stop terminateProcess、pool killPid、CLI node stop 强杀均改 taskkill /PID /T /F 整棵子树，修停止后子进程残留。
+- registry 凭证链硬化（CHAIN-03/04/05/08）：env-only 凭证在 boot gate 与请求侧可用；VESSEL_MODEL 按运行时 env 优先解析；boot gate 用精确 legacyPresent；损坏凭证信封 fail-loud 而非静默缺失；envelope 读取防非对象 JSON 载荷。
+- config.set 白名单口径一致：ui.addressStyle 写路径补登记 + 枚举分支；本地 RPC config.get 视图读活配置引用（O5，修读旧值）。
+- agent 工具 members/messages schema 补 items（修 agent close 工具参数校验 bug，q-agent-close-tool-bug）。
+- 异步作业对账（q-async-job-reconcile）：启动对账孤儿 running 异步作业占位卡；异步 bash 收口兜底路径补唤醒投递与时间线事实。
+- stop-nodes drain 期间 start/restart 候 drain 毕再 adopt（意图 marker，修竞态）。
+- sqlite prune dry-run 用只读连接枚举会话，消除 blocked 盲区。
+- 静态资产缓存：无内容哈希静态资产降档 no-cache，修 icon immutable 1y 升级不刷新；哈希判定字符类排除连字符（apple-touch-icon 多段名不误判 immutable）。
+- Web 微修：补 nav.settings locale 键（设置按钮不再显示原始键名）；pinned scope radio 缺省选中态（model 行默认显示取钉死值 run）；Markdown 表格分隔行放宽单列；历史条目时间列 ≤680 折行后真正左对齐。
+
+### Added
+
+- 错误系统 E1/E2（q-error-e1/e2）：契约地基 + 定位元数据/spawn 契约/correlation/drain 证据；newErrorId RFC4648 位打包 8 字符 40bit。
+- `vessel help --search` 命令面搜索（CLI 静态表 + live capabilities.list，ranking + did-you-mean，不可达降级）。
+- release `--suggest-bump`：conventional commits → bump 类型推导辅助（只建议不强制）。
+- file-ref P1a：MessageRef.inline? additive（缺省不内联）；入池闸仅 inline===true 读图落 blob，历史 sha256 幂等透传；readRefsParam 一致性闸（token 路径集 ⊆ refs[]，越界以 refs[] 为准仅 warn）。
+- doc-subscription hot-gate 残留收口：interval 周期 idle 热改自 re-arm + 工具 add 与自动订阅入口 live 读。
+- 共享 Tooltip 复用：发送键/工具栏动作（含思考强度 pill）/引用文件 ICON 按钮撤浏览器默认 title；composer 菜单 hint 经 pluginT 通用解析（i18n key→插件 catalog，未命中回落原文）。
 
 ## [2.2.8] - 2026-11-28
 
