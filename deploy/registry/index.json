@@ -1,0 +1,304 @@
+{
+  "schema": 1,
+  "updated_at": "2026-11-30T04:07:59Z",
+  "plugins": [
+    {
+      "id": "compose",
+      "name": "Fleet Compose",
+      "summary": "多舰队组合编排：vessel-compose.yaml 声明 + up/down/config/ps",
+      "description": "多舰队组合编排：vessel-compose.yaml 声明 + up/down/config/ps（舰队层同一接缝，零新状态文件）。CLI 插件：compose config / up / down / ps。",
+      "category": "fleet",
+      "tags": ["fleet", "compose", "cli"],
+      "repo": "https://github.com/egg-rolls/Vessel",
+      "homepage": "https://github.com/egg-rolls/Vessel",
+      "latest": "2.2.10",
+      "versions": [
+        {
+          "version": "2.2.10",
+          "engines": { "vessel": ">=2.2.0 <3.0.0" },
+          "asset": {
+            "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/compose-v2.2.10/compose-2.2.10.tgz",
+            "sha256": "bdcf679ec113cd0349ceac2f32863017e1ec8aba91471741319c16229d6d8f2c",
+            "size": 10080
+          },
+          "permissions": {
+            "fs": ["data-dir", "user-config"],
+            "net": [],
+            "process": false,
+            "secrets": false,
+            "events": []
+          },
+          "contributes": {
+            "cli": ["compose config", "compose up", "compose down", "compose ps"]
+          },
+          "x_pending": true,
+          "x_packaging": "bundle-required"
+        }
+      ]
+    },
+    {
+      "id": "file-refs",
+      "name": "File References",
+      "summary": "文件引用 UX：拖拽/粘贴上传暂存 + 引用卡片渲染",
+      "description": "文件引用 UX：OS 文件拖拽 / 截图粘贴自动上传暂存并在指针位置插入引用卡片；消息 vessel-ref 链接渲染为卡片。可开关 / 可删除剥离（A7/A9）。",
+      "category": "tools",
+      "tags": ["files", "attachments", "composer"],
+      "repo": "https://github.com/egg-rolls/Vessel",
+      "homepage": "https://github.com/egg-rolls/Vessel",
+      "latest": "2.2.10",
+      "versions": [
+        {
+          "version": "2.2.10",
+          "engines": { "vessel": ">=2.2.0 <3.0.0" },
+          "asset": {
+            "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/file-refs-v2.2.10/file-refs-2.2.10.tgz",
+            "sha256": "8b5b9b7b9a65aa46895f9480cb97ad649cbd39b4878bcaeef7d76c455a8c092d",
+            "size": 12842
+          },
+          "permissions": {
+            "fs": [],
+            "net": [],
+            "process": false,
+            "secrets": false,
+            "events": [],
+            "rpc": [],
+            "ports": []
+          },
+          "contributes": {
+            "toolbar": ["attach"],
+            "composer": ["refs", "drop", "link"]
+          },
+          "x_pending": true
+        }
+      ]
+    },
+    {
+      "id": "marketplace",
+      "name": "Marketplace",
+      "summary": "Browse, install and update Vessel plugins from a static registry",
+      "description": "Browse, install and update Vessel plugins from a static registry. Plugins 页：搜索/详情/安装/卸载/更新/启停/registry 配置。",
+      "category": "marketplace",
+      "tags": ["marketplace", "plugins", "install"],
+      "repo": "https://github.com/egg-rolls/Vessel",
+      "homepage": "https://github.com/egg-rolls/Vessel",
+      "latest": "2.2.10",
+      "versions": [
+        {
+          "version": "2.2.10",
+          "engines": { "vessel": ">=2.2.0 <3.0.0" },
+          "asset": {
+            "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/marketplace-v2.2.10/marketplace-2.2.10.tgz",
+            "sha256": "d3f094f82d81f3cd32ede07ab48ced386cd6362231818a981e140bdb12209f2b",
+            "size": 140053
+          },
+          "permissions": {
+            "fs": [
+              "data-dir",
+              "user-plugins",
+              "user-config",
+              "project-plugins",
+              "host-cwd",
+              "builtin-plugins"
+            ],
+            "net": ["github.com", "*.githubusercontent.com", "*.github.io"],
+            "process": false,
+            "secrets": false,
+            "events": ["plugin.changed"]
+          },
+          "contributes": {
+            "pages": ["marketplace"],
+            "rpc": [
+              "search",
+              "detail",
+              "install",
+              "remove",
+              "update",
+              "updates",
+              "job",
+              "jobs",
+              "set-enabled",
+              "configure"
+            ]
+          },
+          "x_pending": true,
+          "x_packaging": "bundle-required"
+        }
+      ]
+    },
+    {
+      "id": "model-registry",
+      "name": "Model Registry",
+      "summary": "模型管理：凭证面 + 模型面注册表 + 加密凭证库 + 连通性测试",
+      "description": "模型管理：凭证面 + 模型面注册表 + 加密凭证库 + 连通性测试（管理 API + credentials/models 管理页）。",
+      "category": "provider",
+      "tags": ["models", "credentials", "provider"],
+      "repo": "https://github.com/egg-rolls/Vessel",
+      "homepage": "https://github.com/egg-rolls/Vessel",
+      "latest": "2.2.10",
+      "versions": [
+        {
+          "version": "2.2.10",
+          "engines": { "vessel": ">=2.2.0 <3.0.0" },
+          "asset": {
+            "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/model-registry-v2.2.10/model-registry-2.2.10.tgz",
+            "sha256": "d0f3b797df3547d9c97dfc140280dbbb9a88d07a94fb58021dbe41c4ab6768dc",
+            "size": 148128
+          },
+          "permissions": {
+            "fs": ["data-dir", "user-config"],
+            "net": ["*"],
+            "process": false,
+            "secrets": false,
+            "events": []
+          },
+          "contributes": {
+            "pages": ["credentials", "models"],
+            "rpc": [
+              "list",
+              "model_set",
+              "model_remove",
+              "default_set",
+              "credential_set",
+              "credential_remove",
+              "credentials_list",
+              "test"
+            ]
+          },
+          "x_pending": true,
+          "x_packaging": "bundle-required"
+        }
+      ]
+    },
+    {
+      "id": "skills",
+      "name": "Skills",
+      "summary": "Managed skill library: scan / index / trust-gated load + library UI",
+      "description": "Managed skill library: scan / index / trust-gated load + library UI. 技能库页：索引/详情/搜索/信任管理。",
+      "category": "context",
+      "tags": ["skills", "library", "trust"],
+      "repo": "https://github.com/egg-rolls/Vessel",
+      "homepage": "https://github.com/egg-rolls/Vessel",
+      "latest": "2.2.10",
+      "versions": [
+        {
+          "version": "2.2.10",
+          "engines": { "vessel": ">=2.2.0 <3.0.0" },
+          "asset": {
+            "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/skills-v2.2.10/skills-2.2.10.tgz",
+            "sha256": "445219292646aa79f66dcb3252c5cccbbca41fc0e3b52e23bd7396f17e2a6319",
+            "size": 151597
+          },
+          "permissions": {
+            "fs": ["data-dir"],
+            "net": [],
+            "process": false,
+            "secrets": false,
+            "events": [],
+            "rpc": []
+          },
+          "contributes": {
+            "pages": ["skills"],
+            "rpc": ["list", "get", "search", "loads", "rescan", "trust_set"]
+          },
+          "x_pending": true
+        }
+      ]
+    },
+    {
+      "id": "thinking-intensity",
+      "name": "Thinking Intensity",
+      "summary": "Control model thinking intensity as hot config; auto = no injection",
+      "description": "Control model thinking intensity (effort/budget/toggle per provider) as hot config; auto = no injection (zero regression). Composer 工具栏档位菜单 + 设置页。",
+      "category": "context",
+      "tags": ["thinking", "reasoning", "provider"],
+      "repo": "https://github.com/egg-rolls/Vessel",
+      "homepage": "https://github.com/egg-rolls/Vessel",
+      "latest": "2.2.10",
+      "versions": [
+        {
+          "version": "2.2.10",
+          "engines": { "vessel": ">=2.2.0 <3.0.0" },
+          "asset": {
+            "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/thinking-intensity-v2.2.10/thinking-intensity-2.2.10.tgz",
+            "sha256": "f6354cd1e57fc70b3c52adcc5b621162dc58c69413b2c5a3ef6aa1f8325ef22e",
+            "size": 9040
+          },
+          "permissions": {
+            "fs": [],
+            "net": [],
+            "process": false,
+            "secrets": false,
+            "events": [],
+            "rpc": []
+          },
+          "contributes": {
+            "rpc": ["get_state", "set_level", "capabilities"],
+            "toolbar": ["thinking-level"]
+          },
+          "x_pending": true
+        }
+      ]
+    },
+    {
+      "id": "usage",
+      "name": "Usage",
+      "summary": "Usage, logs and model leaderboard",
+      "description": "Usage, logs and model leaderboard. 用量页 + 请求日志页 + 模型排行。",
+      "category": "observability",
+      "tags": ["usage", "tokens", "logs"],
+      "repo": "https://github.com/egg-rolls/Vessel",
+      "homepage": "https://github.com/egg-rolls/Vessel",
+      "latest": "2.2.10",
+      "versions": [
+        {
+          "version": "2.2.10",
+          "engines": { "vessel": ">=2.2.0 <3.0.0" },
+          "asset": {
+            "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/usage-v2.2.10/usage-2.2.10.tgz",
+            "sha256": "cf59da3815f8cd35b50822b90e106a4de869f6e88e5efdc547138af1bc521eb1",
+            "size": 173604
+          },
+          "permissions": {
+            "fs": ["data-dir"],
+            "net": [],
+            "process": false,
+            "secrets": false,
+            "events": ["llm.response", "llm.request", "run.failed", "run.completed"]
+          },
+          "contributes": {
+            "pages": ["usage", "logs"],
+            "rpc": ["summary", "logs", "leaderboard"]
+          },
+          "x_pending": true
+        }
+      ]
+    },
+    {
+      "id": "web-tools",
+      "name": "Web Tools",
+      "summary": "web_search（DeepSeek tools API）+ web_fetch（local SSRF 守卫）",
+      "description": "web_search（DeepSeek tools API）+ web_fetch（local SSRF 守卫 / 可选 deepseek 后端）。能力插件：为 agent 提供 web_search / web_fetch 工具。",
+      "category": "tools",
+      "tags": ["web", "search", "fetch"],
+      "repo": "https://github.com/egg-rolls/Vessel",
+      "homepage": "https://github.com/egg-rolls/Vessel",
+      "latest": "2.2.10",
+      "versions": [
+        {
+          "version": "2.2.10",
+          "engines": { "vessel": ">=2.2.0 <3.0.0" },
+          "asset": {
+            "url": "https://github.com/egg-rolls/vessel-plugins/releases/download/web-tools-v2.2.10/web-tools-2.2.10.tgz",
+            "sha256": "5301c504f64d893bdb2cdcf023330d181602cda2591195df5ee8513e1c42bbea",
+            "size": 78592
+          },
+          "permissions": {
+            "net": ["api.deepseek.com"]
+          },
+          "contributes": {},
+          "x_pending": true
+        }
+      ]
+    }
+  ]
+}
