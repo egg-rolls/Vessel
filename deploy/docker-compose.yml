@@ -29,13 +29,13 @@ services:
     restart: unless-stopped
     stop_grace_period: 15s
     ports:
-      - "127.0.0.1:8642:8642"     # 唯一默认发布端口（D3）；公网部署改 "8642:8642" + 前置 TLS 反代（§8.5）
+      - "127.0.0.1:8642:8642" # 唯一默认发布端口（D3）；公网部署改 "8642:8642" + 前置 TLS 反代（§8.5）
     volumes:
-      - gateway-data:/data        # nodes.json（G4 注册表权威源）+ platform root-secret + interactions
+      - gateway-data:/data # nodes.json（G4 注册表权威源）+ platform root-secret + interactions
       - ./config/gateway:/home/bun/.vessel
       - ./certs/ca.crt:/certs/ca.crt:ro
     environment:
-      NODE_1_TOKEN: ${NODE_1_TOKEN:?在 .env 设置（openssl rand -hex 32）}   # 双注入：gateway 代理注入 Authorization 用
+      NODE_1_TOKEN: ${NODE_1_TOKEN:?在 .env 设置（openssl rand -hex 32）} # 双注入：gateway 代理注入 Authorization 用
       HUB_TOKEN: ${HUB_TOKEN:-}
       NODE_EXTRA_CA_CERTS: /certs/ca.crt
       VESSEL_LOG_LEVEL: ${VESSEL_LOG_LEVEL:-info}
@@ -47,13 +47,13 @@ services:
   node-1:
     image: ghcr.io/egg-rolls/vessel-node:${VESSEL_VERSION:-latest}
     restart: unless-stopped
-    stop_grace_period: 30s        # node drain 可能较长（topology D4 不限时口径，容器给足余量）
+    stop_grace_period: 30s # node drain 可能较长（topology D4 不限时口径，容器给足余量）
     volumes:
-      - node-1-data:/data         # sessions/runs/events + node.json 身份 + root-secret + federation secrets
+      - node-1-data:/data # sessions/runs/events + node.json 身份 + root-secret + federation secrets
       - ./config/node-1:/home/bun/.vessel
       - ./certs:/certs:ro
     environment:
-      NODE_1_TOKEN: ${NODE_1_TOKEN:?在 .env 设置}   # 双注入：node 显式 token（与 gateway 共享同一 env 值）
+      NODE_1_TOKEN: ${NODE_1_TOKEN:?在 .env 设置} # 双注入：node 显式 token（与 gateway 共享同一 env 值）
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       HUB_JOIN_CODE: ${HUB_JOIN_CODE:-}
@@ -67,7 +67,7 @@ services:
     image: ghcr.io/egg-rolls/vessel-hub:${VESSEL_VERSION:-latest}
     restart: unless-stopped
     volumes:
-      - hub-data:/data            # registry.json + join-store + hub secrets
+      - hub-data:/data # registry.json + join-store + hub secrets
       - ./config/hub:/home/bun/.vessel
       - ./certs:/certs:ro
     environment:

@@ -62,11 +62,15 @@ export interface HubSessionDeps {
   storage: HubStorage;
 }
 
+/** 默认 WS 工厂；调用时才解析 `globalThis.WebSocket`（模块顶层不捕获）。 */
+const openBrowserWebSocket = (url: string): HubWebSocket =>
+  new globalThis.WebSocket(url) as unknown as HubWebSocket;
+
 /** 默认浏览器实现；只在调用时解析全局对象，模块顶层不捕获。 */
 export function browserHubSessionDeps(overrides: Partial<HubSessionDeps> = {}): HubSessionDeps {
   return {
     fetch: (input, init) => globalThis.fetch(input, init),
-    WebSocket: (url) => new globalThis.WebSocket(url) as unknown as HubWebSocket,
+    WebSocket: openBrowserWebSocket,
     setTimeout: (handler, ms) => globalThis.setTimeout(handler, ms),
     clearTimeout: (handle) =>
       globalThis.clearTimeout(handle as ReturnType<typeof globalThis.setTimeout>),
