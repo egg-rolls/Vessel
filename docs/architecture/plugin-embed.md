@@ -158,6 +158,10 @@ ui_embed?: { entry: string; css?: string; runtime: { react: string; sdk: string 
   `^x.y.z` = `>=x.y.z <(x+1).0.0`（x>0）；`^0.y.z` = `>=0.y.z <0.(y+1).0`（y>0）；
   `^0.0.z` = `>=0.0.z <0.0.(z+1)`；`~x.y.z` = `>=x.y.z <x.(y+1).0`；缺位补 0；
   上界按书写精度定：`^0` = `<1.0.0`、`^0.0` = `<0.1.0`、`~x` = `<(x+1).0.0`）。
+  `SEMVER_RE` 接受 `x.y.z` + 可选 prerelease / build metadata 后缀（`2.3.0-beta.1` /
+  `2.3.0+build.5`，semver.org 规范；2026-11-30 beta bump 撞闸回归修）；后缀接受但忽略，
+  比较只用 major/minor/patch 数值段（**不做 prerelease 排序**，`2.3.0-beta.1` 与 `2.3.0`
+  数值相等——已知局限）；范围端点（`RANGE_VERSION_RE` / `COMPARATOR_RE`）仍只认 `x.y.z`。
   不支持的语法返回 null / false（fail-closed）。
 - **类型契约**（router / dialog / actions / iframe transport / vesselEmbedGuard 仍在 P3）：
 
