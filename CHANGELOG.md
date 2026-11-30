@@ -32,7 +32,23 @@
 
 ## [2.2.5] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 内嵌气泡/退休会话设置（q-inbox-admit-restore/q-settings-save-path-fix/q-retired-session-toggle/q-block-inline-bubble/q-tool-card-slot 等）。
+
+### Added
+
+- 退休会话默认隐藏：新增 `ui.showRetiredSessions` 设置（默认 false，config.set 白名单收录，zh/en 文案；搜索态绕过过滤）。
+- 内嵌气泡（q-block-inline-bubble）：InlineText 轻量内联渲染 + InlineRefChip 引用 chip（preview RPC 缓存/去重 + 视口懒加载），文件 lift 不再剥离正文；assistant vessel-ref 宿主原生接管，工具图片条目同形 chip。
+- 工具卡 markdown 内容插槽 + 工具附件 vessel-ref token 化（legacy 双认）；思考工具栏去重——历史侧近端 MessageActions+单复制菜单（撤远端整组），live 侧 run 级汇总+quote/retry 注入近端。
+
+### Fixed
+
+- UI 设置保存 EEXIST（D-3）：writeUserConfigRoot 目标路径绝对化（q-settings-save-path-fix）。
+- inbox 正文 admit 恢复（q-inbox-admit-restore）：completeAsyncJob 恢复正文投递——占位卡只管视觉，结果独立 wake 条目走 dispatchInbox；废 synthetic wake 全链；inbox 条目 additive origin 字段还原投递来源语义；预算拒绝留队列不点火。
+
+### Changed
+
+- 设置移除「常用」聚合分区——设置只在原分类显示一次（q-settings-remove-common，common 标志退役）。
+- 内部：MessageContentSurface 抽象——块区+正文统一渲染半，五消费点同形。
 
 ## [2.2.4] - 2026-11-28
 
@@ -51,9 +67,9 @@
 - composer Enter 守卫放行 chip button 原生激活（D-1，q-enter-guard-fix）。
 - 转录垂直节奏统一 8px（思考/正文/卡片等距）+ 角色切换行级邻接修复 + 历史思考防塌缩（q-chat-spacing）。
 
-### 内部
+### Changed
 
-- ADR-107 bootstrap P2：AssemblyFeature 声明式收集器 + 第一批 attachments/jobs/kanban/restart 四 feature 迁移 + reloadAppliers 收编接缝（同名 fail-closed）；Wave2 CardShell 统一/bootstrap 拆分。
+- 内部架构（ADR-107 bootstrap P2）：AssemblyFeature 声明式收集器 + 第一批 attachments/jobs/kanban/restart 四 feature 迁移 + reloadAppliers 收编接缝（同名 fail-closed）；Wave2 CardShell 统一/bootstrap 拆分。
 
 ## [2.2.3] - 2026-11-28
 
