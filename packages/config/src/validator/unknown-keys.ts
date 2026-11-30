@@ -215,7 +215,7 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
 const KNOWN_TLS_KEYS = ['certFile', 'keyFile'] as const;
 
 /** `node.drain` 的已知键（q-restart-p2b；值校验在 validator/serve.ts）。 */
-const KNOWN_DRAIN_KEYS = ['mode', 'safepoint_budget_ms', 'auto_resume'] as const;
+const KNOWN_DRAIN_KEYS = ['mode', 'safepointBudgetMs', 'autoResume'] as const;
 
 /** hub.listen 的已知键 */
 const KNOWN_HUB_LISTEN_KEYS = ['hostname', 'port'] as const;

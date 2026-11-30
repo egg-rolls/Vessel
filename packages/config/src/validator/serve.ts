@@ -162,21 +162,23 @@ export function validateServeSettings(
         });
       }
       // q-restart-p2b：safepoint 硬预算（正整数毫秒）+ auto-resume 逃生门（布尔）。
-      const budget = (drain as Record<string, unknown>).safepoint_budget_ms;
+      // camelized config 校验路（loader snakeToCamel）：读 camel 键，mirror node.tls.certFile；
+      // message 文案引用户面 snake（safepoint_budget_ms/auto_resume，mirror tls 引 cert_file）。
+      const budget = (drain as Record<string, unknown>).safepointBudgetMs;
       if (
         budget !== undefined &&
         (typeof budget !== 'number' || !Number.isInteger(budget) || budget < 1)
       ) {
         errors.push({
-          path: 'node.drain.safepoint_budget_ms',
+          path: 'node.drain.safepointBudgetMs',
           message: 'node.drain.safepoint_budget_ms must be a positive integer (milliseconds)',
           value: budget,
         });
       }
-      const autoResume = (drain as Record<string, unknown>).auto_resume;
+      const autoResume = (drain as Record<string, unknown>).autoResume;
       if (autoResume !== undefined && typeof autoResume !== 'boolean') {
         errors.push({
-          path: 'node.drain.auto_resume',
+          path: 'node.drain.autoResume',
           message: 'node.drain.auto_resume must be a boolean',
           value: autoResume,
         });

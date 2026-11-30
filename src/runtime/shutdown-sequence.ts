@@ -119,7 +119,7 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
   // run-end（--wait-runs）保留现 drain-to-quiesce 行为；safepoint 请求安全点暂停 +
   // 软截止 + 硬预算 blockers + queued deferred + drain.abort（见 node-drain.ts）。
   const drainMode: NodeDrainMode = config.node?.drain?.mode ?? 'safepoint';
-  const drainBudgetMs = config.node?.drain?.safepoint_budget_ms ?? SAFEPOINT_BUDGET_MS;
+  const drainBudgetMs = config.node?.drain?.safepointBudgetMs ?? SAFEPOINT_BUDGET_MS;
   const nodeDrainer = createNodeDrainer({
     units: () => executionRuntime.listExecutionUnits(),
     // scheduler 口径的 queued+running：fence 前已受理排队的 run 会在 drain 期间

@@ -609,7 +609,7 @@ export async function finishAgentAssembly(
                   ctx.bundle.resumeMarkers.arm(sessionId, marker);
                 },
                 // q-restart-p2b：逃生门（node.drain.auto_resume，缺省 true）。
-                autoResume: ctx.config.node?.drain?.auto_resume !== false,
+                autoResume: ctx.config.node?.drain?.autoResume !== false,
                 warn: (event, meta) => logger.warn(event, meta),
                 info: (event, meta) => logger.info(event, meta),
               });
@@ -634,7 +634,7 @@ export async function finishAgentAssembly(
               ...(record.sessionId !== undefined ? { session_id: record.sessionId } : {}),
             })),
             // q-restart-p2b：逃生门同口径——auto_resume=false 时不跳过任何标记（全发卡）。
-            autoResume: ctx.config.node?.drain?.auto_resume !== false,
+            autoResume: ctx.config.node?.drain?.autoResume !== false,
             announce: (sessionId, text) => wiring.service.announceEnvironmentCard(sessionId, text),
             // 清标记：只清「还是同一份标记」的那一个；拷贝里去掉该字段，
             // 落盘仍走 RunJournal（`saveSessionState` 是 SessionState 的唯一写口）。

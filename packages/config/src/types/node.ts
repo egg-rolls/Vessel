@@ -73,12 +73,12 @@ export interface NodeConfig {
      * 到点未收口 ⇒ 返回结构化卡点给 AI（不强停、不自动 interrupt/force）；fence 保持、
      * 后台续 drain。软截止 = 其 50%（取消在途 LLM 流，无世界副作用）。
      */
-    safepoint_budget_ms?: number;
+    safepointBudgetMs?: number;
     /**
      * q-restart-p2b：auto-resume 逃生门（缺省 true）。false ⇒ 启动不自动续跑任何
      * boundary/intent-restart 标记，全部走 node-resume 有疤卡片（运维一次启动关自动续）。
      */
-    auto_resume?: boolean;
+    autoResume?: boolean;
   };
 }
 
