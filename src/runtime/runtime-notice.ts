@@ -21,13 +21,15 @@ import { type EnvInjectionConfig, resolveEnvCadence } from '../../packages/confi
 import type { EventStream, Logger } from '../../packages/core/src/index';
 
 /**
- * 通知作用域：与 `gateway.reload` 的 scope 同名（`update` / `peer` 留给其它来源）。
+ * 通知作用域：与 `gateway.reload` 的 scope 同名（`update` 留给其它来源）。
  *
  * - 热应用：`config` / `permission` / `tools` / `mcp`；
  * - 版本检查：`update`；
- * - 成员停下（`peer-notices.ts`）：`peer`，定向到父 session。
+ * - 成员停下（`peer-notices.ts`）：`agent`（★D5 统一 agent 词：agent 源类隐式实例，
+ *   定向到父 session）。`peer` 是历史 legacy 词，只存于已落盘消息（Web 解析保留），
+ *   内存总线无 legacy 生产者。
  */
-export type RuntimeNoticeScope = 'config' | 'permission' | 'tools' | 'mcp' | 'update' | 'peer';
+export type RuntimeNoticeScope = 'config' | 'permission' | 'tools' | 'mcp' | 'update' | 'agent';
 
 /** 契约 §3 的 `runtime.notice` data 形状。 */
 export interface RuntimeNotice {
@@ -101,7 +103,8 @@ export interface RuntimeNoticeBusOptions {
    * 订阅静音查询（q-sub-unify-p2 M3b，设计 §4.3，additive）：装配层注入静音镜像桥。
    * take/takeStored 选中后按 scope 过滤 muted 内容——**游标照常推进**（静音=不想看，
    * 不是延迟；解静音不洪水）。publish/broadcast 不动（UI 事件流照发）。
-   * 缺省 ⇒ 不过滤（零回归）。peer scope 无 bus 条目恒 on（peer 闸在 router，D-4）。
+   * 缺省 ⇒ 不过滤（零回归）。agent 隐式实例（成员停下）无 bus 订阅条目恒 on
+   * （停下闸在 router 的 agent:<child> muted + cadence，D-4；★D5 统一 agent 词）。
    */
   isMuted?: (sessionId: string, scope: string) => boolean;
 }

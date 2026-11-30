@@ -5,7 +5,8 @@
  * 本 facade 是 agent 源在 peer 生产者侧的契约适配面，与插件 agentSource（活动订阅）
  * 同词不同投递路径。契约适配，内部机器原样：peer-notices router 仍直调
  * buildPeerNotice（router 不改道）；format 纯委托 buildPeerNotice + formatNoticeLine
- * （现态 bus→hook 管线同口径，peer: 词 + [runtime] 方括号 P2 逐字保留，P4 才统一）。
+ * （现态 bus→hook 管线同口径；★D5 已统一 agent 词，[runtime] 方括号 legacy 按 errata
+ * P2 过渡保留、P4 迁移裸 scope 词）。
  *
  * @module vessel/peer-source
  */
