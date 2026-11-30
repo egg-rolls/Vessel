@@ -27,7 +27,7 @@ services:
     ports:
       - "127.0.0.1:8642:8642"
     volumes:
-      - gateway-data:/data        # 隐式 node 与平台共用 /data（会话/身份/root-secret/hub-node.json join 状态）
+      - gateway-data:/data # 隐式 node 与平台共用 /data（会话/身份/root-secret/hub-node.json join 状态）
       - ./config/gateway:/home/bun/.vessel
       - ./certs/ca.crt:/certs/ca.crt:ro
     environment:
@@ -44,7 +44,7 @@ services:
     image: ghcr.io/egg-rolls/vessel-hub:${VESSEL_VERSION:-latest}
     restart: unless-stopped
     volumes:
-      - hub-data:/data            # registry.json + join-store + hub secrets
+      - hub-data:/data # registry.json + join-store + hub secrets
       - ./config/hub:/home/bun/.vessel
       - ./certs:/certs:ro
     environment:

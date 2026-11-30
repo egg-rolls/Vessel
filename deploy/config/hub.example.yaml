@@ -8,7 +8,7 @@ hub:
   allow_remote: true
   token_env: HUB_TOKEN
   tls:
-    cert_file: /certs/hub.crt      # SAN 须含 hub + 127.0.0.1（容器内 HEALTHCHECK）
+    cert_file: /certs/hub.crt # SAN 须含 hub + 127.0.0.1（容器内 HEALTHCHECK）
     key_file: /certs/hub.key
-# registry.json / join-store / hub secrets 在 hub-data 卷。
-# node→hub 出站 join 需配对码（HUB_JOIN_CODE）；跨主机联邦时 compose 发布 8643 + 用正式 CA/ACME。
+    # registry.json / join-store / hub secrets 在 hub-data 卷。
+    # node→hub 出站 join 需配对码（HUB_JOIN_CODE）；跨主机联邦时 compose 发布 8643 + 用正式 CA/ACME。
