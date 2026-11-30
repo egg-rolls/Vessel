@@ -85,6 +85,10 @@ export function createMcpEngineShell(options: McpEngineShellOptions): McpEngineS
   const { client, host, module: mod, events, tenantId, logger } = options;
   const state = new Map<string, ServerState>();
   let lastServers: McpServerConfig[] = options.servers;
+  // q-mcp-configure-async：初始 configure 改后台发起后，可能与 engine 重启 onReady reconcile
+  // 重叠（此前初始 configure 先 await 完成故不重叠）。generation 单调递增，回包到达时若已有
+  // 更新的 configure 发起则丢弃过期回包（全量对账，更新者自带结果，丢弃不丢数据）。
+  let configureGeneration = 0;
   for (const config of options.servers) {
     if (!state.has(config.name)) state.set(config.name, { config, registered: [], tools: [] });
   }
@@ -245,6 +249,7 @@ export function createMcpEngineShell(options: McpEngineShellOptions): McpEngineS
 
     async configure(servers: McpServerConfig[]): Promise<void> {
       lastServers = servers;
+      const generation = ++configureGeneration;
       const timeoutMs =
         servers.reduce(
           (max, server) =>
@@ -256,6 +261,8 @@ export function createMcpEngineShell(options: McpEngineShellOptions): McpEngineS
       if (result.action !== 'configure') {
         throw mcpError('mcp_reconnect_unavailable', 'unexpected engine control result');
       }
+      // 过期回包（更新的 configure 已发起）→ 丢弃，由更新者全量对账；不重复注册/不覆盖新态。
+      if (generation !== configureGeneration) return;
       // 移除的 server：unregister + unwire（C3 卸载对称）。
       const nextNames = new Set(servers.map((server) => server.name));
       for (const [name, st] of [...state.entries()]) {
@@ -298,9 +305,12 @@ export function createMcpEngineShell(options: McpEngineShellOptions): McpEngineS
 }
 
 /**
- * engine 模式 MCP 接线：加载模块（共享注册语义单实现）→ 建壳 → 初始 configure（启动期同步，
- * tools[] 快照时点与今日 install 一致）→ control = createMcpControl（单实现不变）。
- * configure 失败不崩启动（engine disabled → 工具 fail-closed；状态 failed 可由 applier 重连）。
+ * engine 模式 MCP 接线：加载模块（共享注册语义单实现）→ 建壳 → 初始 configure **后台发起**
+ * （q-mcp-configure-async：不阻塞启动临界路径）→ control = createMcpControl（单实现不变）。
+ * 建连完成回包到达再经既有注册权威（reconcileServer）增删注册工具；回包前 tools 缺位是预期
+ * 行为（execution-unit 每轮 live listTools，晚到工具下一轮即可用）。configure 失败/超时不崩
+ * 启动：fail-honest 日志，工具不注册（fail-closed），reconnect 控制面仍可用；engine 重启
+ * onReady reconcile 是既有第二恢复路径。library 路径（plugin.ts）同族阻塞本批不扩（backlog）。
  */
 export async function createMcpEngineFromConfig(
   options: CreateMcpOptions & { client: EngineClient; host: PluginHost; logger?: Logger },
@@ -331,12 +341,14 @@ export async function createMcpEngineFromConfig(
     ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
     ...(options.logger !== undefined ? { logger: options.logger } : {}),
   });
-  try {
-    await shell.configure(servers);
-  } catch (error) {
-    options.logger?.error('mcp engine configure failed at startup; tools are fail-closed', {
-      message: error instanceof Error ? error.message : String(error),
-    });
-  }
+  // 后台发起初始 configure：不 await，启动临界路径不等建连（冷 codegraph 8-10s 出临界路径）。
+  // 回包到达经 reconcileServer 注册（既有权威）；失败/超时 fail-honest 日志，工具不注册，
+  // reconnect 控制面仍可用（shell 已返回）。void + catch 防未处理拒绝（A fail-loud 日志）。
+  void shell.configure(servers).catch((error: unknown) => {
+    options.logger?.error(
+      'mcp engine background configure failed; tools stay unregistered until reconnect/engine reconcile',
+      { message: error instanceof Error ? error.message : String(error) },
+    );
+  });
   return { plugin: shell, control: createMcpControl(shell, servers) };
 }

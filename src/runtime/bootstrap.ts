@@ -474,7 +474,8 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     process.exit(configErrorExitCode);
   });
   markStartup('runtime');
-  // 批次 2：MCP host shell 回填（engine 重启 onReady 对账；初始 configure 已在 factory 完成）。
+  // 批次 2：MCP host shell 回填（engine 重启 onReady 对账；初始 configure 已改后台发起，
+  // q-mcp-configure-async：回包到达再注册，启动不等建连）。
   mcpShellRef.current = bundle.mcpShell;
 
   const {
