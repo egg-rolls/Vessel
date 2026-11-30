@@ -154,7 +154,18 @@
 
 ## [2.2.1] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 块渲染管线 Wave1 + bootstrap 插件面共享工厂 + ICON v2 资产（q-block-p0-render/q-bootstrap-p0-surface/q-icon-v2-assets）。
+
+### Added
+
+- 块渲染管线（Wave1-B，q-block-p0-render）：block registry + liftBlocks 统一 lift 管线，session-ref display lift；Transcript/StreamItems（AssistantText/UserBubble）/PendingBubble 三消费点同管线（streaming null 语义不变）。
+- 插件 link 贡献映射入 block registry（x:<pluginId>:<scheme> 命名，同一 bridge，统一注销）。
+
+### Changed
+
+- 内部架构（ADR-107 Wave1-A，q-bootstrap-p0-surface）：抽取 createPluginSurface 共享工厂（cli 插件读面三闭包纯移动）；本地插件读面换源——补 child 行 + plugins.catalog。
+- 共享 host 纯 helper 去重（truncateSnippet/occurrenceKeys/RefIcon）。
+- ICON v2 G5/G13 双资产替换（q-icon-v2-assets）。
 
 ## [2.2.0] - 2026-11-28
 
