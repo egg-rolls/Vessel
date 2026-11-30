@@ -145,3 +145,12 @@ CLI-only 插件，实码在 cli.js）。checksum/size 重算见 §1 表，index.
 - **tarball 完整性（重打后复检）**：8/8 根含 package.json；零 symlink/hardlink；
   最长相对路径 35 字符（USTAR 安全）。
 - bundle 产物核验见 §3 执行记录（external 仅 farm 包；compose index.js 8 字节属预期）。
+- **静态门禁（fix/p0-publish-prep HEAD，Windows bun 1.3.9 / node v22.19.0 interop）**：
+  `bun run typecheck` exit **0**；`bun run lint`（biome ci 2.5.15，1570 文件）exit **0**
+  （31 warnings / 42 infos 与 main 基线逐数一致，存量非阻塞）；`bun run build:web` exit **0**。
+  过程如实记录：首轮门禁红 = worktree 环境缺装（apps/web 是独立安装根，需单独
+  `bun install --frozen-lockfile`）+ 本单 3 件 reviewer manifest 未按 staging 既有惯例
+  biome 格式化（源 package.json 享 biome 对 package.json 的专门格式口径，改名 manifest.json
+  后按通用 JSON 口径收数组）；补装 + `biome format --write` 3 件 manifest（JSON 语义逐键
+  不变，与 shipped package.json 程序化比对 3/3 MATCH）后全绿。main checkout 只读对照：
+  root tsc / biome ci 均绿，确认非存量债。
