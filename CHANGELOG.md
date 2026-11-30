@@ -28,6 +28,7 @@
 - **环境信息卡重复**：tools/context 双报消重（触发键 hash-only）+ 热应用摘要冠 config: 保审计 + restart tools_delta fail-honest。
 - **notify.ack proxy 路径**：allowlist 加 notify 命名空间，幂等已读不回流模型。
 - **biome 2.6 基线误报**：noComponentHookFactories 对 DI 工厂误报修（模块级提升，双版本兼容）；8 YAML 语义等价核。
+- **插件装载 prerelease 版本闸**：plugin-sdk semver 严格 x.y.z 闸放宽为 semver.org 规范形（接受 -prerelease/+build metadata），修复 beta 版本 bump 后 8 插件不装载回归（引用/思考强度按钮消失）（c81b1e71）。
 - 蜂群治理批：docs-find 断链修 / hot-apply 活端口（kanban boardPath + legacy 凭证热生效）/ job inflight 拒投卡回写 / inbox triggered_by 跨重启落盘 + 死代码清理 / 单源派生消副本（NOTICE_SCOPE_PRIORITY/SELF_CARD_SCOPES/bus 组表/ENV_SCOPES/ui-settings 文案）。
 
 ### Changed
