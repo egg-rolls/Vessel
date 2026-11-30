@@ -8,6 +8,16 @@
 
 | 版本   | 日期       | 主题                                              | 状态       | 链接                |
 | ------ | ---------- | ------------------------------------------------- | ---------- | ------------------- |
+| 2.2.10 | 2026-11-28 | 修复批 + 错误系统 E3 用户面/订阅统一 P1/file-ref P2-P3（q-error-e3/q-sub-unify-p1/q-file-ref-p2/p3/q-config-edit-bypass）。 | merged（收口 `6f21a337`） | [2.2.10](2.2.10.md) |
+| 2.2.9 | 2026-11-28 | 修复批 + 错误系统 E1/E2（registry 凭证链硬化/Windows 整树停止/config.set 白名单一致/异步作业对账等，18 个合并切片 + 多个独立微修）。 | merged（收口 `beb8ad4c`） | [2.2.9](2.2.9.md) |
+| 2.2.8 | 2026-11-28 | 修复批 + 订阅脚本 P1（q-subscription-script-p1/q-bootstrap-followup/q-autogrowtextarea-retire/q-card-padding-relax）。 | merged（收口 `02efde2f`） | [2.2.8](2.2.8.md) |
+| 2.2.7 | 2026-11-28 | 修复批（R-5 Windows 监听句柄继承根治，socket-inherit-guard 族）。 | merged（收口 `b770ed96`） | [2.2.7](2.2.7.md) |
+| 2.2.6 | 2026-11-28 | 修复批 + 订阅脚本/设计实验室（q-model-context-index/q-subscription-script/q-bash-card-blocks/q-design-lab-restore）。 | merged（收口 `2e455192`） | [2.2.6](2.2.6.md) |
+| 2.2.5 | 2026-11-28 | 修复批 + 内嵌气泡/退休会话设置（q-inbox-admit-restore/q-settings-save-path-fix/q-retired-session-toggle/q-block-inline-bubble/q-tool-card-slot 等）。 | merged（收口 `a187128d`） | [2.2.5](2.2.5.md) |
+| 2.2.4 | 2026-11-28 | 修复批 + PDF 预览通道（q-pdf-preview-channel/q-pdf-csp-fix/q-bash-inbox-integrate 等；含 Wave2/Wave3 块 P2 与 bootstrap P2 内部架构）。 | merged（收口 `21956878`） | [2.2.4](2.2.4.md) |
+| 2.2.3 | 2026-11-28 | 内部架构 Wave2（CardShell 统一视觉 + bootstrap P1 机械拆分，q-block-cardshell-unify/q-bootstrap-p1-split）。 | merged（收口 `b1dcbc82`） | [2.2.3](2.2.3.md) |
+| 2.2.2 | 2026-11-28 | 修复批 + 块 P1 信封收敛 + 面包屑/图片 chip/bash 卡 UI 修复（q-block-p1-envelope/q-breadcrumb-clickable/q-image-chip-inline/q-bash-card-collapse/q-enter-guard-fix）。 | merged（收口 `0dd62cb0`） | [2.2.2](2.2.2.md) |
+| 2.2.1 | 2026-11-28 | 块渲染管线 Wave1 + bootstrap 插件面共享工厂 + ICON v2 资产（q-block-p0-render/q-bootstrap-p0-surface/q-icon-v2-assets）。 | merged（收口 `e109de3a`） | [2.2.1](2.2.1.md) |
 | 2.2.0 | 2026-11-28 | 功能批（batch8：七 feature + 两接缝修复，canary 全验 PASS，autogc3/webui4 分组验 + R-10/R-11 合轮复验闭合）。 | merged（基线 `main @ be1c3366`） | [2.2.0](2.2.0.md) |
 | 2.1.0 | 2026-11-25 | 第四轮批次：看板/优雅自重启/插件生命周期/思考强度/SWR/拖拽引用/inbox操作/卡片健壮性/hydration-anon/上下文口径/skills-style/empty-state/plugin-version/bash超时/配置责任链/CLI ps（含第五轮四面搭晋升） | merged（基线 `main @ d5c7d3f1`，第四轮全闭环四 ISSUE CLOSED） | [2.1.0](2.1.0.md) |
 | 2.0.0 | 2026-11-25 | 标准 SemVer 新纪元 major=2（单一真相源 breaking）+ 本会话全部特性（from-card/ui-polish/leak/plugin-default-on/AX×6/inbox-ux/msg-visibility/chat-index/skills-ui/hire-prompt/addr-display/sidebar-anim/design-audit/minimap/tooltip/inbox-source/drawer-fix） | merged（基线 `main @ 99f87c0c`） | [2.0.0](2.0.0.md) |
