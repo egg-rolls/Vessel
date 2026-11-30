@@ -8,8 +8,8 @@
  *   bun run scripts/version.ts 0.1.0 --dry-run  # 只显示将要改的文件
  *   bun run scripts/version.ts --bump patch     # 从根版本算下一 SemVer 并写入
  *   bun run scripts/version.ts --bump minor --dry-run  # 只算 + 显示，不落盘
- *   bun run scripts/version.ts --check 0.1.0    # 校验一致性 + CHANGELOG 有该版本
- *   bun run scripts/version.ts --check          # 只校验仓库内一致性
+ *   bun run scripts/version.ts --check 0.1.0    # 校验一致性 + CHANGELOG 有该版本 + 发布集依赖闭包
+ *   bun run scripts/version.ts --check          # 只校验仓库内一致性（含闭包）
  *
  * `--bump patch|minor|major`：以根 `package.json` 当前版本为基线算下一版本
  * （patch=Z+1 / minor=Y+1,Z=0 / major=X+1,Y=0,Z=0；预发布后缀丢弃后按稳定版 bump），
@@ -31,6 +31,7 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { satisfiesVersionRange } from '../src/plugin/plugin-manifest';
+import { collectPublishSet } from './publish-set';
 
 const ROOT = process.cwd();
 
@@ -291,6 +292,44 @@ export async function changelogHasVersion(root: string, version: string): Promis
   return new RegExp(`^## \\[${escapeRegExp(version)}\\]`, 'm').test(text);
 }
 
+/** 生产安装链依赖字段（闭包校验）：dependencies + peerDependencies；devDependencies 不进安装链。 */
+const PRODUCTION_DEPENDENCY_FIELDS = ['dependencies', 'peerDependencies'] as const;
+
+/**
+ * 发布集依赖闭包校验（R4 演练 ✗3 防再漂移）：根包 + 各发布包的生产依赖中
+ * `@vessel-agent/*` 必须 ⊆ npm 发布集（collectPublishSet 动态枚举的非 private
+ * 子包；workspace:* 按依赖名解析到本地包名）。发布集与 release.yml publish-npm
+ * 共用同一真相源——任何被依赖包若被标 private / 移出枚举范围，这里先于发布报错，
+ * 而不是发布后 registry 404、根包安装必坏。
+ */
+async function publishClosureIssues(root: string): Promise<string[]> {
+  const publishSet = await collectPublishSet(root);
+  if (publishSet.length === 0) {
+    return ['npm publish set is empty（packages/* + plugins/*/* 下无非 private 包）'];
+  }
+  const published = new Set(publishSet.map((pkg) => pkg.name));
+
+  const issues: string[] = [];
+  const checkPaths = ['package.json', ...publishSet.map((pkg) => `${pkg.dir}/package.json`)];
+  for (const path of checkPaths) {
+    const pkg = await readPackageJson(root, path);
+    if (!pkg) continue;
+    for (const field of PRODUCTION_DEPENDENCY_FIELDS) {
+      const deps = pkg[field];
+      if (!deps || typeof deps !== 'object' || Array.isArray(deps)) continue;
+      for (const name of Object.keys(deps as Record<string, unknown>)) {
+        if (!name.startsWith('@vessel-agent/')) continue;
+        if (published.has(name)) continue;
+        issues.push(
+          `${path}: ${field}.${name} 不在 npm 发布集（release.yml 动态枚举非 private 包）` +
+            '——被依赖包须非 private 且位于 packages/* / plugins/*/*，否则发布后安装 404',
+        );
+      }
+    }
+  }
+  return issues;
+}
+
 export async function checkVersions(root: string, expected?: string): Promise<string[]> {
   const errors: string[] = [];
   const manifests = await collectManifests(root);
@@ -325,6 +364,9 @@ export async function checkVersions(root: string, expected?: string): Promise<st
     if (!pkg) continue;
     errors.push(...internalDependencyIssues(pkg, path));
   }
+
+  // 发布集闭包：根 + 各发布包的生产依赖必须全部落在动态枚举的发布集内（✗3 防再漂移）。
+  errors.push(...(await publishClosureIssues(root)));
 
   if (!(await changelogHasVersion(root, target))) {
     errors.push(`CHANGELOG.md: missing "## [${target}]" heading`);
