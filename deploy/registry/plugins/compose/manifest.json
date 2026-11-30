@@ -1,0 +1,172 @@
+{
+  "name": "@vessel-agent/compose",
+  "version": "2.2.10",
+  "description": "Multi-fleet compose orchestration — declarative vessel-compose.yaml + up/down/config/ps via the fleet-layer seam",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/egg-rolls/Vessel.git",
+    "directory": "plugins/fleet/compose"
+  },
+  "engines": {
+    "bun": ">=1.3.9"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@vessel-agent/config": "workspace:*",
+    "@vessel-agent/plugin-sdk": "workspace:*",
+    "yaml": "^2.9.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "vessel": {
+    "id": "compose",
+    "name": "Fleet Compose",
+    "version": "2.2.10",
+    "description": "多舰队组合编排：vessel-compose.yaml 声明 + up/down/config/ps（舰队层同一接缝，零新状态文件）",
+    "side": "backend",
+    "entry": "src/index.ts",
+    "contributes": {
+      "cli": [
+        {
+          "path": [
+            "compose",
+            "config"
+          ],
+          "description": "Parse + validate + normalize the compose manifest (dry run, zero side effects)",
+          "execution": "local",
+          "entry": "src/cli.ts",
+          "handler": "config",
+          "args": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "short": "f",
+                "description": "Manifest path (default: ./vessel-compose.yaml)"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "path": [
+            "compose",
+            "up"
+          ],
+          "description": "Start declared fleets idempotently (declaration order; no confirm — non-destructive). Code changes need down+up (cold restart).",
+          "execution": "local",
+          "entry": "src/cli.ts",
+          "handler": "up",
+          "args": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "short": "f",
+                "description": "Manifest path (default: ./vessel-compose.yaml)"
+              },
+              "timeout": {
+                "type": "string",
+                "description": "Per-fleet readiness budget (e.g. 10s, 1m; default: component daemon budget)"
+              }
+            },
+            "additionalProperties": false,
+            "positional": {
+              "name": "fleets",
+              "description": "Fleet key subset (default: all declared fleets)"
+            }
+          }
+        },
+        {
+          "path": [
+            "compose",
+            "down"
+          ],
+          "description": "Stop declared fleets gracefully (reverse declaration order; one S3 confirmation listing all targets)",
+          "execution": "local",
+          "entry": "src/cli.ts",
+          "handler": "down",
+          "args": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "short": "f",
+                "description": "Manifest path (default: ./vessel-compose.yaml)"
+              },
+              "yes": {
+                "type": "boolean",
+                "description": "Skip the confirmation prompt"
+              },
+              "force": {
+                "type": "boolean",
+                "description": "Force-stop components (audited; explicit escalation, never automatic)"
+              },
+              "timeout": {
+                "type": "string",
+                "description": "Per-fleet drain budget (e.g. 10s, 1m; default: unlimited drain)"
+              }
+            },
+            "additionalProperties": false,
+            "positional": {
+              "name": "fleets",
+              "description": "Fleet key subset (default: all declared fleets)"
+            }
+          }
+        },
+        {
+          "path": [
+            "compose",
+            "ps"
+          ],
+          "description": "Aggregate fleet inventory (read-only, zero side effects)",
+          "execution": "local",
+          "entry": "src/cli.ts",
+          "handler": "ps",
+          "args": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "short": "f",
+                "description": "Manifest path (default: ./vessel-compose.yaml)"
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Machine-readable JSON output"
+              }
+            },
+            "additionalProperties": false,
+            "positional": {
+              "name": "fleets",
+              "description": "Fleet key subset (default: all declared fleets)"
+            }
+          }
+        }
+      ]
+    },
+    "permissions": {
+      "fs": [
+        "data-dir",
+        "user-config"
+      ],
+      "net": [],
+      "process": false,
+      "secrets": false,
+      "events": []
+    }
+  }
+}
