@@ -44,7 +44,6 @@ import {
   setWindowProjectionMode,
   shouldCompactForToolResultVolume,
   shouldPublishSystemContext,
-  systemContextChangesFromFingerprint,
   type ToolResultPressureReport,
   trimNoticeSignature,
   windowProjectionMode,
@@ -660,23 +659,23 @@ function systemContextHash(system: string, selfCard: string): string {
 /**
  * 上一份发布过的系统消息快照里、`changed` 要对比的那几格。
  *
- * 只收「模型与环境有关的身份事实」：两段原文、模型 id、工具个数。**不收** message_count /
- * estimated_tokens / context_max —— 它们每轮都在动，写进 `changed` 等于把一张「环境变了」
- * 的卡变成计数器（而这些字段本来就不发事件，除非 hash 变）。
+ * 只收「系统前缀两段原文」（q-env-notice-dedup P2：去重键与 changed 词表同收窄 hash-only）。
+ * **不收** model / toolsCount —— 它们各有专职卡（model-change / EU tools），上下文卡
+ * 不再重复回答；也**不收** message_count / estimated_tokens / context_max —— 它们每轮
+ * 都在动，写进 `changed` 等于把一张「环境变了」的卡变成计数器。
  */
 interface SystemContextSnapshot {
   sessionId: string;
   hash: string;
   system: string;
   selfCard: string;
-  model: string;
-  toolsCount: number;
 }
 
 /**
  * 两份快照 → 「差在哪」（`changed` 词表）。
  *
- * 值都压在短句里（`model: A → B`），读侧按**键**本地化、值原样显示：这样两端不必共享
+ * 词表只有 `system_prompt` / `self_card` 两键（系统前缀两段原文）。值都压在短句里
+ * （`self_card: replaced`），读侧按**键**本地化、值原样显示：这样两端不必共享
  * 一份 sentence 模板，也不会因为改了措辞就把历史卡读成不同意思。
  */
 function systemContextChanges(
@@ -707,12 +706,6 @@ function systemContextChanges(
             : 'replaced'
       }`,
     );
-  }
-  if (previous.model !== current.model) {
-    changes.push(`model: ${previous.model} → ${current.model}`);
-  }
-  if (previous.toolsCount !== current.toolsCount) {
-    changes.push(`tools: ${String(previous.toolsCount)} → ${String(current.toolsCount)}`);
   }
   return changes;
 }
@@ -5219,20 +5212,21 @@ export class ExecutionUnit {
     if (system.length === 0 && selfCard.length === 0) return;
     const hash = systemContextHash(system, selfCard);
     const last = this.lastSystemContext;
-    // 去重键是**整份环境快照**（两段原文 + 模型 + 工具个数），不只是 hash：`changed` 要报的是
-    // 「模型 / 工具变了」，而它们不在 hash 里 —— 只按 hash 去重的话这两类变化永远不会被发布，
-    // 增量视图就成了只看得到系统提示词变化的半张卡。
+    // 去重键**只有 hash**（两段原文；q-env-notice-dedup P2 方案 B 单一事实单一所有者）：
+    // 上下文卡专职回答「系统前缀变了没有」。model / toolsCount 不再参与判定——模型过渡
+    // 归 model-change 卡、工具面变更归 EU tools 卡（appendToolSurfaceNotice），同一事实
+    // 不再由上下文卡重复回答（L-019）。payload 的 model / tools_count 事实字段保留。
     if (
       last !== undefined &&
       last.sessionId === execution.sessionId &&
-      last.hash === hash &&
-      last.model === this.model &&
-      last.toolsCount === request.toolsCount
+      last.hash === hash
     ) {
       return;
     }
     // 0.52：同进程没有上一份快照（= 刚重启 / 新 body）时，用**持久指纹**判断要不要发。
-    // 只有 hash / model / tools 全同才跳过；跨进程拿不到原文差，所以有变化时发全量卡。
+    // 只有 hash 同才跳过（与 live 去重键同形状，R2）；跨进程拿不到原文差，hash 变了
+    // 就发全量卡 + previous_hash。指纹携带的 model / tools_count 不参与判定，各有专职
+    // 消费者（model-change 卡 / restart 卡差异行）。
     const restoredFingerprint = this.promptContextFingerprint;
     const nextFingerprint: PromptContextFingerprint = {
       hash,
@@ -5254,16 +5248,14 @@ export class ExecutionUnit {
       hash,
       system,
       selfCard,
-      model: this.model,
-      toolsCount: request.toolsCount,
     };
     // 先算 diff 再推进快照：`changed` 说的是「与上一份**发布过**的差在哪」，不是与上一轮请求。
+    // 跨进程（无 live 快照）时 changed 恒空：指纹只有 hash 可比，原文差拿不到 ⇒ 不猜，
+    // 全量卡 + previous_hash，客户端按「环境已更新」处理。
     const livePrevious =
       last !== undefined && last.sessionId === execution.sessionId ? last : undefined;
     const changed =
-      livePrevious !== undefined
-        ? systemContextChanges(livePrevious, snapshot)
-        : systemContextChangesFromFingerprint(restoredFingerprint, nextFingerprint);
+      livePrevious !== undefined ? systemContextChanges(livePrevious, snapshot) : [];
     const previousHash = livePrevious !== undefined ? livePrevious.hash : restoredFingerprint?.hash;
     this.lastSystemContext = snapshot;
     this.promptContextFingerprint = nextFingerprint;

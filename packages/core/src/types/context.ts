@@ -92,13 +92,22 @@ export interface ContextAnchor {
   at: number;
 }
 
-/** 环境快照（上下文卡）的发布指纹：跨进程重启去重（0.52，additive） */
+/**
+ * 环境快照（上下文卡）的发布指纹：跨进程重启去重（0.52，additive）。
+ *
+ * **去重键只有 `hash`**（q-env-notice-dedup P2，方案 B 单一事实单一所有者）：
+ * 上下文卡只回答「系统前缀（system + Self Card 原文）变了没有」。model / tools_count
+ * 仍随指纹落盘，但**不参与去重判定**——它们是携带的事实，各有专职消费者：
+ * - `model`：跨重启 / 换 body 的模型变更卡（EU `appendModelChangeNotice`）的比较基准；
+ * - `tools_count`：restart 卡的环境差异摘要行（node-resume，跨重启工具面差）的比较基准。
+ * 工具面变更的专职载体是 EU tools 卡，模型过渡是 model-change 卡，上下文卡不再重复回答。
+ */
 export interface PromptContextFingerprint {
-  /** 系统提示词 + 自述卡的全文 hash */
+  /** 系统提示词 + 自述卡的全文 hash（唯一去重键） */
   hash: string;
-  /** 模型名：换模型必须重发（tokenizer / 窗口都变了） */
+  /** 最后一次发布时的模型名（携带事实：model-change 卡比较基准，不参与去重） */
   model: string;
-  /** 工具个数：装/卸插件必须重发 */
+  /** 最后一次发布时的工具个数（携带事实：restart 卡差异行比较基准，不参与去重） */
   tools_count: number;
   /** 最后一次发布的时刻（epoch ms） */
   at: number;
