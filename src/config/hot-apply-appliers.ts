@@ -173,6 +173,11 @@ export function pluginManagedToolNames(
         // 外部插件或旧装配仍可能带着旧名，一并排除，免得被当成插件工具管理。
         name !== 'ask' &&
         name !== 'ask_user' &&
+        // `notify` 是 q-human-notify P1 镜像 ask 的入口条件工具
+        // （tenant-runtime-factory.ts:1024 registerAskUser && ui.notify!==false），
+        // 非 config 插件来源，热应用目标集（assemblePluginRegistrations）不含它，
+        // D1 同口径豁免——不豁免则每次 tools reload 把它误判 `removed` 移除。
+        name !== 'notify' &&
         name !== VESSEL_TOOL_NAME &&
         (mcp?.toolSource(name) ?? null) === null,
     );
