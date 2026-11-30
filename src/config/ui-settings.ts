@@ -448,7 +448,9 @@ export async function setUserConfigValue(
   // channels ∈ model+ui|ui-only。
   if (key === 'envInjection.default' || key.startsWith('envInjection.scopes.')) {
     if (typeof value !== 'string' || !(ENV_CADENCE_VALUES as readonly string[]).includes(value)) {
-      throw new Error(`invalid_enum: ${key}=${JSON.stringify(value)} (request|run|off)`);
+      throw new Error(
+        `invalid_enum: ${key}=${JSON.stringify(value)} (${ENV_CADENCE_VALUES.join('|')})`,
+      );
     }
     const scope = key.startsWith('envInjection.scopes.')
       ? key.slice('envInjection.scopes.'.length)
@@ -463,7 +465,9 @@ export async function setUserConfigValue(
   }
   if (key.startsWith('envInjection.channels.')) {
     if (typeof value !== 'string' || !(ENV_CHANNEL_VALUES as readonly string[]).includes(value)) {
-      throw new Error(`invalid_enum: ${key}=${JSON.stringify(value)} (model+ui|ui-only)`);
+      throw new Error(
+        `invalid_enum: ${key}=${JSON.stringify(value)} (${ENV_CHANNEL_VALUES.join('|')})`,
+      );
     }
   }
 
