@@ -92,7 +92,14 @@
             "size": 140053
           },
           "permissions": {
-            "fs": ["data-dir", "user-plugins", "user-config", "project-plugins", "host-cwd", "builtin-plugins"],
+            "fs": [
+              "data-dir",
+              "user-plugins",
+              "user-config",
+              "project-plugins",
+              "host-cwd",
+              "builtin-plugins"
+            ],
             "net": ["github.com", "*.githubusercontent.com", "*.github.io"],
             "process": false,
             "secrets": false,
@@ -100,7 +107,18 @@
           },
           "contributes": {
             "pages": ["marketplace"],
-            "rpc": ["search", "detail", "install", "remove", "update", "updates", "job", "jobs", "set-enabled", "configure"]
+            "rpc": [
+              "search",
+              "detail",
+              "install",
+              "remove",
+              "update",
+              "updates",
+              "job",
+              "jobs",
+              "set-enabled",
+              "configure"
+            ]
           },
           "x_pending": true,
           "x_packaging": "bundle-required"
@@ -135,7 +153,16 @@
           },
           "contributes": {
             "pages": ["credentials", "models"],
-            "rpc": ["list", "model_set", "model_remove", "default_set", "credential_set", "credential_remove", "credentials_list", "test"]
+            "rpc": [
+              "list",
+              "model_set",
+              "model_remove",
+              "default_set",
+              "credential_set",
+              "credential_remove",
+              "credentials_list",
+              "test"
+            ]
           },
           "x_pending": true,
           "x_packaging": "bundle-required"

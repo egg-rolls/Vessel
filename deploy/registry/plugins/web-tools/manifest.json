@@ -8,9 +8,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": [
-    "src"
-  ],
+  "files": ["src"],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -176,9 +174,7 @@
       }
     },
     "permissions": {
-      "net": [
-        "api.deepseek.com"
-      ]
+      "net": ["api.deepseek.com"]
     }
   }
 }

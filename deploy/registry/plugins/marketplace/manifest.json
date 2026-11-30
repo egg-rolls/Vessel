@@ -7,11 +7,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": [
-    "src",
-    "web",
-    "registry-template"
-  ],
+  "files": ["src", "web", "registry-template"],
   "license": "MIT",
   "scripts": {
     "build:ui": "tsc -p tsconfig.ui.json --noEmit && vite build",
@@ -50,9 +46,7 @@
     "ui": {
       "dir": "web"
     },
-    "activationEvents": [
-      "onPage:marketplace"
-    ],
+    "activationEvents": ["onPage:marketplace"],
     "contributes": {
       "pages": [
         {
@@ -131,9 +125,7 @@
           "permission": "write"
         }
       ],
-      "events": [
-        "plugin.changed"
-      ]
+      "events": ["plugin.changed"]
     },
     "permissions": {
       "fs": [
@@ -144,16 +136,10 @@
         "host-cwd",
         "builtin-plugins"
       ],
-      "net": [
-        "github.com",
-        "*.githubusercontent.com",
-        "*.github.io"
-      ],
+      "net": ["github.com", "*.githubusercontent.com", "*.github.io"],
       "process": false,
       "secrets": false,
-      "events": [
-        "plugin.changed"
-      ]
+      "events": ["plugin.changed"]
     },
     "dependencies": {
       "plugins": [],

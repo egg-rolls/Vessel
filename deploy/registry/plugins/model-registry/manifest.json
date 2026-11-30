@@ -8,10 +8,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": [
-    "src",
-    "web"
-  ],
+  "files": ["src", "web"],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -60,10 +57,7 @@
         }
       }
     },
-    "activationEvents": [
-      "onPage:credentials",
-      "onPage:models"
-    ],
+    "activationEvents": ["onPage:credentials", "onPage:models"],
     "contributes": {
       "i18n": {
         "en": {
@@ -152,13 +146,8 @@
       ]
     },
     "permissions": {
-      "fs": [
-        "data-dir",
-        "user-config"
-      ],
-      "net": [
-        "*"
-      ],
+      "fs": ["data-dir", "user-config"],
+      "net": ["*"],
       "process": false,
       "secrets": false,
       "events": []

@@ -7,10 +7,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": [
-    "src",
-    "web"
-  ],
+  "files": ["src", "web"],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -57,11 +54,7 @@
         }
       }
     },
-    "activationEvents": [
-      "onPage:usage",
-      "onPage:logs",
-      "onCommand:summary"
-    ],
+    "activationEvents": ["onPage:usage", "onPage:logs", "onCommand:summary"],
     "contributes": {
       "i18n": {
         "en": {
@@ -131,26 +124,14 @@
           "description": "Usage by model"
         }
       ],
-      "events": [
-        "llm.response",
-        "llm.request",
-        "run.failed",
-        "run.completed"
-      ]
+      "events": ["llm.response", "llm.request", "run.failed", "run.completed"]
     },
     "permissions": {
-      "fs": [
-        "data-dir"
-      ],
+      "fs": ["data-dir"],
       "net": [],
       "process": false,
       "secrets": false,
-      "events": [
-        "llm.response",
-        "llm.request",
-        "run.failed",
-        "run.completed"
-      ]
+      "events": ["llm.response", "llm.request", "run.failed", "run.completed"]
     },
     "dependencies": {
       "plugins": [],

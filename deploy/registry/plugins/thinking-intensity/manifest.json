@@ -8,9 +8,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": [
-    "src"
-  ],
+  "files": ["src"],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -42,24 +40,13 @@
           "default": true,
           "titleKey": "thinking-intensity.settings.enabled",
           "descriptionKey": "thinking-intensity.settings.enabled.desc",
-          "keywords": [
-            "thinking",
-            "思考",
-            "强度",
-            "reasoning"
-          ],
+          "keywords": ["thinking", "思考", "强度", "reasoning"],
           "order": 10
         },
         "default_level": {
           "type": "string",
           "default": "auto",
-          "enum": [
-            "auto",
-            "off",
-            "low",
-            "medium",
-            "high"
-          ],
+          "enum": ["auto", "off", "low", "medium", "high"],
           "titleKey": "thinking-intensity.settings.default_level",
           "descriptionKey": "thinking-intensity.settings.default_level.desc",
           "order": 20

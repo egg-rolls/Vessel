@@ -8,9 +8,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": [
-    "src"
-  ],
+  "files": ["src"],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -41,10 +39,7 @@
     "contributes": {
       "cli": [
         {
-          "path": [
-            "compose",
-            "config"
-          ],
+          "path": ["compose", "config"],
           "description": "Parse + validate + normalize the compose manifest (dry run, zero side effects)",
           "execution": "local",
           "entry": "src/cli.ts",
@@ -62,10 +57,7 @@
           }
         },
         {
-          "path": [
-            "compose",
-            "up"
-          ],
+          "path": ["compose", "up"],
           "description": "Start declared fleets idempotently (declaration order; no confirm — non-destructive). Code changes need down+up (cold restart).",
           "execution": "local",
           "entry": "src/cli.ts",
@@ -91,10 +83,7 @@
           }
         },
         {
-          "path": [
-            "compose",
-            "down"
-          ],
+          "path": ["compose", "down"],
           "description": "Stop declared fleets gracefully (reverse declaration order; one S3 confirmation listing all targets)",
           "execution": "local",
           "entry": "src/cli.ts",
@@ -128,10 +117,7 @@
           }
         },
         {
-          "path": [
-            "compose",
-            "ps"
-          ],
+          "path": ["compose", "ps"],
           "description": "Aggregate fleet inventory (read-only, zero side effects)",
           "execution": "local",
           "entry": "src/cli.ts",
@@ -159,10 +145,7 @@
       ]
     },
     "permissions": {
-      "fs": [
-        "data-dir",
-        "user-config"
-      ],
+      "fs": ["data-dir", "user-config"],
       "net": [],
       "process": false,
       "secrets": false,

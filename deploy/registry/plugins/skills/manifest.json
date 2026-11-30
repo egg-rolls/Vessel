@@ -8,10 +8,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": [
-    "src",
-    "web"
-  ],
+  "files": ["src", "web"],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -60,9 +57,7 @@
         }
       }
     },
-    "activationEvents": [
-      "onPage:skills"
-    ],
+    "activationEvents": ["onPage:skills"],
     "contributes": {
       "i18n": {
         "en": {
@@ -146,10 +141,7 @@
         },
         "trust_default": {
           "type": "string",
-          "enum": [
-            "ask",
-            "deny"
-          ],
+          "enum": ["ask", "deny"],
           "default": "ask",
           "description": "Policy for untrusted / changed skill content on load"
         },
@@ -169,9 +161,7 @@
       }
     },
     "permissions": {
-      "fs": [
-        "data-dir"
-      ],
+      "fs": ["data-dir"],
       "net": [],
       "process": false,
       "secrets": false,
