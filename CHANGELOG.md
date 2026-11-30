@@ -150,7 +150,22 @@
 
 ## [2.2.2] - 2026-11-28
 
-> 修复批（轻收口自动立节；变更明细候补，见 git log 与 docs/versions/CURRENT.md）。
+> 修复批 + 块 P1 信封收敛 + 面包屑/图片 chip/bash 卡 UI 修复（q-block-p1-envelope/q-breadcrumb-clickable/q-image-chip-inline/q-bash-card-collapse/q-enter-guard-fix）。
+
+### Added
+
+- 面包屑全路由全段可点击：统一 Breadcrumb 组件 + routeBreadcrumbSegments 结构化分段（agentTargetHash）；i18n 键拆分为父级+子段（q-breadcrumb-clickable）。
+- composer 图片 chip 行高融合 + 点击开宿主预览弹窗（ImageLightbox path/copy/staging；宿主 attachments.openPreview 接缝，q-image-chip-inline）。
+- 块 P1 信封收敛（q-block-p1-envelope）：blocks.md 块协议现态契约；vessel-block fence lift 最小试点（table type）。
+
+### Fixed
+
+- composer Enter 守卫放行 chip button 原生激活（D-1，q-enter-guard-fix）。
+- session-ref 信封 locale 固定标记（块 P1，main 裁④）。
+
+### Changed
+
+- bash 作业卡收缩为 StreamCard 单行条（与 agent 黄条同形同高，默认收缩展开看全文，q-bash-card-collapse）。
 
 ## [2.2.1] - 2026-11-28
 
