@@ -77,7 +77,8 @@ unifiedDiff（空 diff 只刷新观察值；超限全文兜底）；**首次全�
 
 `script`（通用兜底）+ 内置专词 `doc-lag`（doc-sync --quiet）/ `code-heaviness`（code-size）。
 `spec.scope` 须 ∈ 已登记词表（`REGISTERED_SCRIPT_SCOPES`，未登记回落 script）；登记 5 处
-（config 表 / agent 词表 / i18n / 插件字面量 / 装配 ENV_GRANULARITY_SCOPES）。hook 按 scope
+（config 表 / agent 词表 / i18n / 插件字面量 / 插件 `ENV_SCOPES` 声明——装配
+`ENV_GRANULARITY_SCOPES` 派生自后者自动跟随，③F3）。hook 按 scope
 分组出卡（同 scope 折叠一条消息，不同 scope 各一张卡）；cadence / channel **per-scope** 解析
 （某词 off ⇒ 该词下订阅整段静默 + disarm，词与词互不拖累）。
 
