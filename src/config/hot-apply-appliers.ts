@@ -105,50 +105,6 @@ export function createPermissionApplier(
 
 // ── tools ────────────────────────────────────────
 
-export interface ToolsApplierOptions {
-  /** 真实宿主（下一轮 loop 从它 `listTools()`） */
-  host: PluginHost;
-  /**
-   * 计算目标工具集。实现可在内部用旁路 host 装配插件；返回的工具定义随后被
-   * 一次性同步到 `host`。抛错时不做任何变更。
-   */
-  computeTargetTools: () => Promise<ToolDefinition[]>;
-  /**
-   * 本 applier 拥有的工具名（上一次装配的插件工具集）。
-   *
-   * 真实宿主上还有非插件来源的工具（`agent`、MCP 工具等）：它们不在本 applier 的
-   * 管辖范围，必须原样保留。缺省只按目标名推断（即「只增改、不删」）。
-   */
-  managedNames?: () => Promise<string[]> | string[];
-  /**
-   * 影响工具**行为**但不体现在定义上的配置摘要（插件安装配置等）。
-   *
-   * 例如 `basic-tools` 的 `cwd`：name / description / schema 都不变，但 handler 行为
-   * 变了。摘要变化时把管辖内的工具全部按「刷新」重注册。缺省视为无变化。
-   */
-  targetKey?: () => Promise<string> | string;
-  /** 上一次调用的 `targetKey`（跨次调用保留；缺省不比较） */
-  previousKey?: { value?: string };
-}
-
-/**
- * 一次 `tools` applier 的结果（摘要 + 明细，便于测试断言）。
- *
- * `added` / `removed` / `updated` 是**目标与现状的差异**；宿主不支持注销时，
- * `removed` / `updated` 里的名字实际被保留（见 `kept`），不会从宿主上消失。
- */
-export interface ToolsApplyResult {
-  summaries: ApplierSummaryLine[];
-  added: string[];
-  removed: string[];
-  updated: string[];
-  /**
-   * 宿主不支持注销而未能移除 / 更新的工具名（`restart to remove`）。
-   * 仅降级路径出现；正常路径不返回该字段（optional additive）。
-   */
-  kept?: string[];
-}
-
 /**
  * 本 applier 实际管辖的插件工具名（启动装配产出）。
  *
@@ -213,138 +169,12 @@ function toolSignature(definition: ToolDefinition): string {
   ]);
 }
 
-/**
- * 旁路构建 + 一次性替换。
- *
- * 顺序保证「要么全成、要么回到原状」：
- * 1. 旁路求目标集（此时不碰真实宿主）；
- * 2. 先注销要移除 / 要更新的工具，再注册新增 / 更新的工具；
- * 3. 任一步失败 → 按记录逆序回滚（恢复旧定义、注销新注册），再抛错。
- *
- * `unregisterTool` 是可选的（自定义宿主可能没有）：缺少时降级为“只增不删”——
- * 新增工具照常注册，待移除 / 待更新的旧定义原样保留并进 `kept`，摘要明确写
- * `restart to remove`；不抛错，也不假装已删除。旧错误码
- * `tools_hot_apply_unsupported` 仅保留为外部契约文案，正常路径不再抛出。
- */
-export async function applyTools(
-  options: ToolsApplierOptions,
-  host: PluginHost = options.host,
-): Promise<ToolsApplyResult> {
-  const target = await options.computeTargetTools();
-  const targetByName = new Map(target.map((tool) => [tool.name, tool]));
-  const currentByName = new Map(host.listTools().map((tool) => [tool.name, tool]));
-  // 管辖范围：显式给出时只在该集合内增删改；缺省按目标名推断（只增改）。
-  const managed = new Set(await (options.managedNames?.() ?? []));
-
-  // 插件安装配置变了（例如 basic-tools 的 cwd）→ 定义相同但行为不同，整体刷新。
-  const key = await options.targetKey?.();
-  const keyChanged =
-    key !== undefined && options.previousKey !== undefined && options.previousKey.value !== key;
-  if (options.previousKey !== undefined && key !== undefined) options.previousKey.value = key;
-
-  const added = [...targetByName.keys()].filter((name) => !currentByName.has(name));
-  const removed = [...currentByName.keys()].filter(
-    (name) => !targetByName.has(name) && (options.managedNames === undefined || managed.has(name)),
-  );
-  // 同名且（定义内容变了，或插件配置变了）→ 视为更新（先注销再注册）。
-  const updated = [...targetByName.keys()].filter((name) => {
-    const existing = currentByName.get(name);
-    const definition = targetByName.get(name);
-    if (existing === undefined || definition === undefined) return false;
-    const inScope = options.managedNames === undefined || managed.has(name);
-    if (!inScope) return false;
-    if (existing === definition) return false;
-    if (keyChanged) return true;
-    return toolSignature(existing) !== toolSignature(definition);
-  });
-
-  if (added.length === 0 && removed.length === 0 && updated.length === 0) {
-    return { summaries: [], added, removed, updated };
-  }
-
-  const unregister = host.unregisterTool?.bind(host);
-  const toUnregister = [...new Set([...removed, ...updated])];
-  // 宿主不支持注销：只增不删。待移除 / 待更新的旧定义保留进 `kept`（重启才能清掉）。
-  const degraded = unregister === undefined;
-  const kept = degraded ? [...toUnregister] : undefined;
-  const toRegister = degraded ? added : [...added, ...updated];
-
-  /** 回滚记录：注销了什么（用于恢复）+ 注册了什么（用于撤销） */
-  const unregistered: ToolDefinition[] = [];
-  const registered: string[] = [];
-  const rollback = (): void => {
-    // 先撤销新注册，再恢复旧定义（顺序相反才算真正回到原状）。
-    for (const name of registered.splice(0).reverse()) {
-      try {
-        host.unregisterTool?.(name);
-      } catch {
-        // 回滚是 best-effort：不掩盖原始错误
-      }
-    }
-    for (const definition of unregistered.splice(0).reverse()) {
-      try {
-        host.registerTool(definition);
-      } catch {
-        // 同上
-      }
-    }
-  };
-
-  try {
-    if (!degraded) {
-      for (const name of toUnregister) {
-        const existing = currentByName.get(name);
-        const removable = unregister?.(name) ?? false;
-        // 每个真正移除的定义都记下来：回滚时要按原样放回去（含纯 removed）。
-        if (removable && existing !== undefined) unregistered.push(existing);
-      }
-    }
-    for (const name of toRegister) {
-      const definition = targetByName.get(name);
-      if (definition === undefined) continue;
-      host.registerTool(definition);
-      registered.push(name);
-    }
-  } catch (error) {
-    rollback();
-    throw new Error(
-      `tools_hot_apply_failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-
-  if (degraded) {
-    const summaries: ApplierSummaryLine[] = [`tools: +${added.length}`];
-    if (added.length > 0) summaries.push(`tools: added ${added.join(', ')}`);
-    if (kept !== undefined && kept.length > 0) {
-      summaries.push(`tools: kept ${kept.join(', ')} (restart to remove)`);
-    }
-    return { summaries, added, removed, updated, ...(kept !== undefined ? { kept } : {}) };
-  }
-
-  // `+N -M` 只数真正的增删；同名刷新单独一行，避免把「改定义」算成新增。
-  const summaries: ApplierSummaryLine[] = [`tools: +${added.length} -${removed.length}`];
-  if (removed.length > 0) summaries.push(`tools: removed ${removed.join(', ')}`);
-  if (added.length > 0) summaries.push(`tools: added ${added.join(', ')}`);
-  if (updated.length > 0) summaries.push(`tools: refreshed ${updated.join(', ')}`);
-  return { summaries, added, removed, updated };
-}
-
-/** 构造 `tools` applier（摘要交给 `applyTools`）。 */
-export function createToolsApplier(
-  options: ToolsApplierOptions,
-): () => Promise<ApplierSummaryLine[]> {
-  return async () => {
-    const result = await applyTools(options);
-    return result.summaries;
-  };
-}
-
 // ── registrations（tool / hook / guardrail / readSideMasker 全注册面差量） ──────────
 
 /**
  * 一个注册面的差量 / 应用适配器（q-plugin-lifecycle §6.3）。把四面统一成
  * 「按名增删改 + 回滚」，避免每个面各写一份差量逻辑。`unregister` 返回 undefined
- * 表示宿主不支持注销该面 → 该面降级「只增不删」（与 applyTools 同口径）。
+ * 表示宿主不支持注销该面 → 该面降级「只增不删」。
  */
 interface RegistrationFace<T> {
   label: string;
@@ -401,7 +231,7 @@ async function disposePlugin(plugin: Plugin | undefined): Promise<void> {
 }
 
 /**
- * 全注册面差量热应用（q-plugin-lifecycle §6.3，`applyTools` 的推广）。
+ * 全注册面差量热应用（q-plugin-lifecycle §6.3）。
  *
  * 一个插件的 tool / hook / guardrail / readSideMasker **整体**增删改 —— 消除
  * 「pii_reveal 工具进了但脱敏 guardrail / masker 没进」的危险半态。顺序保证
