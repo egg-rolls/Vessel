@@ -30,7 +30,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { type Dirent, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 
@@ -54,6 +54,26 @@ function tarEntries(tgz: string): string[] {
 
 function fail(gate: string, detail: string): never {
   throw new Error(`publish gate ${gate} failed: ${detail}`);
+}
+
+/**
+ * 递归删除任意深度的 node_modules 目录（泄漏的 .bin shim 在嵌套 workspace
+ * 的 node_modules/.bin 下，如 package/packages/agent/node_modules/.bin/，
+ * 只删顶层会漏）。返回删除的目录数。
+ */
+function removeNodeModulesDirs(dir: string): number {
+  let removed = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true }) as Dirent[]) {
+    if (entry.name === 'node_modules' && (entry.isDirectory() || entry.isSymbolicLink())) {
+      rmSync(join(dir, entry.name), { recursive: true, force: true });
+      removed++;
+      continue;
+    }
+    if (entry.isDirectory()) {
+      removed += removeNodeModulesDirs(join(dir, entry.name));
+    }
+  }
+  return removed;
 }
 
 /**
@@ -105,9 +125,10 @@ if (import.meta.main) {
     const nmCount = before.filter((e) => e.includes('node_modules')).length;
     console.error(`[pack-for-publish] ${pkgDir}: ${before.length} entries, node_modules=${nmCount}`);
 
-    // ② .bin 后过滤安全网恒在：解包 → 删 node_modules → 重 tar 保 package/ 前缀。
+    // ② .bin 后过滤安全网恒在：解包 → 删全部层级 node_modules → 重 tar 保 package/ 前缀。
     run('tar', ['-xzf', rawTgz, '-C', workDir], process.cwd());
-    rmSync(join(workDir, 'package', 'node_modules'), { recursive: true, force: true });
+    const removedDirs = removeNodeModulesDirs(join(workDir, 'package'));
+    console.error(`[pack-for-publish] removed ${removedDirs} node_modules dirs`);
     const finalTgz = join(destDir, basename(rawTgz));
     run('tar', ['-czf', finalTgz, '-C', workDir, 'package'], process.cwd());
 
