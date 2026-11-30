@@ -1,0 +1,117 @@
+#!/usr/bin/env bun
+
+/**
+ * 逐包发布 pack 管线：bun pm pack → node_modules/.bin 后过滤 → 三闸 fail-fast。
+ *
+ * 背景（R4 演练 ✗1/✗2 + architect 快评裁定①全量版）：
+ *   - npm pack/publish 全链路不改写 workspace:*（npm 10.9.3 源码实证），
+ *     必须用 bun pm pack 按 bun.lock 改写（RELEASE.md §2.1 既定口径）；
+ *   - bun pm pack 可能泄漏 node_modules/.bin shim（演练 bun 1.3.9 泄漏 70 条；
+ *     bun 版本/安装态不同读数不同），因此过滤安全网恒在：解包 → 删
+ *     node_modules → 重 tar（保留 package/ 前缀）。0 泄漏时过滤为 no-op，
+ *     但管线不省略，防 bun 版本漂移静默改变 pack 行为。
+ *
+ * 三闸（architect 快评定义，任一不过即 fail-fast，不发布）：
+ *   ① tar 清单 grep node_modules 零命中；
+ *   ② tarball manifest grep -E "workspace:|file:" 零命中；
+ *   ③ 首条目 package/ 前缀在位。
+ * 另加文件数差集断言（快评 R2）：过滤前后条目差 = 被删 node_modules 条目数，
+ * 防重 tar 误删合法文件。
+ *
+ * 用法（release.yml publish-npm 逐包调用，子包先行根包后）：
+ *   bun run scripts/pack-for-publish.ts <pkg-dir>
+ * stdout 只输出最终 tarball 绝对路径（供 npm publish <tarball> 消费）；
+ * 诊断走 stderr。tarball 落 OS 临时目录（RELEASE.md §2.1：不进入仓库），
+ * 发布后由调用方删除。中间解包目录无论成败都自清。
+ *
+ * 零第三方依赖（node:child_process + node:fs + 系统 tar/bun），与
+ * publish-set.ts 同风格。provenance 同源要求（快评 R3）：本脚本必须在
+ * publish-npm job 同 checkout 内跑，GITHUB_SHA 与 tarball 构建同源。
+ */
+
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+
+/** 跑外部命令，非 0 即抛（fail loud，不静默降级）。 */
+function run(cmd: string, args: string[], cwd: string): string {
+  const result = spawnSync(cmd, args, { cwd, encoding: 'utf8' });
+  if (result.status !== 0) {
+    throw new Error(
+      `${cmd} ${args.join(' ')} failed (exit ${result.status ?? 'null'}):\n${result.stderr || result.stdout}`,
+    );
+  }
+  return result.stdout;
+}
+
+function tarEntries(tgz: string): string[] {
+  return run('tar', ['-tzf', tgz], process.cwd())
+    .split('\n')
+    .filter((line) => line.length > 0);
+}
+
+function fail(gate: string, detail: string): never {
+  throw new Error(`publish gate ${gate} failed: ${detail}`);
+}
+
+const pkgDirArg = process.argv[2];
+if (!pkgDirArg) {
+  console.error('usage: bun run scripts/pack-for-publish.ts <pkg-dir>');
+  process.exit(1);
+}
+const pkgDir = resolve(pkgDirArg);
+
+// 三个临时目录：pack 原始产物 / 解包工作区 / 最终 tarball 落点。
+// 中间两个无论成败都自清；最终 tarball 留给调用方（npm publish 后删）。
+const packDir = mkdtempSync(join(tmpdir(), 'vessel-pack-'));
+const workDir = mkdtempSync(join(tmpdir(), 'vessel-unpack-'));
+const destDir = mkdtempSync(join(tmpdir(), 'vessel-publish-'));
+
+try {
+  // ① bun pm pack：workspace:* 按 bun.lock 改写为精确版本（单源口径，
+  // version.ts:248「tarball 的精确版本由 bun pm pack 负责」）。
+  run('bun', ['pm', 'pack', '--destination', packDir], pkgDir);
+  const packed = readdirSync(packDir).filter((f) => f.endsWith('.tgz'));
+  if (packed.length !== 1) {
+    throw new Error(`expected exactly one .tgz from bun pm pack, got ${packed.length}`);
+  }
+  const rawTgz = join(packDir, packed[0]!);
+  const before = tarEntries(rawTgz);
+  const nmCount = before.filter((e) => e.includes('node_modules')).length;
+  console.error(`[pack-for-publish] ${pkgDir}: ${before.length} entries, node_modules=${nmCount}`);
+
+  // ② .bin 后过滤安全网恒在：解包 → 删 node_modules → 重 tar 保 package/ 前缀。
+  run('tar', ['-xzf', rawTgz, '-C', workDir], process.cwd());
+  rmSync(join(workDir, 'package', 'node_modules'), { recursive: true, force: true });
+  const finalTgz = join(destDir, basename(rawTgz));
+  run('tar', ['-czf', finalTgz, '-C', workDir, 'package'], process.cwd());
+
+  // ③ 三闸 + 差集断言，全部对最终 tarball 校验（fail-fast，不发布）。
+  const after = tarEntries(finalTgz);
+  const leaked = after.filter((e) => e.includes('node_modules'));
+  if (leaked.length > 0) {
+    fail('1 (node_modules)', `${leaked.length} entries, first: ${leaked[0]}`);
+  }
+  const manifest = run('tar', ['-xzOf', finalTgz, 'package/package.json'], process.cwd());
+  const badProtocol = manifest.match(/workspace:|file:/g);
+  if (badProtocol) {
+    fail('2 (workspace:/file:)', `${badProtocol.length} hits in tarball manifest`);
+  }
+  if (!after[0]?.startsWith('package/')) {
+    fail('3 (package/ prefix)', `first entry is '${after[0] ?? '<empty>'}'`);
+  }
+  if (before.length - after.length !== nmCount) {
+    fail(
+      'R2 (entry diff)',
+      `before=${before.length} after=${after.length} removed-node_modules=${nmCount}`,
+    );
+  }
+  console.error(`[pack-for-publish] gates OK: ${after.length} entries, removed=${nmCount}`);
+
+  // stdout 只输出最终 tarball 路径。
+  console.log(finalTgz);
+} finally {
+  rmSync(packDir, { recursive: true, force: true });
+  rmSync(workDir, { recursive: true, force: true });
+}
