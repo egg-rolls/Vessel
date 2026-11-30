@@ -28,6 +28,8 @@ paths: [packages/serve/src/platform/listen-guard.ts, packages/serve/src/platform
 - 平台 token 必须与 node token 不同值（`checkPlatformTokenConflict` 拦截）。
 - node 匿名判定：`src/gateway/serve-auth.ts`（`configured` = 有显式凭据才关闭回环匿名；
   派生值只作追加凭据）。
+- 回环信任边界 = **本机任意进程**，不是「同用户」：实现只判 loopback socket，不判用户身份。
+  多用户主机或本机存在不可信软件时，建议显式配置 token 或 `proxy_secret` 收紧。
 
 ## `platform.nodes.credentials` 闸（现态）
 
