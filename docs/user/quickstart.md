@@ -1,7 +1,7 @@
 ---
 title: 快速开始：5 分钟跑起 Vessel（源码 / Docker 双路径）
 kind: current
-triggers: [快速开始, quickstart, 安装, 首启, 向导, doctor, 入门, Docker, 源码运行, 安全警示, 回环, 匿名, 沙箱, VESSEL_NO_EXTERNAL_PLUGINS]
+triggers: [快速开始, quickstart, 安装, 全局安装, npm, 首启, 向导, doctor, 入门, Docker, 源码运行, 安全警示, 回环, 匿名, 沙箱, VESSEL_NO_EXTERNAL_PLUGINS]
 paths: [src/cli.ts, deploy/docker-compose.quickstart.yml, deploy/README.md, packages/serve/src/platform/listen-guard.ts, src/gateway/serve-auth.ts]
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: "Quickstart: Vessel in 5 minutes (source / Docker dual path)"
 kind: current
-triggers: [quickstart, install, first run, wizard, doctor, getting started, Docker, run from source, security warnings, loopback, anonymous, sandbox, VESSEL_NO_EXTERNAL_PLUGINS]
+triggers: [quickstart, install, global install, npm, first run, wizard, doctor, getting started, Docker, run from source, security warnings, loopback, anonymous, sandbox, VESSEL_NO_EXTERNAL_PLUGINS]
 paths: [src/cli.ts, deploy/docker-compose.quickstart.yml, deploy/README.md, packages/serve/src/platform/listen-guard.ts, src/gateway/serve-auth.ts]
 ---
 
