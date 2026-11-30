@@ -10,7 +10,7 @@
  * @module @vessel-agent/core/session
  */
 
-import { mkdir, readFile, stat, unlink } from 'node:fs/promises';
+import { mkdir, open, readFile, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
   normalizeClearedToolCallIds,
@@ -207,11 +207,11 @@ export async function forEachBounded<T>(
  *
  * 侧车失效（壳 mtime/size 变 / 升级首启）时，旧路径 `readFile + JSON.parse(整份壳)`
  * 只为取 `status / updated_at / title …` 这几个元数据，而壳里 ~94% 的字节是 `messages`
- * （q-session-storage-probe §3c）。这里只解码**前 64 KiB**做顶层标量容错解析：写侧
- * （`writeSession`）把全部元数据键排在 `messages` 之前，64 KiB 足够覆盖；`messages`
- * 的条数另用一次**免 parse 的结构扫描**数出（见 `countMessages`）。任何「前缀不够 /
- * 形状不认 / 数不一致」都返回 undefined ⇒ 调用方退回整份 `JSON.parse`（fail-safe，
- * 语义与改造前逐字节相同）。**不新增缓存层**：结论仍走既有侧车管线（`infoForPath`）。
+ * （q-session-storage-probe §3c）。这里只读 / 解码**前 64 KiB**做顶层标量容错解析：写侧
+ * （`writeSession`）把全部元数据键（含 `message_count` 镜像）排在 `messages` 之前，
+ * 64 KiB 足够覆盖。任何「前缀不够 / 形状不认 / 缺镜像键 / 空判定不一致」都返回
+ * undefined ⇒ 调用方退回整份 `JSON.parse`（fail-safe，语义与改造前逐字节相同）。
+ * **不新增缓存层**：结论仍走既有侧车管线（`infoForPath`）。
  */
 const INFO_HEADER_PREFIX_BYTES = 64 * 1024;
 
@@ -251,7 +251,26 @@ function readJsonStringToken(text: string, i: number): { value: string; next: nu
 }
 
 /**
- * 跳过一个平衡的 `{…}` / `[…]`（字符串感知）。`text[i]` 必须是 `{` 或 `[`。
+ * **免解码**跳过一个字符串 token（`text[i]` 必须是 `"`）：只找闭合引号、处理转义，
+ * 不 `JSON.parse`、不分配子串。用于 `messages` 巨数组的结构扫描（数条数只需跳过字符串
+ * 内容，不需要其值）——这是头部快路径相对整份 parse 的成本优势所在。未闭合返回 undefined。
+ */
+function skipStringToken(text: string, i: number): number | undefined {
+  let j = i + 1;
+  while (j < text.length) {
+    const ch = text[j];
+    if (ch === '\\') {
+      j += 2;
+      continue;
+    }
+    if (ch === '"') return j + 1;
+    j += 1;
+  }
+  return undefined;
+}
+
+/**
+ * 跳过一个平衡的 `{…}` / `[…]`（字符串感知，免解码）。`text[i]` 必须是 `{` 或 `[`。
  * 返回闭合符之后的下标；前缀内找不到闭合（被切断）返回 undefined。
  * 用于跳过 `messages` 之前的非标量键（如 `usage`），不解析其内容。
  */
@@ -263,9 +282,9 @@ function skipBalanced(text: string, i: number): number | undefined {
   while (j < text.length) {
     const ch = text[j];
     if (ch === '"') {
-      const str = readJsonStringToken(text, j);
-      if (str === undefined) return undefined;
-      j = str.next;
+      const next = skipStringToken(text, j);
+      if (next === undefined) return undefined;
+      j = next;
       continue;
     }
     if (ch === open) depth += 1;
@@ -342,92 +361,34 @@ function parseHeaderScalars(
 }
 
 /**
- * 免 `JSON.parse` 数 `messages` 数组的顶层元素个数（字符串感知深度扫描）。
+ * 壳**头部前缀** → `SessionInfo`（冷读免整份 parse / 免读 messages 的快路径）。
  *
- * `start` 指向 `[`。只数元素、不解析任何消息内容 ⇒ 不分配消息对象，成本远低于整份
- * parse。扫描到数组闭合后**校验尾部仍是合法 JSON 对象收尾**（`…], …}`），防止把
- * 损坏 / 截断的壳数出一个假条数；任何不一致返回 undefined ⇒ 退回整份 parse。
- * 空数组返回 0（调用方据此判空会话）。
- */
-function countMessages(text: string, start: number): number | undefined {
-  let i = skipJsonWs(text, start);
-  if (text[i] !== '[') return undefined;
-  i = skipJsonWs(text, i + 1);
-  if (text[i] === ']') return 0;
-  let count = 0;
-  let depth = 0;
-  let expectValue = true;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === '"') {
-      const str = readJsonStringToken(text, i);
-      if (str === undefined) return undefined;
-      if (expectValue && depth === 0) {
-        count += 1;
-        expectValue = false;
-      }
-      i = str.next;
-      continue;
-    }
-    if (ch === '{' || ch === '[') {
-      if (expectValue && depth === 0) {
-        count += 1;
-        expectValue = false;
-      }
-      depth += 1;
-      i += 1;
-      continue;
-    }
-    if (ch === '}' || ch === ']') {
-      if (depth === 0) {
-        // 数组闭合：后面必须是对象收尾（`,` 继续下一个顶层键，或 `}` 结束）。
-        if (ch !== ']') return undefined;
-        const rest = skipJsonWs(text, i + 1);
-        const next = text[rest];
-        if (next !== ',' && next !== '}') return undefined;
-        return count;
-      }
-      depth -= 1;
-      i += 1;
-      continue;
-    }
-    if (ch === ',') {
-      if (depth === 0) expectValue = true;
-      i += 1;
-      continue;
-    }
-    if (expectValue && depth === 0 && !isJsonWs(ch)) {
-      // 标量元素（数字 / 布尔 / null）：消息正常是对象，这里仍按一个元素计。
-      count += 1;
-      expectValue = false;
-    }
-    i += 1;
-  }
-  return undefined;
-}
-
-/**
- * 壳头部元数据 → `SessionInfo`（冷读免整份 parse 的快路径）。
+ * 只吃 bounded prefix（{@link INFO_HEADER_PREFIX_BYTES}），不读全文。字段口径与
+ * `toSessionInfo` 完全一致：title/preview 写侧已派生落盘（`writeSession` 恒写
+ * `state.title ?? deriveSessionMeta(...)`），故直接取存储值；占位标题让位派生的那条
+ * 规则在写侧已生效，读侧不再重算。`status` 缺省 `'running'`、`updated_at` 缺省回退
+ * `created_at`（旧键 `started_at`）——与 `toSessionState` 同口径。
  *
- * 字段口径与 `toSessionInfo` 完全一致：title/preview 写侧已派生落盘（`writeSession`
- * 恒写 `state.title ?? deriveSessionMeta(...)`），故直接取存储值；占位标题让位派生的
- * 那条规则在写侧已生效，读侧不再重算（messages 不解析）。`status` 缺省 `'running'`、
- * `updated_at` 缺省回退 `created_at`（旧键 `started_at`）——与 `toSessionState` 同口径。
- * `message_count` 由 `countMessages` 结构扫描数出。任何字段缺失 / 形状不认 / 扫描失败
- * 返回 undefined ⇒ 调用方退回整份 `JSON.parse`（fail-safe，语义不回归）。
+ * **`message_count` 取自头部镜像键**（`writeSession` 落 `messages.length`，additive）：
+ * 壳 ~94% 字节是 messages，逐字节 JS 数条数实测**比原生 `JSON.parse` 还慢**（证伪见
+ * q-startup-read-amp 报告），故不扫描正文，直接信写侧戳记（与侧车信 (size,mtime) 同一
+ * 信任模型）。**旧壳无此键 ⇒ 返回 undefined 退回整份 parse**（fail-safe，语义不回归）。
+ * 另校验「空数组 ⇔ count=0」一致，挡住空会话过滤这一最要紧的判定分歧。
  */
-function infoFromHeader(text: string): SessionInfo | null | undefined {
-  const prefix = text.slice(0, INFO_HEADER_PREFIX_BYTES);
+function infoFromHeader(prefix: string): SessionInfo | null | undefined {
   const parsed = parseHeaderScalars(prefix);
   if (parsed === undefined) return undefined;
   const header = parsed.fields;
   if (typeof header.session_id !== 'string') return undefined;
-  // messages value 起点（prefix 与全文下标对齐）；必须是数组，否则退回整份 parse。
+  // 头部镜像条数：缺失 / 非整数 / 负数 ⇒ 旧壳或脏数据，退回整份 parse。
+  const count = optionalNumber(header.message_count);
+  if (count === undefined || !Number.isInteger(count) || count < 0) return undefined;
+  // messages value 起点必须是数组，且「空 ⇔ count=0」一致，否则退回整份 parse。
   const arrayStart = parsed.messagesValueStart;
-  if (text[arrayStart] !== '[') return undefined;
-  // 条数扫描走**全文**（前缀可能切断数组），免 parse 数顶层元素。
-  const count = countMessages(text, arrayStart);
-  if (count === undefined) return undefined;
+  if (prefix[arrayStart] !== '[') return undefined;
+  const afterOpen = skipJsonWs(prefix, arrayStart + 1);
+  const isEmpty = prefix[afterOpen] === ']';
+  if (isEmpty !== (count === 0)) return undefined;
   if (count === 0) return null; // 空会话不进列表（与整份 parse 的 empty 判定一致）
   const createdAt = optionalNumber(header.created_at) ?? optionalNumber(header.started_at) ?? 0;
   const updatedAt = optionalNumber(header.updated_at) ?? createdAt;
@@ -454,6 +415,29 @@ function infoFromHeader(text: string): SessionInfo | null | undefined {
     ...(branch !== undefined ? { branch } : {}),
   };
   return withTitleSource(info, header.title_source);
+}
+
+/**
+ * 只读文件**前 max 字节**（bounded prefix read）：异步 open/read/close，不读全文。
+ * ENOENT → null；其它错误原样抛（调用方按损坏口径包 `SessionCorruptError`）。
+ * 文件不足 max 字节时返回实际读到的部分。末尾若切断多字节字符，解码出的替换符只影响
+ * 前缀尾部（messages 之后），头部标量解析不受影响（异常即退回整份 parse）。
+ */
+async function readFilePrefix(path: string, max: number): Promise<string | null> {
+  let handle: Awaited<ReturnType<typeof open>>;
+  try {
+    handle = await open(path, 'r');
+  } catch (error) {
+    if (isNotFound(error)) return null;
+    throw error;
+  }
+  try {
+    const buf = Buffer.alloc(max);
+    const { bytesRead } = await handle.read(buf, 0, max, 0);
+    return buf.toString('utf8', 0, bytesRead);
+  } finally {
+    await handle.close();
+  }
 }
 
 function optionalString(value: unknown): string | undefined {
@@ -772,13 +756,25 @@ export class FileSessionStore implements SessionStore {
   /**
    * 冷读摘要（侧车 miss / stat unknown）：**先试头部元数据快路径，失败退回整份 parse**。
    *
-   * 只 `readFile` 一次：头部快路径（`infoFromHeader`）成功就免去整份 `JSON.parse`
-   * （壳 ~94% 字节是 messages，q-session-storage-probe §3c）；返回 undefined 时用
-   * **同一份已读文本**走 `parseJson + toSessionState`（与 `readStateFile` 同口径，
-   * 不二次读盘）。ENOENT → null；其它读错误 / parse 失败 → `SessionCorruptError`
-   * （与 `load()` 同一损坏口径，异常路径不写缓存）。
+   * 快路径只读**前 64 KiB**（`readFilePrefix`）做头部标量解析（`infoFromHeader`）：
+   * 壳 ~94% 字节是 messages（q-session-storage-probe §3c），头部命中即免去读全文 +
+   * 整份 `JSON.parse`，冷读从 MB 级降到 KB 级。头部不认（旧壳无 `message_count` 镜像 /
+   * 前缀切断 / 形状异常）⇒ 退回 `readFile + parseJson + toSessionState`（与 `readStateFile`
+   * 同口径）。ENOENT → null；其它读错误 / parse 失败 → `SessionCorruptError`（与 `load()`
+   * 同一损坏口径，异常路径不写缓存）。
    */
   private async readInfoCold(path: string): Promise<SessionInfo | null> {
+    let prefix: string | null;
+    try {
+      prefix = await readFilePrefix(path, INFO_HEADER_PREFIX_BYTES);
+    } catch (error) {
+      throw new SessionCorruptError(path, error);
+    }
+    if (prefix !== null) {
+      const lite = infoFromHeader(prefix);
+      if (lite !== undefined) return lite;
+    }
+    // 退回整份 parse（旧壳 / 头部异常）：与改造前 readStateFile 同一口径。
     let content: string;
     try {
       content = await readFile(path, 'utf8');
@@ -786,8 +782,6 @@ export class FileSessionStore implements SessionStore {
       if (isNotFound(error)) return null;
       throw new SessionCorruptError(path, error);
     }
-    const lite = infoFromHeader(content);
-    if (lite !== undefined) return lite;
     try {
       const state = toSessionState(this.parseJson(content));
       return (state.messages?.length ?? 0) > 0 ? toSessionInfo(state) : null;
@@ -1031,6 +1025,10 @@ export class FileSessionStore implements SessionStore {
       error: state.legacy_run?.error,
       branch: state.created_on_branch,
       run_id: state.last_run_id,
+      // q-startup-read-amp：头部镜像条数（additive，排在 messages 之前）。冷读头部快路径
+      // 据此免读 / 免 parse 占 ~94% 字节的 messages（infoFromHeader）；旧读者忽略此键，
+      // 旧壳无此键 ⇒ 读侧退回整份 parse。写侧恒等于 messages.length，与正文一致。
+      message_count: messages.length,
       messages,
       // 0.54 B3：缓存覆盖水位写两个键（正名 + 旧名同值）。旧键保留 = 旧读者不降级。
       ...projectionCacheKeysOf(state),
