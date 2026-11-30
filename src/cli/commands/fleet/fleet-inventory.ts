@@ -6,6 +6,8 @@
  * 1. 读机器根索引 `~/.vessel/fleets.json`（缺失/损坏 → 空，fail-soft）；
  * 2. 逐条目走既有 `collectGatewayState`（权威核态，状态机原样复用，
  *    pid 存活 + started_at + bootTime，L-024 防线不新造判活逻辑）；
+ *    node 条目带派生 probe token（resolveNodeStopToken 单源，create:false 只读；
+ *    q-node-control-no-token-probe：无 token 时 node 监听被误判 no-token degraded）；
  * 3. 派生 {data_dir, kind, instance, node_id, port, pid, state, uptime_seconds, version}。
  *
  * **status 读时派生、不落盘**（K6 防第二真相源）：索引只定位；pid 文件在案时
@@ -28,6 +30,7 @@ import {
   readFleetIndex,
   sameDataDir,
 } from '../../../gateway/fleet-index';
+import { resolveNodeStopToken } from '../../../gateway/node-supervisor';
 import {
   collectGatewayState,
   type GatewayStateEntry,
@@ -84,8 +87,34 @@ function findEntry(
 }
 
 /**
+ * node probe token（q-node-control-no-token-probe，活例#3）：复用停止凭据接缝
+ * resolveNodeStopToken（effectiveNodeToken 单源：显式 > 注入 > 派生 vessel:node:<id>）。
+ *
+ * - `create: false`：只读盘点不生成根密钥（查询不写盘）；
+ * - `registryDataDir = item.data_dir`：隐式拓扑 node dataDir == 平台 dataDir，
+ *   registry（若在案）同址可查 config_path；读不出回落空 config 纯派生
+ *   （零配置舰队 node，与 resolveNodeStopCredential 兜底 4 同口径）；
+ * - 派生失败返回 `''` → 不带 token（fail-honest：状态机照旧 no-token degraded，
+ *   不装 running）。platform kind 不需要 token（isPlatform 探针无鉴权）。
+ */
+async function nodeProbeToken(
+  item: FleetIndexEntry,
+  env: Record<string, string | undefined>,
+): Promise<string> {
+  if (item.kind !== 'node' || item.node_id === undefined) return '';
+  return await resolveNodeStopToken({
+    nodeId: item.node_id,
+    dataDir: item.data_dir,
+    registryDataDir: item.data_dir,
+    env,
+    create: false,
+  });
+}
+
+/**
  * 跨舰队只读盘点：索引定位 + 逐舰队权威核态。
- * 同一 (data_dir, kind) 只 collect 一次（多实例共享快照）。
+ * 同一 (data_dir, kind, node_id) 只 collect 一次（多实例共享快照）；
+ * node 条目逐条目派生 probe token（node_id 进缓存键，防跨 node 串 token）。
  */
 export async function fleetInventory(options: FleetInventoryOptions = {}): Promise<FleetInventory> {
   const env = options.env ?? process.env;
@@ -100,10 +129,14 @@ export async function fleetInventory(options: FleetInventoryOptions = {}): Promi
   const snapshots = new Map<string, GatewayStateSnapshot>();
   const fleets: FleetInventoryEntry[] = [];
   for (const item of entries) {
-    const key = `${item.kind}:${item.data_dir}`;
+    const key = `${item.kind}:${item.data_dir}:${item.node_id ?? ''}`;
     let snapshot = snapshots.get(key);
     if (snapshot === undefined) {
-      snapshot = await collectState(item.data_dir, { kind: item.kind });
+      const token = await nodeProbeToken(item, env);
+      snapshot = await collectState(item.data_dir, {
+        kind: item.kind,
+        ...(token !== '' ? { token } : {}),
+      });
       snapshots.set(key, snapshot);
     }
     fleets.push(deriveEntry(item, findEntry(snapshot, item.instance), now()));

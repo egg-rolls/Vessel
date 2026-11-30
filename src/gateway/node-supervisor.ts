@@ -510,6 +510,9 @@ export interface DrainEvidence {
  * 4. 其余 → 空 config 纯派生（`<dataDir>/root-secret` + node_id，零配置舰队 node）。
  *
  * 解析失败返回 `''`（回环匿名兜底，旧语义）；返回值只用于请求头，不打印、不落盘。
+ *
+ * q-node-control-no-token-probe：fleet inventory 只读 probe 亦复用本接缝
+ * （`create: false` 查询不写盘）——node 凭据派生单源，不新造 token 逻辑。
  */
 export async function resolveNodeStopToken(options: {
   nodeId: string;
@@ -521,6 +524,8 @@ export async function resolveNodeStopToken(options: {
   specToken?: string;
   /** 平台自身 config：仅用于隐式 node（dataDir == registryDataDir）。 */
   implicitConfig?: VesselConfig;
+  /** 只读探测传 false：根密钥缺失不自动生成（缺省 true = 停止路径自愈语义不变）。 */
+  create?: boolean;
 }): Promise<string> {
   return (await resolveNodeStopCredential(options)).token;
 }
@@ -537,6 +542,8 @@ export async function resolveNodeStopCredential(options: {
   env?: Record<string, string | undefined>;
   specToken?: string;
   implicitConfig?: VesselConfig;
+  /** 只读探测传 false：根密钥缺失不自动生成（缺省 true = 停止路径自愈语义不变）。 */
+  create?: boolean;
 }): Promise<{ token: string; source: 'anonymous' | 'derived' | 'explicit' | 'injected' }> {
   if (options.specToken !== undefined && options.specToken !== '') {
     return { token: options.specToken, source: 'injected' };
@@ -569,6 +576,8 @@ export async function resolveNodeStopCredential(options: {
     dataDir: options.dataDir,
     nodeId: options.nodeId,
     env,
+    // 只读探测（fleet inventory probe）传 false：查询不写盘（宪法 03/04 同口径）。
+    ...(options.create === false ? { create: false } : {}),
   });
   if (resolution.ok && resolution.value.token !== undefined && resolution.value.token !== '') {
     const source = resolution.value.source;
