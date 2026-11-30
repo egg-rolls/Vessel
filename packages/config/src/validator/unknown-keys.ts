@@ -86,6 +86,9 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
     'tokens',
     'pluginHttp',
     'proxySecretEnv',
+    // q-restart-p2b：stop 侧 safepoint drain 配置面（mode/safepoint_budget_ms/auto_resume，
+    // 子键未知校验 mirror node.tls，见 KNOWN_DRAIN_KEYS）。
+    'drain',
   ],
   security: ['rootSecretEnv'],
   gateway: [
@@ -211,6 +214,9 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
 /** `node.tls` / `hub.tls` 的已知键 */
 const KNOWN_TLS_KEYS = ['certFile', 'keyFile'] as const;
 
+/** `node.drain` 的已知键（q-restart-p2b；值校验在 validator/serve.ts）。 */
+const KNOWN_DRAIN_KEYS = ['mode', 'safepointBudgetMs', 'autoResume'] as const;
+
 /** hub.listen 的已知键 */
 const KNOWN_HUB_LISTEN_KEYS = ['hostname', 'port'] as const;
 
@@ -241,6 +247,16 @@ export function findUnknownNestedKeys(config: Record<string, unknown>): UnknownN
     for (const key of Object.keys(tls)) {
       if (!KNOWN_TLS_KEYS.includes(key as (typeof KNOWN_TLS_KEYS)[number])) {
         unknown.push({ path: `node.tls.${key}`, key, block: 'node.tls' });
+      }
+    }
+  }
+
+  // node.drain 子块（q-restart-p2b；与 node.tls 同一收口方式，typo 子键 hard error）。
+  const drain = isPlainObject(config.node) ? config.node.drain : undefined;
+  if (isPlainObject(drain)) {
+    for (const key of Object.keys(drain)) {
+      if (!KNOWN_DRAIN_KEYS.includes(key as (typeof KNOWN_DRAIN_KEYS)[number])) {
+        unknown.push({ path: `node.drain.${key}`, key, block: 'node.drain' });
       }
     }
   }

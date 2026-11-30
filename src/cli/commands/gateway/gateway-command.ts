@@ -159,6 +159,7 @@ import { readHubDerivedOrigins } from '../../../hub/derive-origins';
 import { readHubLockFile } from '../../../hub/runtime';
 import { HUB_DEFAULT_HOSTNAME, HUB_DEFAULT_PORT } from '../../../hub/server';
 import { t } from '../../../i18n';
+import { SAFEPOINT_BUDGET_MS } from '../../../node/node-drain';
 import { nodeJsonPath } from '../../../node/node-identity';
 // 0.56：派生 token（显式配置永远优先；未配置时自动派生，绝不再「未配置就挂」）。
 import { effectiveNodeToken, effectivePlatformToken } from '../../../node/token-derive';
@@ -1044,6 +1045,12 @@ export async function stopGateway(
   // 强杀后的确认等待预算（kill 应当很快；与优雅 drain 的不限时等待分开）。
   const killConfirmMs = options.timeoutMs ?? 10_000;
   const force = options.force === true;
+  // q-restart-p2b：safepoint drain-oracle 可能阻塞至硬预算（缺省 120s）才返回卡点；
+  // 停止方 RPC 等待上限须给足，否则误判 drain 失败 → 强杀回退（违反「到点不强杀」红线）。
+  // run-end 受理即返回（毫秒级），上限放宽不改变其实际等待。
+  const drainRequestTimeoutMs = SAFEPOINT_BUDGET_MS + 15_000;
+  // --wait-runs ⇒ 显式 run-end；缺省不传 drain_mode（由目标进程 node.drain.mode 决定）。
+  const drainModeArg = options.at === 'run-end' ? { drain_mode: 'run-end' as const } : {};
   const sleep = options.sleep ?? sleepDefault;
   const selector = options.selector ?? {};
   const fallbackRunner = options.runCommand ?? createCommandRunner(2000);
@@ -1330,7 +1337,8 @@ export async function stopGateway(
                   token: samplerToken,
                   tls: false,
                   rpcPath: '/platform/rpc',
-                  requestTimeoutMs: 3_000,
+                  requestTimeoutMs: drainRequestTimeoutMs,
+                  ...drainModeArg,
                 })
               : { ok: false, error: resolution.message, code: resolution.code };
             // F1/SD-2：凭据错配（401）回退强杀前先试一次匿名优雅（回环匿名可能仍开着）。
@@ -1340,7 +1348,8 @@ export async function stopGateway(
                 token: '',
                 tls: false,
                 rpcPath: '/platform/rpc',
-                requestTimeoutMs: 3_000,
+                requestTimeoutMs: drainRequestTimeoutMs,
+                ...drainModeArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;
@@ -1353,7 +1362,8 @@ export async function stopGateway(
               record,
               token: token ?? '',
               tls: samplerTls,
-              requestTimeoutMs: 3_000,
+              requestTimeoutMs: drainRequestTimeoutMs,
+              ...drainModeArg,
             });
             // F1/SD-2：同上 —— 401 不直接强杀，先试匿名优雅。
             if (!graceful.ok && graceful.code === 'unauthorized' && (token ?? '') !== '') {
@@ -1361,7 +1371,8 @@ export async function stopGateway(
                 record,
                 token: '',
                 tls: samplerTls,
-                requestTimeoutMs: 3_000,
+                requestTimeoutMs: drainRequestTimeoutMs,
+                ...drainModeArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;
@@ -1371,6 +1382,30 @@ export async function stopGateway(
             }
           }
           if (graceful.ok) {
+            // q-restart-p2b：safepoint 硬预算到点返回卡点（stopping:false, settle:'blocked'）。
+            // 进程不退出、fence 保持、后台续 drain —— 停止方**不强杀、不等死**，渲染
+            // 结构化卡点 + 非零码回传 AI 调用方（决策树：wait / runs.cancel / --force / drain.abort）。
+            if (graceful.stopping === false) {
+              printErr(
+                ui.warn(
+                  `drain blocked: ${stateKind} ${entry.instance} (pid ${pid}) did not reach safe points within budget; process kept alive (fence held, drain continues).`,
+                ),
+              );
+              for (const blocker of graceful.blockers ?? []) {
+                printErr(
+                  ui.warn(
+                    `  blocked: run ${blocker.run_id} session ${blocker.session_id} phase=${blocker.phase ?? '?'} tools=[${blocker.in_flight_tools.join(',')}] iteration=${blocker.iteration} (${blocker.reason})`,
+                  ),
+                );
+              }
+              printErr(
+                ui.info(
+                  '  choose: wait for autonomous settle / runs.cancel <run> / vessel drain abort / explicit --force',
+                ),
+              );
+              failed = true;
+              continue;
+            }
             // 默认不限时等死（K5：等待预算在停止方）；显式 --timeout 才是可选上限。
             // DR15-1：等死段有界兜底 —— quiesce（0 live run / 快照不可用）后进程
             // 应秒退；退出链挂死时 30s 到点返回 quiesceTimedOut → force + 审计。

@@ -37,6 +37,7 @@ import {
 import type { SessionEventRecord } from '../../packages/core/src/types/event.js';
 import type { SessionState, SessionStore } from '../../packages/core/src/types/session.js';
 import { getLocale, type Locale, tIn } from '../i18n/index.js';
+import { isAutoResumeEligibleMarker } from './node-auto-resume.js';
 
 /** 等「准入」的预算（毫秒）：启动阶段不该为此久等，超时就留标记给下次启动。 */
 export const NODE_RESUME_SETTLE_MS = 10_000;
@@ -132,6 +133,13 @@ export interface NodeResumeSources {
    * （background-jobs.json 的 killed_at_exit 条目，装配层传入）。有疤卡按会话过滤渲染。
    */
   backgroundJobs?: readonly { job_id: string; command: string; session_id?: string }[];
+  /**
+   * q-restart-p2b：auto-resume 是否启用（node.drain.auto_resume，缺省 true）。
+   * true ⇒ 跳过 auto-resume 通用资格的标记（intent='restart' / 干净 boundary），
+   * 它们归启动 auto-resume 续同一 run；降级（清 intent/boundary）后才归本路径发卡。
+   * false ⇒ 不跳过任何标记（逃生门：全部走有疤卡片）。
+   */
+  autoResume?: boolean;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   settleBudgetMs?: number;
@@ -286,9 +294,13 @@ export function createNodeResumer(sources: NodeResumeSources): NodeResumer {
     for (const state of loaded) {
       if (state !== null) states.push(state);
     }
-    // q-restart-p1：intent='restart' 的标记归启动 auto-resume 管（续同一 run），
-    // 这里跳过——happy path 零疤痕，不发有疤恢复卡；降级（清 intent）后才归本路径。
-    return restartCandidates(states).filter((candidate) => candidate.marker.intent !== 'restart');
+    // q-restart-p1 / p2b：auto-resume 通用资格的标记（intent='restart' / 干净 boundary）
+    // 归启动 auto-resume 管（续同一 run），这里跳过——happy path 零疤痕，不发有疤恢复卡；
+    // 降级（清 intent/boundary）后才归本路径。逃生门 auto_resume=false ⇒ 不跳过任何标记。
+    const skipAutoResume = sources.autoResume !== false;
+    return restartCandidates(states).filter(
+      (candidate) => !(skipAutoResume && isAutoResumeEligibleMarker(candidate.marker)),
+    );
   }
 
   /** 这张卡在事件日志里发过没有（发过就不发第二张）。 */

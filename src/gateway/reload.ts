@@ -127,17 +127,45 @@ export interface ShutdownGatewayOptions {
   /** RPC 路径（缺省 '/v1/rpc'；平台 entry 传 '/platform/rpc'，Q4-C additive 透传） */
   rpcPath?: string;
   requestTimeoutMs?: number;
+  /**
+   * q-restart-p2b：断点模式（缺省 = 目标进程配置）。safepoint 时 RPC 是有界 drain-oracle，
+   * 可能阻塞至硬预算（缺省 120s）才返回，调用方应给足 requestTimeoutMs。
+   */
+  drain_mode?: 'safepoint' | 'run-end';
   createClient?: (options: { baseUrl: string; token: string; timeoutMs: number }) => ReloadClient;
 }
 
-/** q-error-e2（§3.5）：additive http_status —— drain 证据契约用（RpcClientError.httpStatus）。 */
+/** q-restart-p2b：gateway.shutdown 返回的一条结构化卡点（safepoint blocked）。 */
+export interface ShutdownDrainBlocker {
+  run_id: string;
+  session_id: string;
+  phase?: string;
+  in_flight_tools: string[];
+  iteration: number;
+  reason: string;
+}
+
+/**
+ * q-error-e2（§3.5）：additive http_status —— drain 证据契约用（RpcClientError.httpStatus）。
+ * q-restart-p2b：ok 分支 additive `stopping`/`settle`/`mode`/`blockers`——safepoint
+ * drain-oracle 可能返回 `stopping:false, settle:'blocked'`（进程不退出，卡点候 AI 决策）。
+ */
 export type ShutdownGatewayResult =
-  | { ok: true }
+  | {
+      ok: true;
+      stopping?: boolean;
+      settle?: 'idle' | 'settled' | 'paused' | 'blocked';
+      mode?: 'safepoint' | 'run-end';
+      blockers?: ShutdownDrainBlocker[];
+    }
   | { ok: false; error: string; code?: string; http_status?: number };
 
 /**
- * 调用 `gateway.shutdown`：只受理「退出序列已启动」（`{stopping:true}`），
- * **不等待进程退出**——等死由调用方按自己的预算轮询，超时回退强杀。
+ * 调用 `gateway.shutdown`。
+ * - 旧语义（run-end / 老 node）：只受理「退出序列已启动」（`{stopping:true}`），
+ *   **不等待进程退出**——等死由调用方按自己的预算轮询，超时回退强杀。
+ * - q-restart-p2b safepoint：有界 drain-oracle，等待至硬预算；收口返回 stopping:true，
+ *   硬预算到点返回 stopping:false + settle:'blocked' + blockers（进程不退出）。
  */
 export async function shutdownGateway(
   options: ShutdownGatewayOptions,
@@ -155,15 +183,34 @@ export async function shutdownGateway(
     });
 
   try {
-    const raw = await client.request('gateway.shutdown', {});
-    if (!isRecord(raw) || raw.stopping !== true) {
+    const raw = await client.request(
+      'gateway.shutdown',
+      options.drain_mode !== undefined ? { drain_mode: options.drain_mode } : {},
+    );
+    if (!isRecord(raw) || typeof raw.stopping !== 'boolean') {
       return {
         ok: false,
         error: 'gateway.shutdown returned an unexpected result shape',
         code: 'invalid_result',
       };
     }
-    return { ok: true };
+    // q-restart-p2b：safepoint drain-oracle 可能 stopping:false + settle:'blocked'
+    //（进程不退出，卡点候 AI 决策）——同样是合法受理结果，透传给停止方渲染。
+    const settle =
+      raw.settle === 'idle' ||
+      raw.settle === 'settled' ||
+      raw.settle === 'paused' ||
+      raw.settle === 'blocked'
+        ? raw.settle
+        : undefined;
+    const mode = raw.mode === 'safepoint' || raw.mode === 'run-end' ? raw.mode : undefined;
+    return {
+      ok: true,
+      stopping: raw.stopping,
+      ...(settle !== undefined ? { settle } : {}),
+      ...(mode !== undefined ? { mode } : {}),
+      ...(Array.isArray(raw.blockers) ? { blockers: raw.blockers as ShutdownDrainBlocker[] } : {}),
+    };
   } catch (error) {
     if (error instanceof RpcClientError) {
       // q-error-e1（D4）：只有 method_not_found 才说明该 build 未暴露 gateway.shutdown；

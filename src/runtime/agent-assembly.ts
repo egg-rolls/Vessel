@@ -502,6 +502,10 @@ export async function finishAgentAssembly(
   // q-restart-p1：intent='restart' 标记的 auto-resume（续同一 run）在发卡**之前**提交；
   // 降级出来的普通标记恰好被随后的 node-resume 发卡。node-resume 跳过 intent='restart' 标记。
   // （标记单写口更新 updateResumeMarker 是函数声明，提升在本函数作用域，见 selfRestart 旁。）
+  // q-restart-p2b 启动序终定（§11.1）：恢复链（auto-resume→node-resume→recover）延迟到
+  // cli.ts 的 liveness sweep **之后**执行（sweep 先把硬崩 stale running 修成 interrupted，
+  // auto-resume 再判标记）。重 attach 扫描 / 对账 / background_stopped 诚实化仍在下方先行。
+  let runStartupRecovery: (() => Promise<void>) | undefined;
   if (!headless) {
     // q-restart-pa：重 attach 扫描置于对账 / auto-resume **之前**（作业先重 attach 再续 run，
     // 通知流正确）：活过重启的 detached 作业恢复通知槽（完成投递复用 bash-job-delivery 链），
@@ -571,124 +575,139 @@ export async function finishAgentAssembly(
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    try {
-      if (eventLog === undefined) {
-        // memory 后端 / 只读执行面没有事件日志：拿不到「卡发过没、准入没」的证据，
-        // 不另造一套状态 —— 退回 0.53 的队列重放（不发卡）。
-        const recovered = await wiring.service.recoverPendingInputs();
-        if (recovered.recovered > 0 || recovered.deferred > 0 || recovered.failed > 0) {
-          logger.info('agent.inbox.recover_done', { ...recovered });
-        }
-      } else {
-        // q-restart-p1（§3.2）：auto-resume 先行——intent='restart' 标记的 run 仍
-        // interrupted/running 时经 durable 面续**同一 run**（fire-and-forget，收口后
-        // 才清标记）；completed 静默清；failed/cancelled/缺失/hardStop/attempts 超限
-        // 降级普通标记，由下面 node-resume 发卡。先 submit 后重放（recoverPendingInputs），
-        // scheduler 串行消化；headless 不进此分支（一次性进程不替别的会话续跑）。
-        if (runStore !== undefined) {
-          try {
-            const autoResume = await resumeInterruptedRuns({
-              session,
-              runStatus: async (runId) => (await runStore.load(runId))?.status,
-              startResume,
-              hardStop: (sessionId) => wiring.service.sessionHardStop(sessionId) !== undefined,
-              updateMarker: updateResumeMarker,
-              clearRegistry: (sessionId) => ctx.bundle.resumeMarkers.clear(sessionId),
-              armRegistry: (sessionId, marker) => {
-                ctx.bundle.resumeMarkers.arm(sessionId, marker);
-              },
-              warn: (event, meta) => logger.warn(event, meta),
-              info: (event, meta) => logger.info(event, meta),
-            });
-            if (autoResume.found > 0) {
-              logger.info('node.auto_resume.done', { ...autoResume });
+    // 恢复链整体延迟执行（runStartupRecovery）：cli.ts 在 liveness sweep 之后调用，
+    // 保证 sweep（修 stale running）先于 auto-resume 判标记。内部顺序不变：
+    // auto-resume → node-resume 有疤卡 → recoverPendingInputs（skipSessions 防双投）。
+    runStartupRecovery = async () => {
+      try {
+        if (eventLog === undefined) {
+          // memory 后端 / 只读执行面没有事件日志：拿不到「卡发过没、准入没」的证据，
+          // 不另造一套状态 —— 退回 0.53 的队列重放（不发卡）。
+          const recovered = await wiring.service.recoverPendingInputs();
+          if (recovered.recovered > 0 || recovered.deferred > 0 || recovered.failed > 0) {
+            logger.info('agent.inbox.recover_done', { ...recovered });
+          }
+        } else {
+          // q-restart-p1（§3.2）：auto-resume 先行——intent='restart' 标记的 run 仍
+          // interrupted/running 时经 durable 面续**同一 run**（fire-and-forget，收口后
+          // 才清标记）；completed 静默清；failed/cancelled/缺失/hardStop/attempts 超限
+          // 降级普通标记，由下面 node-resume 发卡。先 submit 后重放（recoverPendingInputs），
+          // scheduler 串行消化；headless 不进此分支（一次性进程不替别的会话续跑）。
+          // q-restart-p2b：auto-resume 接管的会话集合——recoverPendingInputs 跳过这些会话
+          // 的重放（防与续跑 run 抢单 run 守卫 / 双点火）；输入留 inbox 由续跑 run 拾取。
+          let autoResumedSessions: ReadonlySet<string> = new Set();
+          if (runStore !== undefined) {
+            try {
+              const autoResume = await resumeInterruptedRuns({
+                session,
+                runStatus: async (runId) => (await runStore.load(runId))?.status,
+                startResume,
+                hardStop: (sessionId) => wiring.service.sessionHardStop(sessionId) !== undefined,
+                updateMarker: updateResumeMarker,
+                clearRegistry: (sessionId) => ctx.bundle.resumeMarkers.clear(sessionId),
+                armRegistry: (sessionId, marker) => {
+                  ctx.bundle.resumeMarkers.arm(sessionId, marker);
+                },
+                // q-restart-p2b：逃生门（node.drain.auto_resume，缺省 true）。
+                autoResume: ctx.config.node?.drain?.autoResume !== false,
+                warn: (event, meta) => logger.warn(event, meta),
+                info: (event, meta) => logger.info(event, meta),
+              });
+              autoResumedSessions = new Set(autoResume.resumed);
+              if (autoResume.found > 0) {
+                logger.info('node.auto_resume.done', { ...autoResume });
+              }
+            } catch (error) {
+              // auto-resume 扫描失败不阻断启动：标记仍在盘上，下次启动再试。
+              logger.warn('node.auto_resume.failed', {
+                error: error instanceof Error ? error.message : String(error),
+              });
             }
-          } catch (error) {
-            // auto-resume 扫描失败不阻断启动：标记仍在盘上，下次启动再试。
-            logger.warn('node.auto_resume.failed', {
-              error: error instanceof Error ? error.message : String(error),
+          }
+          const restarted = createNodeResumer({
+            session,
+            eventLog,
+            // q-restart-pa：被杀 live job 清单入有疤卡（background_stopped 诚实化的明细面）。
+            backgroundJobs: stoppedJobs.map((record) => ({
+              job_id: record.jobId,
+              command: record.command,
+              ...(record.sessionId !== undefined ? { session_id: record.sessionId } : {}),
+            })),
+            // q-restart-p2b：逃生门同口径——auto_resume=false 时不跳过任何标记（全发卡）。
+            autoResume: ctx.config.node?.drain?.autoResume !== false,
+            announce: (sessionId, text) => wiring.service.announceEnvironmentCard(sessionId, text),
+            // 清标记：只清「还是同一份标记」的那一个；拷贝里去掉该字段，
+            // 落盘仍走 RunJournal（`saveSessionState` 是 SessionState 的唯一写口）。
+            clearMarker: async (sessionId, marker) => {
+              const state = await session.load(sessionId);
+              if (state === null) return false;
+              if (!sameRestartMarker(state.resume_after_restart, marker)) return false;
+              const { resume_after_restart: _cleared, ...rest } = state;
+              const journal = journalFactory.transient({
+                runId: 'manual',
+                events: runtimeEvents,
+                sessionId,
+              });
+              await journal.saveSessionState(rest);
+              return true;
+            },
+            replay: async () => {
+              const recovered = await wiring.service.recoverPendingInputs({
+                skipSessions: autoResumedSessions,
+              });
+              return { recovered: recovered.recovered, sessions: recovered.sessions };
+            },
+            // P0-run-stops P3 僵尸标记判据的另一半：会话已完成。与 announce 的
+            // `no_member` 原因联合成立时，node-resume 经 clearMarker（单写口）清掉
+            // 永远不可能准入的标记（headless CLI 会话遗留），不再只增不减。
+            unrecoverable: async (sessionId) => {
+              const state = await session.load(sessionId);
+              return state !== null && state.status === 'completed';
+            },
+            warn: (event, meta) => logger.warn(event, meta),
+          });
+          const report = await restarted.beginResume();
+          markStartup('agent.resume');
+          if (report.marked > 0 || report.replayed_inputs > 0) {
+            logger.info('agent.resume.recover_done', {
+              marked: report.marked,
+              announced: report.announced,
+              deduped: report.deduped,
+              skipped: report.skipped,
+              replayed_inputs: report.replayed_inputs,
+              replayed_sessions: report.replayed_sessions,
+              // P0-run-stops P4：per-session skip 原因聚合（只扩日志内容）——
+              // skipped=9 这种读数必须能直接看出「为什么」，不用回去翻代码。
+              ...(report.skipped > 0
+                ? {
+                    skipped_sessions: report.marks
+                      .filter((mark) => mark.card === 'skipped')
+                      .map((mark) => ({
+                        session_id: mark.session_id,
+                        reason: mark.skip_reason ?? 'unknown',
+                      })),
+                  }
+                : {}),
             });
           }
-        }
-        const restarted = createNodeResumer({
-          session,
-          eventLog,
-          // q-restart-pa：被杀 live job 清单入有疤卡（background_stopped 诚实化的明细面）。
-          backgroundJobs: stoppedJobs.map((record) => ({
-            job_id: record.jobId,
-            command: record.command,
-            ...(record.sessionId !== undefined ? { session_id: record.sessionId } : {}),
-          })),
-          announce: (sessionId, text) => wiring.service.announceEnvironmentCard(sessionId, text),
-          // 清标记：只清「还是同一份标记」的那一个；拷贝里去掉该字段，
-          // 落盘仍走 RunJournal（`saveSessionState` 是 SessionState 的唯一写口）。
-          clearMarker: async (sessionId, marker) => {
-            const state = await session.load(sessionId);
-            if (state === null) return false;
-            if (!sameRestartMarker(state.resume_after_restart, marker)) return false;
-            const { resume_after_restart: _cleared, ...rest } = state;
-            const journal = journalFactory.transient({
-              runId: 'manual',
-              events: runtimeEvents,
-              sessionId,
-            });
-            await journal.saveSessionState(rest);
-            return true;
-          },
-          replay: async () => {
-            const recovered = await wiring.service.recoverPendingInputs();
-            return { recovered: recovered.recovered, sessions: recovered.sessions };
-          },
-          // P0-run-stops P3 僵尸标记判据的另一半：会话已完成。与 announce 的
-          // `no_member` 原因联合成立时，node-resume 经 clearMarker（单写口）清掉
-          // 永远不可能准入的标记（headless CLI 会话遗留），不再只增不减。
-          unrecoverable: async (sessionId) => {
-            const state = await session.load(sessionId);
-            return state !== null && state.status === 'completed';
-          },
-          warn: (event, meta) => logger.warn(event, meta),
-        });
-        const report = await restarted.beginResume();
-        markStartup('agent.resume');
-        if (report.marked > 0 || report.replayed_inputs > 0) {
-          logger.info('agent.resume.recover_done', {
-            marked: report.marked,
-            announced: report.announced,
-            deduped: report.deduped,
-            skipped: report.skipped,
-            replayed_inputs: report.replayed_inputs,
-            replayed_sessions: report.replayed_sessions,
-            // P0-run-stops P4：per-session skip 原因聚合（只扩日志内容）——
-            // skipped=9 这种读数必须能直接看出「为什么」，不用回去翻代码。
-            ...(report.skipped > 0
-              ? {
-                  skipped_sessions: report.marks
-                    .filter((mark) => mark.card === 'skipped')
-                    .map((mark) => ({
-                      session_id: mark.session_id,
-                      reason: mark.skip_reason ?? 'unknown',
-                    })),
-                }
-              : {}),
+          // 准入是异步的（要等下一轮请求真的发出）：不阻塞启动，只在后台收尾清标记。
+          void restarted.whenSettled().then((final) => {
+            if (final.cleared.length > 0 || final.settle === 'timeout') {
+              logger.info('agent.resume.settle_done', {
+                cleared: final.cleared,
+                settle: final.settle,
+                marked: final.marked,
+              });
+            }
           });
         }
-        // 准入是异步的（要等下一轮请求真的发出）：不阻塞启动，只在后台收尾清标记。
-        void restarted.whenSettled().then((final) => {
-          if (final.cleared.length > 0 || final.settle === 'timeout') {
-            logger.info('agent.resume.settle_done', {
-              cleared: final.cleared,
-              settle: final.settle,
-              marked: final.marked,
-            });
-          }
+      } catch (error) {
+        // 恢复失败不阻断启动：条目仍是 unread，标记仍落盘，下次启动再试。
+        logger.warn('agent.inbox.recover_failed', {
+          error: error instanceof Error ? error.message : String(error),
         });
       }
-    } catch (error) {
-      // 恢复失败不阻断启动：条目仍是 unread，标记仍落盘，下次启动再试。
-      logger.warn('agent.inbox.recover_failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
+    };
   }
 
   // S5：hub 目录投影（node → hub 出站快照）。
@@ -745,6 +764,8 @@ export async function finishAgentAssembly(
     hubControl: hubRuntime.hubControl,
     control: agentControlLike,
     applyDefaultModel: wiring.applyDefaultModel,
+    // q-restart-p2b 启动序终定：恢复链延迟到 cli.ts liveness sweep 之后调用（§11.1）。
+    ...(runStartupRecovery !== undefined ? { runStartupRecovery } : {}),
     dispose: async () => {
       await ownerServer?.stop();
       // 回收定时器必须先停：否则 drain 期间 sweep 仍可能回收正要收口的 agent。

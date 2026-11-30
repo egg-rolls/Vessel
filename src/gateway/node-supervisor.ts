@@ -31,6 +31,7 @@ import {
 import { atomicWrite, withDeadline } from '@vessel-agent/core';
 import { killBackgroundJobsForExit } from '../../plugins/tools/basic-tools/src/index';
 import { readHubLockFile } from '../hub/runtime';
+import { SAFEPOINT_BUDGET_MS } from '../node/node-drain';
 import { effectiveNodeToken } from '../node/token-derive';
 import { sanitizeToolOutputEnv } from '../runtime/tool-output-env';
 import { buildDaemonArgv } from './daemon';
@@ -79,7 +80,7 @@ const DEFAULT_STOP_TIMEOUT_MS = 5_000;
  * 受理后的等死预算已改为**默认不限时**（cli-topology-design §5.3，用户裁定 #5）：
  * 停止方经 waitForProcessExit 等进程自死 + 5s 进度，显式 --timeout 才是可选上限。
  */
-const GRACEFUL_SHUTDOWN_REQUEST_MS = 3_000;
+const GRACEFUL_SHUTDOWN_REQUEST_MS = SAFEPOINT_BUDGET_MS + 15_000;
 const POLL_MS = 100;
 
 /**
@@ -638,6 +639,18 @@ async function tryGracefulNodeShutdown(
         ...(credentialSource !== undefined ? { credential_source: credentialSource } : {}),
         ...(result.http_status !== undefined ? { http_status: result.http_status } : {}),
         ...(fingerprint !== undefined ? { token_fingerprint: fingerprint } : {}),
+      },
+    };
+  }
+  // q-restart-p2b：safepoint 硬预算到点返回卡点（stopping:false）——进程不退出、
+  // fence 保持、后台续 drain。停止方不强杀，reason:'blocked' 回传调用方候 AI 决策。
+  if (result.stopping === false) {
+    return {
+      dead: false,
+      reason: 'blocked',
+      evidence: {
+        target,
+        ...(credentialSource !== undefined ? { credential_source: credentialSource } : {}),
       },
     };
   }

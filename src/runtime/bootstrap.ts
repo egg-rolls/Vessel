@@ -869,52 +869,54 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
 
   // ── node 退出序列 + 关闭（P1 批6 迁 shutdown-sequence.ts）──
   // 步骤顺序在工厂内显式顺序书写；晚绑定 let 经 getter/setter 原地读写（语义不变）。
-  const { beginDrain, shutdown } = createShutdownSequence({
-    bundle,
-    executionRuntime,
-    engineClient,
-    engineSupervisor,
-    poolTransportRef,
-    localPluginWatch,
-    localPluginHostManager,
-    localDispatcher,
-    localEventHub,
-    logger,
-    tenantId,
-    resolveProcessSessionLock: () => processSessionLock,
-    resolveAgentControl: () => agentControl,
-    resolveUnsubPermissionPersist: () => unsubPermissionPersist,
-    clearUnsubPermissionPersist: () => {
-      unsubPermissionPersist = undefined;
-    },
-    resolvePeerNotices: () => peerNotices,
-    clearPeerNotices: () => {
-      peerNotices = undefined;
-    },
-    resolveNodeHealthWatch: () => nodeHealthWatch,
-    clearNodeHealthWatch: () => {
-      nodeHealthWatch = undefined;
-    },
-    resolveAgentActivityWatch: () => agentActivityWatch,
-    clearAgentActivityWatch: () => {
-      agentActivityWatch = undefined;
-    },
-    resolveImageBlobGc: () => imageBlobGc,
-    clearImageBlobGc: () => {
-      imageBlobGc = undefined;
-    },
-    resolveStagingGc: () => stagingGc,
-    clearStagingGc: () => {
-      stagingGc = undefined;
-    },
-    resolveAutoPrune: () => autoPrune,
-    clearAutoPrune: () => {
-      autoPrune = undefined;
-    },
-    clearNoticeAgentService: () => {
-      noticeAgentService = undefined;
-    },
-  });
+  const { beginDrain, beginDrainBounded, drainAbort, onDrainSettled, shutdown } =
+    createShutdownSequence({
+      bundle,
+      config,
+      executionRuntime,
+      engineClient,
+      engineSupervisor,
+      poolTransportRef,
+      localPluginWatch,
+      localPluginHostManager,
+      localDispatcher,
+      localEventHub,
+      logger,
+      tenantId,
+      resolveProcessSessionLock: () => processSessionLock,
+      resolveAgentControl: () => agentControl,
+      resolveUnsubPermissionPersist: () => unsubPermissionPersist,
+      clearUnsubPermissionPersist: () => {
+        unsubPermissionPersist = undefined;
+      },
+      resolvePeerNotices: () => peerNotices,
+      clearPeerNotices: () => {
+        peerNotices = undefined;
+      },
+      resolveNodeHealthWatch: () => nodeHealthWatch,
+      clearNodeHealthWatch: () => {
+        nodeHealthWatch = undefined;
+      },
+      resolveAgentActivityWatch: () => agentActivityWatch,
+      clearAgentActivityWatch: () => {
+        agentActivityWatch = undefined;
+      },
+      resolveImageBlobGc: () => imageBlobGc,
+      clearImageBlobGc: () => {
+        imageBlobGc = undefined;
+      },
+      resolveStagingGc: () => stagingGc,
+      clearStagingGc: () => {
+        stagingGc = undefined;
+      },
+      resolveAutoPrune: () => autoPrune,
+      clearAutoPrune: () => {
+        autoPrune = undefined;
+      },
+      clearNoticeAgentService: () => {
+        noticeAgentService = undefined;
+      },
+    });
   // ── 本地 TUI 执行适配器 + ReplContext（P1 批8 迁 repl-context.ts）──
   const { ctx, resumableRuntime } = createReplContext({
     bundle,
@@ -1004,6 +1006,9 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     resumeRun,
     shutdown,
     beginDrain,
+    beginDrainBounded,
+    drainAbort,
+    onDrainSettled,
     selfRestart,
     gatewayRestart,
     cleanup: () => {

@@ -31,6 +31,7 @@ import type { FeishuChannelLike, MetricsControlLike } from '../cli/control-plane
 import type { ReplSettingsControlLike } from '../config/ui-settings';
 import type { FederationRuntimeOptions } from '../federation/federation-config';
 import type { MockScenarioName } from '../mock/scenarios';
+import type { NodeDrainAbortReport, NodeDrainMode, NodeDrainReport } from '../node/node-drain';
 import type { MetricsFactory } from '../observability/observability-wiring';
 import type { TraceControl, TraceRecorderFactory } from '../observability/trace-wiring';
 import type { McpControl } from '../plugin/mcp-wiring';
@@ -195,6 +196,13 @@ export interface BootstrapResult {
      * 第 6 修：`model` = 缺省 ref，`wireModel` = 配套展示 wire。
      */
     applyDefaultModel: (model: string, wireModel?: string) => void;
+    /**
+     * q-restart-p2b 启动序终定（restart-native-semantics §11.1）：恢复链
+     * （auto-resume→node-resume 有疤卡→recoverPendingInputs）延迟执行入口。
+     * cli.ts 在 liveness sweep **之后**调用，保证 sweep 先修 stale running 再判标记。
+     * headless / 未启用 agent 时不提供。重 attach 扫描 / 对账已在装配内先行。
+     */
+    runStartupRecovery?: () => Promise<void>;
     dispose: () => Promise<void>;
   };
   /**
@@ -271,6 +279,16 @@ export interface BootstrapResult {
    * 没有本地执行面（connect 模式）时不提供。
    */
   beginDrain?: () => Promise<void>;
+  /**
+   * q-restart-p2b：有界 drain-oracle（gateway.shutdown safepoint 模式）。预算内收口
+   * 返回 paused/settled；硬预算到点返回 blocked + blockers（进程不退出，后台续 drain）。
+   * 没有本地执行面（connect 模式）时不提供。
+   */
+  beginDrainBounded?: (opts?: { mode?: NodeDrainMode }) => Promise<NodeDrainReport>;
+  /** q-restart-p2b：drain.abort（AI 显式「不停了」）——解闸 + 已暂停 run 进程内复跑。 */
+  drainAbort?: () => Promise<NodeDrainAbortReport>;
+  /** q-restart-p2b：blocked 之后后台自治收口时触发（装配层据此走退出序列）。 */
+  onDrainSettled?: (cb: (report: NodeDrainReport) => void) => void;
   /**
    * 自重启 Option A：`node.restart.self` 的预约受理（写 restart intent 标记后立即返回）。
    * 没有本地执行面（connect 模式 / agent 关闭）时不提供。
