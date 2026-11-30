@@ -404,6 +404,48 @@ export interface FleetStatusOptions {
   json?: boolean;
 }
 
+// ── q-fleet-registry P1：inventory 投影（机器根索引 + 逐舰队权威核态，只读）──
+// 权威形状在 src/cli/commands/fleet/fleet-inventory.ts；宿主适配器编译期互锁。
+
+/** inventory 选项：显式索引路径（隔离 seam；缺省机器根 ~/.vessel/fleets.json）。 */
+export interface FleetInventoryOptions {
+  indexPath?: string;
+}
+
+/** 单舰队派生视图：status 读时派生不落盘（K6）；活 pid 记录优先于索引字段。 */
+export interface FleetInventoryEntryView {
+  data_dir: string;
+  kind: 'platform' | 'node';
+  instance: string;
+  node_id?: string;
+  host: string;
+  port: number;
+  pid: number;
+  started_at: string;
+  version: string;
+  daemon?: boolean;
+  state:
+    | 'absent'
+    | 'starting'
+    | 'running'
+    | 'degraded'
+    | 'stale'
+    | 'unknown'
+    | 'foreign-host'
+    | 'down';
+  reason?: string;
+  uptime_seconds?: number;
+  index_drift?: boolean;
+}
+
+/** inventory 报告（fleetInventory 现态形状投影）。 */
+export interface FleetInventoryReport {
+  as_of: string;
+  index_path: string;
+  index_present: boolean;
+  fleets: FleetInventoryEntryView[];
+}
+
 /** CommandResult 投影（fleet-status-command.ts 现态形状，D-4）。 */
 export interface FleetCommandResult {
   exitCode: number;
@@ -416,6 +458,8 @@ export interface FleetClient {
   start(options: FleetStartOptions): Promise<number>;
   stop(options: FleetStopOptions): Promise<number>;
   status(options: FleetStatusOptions): Promise<FleetCommandResult>;
+  /** q-fleet-registry P1：机器根索引聚合盘点（只读，冷态可用）。 */
+  inventory(options?: FleetInventoryOptions): Promise<FleetInventoryReport>;
 }
 
 /** local CLI 执行上下文（宿主注入；插件零 spawn/零状态文件）。 */
