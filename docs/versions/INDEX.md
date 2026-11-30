@@ -8,6 +8,7 @@
 
 | 版本   | 日期       | 主题                                              | 状态       | 链接                |
 | ------ | ---------- | ------------------------------------------------- | ---------- | ------------------- |
+| 2.3.0-beta.1 | 2026-11-30 | 首个公开 beta：对外发布路径全闭（npm 31 包发布管线 + 插件市场上线 + 双语用户文档）+ 五域 UX 修复（canary 20/20 PASS）+ 蜂群 10 域单源治理（19/19 PASS）。自 2.2.10 以来 315 提交 / 50 merge。 | merged（基线 `main @ 08650f75`） | [2.3.0-beta.1](2.3.0-beta.1.md) |
 | 2.2.10 | 2026-11-28 | 修复批 + 错误系统 E3 用户面/订阅统一 P1/file-ref P2-P3（q-error-e3/q-sub-unify-p1/q-file-ref-p2/p3/q-config-edit-bypass）。 | merged（收口 `6f21a337`） | [2.2.10](2.2.10.md) |
 | 2.2.9 | 2026-11-28 | 修复批 + 错误系统 E1/E2（registry 凭证链硬化/Windows 整树停止/config.set 白名单一致/异步作业对账等，18 个合并切片 + 多个独立微修）。 | merged（收口 `beb8ad4c`） | [2.2.9](2.2.9.md) |
 | 2.2.8 | 2026-11-28 | 修复批 + 订阅脚本 P1（q-subscription-script-p1/q-bootstrap-followup/q-autogrowtextarea-retire/q-card-padding-relax）。 | merged（收口 `02efde2f`） | [2.2.8](2.2.8.md) |
