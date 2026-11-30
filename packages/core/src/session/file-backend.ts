@@ -230,10 +230,7 @@ function skipJsonWs(text: string, start: number): number {
  * 读一个 JSON 字符串 token（`text[i]` 必须是 `"`）。用 `JSON.parse` 解码子串，
  * 转义 / unicode 与整份 parse 完全同口径；未闭合（前缀被切断）返回 undefined。
  */
-function readJsonStringToken(
-  text: string,
-  i: number,
-): { value: string; next: number } | undefined {
+function readJsonStringToken(text: string, i: number): { value: string; next: number } | undefined {
   let j = i + 1;
   while (j < text.length) {
     const ch = text[j];
@@ -432,8 +429,7 @@ function infoFromHeader(text: string): SessionInfo | null | undefined {
   const count = countMessages(text, arrayStart);
   if (count === undefined) return undefined;
   if (count === 0) return null; // 空会话不进列表（与整份 parse 的 empty 判定一致）
-  const createdAt =
-    optionalNumber(header.created_at) ?? optionalNumber(header.started_at) ?? 0;
+  const createdAt = optionalNumber(header.created_at) ?? optionalNumber(header.started_at) ?? 0;
   const updatedAt = optionalNumber(header.updated_at) ?? createdAt;
   // title/preview 写侧恒落盘（writeSession 派生兜底）。缺失 ⇒ 旧壳需读 messages 派生 ⇒ 退回。
   const title = optionalString(header.title);
