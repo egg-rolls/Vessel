@@ -115,8 +115,14 @@ export function readNumber(record: Record<string, unknown>, key: string): number
 //
 // 0.56 **闸上移**：实现搬到了 core（`packages/core/src/runtime/tool-result-gate.ts`），
 // 由 loop 一处收口，覆盖所有插件工具（web_fetch / MCP / 未来插件）。这里保留的是
-// **第二道闸**（过渡期）：bash / read / edit 自己先裁一遍，好处是这几个工具的落盘
-// 文件名带工具名、且能省掉 loop 那次额外的全文拷贝。
+// **第二道闸**（合法永久，非过渡期；q-second-gate-eval-probe Option A，main 裁 2026-12-01）：
+// bash / read / edit 自己先裁一遍，使 `tool.call.completed` 事件的**真相源** bounded——
+// 事件在 loop 闸之前发布（`execution-unit.ts:5523`，载 handler 的 result.content），
+// 全量重建 / resume-from-events 直读 event.result（`project-messages.ts:544`）不再过闸；
+// 退役第二道闸则事件带全文、重建膨胀。core loop 闸结构上吸收不了此收益。
+// （旧注释「省掉 loop 那次额外的全文拷贝」失真：裁切拷贝只是 handler↔loop 搬家非节省；
+// 「落盘文件名带工具名」收益已被 core writeToolOutput 单源吸收（tool-result-gate.ts:312-329），
+// 非保留理由。）
 //
 // token 口径**只有一份**：core 的 `estimateTokens`（ASCII 0.25 / CJK 0.5 token 每字符）——
 // 口径漂移会让「上下文压缩」和「工具结果截断」互相打架（一个说装得下、一个说装不下）。
