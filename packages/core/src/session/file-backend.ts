@@ -11,7 +11,7 @@
  */
 
 import { mkdir, open, readFile, stat, unlink } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
   normalizeClearedToolCallIds,
   normalizeContextAnchor,
@@ -29,6 +29,13 @@ import type {
   SessionStatus,
   SessionStore,
 } from '../types/session.js';
+// 侧车机制单源（q-inbox-metadata-seam）：路径 / 读 / 写三段与 inbox 共用；内容 schema 留本域。
+import {
+  METADATA_SIDECAR_SUFFIX,
+  readSidecar,
+  sidecarPathOf,
+  writeSidecar,
+} from '../storage/metadata-sidecar.js';
 import { atomicWrite } from './atomic-write.js';
 // 侧车文件名常量：`scanIds()` 必须跳过它，否则同一个会话会被当成两个（见那处注释）。
 import { PROJECTION_CACHE_SUFFIX } from './projection-cache.js';
@@ -96,28 +103,13 @@ type FileStamp =
 const LIST_RICH_CACHE_LIMIT = 512;
 
 /**
- * `listRich()` 摘要侧车（`.<壳文件名>.info.json`，与壳同目录）的后缀。
+ * 摘要侧车的磁盘形状（core session 域内容；机制三段见 `storage/metadata-sidecar.ts` 单源）。
  *
  * 为什么需要它：`listRich()` 只要元数据（title / preview / status / 时间戳 / 条数），
- * 而壳里 99% 的字节是 `messages` —— 进程刚起（内存缓存空）时实测 **349 个会话 / 267 MB
+ * 而壳里 ~94% 的字节是 `messages` —— 进程刚起（内存缓存空）时实测 **349 个会话 / 267 MB
  * 壳 ⇒ 整份 parse ~900 ms**，而真正要看的那几个字段加起来不到 1 KiB。侧车把这份摘要
  * 摊成一个独立小文件，**唯一失效键 = 壳的 (size, mtimeMs)**：壳一变（写侧 temp+rename
  * ⇒ mtime/size 必变）侧车当场作废，退回整份 parse，并顺手把侧车补回最新。
- *
- * 命名是「**壳文件路径** + 后缀」而不是「按会话 id」：它描述的是**这一个文件**（正式路径
- * 与 legacy 未编码路径是两份文件，同一 session id 可能两个都在），也因此不必再造一份 id
- * 编码/解码口径。
- *
- * **开头必须有点**（`.<id>.json.info.json`）：老版本（0.56 及以前）的 `scanIds()` 用
- * `Bun.Glob('*.json')` 枚举会话，不认这个后缀 —— 带点则 glob 不匹配（实测
- * `Bun.Glob('*.json')` 不返回点开头的文件），于是**滚动升级期间老进程也不会把它当成
- * 一个会话**（否则列表里会多出 349 张 1970-01-01 的幽灵会话）。新代码这一侧另有
- * `scanIds()` 的后缀登记做第二道保险。
- */
-const INFO_CACHE_SUFFIX = '.info.json';
-
-/**
- * 摘要侧车的磁盘形状。
  *
  * `v` 不认识就**当没有这个文件**（回退整份 parse）：这份缓存是派生物，读不懂的版本
  * 绝不猜；`info === null` 是「这份壳没有消息」的**结论**也要一起缓存 —— 否则空会话
@@ -131,6 +123,31 @@ interface InfoCacheFile {
   shell_mtime_ms: number;
   /** 那一刻 `toSessionInfo()` 的结果；`null` = 空会话（不进列表） */
   info: SessionInfo | null;
+}
+
+/**
+ * 侧车内容形状校验（session 域，注入机制叶 `readSidecar`）：版本 / 失效键 / 载荷形状
+ * 任一不认 ⇒ `undefined`（回退整份 parse）。只认「一份摘要」该有的形状：缺字段的当
+ * 脏数据（宁可多 parse 一次，也不许编一条假会话）。`info === null` 是合法命中（空会话结论）。
+ */
+function validateSessionInfo(
+  raw: Record<string, unknown>,
+  stamp: { size: number; mtimeMs: number },
+): SessionInfo | null | undefined {
+  const cache = raw as Partial<InfoCacheFile>;
+  if (cache.v !== 1) return undefined;
+  if (cache.shell_size !== stamp.size || cache.shell_mtime_ms !== stamp.mtimeMs) return undefined;
+  if (cache.info === null) return null;
+  const info = cache.info;
+  if (typeof info !== 'object' || info === null) return undefined;
+  if (
+    typeof info.session_id !== 'string' ||
+    typeof info.updated_at !== 'number' ||
+    typeof info.message_count !== 'number'
+  ) {
+    return undefined;
+  }
+  return info;
 }
 
 /** 读侧会话壳快照缓存的一条（见 `FileSessionStore#stateCache`）。 */
@@ -596,7 +613,7 @@ export class FileSessionStore implements SessionStore {
    * 退出），fire-and-forget 的写会跟着进程一起消失 —— 于是每一次冷启动都重新 parse 整份壳，
    * 侧车永远建不起来。所以 `listRich()` 返回之前把它们收口（`Promise.allSettled`）：
    * 多花的是**第一次**那一趟的写盘（实测 +几十 ms），换的是此后每次冷启动 10–15 ms。
-   * 失败一律吞掉（`writeInfoCache` 内部已 catch），不影响本次结果。
+   * 失败一律吞掉（`writeSidecar` 内部已 catch），不影响本次结果。
    */
   private infoWriteQueue: Promise<void>[] = [];
   /** 目录创建只做一次（失败后可重试） */
@@ -974,75 +991,6 @@ export class FileSessionStore implements SessionStore {
     }
   }
 
-  /** 摘要侧车的路径：壳路径 + `.info.json`（与壳同目录、同前缀，删会话时一起删） */
-  private infoPathOf(shellPath: string): string {
-    return join(dirname(shellPath), `.${basename(shellPath)}${INFO_CACHE_SUFFIX}`);
-  }
-
-  /**
-   * 读侧车：戳对不上 / 文件不在 / 形状不认 ⇒ `undefined`（= 没命中，回退整份 parse）。
-   *
-   * **绝不抛**：侧车是派生物，坏了、没权限、被截断都只意味着「这一条慢一点」，不许让
-   * 一次列表读取失败。里面的 `JSON.parse` 走全局实现，不经过 `parseJson` 注入点 ——
-   * 那个注入点是「这一次到底 parse 了几份**壳**」的量尺，侧车不是壳。
-   */
-  private async readInfoCache(
-    shellPath: string,
-    stamp: { size: number; mtimeMs: number },
-  ): Promise<SessionInfo | null | undefined> {
-    let text: string;
-    try {
-      text = await readFile(this.infoPathOf(shellPath), 'utf8');
-    } catch {
-      return undefined;
-    }
-    let raw: unknown;
-    try {
-      raw = JSON.parse(text) as unknown;
-    } catch {
-      return undefined;
-    }
-    if (typeof raw !== 'object' || raw === null) return undefined;
-    const cache = raw as Partial<InfoCacheFile>;
-    if (cache.v !== 1) return undefined;
-    if (cache.shell_size !== stamp.size || cache.shell_mtime_ms !== stamp.mtimeMs) return undefined;
-    if (cache.info === null) return null;
-    const info = cache.info;
-    if (typeof info !== 'object' || info === null) return undefined;
-    // 只认「一份摘要」该有的形状：缺字段的当脏数据（宁可多 parse 一次，也不许编一条假会话）。
-    if (
-      typeof info.session_id !== 'string' ||
-      typeof info.updated_at !== 'number' ||
-      typeof info.message_count !== 'number'
-    ) {
-      return undefined;
-    }
-    return info;
-  }
-
-  /**
-   * 落侧车（best-effort）：写失败只当「下次还得 parse 一遍」，**绝不影响本次结果**。
-   *
-   * `durable: false`：派生数据不值得一次 fsync —— 丢了就是退化回整份 parse，没有正确性。
-   */
-  private async writeInfoCache(
-    shellPath: string,
-    stamp: { size: number; mtimeMs: number },
-    info: SessionInfo | null,
-  ): Promise<void> {
-    const payload: InfoCacheFile = {
-      v: 1,
-      shell_size: stamp.size,
-      shell_mtime_ms: stamp.mtimeMs,
-      info,
-    };
-    try {
-      await atomicWrite(this.infoPathOf(shellPath), JSON.stringify(payload), { durable: false });
-    } catch {
-      // 侧车是派生数据：写不进去就让它下次再算一遍。
-    }
-  }
-
   /**
    * 单个状态文件 → `listRich()` 需要的摘要（三档，命中即返回）。
    *
@@ -1069,7 +1017,7 @@ export class FileSessionStore implements SessionStore {
     // `SessionInfo` 全是原始类型，浅拷贝即完整拷贝。
     if (cached !== undefined) return { ...cached };
 
-    const sidecar = await this.readInfoCache(path, stamp);
+    const sidecar = await readSidecar(path, stamp, validateSessionInfo);
     if (sidecar !== undefined) {
       if (sidecar === null) return null;
       this.infoCacheSet(key, sidecar);
@@ -1091,9 +1039,13 @@ export class FileSessionStore implements SessionStore {
       // 自愈：这次 parse 是白读的，把结论记下来，下一次冷启动就不必再读整份壳。
       // **排队**（不是 `void`）：`listRich()` 结束前会统一收口，否则「列一次就退出」的
       // 进程会让这些写跟着进程一起消失（见 `infoWriteQueue`）。
-      this.infoWriteQueue.push(
-        this.writeInfoCache(path, { size: stamp.size, mtimeMs: stamp.mtimeMs }, info),
-      );
+      const payload: InfoCacheFile = {
+        v: 1,
+        shell_size: stamp.size,
+        shell_mtime_ms: stamp.mtimeMs,
+        info,
+      };
+      this.infoWriteQueue.push(writeSidecar(path, payload));
     }
     return info;
   }
@@ -1250,7 +1202,7 @@ export class FileSessionStore implements SessionStore {
       if (candidate === undefined) continue;
       // 壳与它的摘要侧车一起删：侧车只描述壳，壳没了它就是垃圾文件
       // （`scanIds()` 虽然会跳过它，但留着会让目录越长越乱）。
-      for (const path of [candidate, this.infoPathOf(candidate)]) {
+      for (const path of [candidate, sidecarPathOf(candidate)]) {
         try {
           await unlink(path);
         } catch {
@@ -1276,7 +1228,7 @@ export class FileSessionStore implements SessionStore {
         // 一张有真实 updated_at、另一张变成 1970-01-01（因为它是侧车、没有时间字段）。
         // 以后再加任何 `<id>.<kind>.json` 侧车文件，都要登记到这里。
         if (f.endsWith(PROJECTION_CACHE_SUFFIX)) continue;
-        if (f.endsWith(INFO_CACHE_SUFFIX)) continue;
+        if (f.endsWith(METADATA_SIDECAR_SUFFIX)) continue;
         const raw = f.replace(/\.json$/, '');
         try {
           ids.push(decodeURIComponent(raw));

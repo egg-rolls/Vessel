@@ -436,6 +436,15 @@ export {
   withMessageId,
   withTitleSource,
 } from './session/index.js';
+// 元数据侧车机制（q-inbox-metadata-seam：core 零依赖叶单源，session + inbox 共用；内容 schema 各域自有）
+export {
+  METADATA_SIDECAR_SUFFIX,
+  readSidecar,
+  readSidecarSync,
+  type SidecarStamp,
+  sidecarPathOf,
+  writeSidecar,
+} from './storage/metadata-sidecar.js';
 // tenant id 校验与单公司根布局（0.49 T5：旧布局解析已删除）
 export {
   assertTenantId,
