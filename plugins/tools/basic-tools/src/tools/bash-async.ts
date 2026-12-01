@@ -729,6 +729,41 @@ async function startFileBasedAsyncBash(options: {
     workloadPid = spawned.pid;
   }
   if (workloadPid === undefined) {
+    // q-bash-startup-exit-fallback：WMI 快照分不清「尚未 spawn」与「已退出」——退出码
+    // 文件是既有终态单源：printf 是脚本最后一行，正常返回的命令（含失败命令）bash
+    // 退出前必已写 .exit（单调事实非时点竞态）。可读 ⇒ workload 已 demonstrably 完成，
+    // 构造终态作业记录经既有 finalizeFileBasedJob 单源收口（完成通知/事实/清理全复用，
+    // 零新格式）；不可读 ⇒ 保留现态真起步失败报错（含命令文本直接终止脚本 shell 的
+    // 形态——裸 exit N / exec 在 printf 前退出，.exit 不写，与真 spawn 失败不可区分）。
+    const exitCode = await readJobExitCode(exitPath);
+    if (exitCode !== null) {
+      const job: AsyncBashJob = {
+        id,
+        command: options.command,
+        cwd: options.cwd,
+        startedAt: Date.now(),
+        timeoutMs: options.timeoutMs,
+        logPath,
+        fileBased: { workloadPid: undefined, wrapperPid: spawned.pid, exitPath, scriptPath },
+        timedOut: false,
+        killOnTimeout: asyncLimits.killOnTimeout,
+        ...(options.ctx.session_id !== undefined ? { sessionId: options.ctx.session_id } : {}),
+        ...(options.ctx.run_id !== undefined ? { runId: options.ctx.run_id } : {}),
+        ...(options.ctx.emitFact !== undefined ? { emitFact: options.ctx.emitFact } : {}),
+      };
+      // 终态作业绝不进 running 注册表语义：不发 started 事实 / 不装占位卡 / 不装 timer /
+      // 不起 watchdog / 不 persist；注册 asyncJobs 仅为 hook 兜底消费与 bounded prune
+      // （与正常收口记录同语义）。sink 无占位 ⇒ absent ⇒ admit 兜底投递，结果不丢。
+      asyncJobs.set(id, job);
+      await finalizeFileBasedJob(job);
+      jobLog.debug('basic_tools.bash_job.startup_completed', {
+        job_id: id,
+        exit_code: exitCode,
+        via: spawned.via,
+        delivered: job.announced === true,
+      });
+      return asyncBashStartText(job);
+    }
     let detail = '';
     try {
       detail = readFileSync(logPath, 'utf-8').slice(-400);
