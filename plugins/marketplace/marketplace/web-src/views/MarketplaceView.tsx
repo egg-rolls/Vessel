@@ -274,52 +274,58 @@ export function MarketplaceView({
               }
             />
           ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {data.items.map((item) => {
-            const installed = installedById.get(item.id);
-            const installedVersion = installed?.version;
-            const updateAvailable =
-              installedVersion !== undefined &&
-              compareVersionStrings(item.latest, installedVersion) > 0;
-            return (
-              <article
-                key={item.id}
-                className="flex min-w-0 flex-col gap-2 rounded-md bg-raised px-4 py-3 shadow-elev-1"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-md font-semibold text-ink wrap-anywhere">
-                      {item.name || item.id}
-                    </h3>
-                    <p className="font-mono text-xs text-muted">{item.id}</p>
-                  </div>
-                  {installedVersion !== undefined ? (
-                    <Badge tone={updateAvailable ? 'warn' : 'success'}>
-                      {t('badge.installed')} {installedVersion}
-                    </Badge>
-                  ) : (
-                    <Badge>{item.latest}</Badge>
-                  )}
-                </div>
-                <p className="text-md text-muted wrap-anywhere">
-                  {item.summary ?? item.description ?? ''}
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {item.category ? <Badge>{item.category}</Badge> : null}
-                  {(item.tags ?? []).slice(0, 5).map((tag) => (
-                    <Badge key={tag}>{tag}</Badge>
-                  ))}
-                </div>
-                <div className="mt-auto flex flex-wrap justify-end gap-2 pt-1">
-                  <Button onClick={() => setDetailId(item.id)}>{t('button.details')}</Button>
-                  <Button variant="primary" disabled={busy} onClick={() => void quickInstall(item)}>
-                    {installedVersion !== undefined ? t('button.reinstall') : t('button.install')}
-                  </Button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {data.items.map((item) => {
+                const installed = installedById.get(item.id);
+                const installedVersion = installed?.version;
+                const updateAvailable =
+                  installedVersion !== undefined &&
+                  compareVersionStrings(item.latest, installedVersion) > 0;
+                return (
+                  <article
+                    key={item.id}
+                    className="flex min-w-0 flex-col gap-2 rounded-md bg-raised px-4 py-3 shadow-elev-1"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-md font-semibold text-ink wrap-anywhere">
+                          {item.name || item.id}
+                        </h3>
+                        <p className="font-mono text-xs text-muted">{item.id}</p>
+                      </div>
+                      {installedVersion !== undefined ? (
+                        <Badge tone={updateAvailable ? 'warn' : 'success'}>
+                          {t('badge.installed')} {installedVersion}
+                        </Badge>
+                      ) : (
+                        <Badge>{item.latest}</Badge>
+                      )}
+                    </div>
+                    <p className="text-md text-muted wrap-anywhere">
+                      {item.summary ?? item.description ?? ''}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {item.category ? <Badge>{item.category}</Badge> : null}
+                      {(item.tags ?? []).slice(0, 5).map((tag) => (
+                        <Badge key={tag}>{tag}</Badge>
+                      ))}
+                    </div>
+                    <div className="mt-auto flex flex-wrap justify-end gap-2 pt-1">
+                      <Button onClick={() => setDetailId(item.id)}>{t('button.details')}</Button>
+                      <Button
+                        variant="primary"
+                        disabled={busy}
+                        onClick={() => void quickInstall(item)}
+                      >
+                        {installedVersion !== undefined
+                          ? t('button.reinstall')
+                          : t('button.install')}
+                      </Button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           )}
         </>
       ) : null}

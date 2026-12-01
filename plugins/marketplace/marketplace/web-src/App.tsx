@@ -87,8 +87,7 @@ export function App() {
     refreshKey: refreshToken,
   });
   const updates = updatesSwr.data ?? null;
-  const updatesError =
-    updatesSwr.error !== undefined ? describeError(updatesSwr.error, t) : null;
+  const updatesError = updatesSwr.error !== undefined ? describeError(updatesSwr.error, t) : null;
 
   const rows = useMemo<CatalogRow[]>(
     () => (catalog === null ? [] : mergeCatalogRows(catalog, updates)),

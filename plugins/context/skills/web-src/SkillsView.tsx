@@ -182,10 +182,13 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
 
   // query 输入去抖 250ms；落定查询变化同批回第一页（避免新旧 offset 双发查询）。
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedQuery(query);
-      setOffset(0);
-    }, query !== '' ? 250 : 0);
+    const timer = setTimeout(
+      () => {
+        setDebouncedQuery(query);
+        setOffset(0);
+      },
+      query !== '' ? 250 : 0,
+    );
     return () => clearTimeout(timer);
   }, [query]);
 
@@ -371,58 +374,61 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
           debouncedQuery !== '' || source !== '' || tag !== '' ? (
             <EmptyState title={t('skills.noMatch')} description={t('skills.searchPlaceholder')} />
           ) : (
-            <EmptyState title={t('skills.empty.title')} description={t('skills.empty.description')} />
+            <EmptyState
+              title={t('skills.empty.title')}
+              description={t('skills.empty.description')}
+            />
           )
         ) : (
-        <>
-          {/* skills-cols-*：自定义列数 utility（embed.css / styles.css 定义）。
+          <>
+            {/* skills-cols-*：自定义列数 utility（embed.css / styles.css 定义）。
               不用 grid-cols-*：宿主 utilities 层含 .grid-cols-1（ToolsPanel 等），
               层序 plugin.skills < utilities（契约 §9 故意），embed 里响应式列数
               会被宿主 .grid-cols-1 级联压过恒 1 列；自定义类名避开冲突。 */}
-          <div className="grid skills-cols-1 gap-3 min-compact:skills-cols-2 min-wide:skills-cols-3">
-            {items.map((row) => (
-              <article className="flex" key={row.id}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(row.id)}
-                  className="flex min-h-control w-full items-center gap-2 rounded-md border border-transparent bg-raised px-3 py-2.5 text-left text-muted transition-colors duration-150 hover:border-line hover:bg-surface-hover hover:shadow-elev-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface pointer-coarse:min-h-touch forced-colors:border"
-                  aria-haspopup="dialog"
-                  title={t('skills.openDetails', { name: row.name })}
-                >
-                  <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                    <span className="min-w-0 break-words font-mono text-sm font-medium text-ink">
-                      {row.name}
-                    </span>
-                    <Badge>{row.source}</Badge>
-                  </span>
-                  <span
-                    className="flex-none font-mono text-sm leading-none text-faint"
-                    aria-hidden="true"
+            <div className="grid skills-cols-1 gap-3 min-compact:skills-cols-2 min-wide:skills-cols-3">
+              {items.map((row) => (
+                <article className="flex" key={row.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(row.id)}
+                    className="flex min-h-control w-full items-center gap-2 rounded-md border border-transparent bg-raised px-3 py-2.5 text-left text-muted transition-colors duration-150 hover:border-line hover:bg-surface-hover hover:shadow-elev-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface pointer-coarse:min-h-touch forced-colors:border"
+                    aria-haspopup="dialog"
+                    title={t('skills.openDetails', { name: row.name })}
                   >
-                    ›
-                  </span>
-                  <span className="sr-only">{t('skills.openDetails', { name: row.name })}</span>
-                </button>
-              </article>
-            ))}
-          </div>
-          {/* 分页条走 plugin-ui 共享 Pager（nav 语义 + 范围 tabular-nums +
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                      <span className="min-w-0 break-words font-mono text-sm font-medium text-ink">
+                        {row.name}
+                      </span>
+                      <Badge>{row.source}</Badge>
+                    </span>
+                    <span
+                      className="flex-none font-mono text-sm leading-none text-faint"
+                      aria-hidden="true"
+                    >
+                      ›
+                    </span>
+                    <span className="sr-only">{t('skills.openDetails', { name: row.name })}</span>
+                  </button>
+                </article>
+              ))}
+            </div>
+            {/* 分页条走 plugin-ui 共享 Pager（nav 语义 + 范围 tabular-nums +
               默认表面按钮）；边界判定与翻页回调逐字保留，数据流零改。 */}
-          <Pager
-            label={t('skills.pagination')}
-            rangeLabel={t('skills.page', { from: offset + 1, to: offset + items.length, total })}
-            prevLabel={t('common.prev')}
-            nextLabel={t('common.next')}
-            canPrev={offset > 0}
-            canNext={offset + items.length < total}
-            onPrev={() => setOffset(Math.max(0, offset - PAGE_LIMIT))}
-            onNext={() => setOffset(offset + PAGE_LIMIT)}
-          >
-            <span className="text-faint">
-              {t('skills.generatedAt', { ts: listData.generatedAt })}
-            </span>
-          </Pager>
-        </>
+            <Pager
+              label={t('skills.pagination')}
+              rangeLabel={t('skills.page', { from: offset + 1, to: offset + items.length, total })}
+              prevLabel={t('common.prev')}
+              nextLabel={t('common.next')}
+              canPrev={offset > 0}
+              canNext={offset + items.length < total}
+              onPrev={() => setOffset(Math.max(0, offset - PAGE_LIMIT))}
+              onNext={() => setOffset(offset + PAGE_LIMIT)}
+            >
+              <span className="text-faint">
+                {t('skills.generatedAt', { ts: listData.generatedAt })}
+              </span>
+            </Pager>
+          </>
         )
       ) : null}
 
@@ -461,173 +467,179 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
           ) : null}
           {detailSwr.data !== undefined ? (
             detailEntry === undefined ? (
-            isUnknownIdError(detail?.error) ? (
-              <MissingSkill
-                id={selectedId}
-                t={t}
-                busy={busy}
-                onRescan={() => void runRescan()}
-                onBack={closeDetail}
-              />
-            ) : (
-              <Section title={t('detail.contentError')}>
-                <p role="alert" className="text-sm text-muted wrap-anywhere">
-                  {detail?.error?.message ?? selectedId}
-                </p>
-              </Section>
-            )
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2 pr-8">
-                <h2 className="m-0 min-w-0 break-words font-mono text-lg font-medium text-ink">
-                  {detailEntry.name}
-                </h2>
-                <TrustBadge trust={detailTrust} t={t} />
-                <Badge>{detailEntry.source}</Badge>
-                {(loadCounts.get(detailEntry.id) ?? 0) > 0 ? (
-                  <Badge tone="info">
-                    {t('loads.count', { n: loadCounts.get(detailEntry.id) ?? 0 })}
-                  </Badge>
-                ) : null}
-              </div>
-              {detailEntry.description !== '' ? (
-                <p className="m-0 max-w-prose text-md leading-relaxed text-muted">
-                  {detailEntry.description}
-                </p>
-              ) : null}
-              <Section title={t('detail.meta')}>
-                <KeyValueList
-                  items={[
-                    { label: t('detail.source'), value: detailEntry.source },
-                    { label: t('detail.path'), value: detailEntry.absPath },
-                    ...(detailEntry.version !== undefined
-                      ? [{ label: t('detail.version'), value: detailEntry.version }]
-                      : []),
-                    {
-                      label: t('detail.tags'),
-                      value: detailEntry.tags.length > 0 ? detailEntry.tags.join(', ') : '—',
-                    },
-                    {
-                      label: t('detail.frontmatter'),
-                      value: t(`frontmatter.${detailEntry.frontmatter}`),
-                    },
-                    { label: t('detail.bytes'), value: String(detailEntry.bytes) },
-                  ]}
+              isUnknownIdError(detail?.error) ? (
+                <MissingSkill
+                  id={selectedId}
+                  t={t}
+                  busy={busy}
+                  onRescan={() => void runRescan()}
+                  onBack={closeDetail}
                 />
-                {detailEntry.warnings !== undefined && detailEntry.warnings.length > 0 ? (
-                  <ul className="mt-2 list-disc pl-5 text-sm text-warn">
-                    {detailEntry.warnings.map((warning) => (
-                      <li key={warning} className="wrap-anywhere">
-                        {warning}
-                      </li>
-                    ))}
-                  </ul>
+              ) : (
+                <Section title={t('detail.contentError')}>
+                  <p role="alert" className="text-sm text-muted wrap-anywhere">
+                    {detail?.error?.message ?? selectedId}
+                  </p>
+                </Section>
+              )
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2 pr-8">
+                  <h2 className="m-0 min-w-0 break-words font-mono text-lg font-medium text-ink">
+                    {detailEntry.name}
+                  </h2>
+                  <TrustBadge trust={detailTrust} t={t} />
+                  <Badge>{detailEntry.source}</Badge>
+                  {(loadCounts.get(detailEntry.id) ?? 0) > 0 ? (
+                    <Badge tone="info">
+                      {t('loads.count', { n: loadCounts.get(detailEntry.id) ?? 0 })}
+                    </Badge>
+                  ) : null}
+                </div>
+                {detailEntry.description !== '' ? (
+                  <p className="m-0 max-w-prose text-md leading-relaxed text-muted">
+                    {detailEntry.description}
+                  </p>
                 ) : null}
-              </Section>
-              {detailTrust === 'stale' ? (
-                <p role="alert" className="rounded-sm bg-warn-soft px-3 py-2 text-sm text-warn">
-                  {t('trust.staleBanner')}
-                </p>
-              ) : detailTrust === 'revoked' ? (
-                <p role="alert" className="rounded-sm bg-danger-soft px-3 py-2 text-sm text-danger">
-                  {t('trust.revokedBanner')}
-                </p>
-              ) : null}
-              <Section title={t('detail.content')}>
-                {detail?.error !== undefined ? (
-                  <div
-                    role="alert"
-                    className="rounded-sm border border-line bg-danger-soft px-3 py-2 text-sm text-danger"
-                  >
-                    <p className="font-medium">{t('detail.contentError')}</p>
-                    <p className="mt-1 wrap-anywhere">{detail.error.message}</p>
-                  </div>
-                ) : (
-                  <>
-                    {detail?.truncated === true ? (
-                      <p className="mb-2 text-sm text-warn">{t('detail.contentTruncated')}</p>
-                    ) : null}
-                    <pre className="max-h-96 overflow-auto rounded-sm bg-sunken p-3 font-mono text-xs leading-relaxed text-ink whitespace-pre-wrap wrap-anywhere">
-                      {detail?.content ?? ''}
-                    </pre>
-                  </>
-                )}
-                {detailEntry.auxFiles !== undefined && detailEntry.auxFiles.length > 0 ? (
-                  <div className="mt-3">
-                    <p className="text-sm font-medium text-ink">{t('detail.aux')}</p>
-                    <p className="text-xs text-faint">{t('detail.auxHint')}</p>
-                    <ul className="mt-1 list-disc pl-5 font-mono text-xs text-muted">
-                      {detailEntry.auxFiles.map((aux) => (
-                        <li key={aux} className="wrap-anywhere">
-                          {aux}
+                <Section title={t('detail.meta')}>
+                  <KeyValueList
+                    items={[
+                      { label: t('detail.source'), value: detailEntry.source },
+                      { label: t('detail.path'), value: detailEntry.absPath },
+                      ...(detailEntry.version !== undefined
+                        ? [{ label: t('detail.version'), value: detailEntry.version }]
+                        : []),
+                      {
+                        label: t('detail.tags'),
+                        value: detailEntry.tags.length > 0 ? detailEntry.tags.join(', ') : '—',
+                      },
+                      {
+                        label: t('detail.frontmatter'),
+                        value: t(`frontmatter.${detailEntry.frontmatter}`),
+                      },
+                      { label: t('detail.bytes'), value: String(detailEntry.bytes) },
+                    ]}
+                  />
+                  {detailEntry.warnings !== undefined && detailEntry.warnings.length > 0 ? (
+                    <ul className="mt-2 list-disc pl-5 text-sm text-warn">
+                      {detailEntry.warnings.map((warning) => (
+                        <li key={warning} className="wrap-anywhere">
+                          {warning}
                         </li>
                       ))}
                     </ul>
+                  ) : null}
+                </Section>
+                {detailTrust === 'stale' ? (
+                  <p role="alert" className="rounded-sm bg-warn-soft px-3 py-2 text-sm text-warn">
+                    {t('trust.staleBanner')}
+                  </p>
+                ) : detailTrust === 'revoked' ? (
+                  <p
+                    role="alert"
+                    className="rounded-sm bg-danger-soft px-3 py-2 text-sm text-danger"
+                  >
+                    {t('trust.revokedBanner')}
+                  </p>
+                ) : null}
+                <Section title={t('detail.content')}>
+                  {detail?.error !== undefined ? (
+                    <div
+                      role="alert"
+                      className="rounded-sm border border-line bg-danger-soft px-3 py-2 text-sm text-danger"
+                    >
+                      <p className="font-medium">{t('detail.contentError')}</p>
+                      <p className="mt-1 wrap-anywhere">{detail.error.message}</p>
+                    </div>
+                  ) : (
+                    <>
+                      {detail?.truncated === true ? (
+                        <p className="mb-2 text-sm text-warn">{t('detail.contentTruncated')}</p>
+                      ) : null}
+                      <pre className="max-h-96 overflow-auto rounded-sm bg-sunken p-3 font-mono text-xs leading-relaxed text-ink whitespace-pre-wrap wrap-anywhere">
+                        {detail?.content ?? ''}
+                      </pre>
+                    </>
+                  )}
+                  {detailEntry.auxFiles !== undefined && detailEntry.auxFiles.length > 0 ? (
+                    <div className="mt-3">
+                      <p className="text-sm font-medium text-ink">{t('detail.aux')}</p>
+                      <p className="text-xs text-faint">{t('detail.auxHint')}</p>
+                      <ul className="mt-1 list-disc pl-5 font-mono text-xs text-muted">
+                        {detailEntry.auxFiles.map((aux) => (
+                          <li key={aux} className="wrap-anywhere">
+                            {aux}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </Section>
+                <Section
+                  title={t('trust.title')}
+                  actions={<TrustBadge trust={detailTrust} t={t} />}
+                >
+                  {detailTrust === 'unknown' ? (
+                    <p className="text-sm text-muted">{t('trust.unknownHint')}</p>
+                  ) : null}
+                  {detail?.trustRecord !== undefined ? (
+                    <KeyValueList
+                      items={[
+                        {
+                          label: t('trust.pinnedHash'),
+                          value: (
+                            <span className="font-mono text-xs">
+                              {detail.trustRecord.sha256 === ''
+                                ? '—'
+                                : shortId(detail.trustRecord.sha256)}
+                            </span>
+                          ),
+                        },
+                        { label: t('trust.recordedAt'), value: detail.trustRecord.recordedAt },
+                        { label: t('trust.origin'), value: detail.trustRecord.origin },
+                      ]}
+                    />
+                  ) : null}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      variant="primary"
+                      size="small"
+                      disabled={busy || detailTrust === 'trusted'}
+                      onClick={() => void runTrustSet(detailEntry.id, 'trust')}
+                    >
+                      {t('trust.trustButton')}
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="small"
+                      disabled={busy || detailTrust === 'revoked'}
+                      onClick={() => void runTrustSet(detailEntry.id, 'revoke')}
+                    >
+                      {t('trust.revokeButton')}
+                    </Button>
                   </div>
-                ) : null}
-              </Section>
-              <Section title={t('trust.title')} actions={<TrustBadge trust={detailTrust} t={t} />}>
-                {detailTrust === 'unknown' ? (
-                  <p className="text-sm text-muted">{t('trust.unknownHint')}</p>
-                ) : null}
-                {detail?.trustRecord !== undefined ? (
-                  <KeyValueList
-                    items={[
-                      {
-                        label: t('trust.pinnedHash'),
-                        value: (
-                          <span className="font-mono text-xs">
-                            {detail.trustRecord.sha256 === ''
-                              ? '—'
-                              : shortId(detail.trustRecord.sha256)}
+                </Section>
+                <Section title={t('loads.title')}>
+                  {detailLoads.length === 0 ? (
+                    <p className="text-sm text-muted">{t('loads.none')}</p>
+                  ) : (
+                    <ul className="flex flex-col gap-1.5 text-sm">
+                      {detailLoads.map((load) => (
+                        <li
+                          key={`${load.sessionId}-${load.loadedAt}-${load.runId}`}
+                          className="flex flex-wrap items-center gap-2 text-muted"
+                        >
+                          <Badge>{shortId(load.sessionId)}</Badge>
+                          <span>{load.loadedAt}</span>
+                          <span className="font-mono text-xs text-faint">
+                            {t('loads.runId')} {shortId(load.runId)}
                           </span>
-                        ),
-                      },
-                      { label: t('trust.recordedAt'), value: detail.trustRecord.recordedAt },
-                      { label: t('trust.origin'), value: detail.trustRecord.origin },
-                    ]}
-                  />
-                ) : null}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button
-                    variant="primary"
-                    size="small"
-                    disabled={busy || detailTrust === 'trusted'}
-                    onClick={() => void runTrustSet(detailEntry.id, 'trust')}
-                  >
-                    {t('trust.trustButton')}
-                  </Button>
-                  <Button
-                    variant="danger"
-                    size="small"
-                    disabled={busy || detailTrust === 'revoked'}
-                    onClick={() => void runTrustSet(detailEntry.id, 'revoke')}
-                  >
-                    {t('trust.revokeButton')}
-                  </Button>
-                </div>
-              </Section>
-              <Section title={t('loads.title')}>
-                {detailLoads.length === 0 ? (
-                  <p className="text-sm text-muted">{t('loads.none')}</p>
-                ) : (
-                  <ul className="flex flex-col gap-1.5 text-sm">
-                    {detailLoads.map((load) => (
-                      <li
-                        key={`${load.sessionId}-${load.loadedAt}-${load.runId}`}
-                        className="flex flex-wrap items-center gap-2 text-muted"
-                      >
-                        <Badge>{shortId(load.sessionId)}</Badge>
-                        <span>{load.loadedAt}</span>
-                        <span className="font-mono text-xs text-faint">
-                          {t('loads.runId')} {shortId(load.runId)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Section>
-            </>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Section>
+              </>
             )
           ) : null}
         </Modal>
