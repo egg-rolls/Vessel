@@ -2,7 +2,7 @@
 title: 消息块协议（信封规范 / type 注册表 / vessel-block fence）
 kind: current
 triggers: [block, envelope, quote, session-ref, vessel-block, fence, lift, registry, 块, 信封, 引用, 会话引用, 提升, 注册表, 固定标记, legacy]
-paths: [apps/web/src/domains/chat/block-registry.ts, apps/web/src/domains/chat/lift-blocks.ts, apps/web/src/domains/chat/block-views.tsx, apps/web/src/domains/chat/quote-ref.ts, apps/web/src/domains/chat/session-ref.ts, apps/web/src/domains/chat/vessel-block.ts, apps/web/src/domains/chat/file-token.ts, apps/web/src/domains/chat/RefCard.tsx, apps/web/src/domains/chat/InlineText.tsx, apps/web/src/domains/chat/InlineRefChip.tsx, apps/web/src/domains/chat/use-ref-preview.ts, apps/web/src/domains/chat/use-in-view.ts, apps/web/src/domains/chat/attachment-preview-cache.ts, apps/web/src/domains/chat/ToolResultCard.tsx, apps/web/src/domains/chat/ToolImageCard.tsx, apps/web/src/domains/chat/MessageContentSurface.tsx, packages/core/src/runtime/tool-attachment.ts, packages/core/src/runtime/tool-calling-loop.ts]
+paths: [apps/web/src/domains/chat/block-registry.ts, apps/web/src/domains/chat/lift-blocks.ts, apps/web/src/domains/chat/block-views.tsx, apps/web/src/domains/chat/quote-ref.ts, apps/web/src/domains/chat/session-ref.ts, apps/web/src/domains/chat/reference-cards.tsx, apps/web/src/domains/chat/vessel-block.ts, apps/web/src/domains/chat/file-token.ts, apps/web/src/domains/chat/RefCard.tsx, apps/web/src/domains/chat/InlineText.tsx, apps/web/src/domains/chat/InlineRefChip.tsx, apps/web/src/domains/chat/use-ref-preview.ts, apps/web/src/domains/chat/use-in-view.ts, apps/web/src/domains/chat/attachment-preview-cache.ts, apps/web/src/domains/chat/ToolResultCard.tsx, apps/web/src/domains/chat/ToolImageCard.tsx, apps/web/src/domains/chat/MessageContentSurface.tsx, packages/core/src/runtime/tool-attachment.ts, packages/core/src/runtime/tool-calling-loop.ts]
 ---
 
 # 消息块协议
@@ -170,6 +170,30 @@ tool-media lift 剥锚行成 ToolResultCard 插槽，fence 试点要求整条正
 refs 走结构化参数不进正文。插入 UX 走 RichComposer 原子 scheme（新 type = 新
 scheme 贡献或宿主原生动作），不需要第二套富编辑器。发送闸门（refs 形状校验 /
 路径边界 / 条数上限 32）全不动。ComposerBlockBar 泛化本批不做。
+
+**引用卡片 placement 统一单源**（q-reference-card-unify，宪法 15）：quote /
+sessionRefs 与图片/资源（vessel-ref）**同一套原子卡 placement 机制**，消灭「输入框
+上方 chrome 行」这第二套路径。两条**宿主原生** AtomicScheme `vessel-quote` /
+`vessel-session`（`reference-cards.tsx`，vessel- 保留前缀同族）直接 concat 进
+Composer 喂 RichComposer 的 atomicSchemes——**不经插件 manifest/贡献桥**（宿主功能
+走「宿主原生动作」档）。状态仍单源权威在 composerDraftStore（quote/sessionRefs 槽
+不动）；token 只是正文锚，卡片数据按 target 经 React context（portal 保留树上下文）
+从权威字段解析；卡片视觉复用既有件（quote 卡 = `QuoteSummary` 与回落预览条共用条身，
+session 卡 = `sessionRefBadges`/`sessionRefDescription` 与回落 chip 同一套数据规则）。
+**双视图同源**（与 file-ref 完全同构）：正文有锚 token ⇒ 输入框内行内卡；无 token
+（旧草稿/编辑回填/quote 无 messageId）⇒ **回落上方行**（ComposerQuoteBar /
+ComposerRefsArea 渲染点保留作回落视图，非第二套机制，永久兼容旧草稿）。入口插锚：
+quote 经 `quoteSignal` nonce（ChatView→ComposerSlot→Composer）`replaceQuoteToken`
+单槽顶替（先剥旧 vessel-quote 锚再插新，一次 onChange 避免删/插两步竞态）；session
+drop 指针位置 `insertAtomic`（store 去重/上限后才插）。**发送剥 token 走既有信封**：
+submitText 先 `stripReferenceTokens`（分段核心 segmentByKnownSchemes，零第二解析器；
+只剥 vessel-quote/vessel-session，vessel-ref token 留 body 裁定不动）再 composeQuoteText
+∘composeSessionRefText ⇒ **wire 逐字节不变零服务端改动**（草稿锚不随消息发送，区别于
+vessel-ref §3.2）；草稿清空守卫比较含锚原文 rawTrimmed，sameQuote/sameSessionRefs
+守卫不动，重试不叠信封。**canSend 按剥 token 后正文判**（quote-only/session-only 不因
+token 文本变可发送，保住「必须有正文」现语义）。孤儿锚守卫：token 在而权威字段缺/
+不匹配 ⇒ 剥 token 不画死卡（fail-safe）。消息侧 InlineText scheme 集不含这两条宿主
+scheme（草稿 token 不发送，天然不见）。
 
 **A2A（agent send，P2 additive）**：工具面暴露 `refs` 参数（与用户 send 同一
 `normalizeRefs` 形状归一），owner 路经 `service.dispatch`、成员路经
