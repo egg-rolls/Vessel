@@ -2,7 +2,7 @@
  * @vessel-agent/doc-subscription - `subscribe` 工具
  * @module @vessel-agent/doc-subscription/tool
  *
- * 显式订阅：add / remove / list / inspect。只接受具体文件（无 glob、无目录），
+ * 显式订阅：add / remove / list / inspect / prune。只接受具体文件（无 glob、无目录），
  * 权限与路径边界在 handler 内复用 read 工具的同一条 `evaluatePath` 判定。
  *
  * - BeforeLlm 发短通知；有 read 引用的条目可带 line-level diff 明细行（hook.ts），
@@ -40,7 +40,7 @@ import {
   isValidHealthTarget,
   readHealthSnapshot,
 } from './health.js';
-import { observeEntry } from './hook.js';
+import { evaluateTargetDeath, observeEntry, type TargetDeathKind } from './hook.js';
 import {
   BUS_SUBSCRIPTION_SCOPES,
   busSubscriptionKey,
@@ -213,12 +213,13 @@ function collectAddInputs(args: Record<string, unknown>): string[] {
   return inputs;
 }
 
-/** 格式化为删除结果 */
-function formatRemove(
+/** 格式化为删除结果（S3：死目标经 evaluateTargetDeath 单源求值 ⇒ 真删，含 friend 块）。 */
+async function formatRemove(
   state: SessionSubscriptionState,
   args: Record<string, unknown>,
   resolve: (input: string) => string,
-): string {
+  deps: SubscribeToolDeps,
+): Promise<string> {
   const id = typeof args.id === 'string' && args.id.trim() !== '' ? args.id.trim() : undefined;
   const rawPath =
     typeof args.path === 'string' && args.path.trim() !== '' ? args.path.trim() : undefined;
@@ -258,7 +259,10 @@ function formatRemove(
   if (key === undefined || state.subscriptions[key] === undefined) {
     return `not_found: ${rawPath ?? rawNode ?? rawTarget ?? rawName ?? id}`;
   }
-  const outcome = removeSubscriptionEntry(state, key);
+  // S3 死亡事实单源求值（调用方评估传入纯决策，不第二套判据）；快照缺失/stat 失败不判死。
+  const target = state.subscriptions[key];
+  const death = target !== undefined ? await evaluateTargetDeath(target, deps) : undefined;
+  const outcome = removeSubscriptionEntry(state, key, death);
   if (outcome === 'already_muted') return `muted: ${key} (already)`;
   if (outcome === 'muted') return `muted: ${key}`;
   return `removed: ${key}`;
@@ -267,23 +271,183 @@ function formatRemove(
 /**
  * 删除一条订阅的纯决策（q-subscription-control 导出：控制面 RPC remove 复用，
  * 与工具面 formatRemove 同口径单源）。原地改 state：
- * - agent 条目带 friend / origin implicit ⇒ 写 muted 保留（取关≠删好友，M5 D-4）；
+ * - **死目标（death 非 undefined，S3）⇒ 真删**（含 friend/implicit agent 块——死亡终结
+ *   D-4 保留语义；死亡事实由调用方经 evaluateTargetDeath 单源求值传入，本函数不第二套判据）；
+ * - 活 agent 条目带 friend / origin implicit ⇒ 写 muted 保留（取关≠删好友，M5 D-4，逐字不动）；
+ * - 隐式静音账本（inbox/bash-job/bus）⇒ mute 幂等（D3；bulk 也不真删，静音意图永不 prune）；
  * - 其余显式条目 ⇒ 删除（P1 现态语义）。
- * 调用方负责落盘；'not_found' 时 state 不动。
+ * 调用方负责落盘；'not_found' 时 state 不动。death 缺省（旧 caller）⇒ 活目标语义零回归。
  */
 export function removeSubscriptionEntry(
   state: SessionSubscriptionState,
   key: string,
+  death?: TargetDeathKind,
 ): 'removed' | 'muted' | 'already_muted' | 'not_found' {
   const entry = state.subscriptions[key];
   if (entry === undefined) return 'not_found';
-  if (entry.source === 'agent' && (entry.friend !== undefined || entry.origin === 'implicit')) {
-    if (entry.muted === true) return 'already_muted';
-    entry.muted = true;
-    return 'muted';
+  if (death === undefined) {
+    const source = entry.source ?? 'file';
+    // 隐式静音账本（inbox/bash-job/bus）：remove=mute（D3 lazy default-on；条目只在
+    // muted 时物化 ⇒ 恒 already_muted 幂等）。bulk 裸全清也不真删账本（静音意图永不 prune）。
+    if (source === 'inbox' || source === 'bash-job' || source === 'bus') {
+      if (entry.muted === true) return 'already_muted';
+      entry.muted = true;
+      return 'muted';
+    }
+    if (source === 'agent' && (entry.friend !== undefined || entry.origin === 'implicit')) {
+      if (entry.muted === true) return 'already_muted';
+      entry.muted = true;
+      return 'muted';
+    }
   }
   delete state.subscriptions[key];
   return 'removed';
+}
+
+/**
+ * tier 分账投影（q-subscription-lifecycle B1，设计 §2/§5：tier 由 origin 派生，零新存储字段）。
+ * auto 层 = read/edit（系统挂的工作集）；持久层 = manual/implicit（用户显式 / 成员级事实）。
+ * bulk 过滤与 B2 list/RPC/面板投影共用本单源。
+ */
+export function tierOf(entry: SubscriptionEntry): 'auto' | 'persistent' {
+  return entry.origin === 'read' || entry.origin === 'edit' ? 'auto' : 'persistent';
+}
+
+/** bulk remove / prune 过滤器（设计 §14：组合选条目；缺省全不过滤 = 裸全清，须 confirm 闸）。 */
+export interface SubscriptionBulkFilter {
+  /** 源类型（file/agent/health/script/team-log/inbox/bash-job/bus） */
+  source?: string;
+  /** tier（auto/persistent，origin 派生投影） */
+  tier?: 'auto' | 'persistent';
+  /** 路径/目标前缀 */
+  prefix?: string;
+  /** 只选死目标（死亡判据 evaluateTargetDeath 单源，fail-closed） */
+  deadOnly?: boolean;
+}
+
+/** bulk 逐条结果（reuse formatRemove outcome 词表 removed/muted，additive preserved 计数）。 */
+export interface SubscriptionBulkOutcome {
+  removed: number;
+  muted: number;
+  preserved: number;
+  /** 有界清单（L-073：≤ BULK_ENTRIES_MAX 条；计数恒完整） */
+  entries: Array<{ key: string; outcome: 'removed' | 'muted' }>;
+  truncated: boolean;
+}
+
+/** bulk 清单有界上限（L-073 表层原则；计数不受截断影响） */
+export const BULK_ENTRIES_MAX = 50;
+
+/** 过滤器是否命中（纯函数；death 由调用方单源求值传入）。 */
+export function matchesBulkFilter(
+  entry: SubscriptionEntry,
+  filter: SubscriptionBulkFilter,
+  death: TargetDeathKind | undefined,
+): boolean {
+  if (filter.source !== undefined && (entry.source ?? 'file') !== filter.source) return false;
+  if (filter.tier !== undefined && tierOf(entry) !== filter.tier) return false;
+  if (filter.prefix !== undefined && !entry.path.startsWith(filter.prefix)) return false;
+  if (filter.deadOnly === true && death === undefined) return false;
+  return true;
+}
+
+/**
+ * bulk 逐条删除（设计 §14.1 单源）：一次调用内循环调 removeSubscriptionEntry 同一纯决策
+ * （活 agent friend/implicit ⇒ mute 保 D-4；死目标 ⇒ 真删 S3；显式活条目 ⇒ 真删现态）。
+ * 调用方把整段挂进 store.mutate per-session 串行链 ⇒ 原子落盘。
+ * 本函数不触 runner（预览复用同函数跑 state 副本，零副作用）；script disarm 由调用方
+ * 经 disarmRemovedScripts 在落盘后执行。
+ */
+export async function runBulkRemove(
+  state: SessionSubscriptionState,
+  filter: SubscriptionBulkFilter,
+  deps: SubscribeToolDeps,
+): Promise<SubscriptionBulkOutcome> {
+  const outcome: SubscriptionBulkOutcome = {
+    removed: 0,
+    muted: 0,
+    preserved: 0,
+    entries: [],
+    truncated: false,
+  };
+  for (const [key, entry] of Object.entries(state.subscriptions)) {
+    const death = await evaluateTargetDeath(entry, deps);
+    if (!matchesBulkFilter(entry, filter, death)) {
+      outcome.preserved += 1;
+      continue;
+    }
+    const result = removeSubscriptionEntry(state, key, death);
+    if (result === 'removed') {
+      outcome.removed += 1;
+      if (outcome.entries.length < BULK_ENTRIES_MAX) {
+        outcome.entries.push({ key, outcome: 'removed' });
+      } else outcome.truncated = true;
+    } else if (result === 'muted' || result === 'already_muted') {
+      outcome.muted += 1;
+      if (outcome.entries.length < BULK_ENTRIES_MAX) {
+        outcome.entries.push({ key, outcome: 'muted' });
+      } else outcome.truncated = true;
+    } else {
+      outcome.preserved += 1;
+    }
+  }
+  return outcome;
+}
+
+/** bulk 落盘后 script disarm（与单条 remove 同口径；在飞进程不杀，受各自超时闸约束）。 */
+export function disarmRemovedScripts(
+  outcome: SubscriptionBulkOutcome,
+  deps: SubscribeToolDeps,
+  sessionId: string,
+): void {
+  for (const item of outcome.entries) {
+    if (item.outcome === 'removed' && item.key.startsWith('script:')) {
+      deps.runner?.disarmInterval(scriptFlightKey(sessionId, item.key.slice('script:'.length)));
+    }
+  }
+}
+
+/** bulk 结果格式化（工具面；预览/执行同形，additive 计数 + 有界清单）。 */
+export function formatBulkOutcome(outcome: SubscriptionBulkOutcome, preview: boolean): string {
+  const lines = [
+    `${preview ? 'preview (not executed)' : 'bulk'}: removed=${outcome.removed} muted=${outcome.muted} preserved=${outcome.preserved}`,
+  ];
+  for (const item of outcome.entries) lines.push(`  ${item.outcome}: ${item.key}`);
+  if (outcome.truncated) lines.push(`  … entries list truncated at ${BULK_ENTRIES_MAX} (counts complete)`);
+  if (preview) {
+    lines.push('confirm:true required to execute (bare full clear includes live explicit entries).');
+  }
+  return lines.join('\n');
+}
+
+/** bulk 过滤器解析（工具 args / RPC params 同形状单源）；非法值返回错误文案。 */
+export function parseBulkFilter(args: Record<string, unknown>): SubscriptionBulkFilter | string {
+  const filter: SubscriptionBulkFilter = {};
+  if (typeof args.source === 'string' && args.source.trim() !== '') {
+    const source = args.source.trim();
+    if (
+      source !== 'file' &&
+      source !== 'health' &&
+      source !== 'script' &&
+      source !== 'agent' &&
+      source !== 'inbox' &&
+      source !== 'bash-job' &&
+      source !== 'bus' &&
+      source !== 'team-log'
+    ) {
+      return '错误：source 必须是 file / health / script / agent / inbox / bash-job / bus / team-log。';
+    }
+    filter.source = source;
+  }
+  if (args.tier !== undefined) {
+    if (args.tier !== 'auto' && args.tier !== 'persistent') {
+      return '错误：tier 必须是 auto / persistent。';
+    }
+    filter.tier = args.tier;
+  }
+  if (typeof args.prefix === 'string' && args.prefix !== '') filter.prefix = args.prefix;
+  if (args.dead_only === true) filter.deadOnly = true;
+  return filter;
 }
 
 /**
@@ -1249,14 +1413,20 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
       'agent_id or a federation address <principal>@<node_id>:<team_id>; state/presence flips, ' +
       'role changes and run completions produce an agent notice, inspect returns the activity ' +
       'snapshot (private members never produce snapshots). ' +
-      'use remove to clear subscriptions you no longer need (e.g. when switching tasks).',
+      'use remove to clear subscriptions you no longer need (e.g. when switching tasks); ' +
+      'remove on a dead target (deleted file / closed agent) truly deletes it (including friend ' +
+      'edges), while remove on a live agent friend/implicit entry only mutes it. ' +
+      'action "prune" clears all dead-target subscriptions of this session in one call ' +
+      '(including manual dead entries). remove without a single target accepts bulk filters ' +
+      '(source/tier/prefix/dead_only); a bare full clear (no target, no filter) returns a ' +
+      'preview unless confirm:true is passed.',
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['add', 'remove', 'list', 'inspect'],
-          description: 'add | remove | list | inspect (default list)',
+          enum: ['add', 'remove', 'list', 'inspect', 'prune'],
+          description: 'add | remove | list | inspect | prune (default list)',
         },
         source: {
           type: 'string',
@@ -1303,6 +1473,29 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
           description: 'Multiple script names (source:script add only)',
         },
         id: { type: 'string', description: 'Subscription id (remove / inspect)' },
+        tier: {
+          type: 'string',
+          enum: ['auto', 'persistent'],
+          description:
+            'Bulk remove filter: tier derived from origin (auto = read/edit auto-subscribed; ' +
+            'persistent = manual/implicit). Combinable with source/prefix/dead_only.',
+        },
+        prefix: {
+          type: 'string',
+          description: 'Bulk remove filter: path/target prefix match.',
+        },
+        dead_only: {
+          type: 'boolean',
+          description:
+            'Bulk remove filter: only dead targets (deleted files / closed agents / delisted ' +
+            'scripts; fail-closed: missing snapshot or stat failure is NOT dead).',
+        },
+        confirm: {
+          type: 'boolean',
+          description:
+            'Required to execute a bare full clear (remove with no target and no filter). ' +
+            'Without it, remove returns a preview (counts + entries) and does not execute.',
+        },
       },
     },
     display: { label: 'Subscribe', kind: 'generic' },
@@ -1312,8 +1505,14 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
       if (!isRecord(args)) return '错误：subscribe 需要 { action }';
       // 零参 peek 范式（对齐 skills/recall）：缺省 action = list，只读计数不消费。
       const action = args.action ?? 'list';
-      if (action !== 'add' && action !== 'remove' && action !== 'list' && action !== 'inspect') {
-        return '错误：action 必须是 add / remove / list / inspect。';
+      if (
+        action !== 'add' &&
+        action !== 'remove' &&
+        action !== 'list' &&
+        action !== 'inspect' &&
+        action !== 'prune'
+      ) {
+        return '错误：action 必须是 add / remove / list / inspect / prune。';
       }
 
       const sessionId = ctx.session_id ?? 'default';
@@ -1376,32 +1575,76 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         if (removeSource === 'inbox' || removeSource === 'bash-job' || removeSource === 'bus') {
           return await muteImplicitSource(state, removeSource, args, deps);
         }
-        if (
-          (typeof args.path !== 'string' || args.path.trim() === '') &&
-          (typeof args.node !== 'string' || args.node.trim() === '') &&
-          (typeof args.target !== 'string' || args.target.trim() === '') &&
-          (typeof args.name !== 'string' || args.name.trim() === '') &&
-          (typeof args.id !== 'string' || args.id.trim() === '')
-        ) {
-          return '错误：remove 需要 path、node、target、name 或 id。';
-        }
-        const result = formatRemove(state, args, (input) => resolveInput(config, input));
-        if (result.startsWith('removed:') || result.startsWith('muted:')) {
-          // script 源 remove ⇒ disarm interval 真 timer（q-subscription-script-p1；
-          // 在飞进程不杀，受各自超时闸约束，结果丢一次可接受——订阅已删不再 drain）。
-          const removedKey = result.slice('removed: '.length);
-          if (removedKey.startsWith('script:')) {
-            deps.runner?.disarmInterval(
-              scriptFlightKey(sessionId, removedKey.slice('script:'.length)),
-            );
+        const hasSingleSelector =
+          (typeof args.path === 'string' && args.path.trim() !== '') ||
+          (typeof args.node === 'string' && args.node.trim() !== '') ||
+          (typeof args.target === 'string' && args.target.trim() !== '') ||
+          (typeof args.name === 'string' && args.name.trim() !== '') ||
+          (typeof args.id === 'string' && args.id.trim() !== '');
+        if (hasSingleSelector) {
+          const result = await formatRemove(
+            state,
+            args,
+            (input) => resolveInput(config, input),
+            effectiveDeps,
+          );
+          if (result.startsWith('removed:') || result.startsWith('muted:')) {
+            // script 源 remove ⇒ disarm interval 真 timer（q-subscription-script-p1；
+            // 在飞进程不杀，受各自超时闸约束，结果丢一次可接受——订阅已删不再 drain）。
+            const removedKey = result.slice('removed: '.length);
+            if (removedKey.startsWith('script:')) {
+              deps.runner?.disarmInterval(
+                scriptFlightKey(sessionId, removedKey.slice('script:'.length)),
+              );
+            }
+            try {
+              await deps.store.save(state);
+            } catch {
+              return '错误：保存订阅状态失败。';
+            }
           }
-          try {
-            await deps.store.save(state);
-          } catch {
-            return '错误：保存订阅状态失败。';
-          }
+          return result;
         }
-        return result;
+        // 无单目标 ⇒ bulk 过滤 / 裸全清（下方与 prune 共用单源路径）。
+      }
+
+      // §14 bulk-prune（q-subscription-lifecycle B1，S7）：prune = dead-only 一键清
+      // （含 manual 死条目 = S3 逃生口批量版，手动动作非自动 prune）；remove 无单目标 ⇒
+      // 过滤 bulk（source/tier/prefix/dead_only）；裸全清（无过滤）缺省预览不执行，
+      // confirm:true 才执行。逐条语义复用 removeSubscriptionEntry 单源；一次 store.mutate
+      // per-session 串行链内循环原子落盘。
+      if (action === 'remove' || action === 'prune') {
+        const parsed = action === 'prune' ? { deadOnly: true } : parseBulkFilter(args);
+        if (typeof parsed === 'string') return parsed;
+        const filter = parsed;
+        const bareFullClear =
+          action === 'remove' &&
+          filter.source === undefined &&
+          filter.tier === undefined &&
+          filter.prefix === undefined &&
+          filter.deadOnly !== true;
+        if (bareFullClear && args.confirm !== true) {
+          // 预览：同一决策函数跑 state 副本（零副作用不写盘）；二次意图表达后才执行。
+          const preview = await runBulkRemove(structuredClone(state), filter, effectiveDeps);
+          return formatBulkOutcome(preview, true);
+        }
+        let outcome: SubscriptionBulkOutcome = {
+          removed: 0,
+          muted: 0,
+          preserved: 0,
+          entries: [],
+          truncated: false,
+        };
+        try {
+          await deps.store.mutate(sessionId, async (fresh) => {
+            outcome = await runBulkRemove(fresh, filter, effectiveDeps);
+            return outcome.removed > 0 || outcome.muted > 0 ? fresh : undefined;
+          });
+        } catch {
+          return '错误：保存订阅状态失败。';
+        }
+        disarmRemovedScripts(outcome, deps, sessionId);
+        return formatBulkOutcome(outcome, false);
       }
 
       // add：source 泛化（q-health-subscription / q-subscription-script / q-sub-unify-p1）——
