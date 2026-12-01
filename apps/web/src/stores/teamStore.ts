@@ -4,6 +4,8 @@
  * Detail state is keyed by `node:team:variant` so the summary used by the
  * detail header (`limit=1`) never clobbers the chat window's member/message
  * limits. Lists are keyed by node and shared by the Teams page and node rows.
+ * Subscription registries are keyed by `node:agent` (SWR §7 G9b), same
+ * ResourceState shape family as details — single source for SubscriptionPanel.
  */
 import { create } from 'zustand';
 import type { NodeView } from '../gateway/NodeProvider';
@@ -12,6 +14,7 @@ import type { TeamControl } from '../gateway/team-control';
 import { fetchNodeTeams, type NodeTeams } from '../gateway/team-roster';
 import type {
   MessageRef,
+  SubscriptionListResult,
   TeamCreateInput,
   TeamDetail,
   TeamPostResult,
@@ -38,6 +41,12 @@ export interface TeamDetailOptions {
 interface TeamStoreState {
   lists: Record<string, ResourceState<NodeTeams>>;
   details: Record<string, ResourceState<TeamDetail>>;
+  /**
+   * Per-agent subscription registries (SWR §7 G9b): keyed `node:agent`, same
+   * ResourceState shape family as `details` — the panel derives its view from
+   * this single source instead of a local useState copy (constitution 15.5).
+   */
+  subscriptions: Record<string, ResourceState<SubscriptionListResult>>;
   loadList: (node: NodeView, control: TeamControl) => Promise<void>;
   loadAllLists: (
     nodes: readonly NodeView[],
@@ -49,6 +58,11 @@ interface TeamStoreState {
     control: Pick<TeamControl, 'getTeam'>,
     options?: TeamDetailOptions,
     variant?: TeamDetailVariant,
+  ) => Promise<void>;
+  loadSubscriptions: (
+    nodeKey: string,
+    agentId: string,
+    control: Pick<TeamControl, 'listSubscriptions'>,
   ) => Promise<void>;
   post: (
     control: Pick<TeamControl, 'postTeam'>,
@@ -81,6 +95,11 @@ export function teamDetailKey(nodeKey: string, teamId: string, variant: TeamDeta
   return `${nodeKey}:${teamId}:${variant}`;
 }
 
+/** Subscription registry key (SWR §7 G9b): per-agent, node-scoped like details. */
+export function teamSubscriptionsKey(nodeKey: string, agentId: string): string {
+  return `${nodeKey}:${agentId}`;
+}
+
 function listGenerationKey(nodeKey: string): string {
   return `team:list:${nodeKey}`;
 }
@@ -89,9 +108,14 @@ function detailGenerationKey(key: string): string {
   return `team:detail:${key}`;
 }
 
+function subscriptionsGenerationKey(key: string): string {
+  return `team:subs:${key}`;
+}
+
 export const useTeamStore = create<TeamStoreState>()((set, get) => ({
   lists: {},
   details: {},
+  subscriptions: {},
 
   loadList: async (node, control) => {
     const key = nodeKeyOf(node);
@@ -127,6 +151,25 @@ export const useTeamStore = create<TeamStoreState>()((set, get) => ({
     }
   },
 
+  loadSubscriptions: async (nodeKey, agentId, control) => {
+    const key = teamSubscriptionsKey(nodeKey, agentId);
+    const previous = get().subscriptions[key];
+    const generation = nextGeneration(subscriptionsGenerationKey(key));
+    set((state) => ({
+      subscriptions: { ...state.subscriptions, [key]: beginStoreLoad(previous) },
+    }));
+    try {
+      const data = await control.listSubscriptions(agentId);
+      if (!isCurrentGeneration(subscriptionsGenerationKey(key), generation)) return;
+      set((state) => ({ subscriptions: { ...state.subscriptions, [key]: storeSuccess(data) } }));
+    } catch (error) {
+      if (!isCurrentGeneration(subscriptionsGenerationKey(key), generation)) return;
+      set((state) => ({
+        subscriptions: { ...state.subscriptions, [key]: storeFailure(previous, error) },
+      }));
+    }
+  },
+
   post: (control, input) => control.postTeam(input),
   update: (control, input) => control.updateTeam(input),
   create: (control, input) => control.createTeam(input),
@@ -134,7 +177,7 @@ export const useTeamStore = create<TeamStoreState>()((set, get) => ({
   setSpawnFrozen: (control, teamId, frozen) => control.setSpawnFrozen(teamId, frozen),
 
   reset: () => {
-    set({ lists: {}, details: {} });
+    set({ lists: {}, details: {}, subscriptions: {} });
   },
 }));
 
