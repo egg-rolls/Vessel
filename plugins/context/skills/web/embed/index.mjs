@@ -3868,9 +3868,12 @@ function Ur({ client: e, refreshKey: r, t }) {
     enabled: z !== null
   });
   J(() => {
-    const p = setTimeout(() => {
-      a(n), I(0);
-    }, n !== "" ? 250 : 0);
+    const p = setTimeout(
+      () => {
+        a(n), I(0);
+      },
+      n !== "" ? 250 : 0
+    );
     return () => clearTimeout(p);
   }, [n]), J(() => {
     const p = () => T();
@@ -4006,7 +4009,13 @@ function Ur({ client: e, refreshKey: r, t }) {
         retryLabel: t("common.retry")
       }
     ) : null,
-    j !== void 0 ? q === 0 ? l !== "" || f !== "" || i !== "" ? /* @__PURE__ */ o(Ze, { title: t("skills.noMatch"), description: t("skills.searchPlaceholder") }) : /* @__PURE__ */ o(Ze, { title: t("skills.empty.title"), description: t("skills.empty.description") }) : /* @__PURE__ */ C(Se, { children: [
+    j !== void 0 ? q === 0 ? l !== "" || f !== "" || i !== "" ? /* @__PURE__ */ o(Ze, { title: t("skills.noMatch"), description: t("skills.searchPlaceholder") }) : /* @__PURE__ */ o(
+      Ze,
+      {
+        title: t("skills.empty.title"),
+        description: t("skills.empty.description")
+      }
+    ) : /* @__PURE__ */ C(Se, { children: [
       /* @__PURE__ */ o("div", { className: "grid skills-cols-1 gap-3 min-compact:skills-cols-2 min-wide:skills-cols-3", children: _.map((p) => /* @__PURE__ */ o("article", { className: "flex", children: /* @__PURE__ */ C(
         "button",
         {
@@ -4124,7 +4133,14 @@ function Ur({ client: e, refreshKey: r, t }) {
               ),
               L.warnings !== void 0 && L.warnings.length > 0 ? /* @__PURE__ */ o("ul", { className: "mt-2 list-disc pl-5 text-sm text-warn", children: L.warnings.map((p) => /* @__PURE__ */ o("li", { className: "wrap-anywhere", children: p }, p)) }) : null
             ] }),
-            c === "stale" ? /* @__PURE__ */ o("p", { role: "alert", className: "rounded-sm bg-warn-soft px-3 py-2 text-sm text-warn", children: t("trust.staleBanner") }) : c === "revoked" ? /* @__PURE__ */ o("p", { role: "alert", className: "rounded-sm bg-danger-soft px-3 py-2 text-sm text-danger", children: t("trust.revokedBanner") }) : null,
+            c === "stale" ? /* @__PURE__ */ o("p", { role: "alert", className: "rounded-sm bg-warn-soft px-3 py-2 text-sm text-warn", children: t("trust.staleBanner") }) : c === "revoked" ? /* @__PURE__ */ o(
+              "p",
+              {
+                role: "alert",
+                className: "rounded-sm bg-danger-soft px-3 py-2 text-sm text-danger",
+                children: t("trust.revokedBanner")
+              }
+            ) : null,
             /* @__PURE__ */ C(le, { title: t("detail.content"), children: [
               E?.error !== void 0 ? /* @__PURE__ */ C(
                 "div",
@@ -4146,48 +4162,55 @@ function Ur({ client: e, refreshKey: r, t }) {
                 /* @__PURE__ */ o("ul", { className: "mt-1 list-disc pl-5 font-mono text-xs text-muted", children: L.auxFiles.map((p) => /* @__PURE__ */ o("li", { className: "wrap-anywhere", children: p }, p)) })
               ] }) : null
             ] }),
-            /* @__PURE__ */ C(le, { title: t("trust.title"), actions: /* @__PURE__ */ o(nt, { trust: c, t }), children: [
-              c === "unknown" ? /* @__PURE__ */ o("p", { className: "text-sm text-muted", children: t("trust.unknownHint") }) : null,
-              E?.trustRecord !== void 0 ? /* @__PURE__ */ o(
-                Ye,
-                {
-                  items: [
+            /* @__PURE__ */ C(
+              le,
+              {
+                title: t("trust.title"),
+                actions: /* @__PURE__ */ o(nt, { trust: c, t }),
+                children: [
+                  c === "unknown" ? /* @__PURE__ */ o("p", { className: "text-sm text-muted", children: t("trust.unknownHint") }) : null,
+                  E?.trustRecord !== void 0 ? /* @__PURE__ */ o(
+                    Ye,
                     {
-                      label: t("trust.pinnedHash"),
-                      value: /* @__PURE__ */ o("span", { className: "font-mono text-xs", children: E.trustRecord.sha256 === "" ? "—" : Ne(E.trustRecord.sha256) })
-                    },
-                    { label: t("trust.recordedAt"), value: E.trustRecord.recordedAt },
-                    { label: t("trust.origin"), value: E.trustRecord.origin }
-                  ]
-                }
-              ) : null,
-              /* @__PURE__ */ C("div", { className: "mt-3 flex flex-wrap gap-2", children: [
-                /* @__PURE__ */ o(
-                  X,
-                  {
-                    variant: "primary",
-                    size: "small",
-                    disabled: G || c === "trusted",
-                    onClick: () => {
-                      V(L.id, "trust");
-                    },
-                    children: t("trust.trustButton")
-                  }
-                ),
-                /* @__PURE__ */ o(
-                  X,
-                  {
-                    variant: "danger",
-                    size: "small",
-                    disabled: G || c === "revoked",
-                    onClick: () => {
-                      V(L.id, "revoke");
-                    },
-                    children: t("trust.revokeButton")
-                  }
-                )
-              ] })
-            ] }),
+                      items: [
+                        {
+                          label: t("trust.pinnedHash"),
+                          value: /* @__PURE__ */ o("span", { className: "font-mono text-xs", children: E.trustRecord.sha256 === "" ? "—" : Ne(E.trustRecord.sha256) })
+                        },
+                        { label: t("trust.recordedAt"), value: E.trustRecord.recordedAt },
+                        { label: t("trust.origin"), value: E.trustRecord.origin }
+                      ]
+                    }
+                  ) : null,
+                  /* @__PURE__ */ C("div", { className: "mt-3 flex flex-wrap gap-2", children: [
+                    /* @__PURE__ */ o(
+                      X,
+                      {
+                        variant: "primary",
+                        size: "small",
+                        disabled: G || c === "trusted",
+                        onClick: () => {
+                          V(L.id, "trust");
+                        },
+                        children: t("trust.trustButton")
+                      }
+                    ),
+                    /* @__PURE__ */ o(
+                      X,
+                      {
+                        variant: "danger",
+                        size: "small",
+                        disabled: G || c === "revoked",
+                        onClick: () => {
+                          V(L.id, "revoke");
+                        },
+                        children: t("trust.revokeButton")
+                      }
+                    )
+                  ] })
+                ]
+              }
+            ),
             /* @__PURE__ */ o(le, { title: t("loads.title"), children: ne.length === 0 ? /* @__PURE__ */ o("p", { className: "text-sm text-muted", children: t("loads.none") }) : /* @__PURE__ */ o("ul", { className: "flex flex-col gap-1.5 text-sm", children: ne.map((p) => /* @__PURE__ */ C(
               "li",
               {
