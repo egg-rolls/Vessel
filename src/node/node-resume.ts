@@ -35,9 +35,10 @@ import {
   restartInterruptedIso,
 } from '../../packages/core/src/index.js';
 import type { SessionEventRecord } from '../../packages/core/src/types/event.js';
-import type { SessionState, SessionStore } from '../../packages/core/src/types/session.js';
+import type { ResumeScanRecord } from '../../packages/core/src/types/session.js';
 import { getLocale, type Locale, tIn } from '../i18n/index.js';
 import { isAutoResumeEligibleMarker } from './node-auto-resume.js';
+import { scanResumeMeta, type ResumeScanSession } from './resume-scan';
 
 /** 等「准入」的预算（毫秒）：启动阶段不该为此久等，超时就留标记给下次启动。 */
 export const NODE_RESUME_SETTLE_MS = 10_000;
@@ -53,31 +54,6 @@ const RESUME_POLL_MS = 20;
  * 实测 344 会话从 ~1.0s 降到 ~0.2s（本机，会话壳平均 0.8MB）。
  */
 const RESUME_SCAN_CONCURRENCY = 16;
-
-/**
- * 有界并发 map（结果按输入顺序返回）。与 `file-backend.ts` 里那份同形：这里不引依赖，
- * 只求「并发上限 + 顺序稳定 + 一个不漏」。
- */
-async function mapBounded<T, R>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const size = Math.max(1, Math.min(limit, items.length));
-  await Promise.all(
-    Array.from({ length: size }, async () => {
-      while (true) {
-        const index = cursor;
-        cursor += 1;
-        if (index >= items.length) return;
-        results[index] = await worker(items[index] as T);
-      }
-    }),
-  );
-  return results;
-}
 
 /** 重放结果（沿用既有 `recoverPendingInputs()` 的回报）。 */
 export interface NodeResumeReplay {
@@ -95,7 +71,12 @@ export interface NodeResumeReplay {
  */
 export interface NodeResumeSources {
   /** 会话状态仓库；只读（标记的唯一权威是落盘的 SessionState） */
-  session: Pick<SessionStore, 'list' | 'load'>;
+  session: ResumeScanSession;
+  /**
+   * q-read-metadata-a V1：装配层共享单扫的结果（与 auto-resume 同一份）。提供则直接用，
+   * 不再自扫；缺省则本函数自扫元数据（scanResumeMeta，头部快路径 + 旧壳退回）。
+   */
+  prescan?: readonly ResumeScanRecord[];
   /** 会话事件日志；只读（卡片发没发过 / 有没有进过请求，都看它） */
   eventLog: {
     read(
@@ -290,32 +271,17 @@ export function createNodeResumer(sources: NodeResumeSources): NodeResumer {
 
   /** 1 步：扫出带标记的会话（只读落盘状态，不猜）。 */
   async function scan(): Promise<RestartCandidate[]> {
-    const ids = await sources.session.list();
-    // 0.57：**有界并发**读会话状态（原来是一条条 await）。
-    //
-    // 为什么（真实读数）：这是启动期的第二座大山 —— 344 个会话 × 一份会话壳
-    // （平均 0.8MB）串行读，实测 agent.resume = 1.0s。`load()` 之间没有任何依赖，候选集
-    // 只按标记过滤、与顺序无关，所以并发读不改变语义（错误仍按会话逐个 warn）。
-    const states: SessionState[] = [];
-    const loaded = await mapBounded(ids, RESUME_SCAN_CONCURRENCY, async (id) => {
-      try {
-        return await sources.session.load(id);
-      } catch (error) {
-        warn('node.resume.load_failed', {
-          session_id: id,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        return null;
-      }
-    });
-    for (const state of loaded) {
-      if (state !== null) states.push(state);
-    }
+    // q-read-metadata-a V1：共享单扫——prescan 优先（装配层一次扫描两轮共用，消掉 ×2
+    // 整壳放大），否则自扫元数据（头部快路径免整壳 load；旧壳由 loadResumeMeta 内部退回
+    // 整份 parse，fail-safe）。候选集判据（restartCandidates）不变。
+    const records =
+      sources.prescan ??
+      (await scanResumeMeta(sources.session, { concurrency: RESUME_SCAN_CONCURRENCY, warn }));
     // q-restart-p1 / p2b：auto-resume 通用资格的标记（intent='restart' / 干净 boundary）
     // 归启动 auto-resume 管（续同一 run），这里跳过——happy path 零疤痕，不发有疤恢复卡；
     // 降级（清 intent/boundary）后才归本路径。逃生门 auto_resume=false ⇒ 不跳过任何标记。
     const skipAutoResume = sources.autoResume !== false;
-    return restartCandidates(states).filter(
+    return restartCandidates(records).filter(
       (candidate) => !(skipAutoResume && isAutoResumeEligibleMarker(candidate.marker)),
     );
   }

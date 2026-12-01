@@ -48,6 +48,7 @@ import { createFederationSendPort } from '../federation/federation-send-port';
 import { createHubRuntime } from '../hub/hub-wiring';
 import { resumeInterruptedRuns } from '../node/node-auto-resume';
 import { createNodeResumer } from '../node/node-resume';
+import { scanResumeMeta } from '../node/resume-scan';
 import { markStartup } from '../observability/startup-timing';
 import { declarativePluginEntries, pluginConfigFor } from '../plugin/plugin-config';
 import type { DurableRunHandleLike } from '../run/durable-wiring';
@@ -598,10 +599,25 @@ export async function finishAgentAssembly(
           // q-restart-p2b：auto-resume 接管的会话集合——recoverPendingInputs 跳过这些会话
           // 的重放（防与续跑 run 抢单 run 守卫 / 双点火）；输入留 inbox 由续跑 run 拾取。
           let autoResumedSessions: ReadonlySet<string> = new Set();
+          // q-read-metadata-a V1：resume 链共享单扫——枚举全会话取 resume 元数据**一次**
+          // （头部快路径免整壳 load；旧壳退回整份 parse），auto-resume 与 node-resume 共用
+          // 这一份结果，消掉原来两轮各扫一遍的 ×2 整壳放大。扫描失败 ⇒ undefined ⇒ 两轮
+          // 各自退回自扫（fail-safe，不阻断启动）。
+          let resumePrescan: Awaited<ReturnType<typeof scanResumeMeta>> | undefined;
+          try {
+            resumePrescan = await scanResumeMeta(session, {
+              warn: (event, meta) => logger.warn(event, meta),
+            });
+          } catch (error) {
+            logger.warn('node.resume_scan.failed', {
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
           if (runStore !== undefined) {
             try {
               const autoResume = await resumeInterruptedRuns({
                 session,
+                prescan: resumePrescan,
                 runStatus: async (runId) => (await runStore.load(runId))?.status,
                 startResume,
                 hardStop: (sessionId) => wiring.service.sessionHardStop(sessionId) !== undefined,
@@ -628,6 +644,7 @@ export async function finishAgentAssembly(
           }
           const restarted = createNodeResumer({
             session,
+            prescan: resumePrescan,
             eventLog,
             // q-restart-pa：被杀 live job 清单入有疤卡（background_stopped 诚实化的明细面）。
             backgroundJobs: stoppedJobs.map((record) => ({

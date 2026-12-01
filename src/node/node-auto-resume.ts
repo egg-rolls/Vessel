@@ -18,8 +18,9 @@
  */
 
 import type { RestartCardKey } from '../../packages/core/src/runtime/resume-recovery.js';
-import type { ResumeAfterRestart, SessionStore } from '../../packages/core/src/types/session.js';
+import type { ResumeAfterRestart, ResumeScanRecord } from '../../packages/core/src/types/session.js';
 import type { DurableRunHandleLike, DurableRunOutcome } from '../run/durable-wiring';
+import { scanResumeMeta, type ResumeScanSession } from './resume-scan';
 
 /** 启动扫描的读并发上限（与 node-resume 同口径）。 */
 const AUTO_RESUME_SCAN_CONCURRENCY = 16;
@@ -30,7 +31,12 @@ export const AUTO_RESUME_MAX_ATTEMPTS = 3;
 
 export interface NodeAutoResumeSources {
   /** 会话状态仓库（只读扫描；标记的唯一权威是落盘 SessionState）。 */
-  session: Pick<SessionStore, 'list' | 'load'>;
+  session: ResumeScanSession;
+  /**
+   * q-read-metadata-a V1：装配层共享单扫的结果（与 node-resume 同一份）。提供则直接用，
+   * 不再自扫；缺省则本函数自扫元数据（scanResumeMeta，头部快路径 + 旧壳退回）。
+   */
+  prescan?: readonly ResumeScanRecord[];
   /** 触发者 run 的 durable 状态；记录缺失 ⇒ undefined。 */
   runStatus(runId: string): Promise<string | undefined>;
   /** 既有 durable resume 面（node-restart.ts startResume：run 锁 + ask 注入）。 */
@@ -73,28 +79,6 @@ export interface NodeAutoResumeReport {
   downgraded: string[];
   /** 保持标记下次再判的会话（超会话上限 / 单写口未命中 / 扫描失败） */
   kept: string[];
-}
-
-/** 有界并发 map（与 node-resume 同形；不引依赖）。 */
-async function mapBounded<T, R>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const size = Math.max(1, Math.min(limit, items.length));
-  await Promise.all(
-    Array.from({ length: size }, async () => {
-      while (true) {
-        const index = cursor;
-        cursor += 1;
-        if (index >= items.length) return;
-        results[index] = await worker(items[index] as T);
-      }
-    }),
-  );
-  return results;
 }
 
 /** 降级：去掉 intent/resume_attempts/boundary，保留普通 shutdown 标记（卡片路径）。 */
@@ -145,25 +129,17 @@ export async function resumeInterruptedRuns(
   if (sources.autoResume === false) return report;
 
   // 1. 扫出 auto-resume 通用资格的会话（intent='restart' 或干净 boundary；只读落盘状态）。
-  const ids = await sources.session.list();
-  const loaded = await mapBounded(ids, AUTO_RESUME_SCAN_CONCURRENCY, async (id) => {
-    try {
-      return await sources.session.load(id);
-    } catch (error) {
-      warn('node.auto_resume.load_failed', {
-        session_id: id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return null;
-    }
-  });
+  // q-read-metadata-a V1：共享单扫——prescan 优先（装配层一次扫描两轮共用），否则自扫
+  // 元数据（头部快路径免整壳 load；旧壳由 loadResumeMeta 内部退回整份 parse）。
+  const records =
+    sources.prescan ??
+    (await scanResumeMeta(sources.session, { concurrency: AUTO_RESUME_SCAN_CONCURRENCY, warn }));
   const candidates: Array<{ session_id: string; marker: ResumeAfterRestart }> = [];
-  for (const state of loaded) {
-    if (state === null) continue;
-    const marker = state.resume_after_restart;
+  for (const record of records) {
+    const marker = record.resume_after_restart;
     if (marker === undefined || !isAutoResumeEligibleMarker(marker)) continue;
     if (typeof marker.run_id !== 'string' || marker.run_id === '') continue;
-    candidates.push({ session_id: state.session_id, marker });
+    candidates.push({ session_id: record.session_id, marker });
   }
   report.found = candidates.length;
   if (candidates.length === 0) return report;

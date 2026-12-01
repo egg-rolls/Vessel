@@ -20,7 +20,7 @@
 import type { PromptContextFingerprint } from '../types/context.js';
 import type { SessionEventRecord } from '../types/event.js';
 import type { Message } from '../types/provider.js';
-import type { ResumeAfterRestart, SessionState } from '../types/session.js';
+import type { ResumeAfterRestart, ResumeScanRecord } from '../types/session.js';
 
 /** 卡片注入用的 notice 消息发送者（与其它环境信息同一条通道，见 env-info-scope）。 */
 export const RESTART_CARD_SENDER = 'vessel:notice';
@@ -127,8 +127,12 @@ export interface RestartCandidate {
  *
  * 不做 close / left 之类的判断——那是装配层的事（它才知道这具 body 还能不能收卡），
  * 本模块只保证「有标记」这一个事实口径。
+ *
+ * 入参是 {@link ResumeScanRecord}（session_id + 标记 + 环境指纹）：整份 `SessionState`
+ * 结构上满足它，头部元数据快路径（q-read-metadata-a V1）抽出的记录也满足它——判定只读
+ * 这三个字段，不依赖 messages 正文。
  */
-export function restartCandidates(states: readonly SessionState[]): RestartCandidate[] {
+export function restartCandidates(states: readonly ResumeScanRecord[]): RestartCandidate[] {
   const candidates: RestartCandidate[] = [];
   for (const state of states) {
     const marker = state.resume_after_restart;
