@@ -624,8 +624,7 @@ function detachFileBasedJob(job: AsyncBashJob): void {
     // 真在跑才说「process left running」（真超时语义逐字不变）；已退出则如实陈述，
     // 不再出现「通知说仍在跑、预览里却带着 process_exited: 0」的自相矛盾。
     const exitedMatch = /# process_exited: (-?\d+|null)/.exec(output);
-    const alreadyExited =
-      exitedMatch !== null || (job.pid !== undefined && !isPidAlive(job.pid));
+    const alreadyExited = exitedMatch !== null || (job.pid !== undefined && !isPidAlive(job.pid));
     const outcome = alreadyExited
       ? `timed out after ${job.timeoutMs}ms · process already exited (exit ${exitedMatch?.[1] ?? job.exitCode ?? 'unknown'}) before timeout`
       : `timed out after ${job.timeoutMs}ms · process left running (kill_on_timeout=false)`;
