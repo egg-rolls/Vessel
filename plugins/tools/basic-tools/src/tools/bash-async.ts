@@ -722,6 +722,15 @@ async function startFileBasedAsyncBash(options: {
     for (let attempt = 0; attempt < 10 && workloadPid === undefined; attempt += 1) {
       workloadPid = await probeChildPid(spawned.pid);
       if (workloadPid === undefined) {
+        // 时点前移（与下方兑底分支同一 .exit 单调事实论证）：可读 ⇒ 提前 break 落入
+        // 既有兑底单源收口，消快命令探针窗口耗尽的起步延迟残留。单次轻量读，勿用
+        // readJobExitCode（其自带 5×100ms 重试会每轮加延迟）。
+        try {
+          readFileSync(exitPath);
+          break;
+        } catch {
+          // benign: .exit 尚未写 ⇒ workload 可能仍在起步/运行，继续探针
+        }
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
     }
