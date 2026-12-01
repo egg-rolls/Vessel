@@ -168,6 +168,8 @@ function publicMember(entry: AgentStatusLike): Record<string, unknown> {
     ...(entry.last_seen !== undefined ? { last_seen: entry.last_seen } : {}),
     // 显式 pin 只读外露（model-registry A+B）；缺省跟随默认，不写键。
     ...(entry.model !== undefined ? { model: entry.model } : {}),
+    // 显式 thinking 档位只读外露（q-thinking-agent-level-b2，照 model pin）。
+    ...(entry.thinking_level !== undefined ? { thinking_level: entry.thinking_level } : {}),
     // 0.55 additive：硬错误闸（body 因为不可重试的 provider 错误停摆，为何、何时）。
     // 没有闸时不写这个键 —— 列表里「没这个键」= 能接活。
     ...(entry.blocked !== undefined ? { blocked: entry.blocked } : {}),
@@ -1049,6 +1051,9 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 // q-session-naming：首会话显式标题（长度上限由 service 统一校验）。
                 title: { type: 'string', minLength: 1 },
                 model: { type: 'string', minLength: 1 },
+                // thinking 档位（q-thinking-agent-level-b2）：auto/off/low/medium/high；
+                // 枚举闸在 service（三入口同闸）；auto/缺省不物化（L-004）。
+                thinking_level: { type: 'string', minLength: 1 },
                 system_prompt: { type: 'string' },
                 team_id: { type: 'string', minLength: 1 },
                 // 只有合成 owner principal（CLI）能直接传 workspace；
@@ -1154,6 +1159,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
               }
               const name = optionalEntryString(entry, 'name', 'agents.create');
               const model = readModelParam(entry, 'agents.create');
+              const thinkingLevel = optionalEntryString(entry, 'thinking_level', 'agents.create');
               const systemPrompt = optionalEntryString(entry, 'system_prompt', 'agents.create');
               const visibility = optionalVisibility(entry, 'agents.create');
               const teamId = optionalEntryString(entry, 'team_id', 'agents.create');
@@ -1164,6 +1170,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                   ...(name !== undefined ? { name } : {}),
                   ...(title !== undefined ? { title } : {}),
                   ...(model !== undefined ? { model } : {}),
+                  ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
                   ...(systemPrompt !== undefined ? { system_prompt: systemPrompt } : {}),
                   ...(visibility !== undefined ? { visibility } : {}),
                   from_session_id: fromSessionId,
@@ -1188,6 +1195,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             if (rawKind !== undefined) {
               const name = optionalEntryString(entry, 'name', 'agents.create');
               const model = readModelParam(entry, 'agents.create');
+              const thinkingLevel = optionalEntryString(entry, 'thinking_level', 'agents.create');
               const systemPrompt = optionalEntryString(entry, 'system_prompt', 'agents.create');
               const visibility = optionalVisibility(entry, 'agents.create');
               const teamId = optionalEntryString(entry, 'team_id', 'agents.create');
@@ -1205,6 +1213,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                     ...(name !== undefined ? { name } : {}),
                     ...(title !== undefined ? { title } : {}),
                     ...(model !== undefined ? { model } : {}),
+                    ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
                     ...(systemPrompt !== undefined ? { system_prompt: systemPrompt } : {}),
                     ...(visibility !== undefined ? { visibility } : {}),
                     ...(startupPrompt !== undefined ? { startup_prompt: startupPrompt } : {}),
@@ -1220,6 +1229,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                   ...(name !== undefined ? { name } : {}),
                   ...(title !== undefined ? { title } : {}),
                   ...(model !== undefined ? { model } : {}),
+                  ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
                   ...(systemPrompt !== undefined ? { system_prompt: systemPrompt } : {}),
                   ...(visibility !== undefined ? { visibility } : {}),
                   ...(startupPrompt !== undefined ? { startup_prompt: startupPrompt } : {}),
@@ -1239,6 +1249,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
               }
               const name = optionalEntryString(entry, 'name', 'agents.create');
               const model = readModelParam(entry, 'agents.create');
+              const thinkingLevel = optionalEntryString(entry, 'thinking_level', 'agents.create');
               const systemPrompt = optionalEntryString(entry, 'system_prompt', 'agents.create');
               const visibility = optionalVisibility(entry, 'agents.create');
               return {
@@ -1247,6 +1258,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                   ...(title !== undefined ? { title } : {}),
                   workspace: rawWorkspace,
                   ...(model !== undefined ? { model } : {}),
+                  ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
                   ...(systemPrompt !== undefined ? { system_prompt: systemPrompt } : {}),
                   ...(visibility !== undefined ? { visibility } : {}),
                   ...(startupPrompt !== undefined ? { startup_prompt: startupPrompt } : {}),
@@ -1267,6 +1279,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 };
               }
               const model = readModelParam(entry, 'agents.create');
+              const thinkingLevel = optionalEntryString(entry, 'thinking_level', 'agents.create');
               const systemPrompt = optionalEntryString(entry, 'system_prompt', 'agents.create');
               const visibility = optionalVisibility(entry, 'agents.create');
               return {
@@ -1275,6 +1288,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                   workspace,
                   ...(title !== undefined ? { title } : {}),
                   ...(model !== undefined ? { model } : {}),
+                  ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
                   ...(systemPrompt !== undefined ? { system_prompt: systemPrompt } : {}),
                   ...(visibility !== undefined ? { visibility } : {}),
                   ...(startupPrompt !== undefined ? { startup_prompt: startupPrompt } : {}),
@@ -1284,6 +1298,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             }
             const name = optionalEntryString(entry, 'name', 'agents.create');
             const model = readModelParam(entry, 'agents.create');
+            const thinkingLevel = optionalEntryString(entry, 'thinking_level', 'agents.create');
             const systemPrompt = optionalEntryString(entry, 'system_prompt', 'agents.create');
             const visibility = optionalVisibility(entry, 'agents.create');
             return {
@@ -1291,6 +1306,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 ...(name !== undefined ? { name } : {}),
                 ...(title !== undefined ? { title } : {}),
                 ...(model !== undefined ? { model } : {}),
+                ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
                 ...(systemPrompt !== undefined ? { system_prompt: systemPrompt } : {}),
                 ...(visibility !== undefined ? { visibility } : {}),
                 ...(startupPrompt !== undefined ? { startup_prompt: startupPrompt } : {}),
@@ -1337,6 +1353,9 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
        *   冲突返回稳定 `invalid_input`；
        * - model / system_prompt 只写入成员记录，**下一次 spawn 的 Binding** 才使用；
        *   实际变化时成功条目带 `applies_to: 'next_body'`；
+       * - thinking_level（q-thinking-agent-level-b2）写同一记录但 **live 生效**：
+       *   thinking 插件每请求读 agent 记录，下一次 LLM 请求即用新值；'auto' = 清除
+       *   显式档位回落默认链；不带 applies_to（非 next_body 语义）；
        * - 服务发布 `agent.updated`，只带变化字段名，不带 prompt 正文。
        */
       name: 'agents.update',
@@ -1354,6 +1373,8 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 agent_id: { type: 'string', minLength: 1 },
                 name: { type: 'string', minLength: 1 },
                 model: { type: 'string', minLength: 1 },
+                // thinking 档位（q-thinking-agent-level-b2）：'auto' = 清除；枚举闸在 service。
+                thinking_level: { type: 'string', minLength: 1 },
                 system_prompt: { type: 'string' },
                 // 0.28：角色转换（member / temporary）与目标 Team。
                 role: { type: 'string', enum: ['member', 'temporary'] },
@@ -1377,12 +1398,14 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             }
             const name = optionalEntryString(entry, 'name', 'agents.update');
             const model = readModelParam(entry, 'agents.update');
+            const thinkingLevel = optionalEntryString(entry, 'thinking_level', 'agents.update');
             const systemPrompt = optionalEntryString(entry, 'system_prompt', 'agents.update');
             const role = optionalRole(entry, 'agents.update');
             const teamId = optionalEntryString(entry, 'team_id', 'agents.update');
             if (
               name === undefined &&
               model === undefined &&
+              thinkingLevel === undefined &&
               systemPrompt === undefined &&
               role === undefined &&
               teamId === undefined
@@ -1390,7 +1413,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
               return {
                 failure: fail(
                   'invalid_params',
-                  'at least one of name, model, system_prompt, role or team_id is required',
+                  'at least one of name, model, thinking_level, system_prompt, role or team_id is required',
                 ),
               };
             }
@@ -1414,6 +1437,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 agent_id: agentId,
                 ...(name !== undefined ? { name } : {}),
                 ...(model !== undefined ? { model } : {}),
+                ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
                 ...(systemPrompt !== undefined ? { system_prompt: systemPrompt } : {}),
                 ...(role !== undefined ? { role } : {}),
                 ...(teamId !== undefined ? { teamId } : {}),

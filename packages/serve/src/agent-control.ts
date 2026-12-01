@@ -56,6 +56,8 @@ export interface AgentStatusLike {
   last_seen?: number;
   /** 显式模型 pin（只读 additive，model-registry A+B）；缺省 = 跟随节点默认。 */
   model?: string;
+  /** 显式 thinking 档位（只读 additive，q-thinking-agent-level-b2）；缺省 = 跟随默认链。 */
+  thinking_level?: string;
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
@@ -98,6 +100,8 @@ export interface AgentCreateLikeInput {
   /** q-session-naming：首会话显式标题（同 create/hire 工具口径；缺省由 service 决定）。 */
   title?: string;
   model?: string;
+  /** 显式 thinking 档位（q-thinking-agent-level-b2）；auto/缺省 = 跟随默认链，不物化。 */
+  thinking_level?: string;
   system_prompt?: string;
   /** team_id 解析出的 workspace；缺省 = AgentService 的默认 workspace 规则。 */
   workspace?: string;
@@ -186,6 +190,8 @@ export interface AgentUpdateLikeInput {
   agent_id: string;
   name?: string;
   model?: string;
+  /** 显式 thinking 档位；'auto' = 清除回落默认链；live 读下一请求生效（非 next_body）。 */
+  thinking_level?: string;
   system_prompt?: string;
   /** 目标角色；缺省 = 不转换。 */
   role?: AgentRoleLike;
