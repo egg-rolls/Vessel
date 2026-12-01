@@ -33,6 +33,7 @@ import {
 } from './agent.js';
 import { type DocSubscriptionConfig, isValidScriptName, resolveInput } from './config.js';
 import { unifiedDiff } from './diff.js';
+import type { AgentRegistryState } from './friend-edges.js';
 import {
   describeHealthRev,
   healthSignature,
@@ -84,6 +85,14 @@ export interface SubscribeToolDeps {
   runner?: ScriptRunner;
   /** team-log 源端口（q-sub-unify-p2 M6，装配注入）；缺省 ⇒ 不可订（fail-closed） */
   teamLog?: TeamLogPort;
+  /**
+   * 注册态读（q-subscription-lifecycle B3 N2，装配经 agentEvents 端口注入）：
+   * S3 remove / §14 prune 的死亡事实单源 evaluateTargetDeath 消费（registry-missing
+   * 判据，§6.1）；缺省 ⇒ 无此判据（零回归）。与 BeforeLlmHookDeps 同形（结构兼容）。
+   */
+  registryStateOf?: (
+    memberId: string,
+  ) => Promise<AgentRegistryState | undefined> | AgentRegistryState | undefined;
 }
 
 /** add 的单个路径结果 */
@@ -1418,7 +1427,8 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
       'role changes and run completions produce an agent notice, inspect returns the activity ' +
       'snapshot (private members never produce snapshots). ' +
       'use remove to clear subscriptions you no longer need (e.g. when switching tasks); ' +
-      'remove on a dead target (deleted file / closed agent) truly deletes it (including friend ' +
+      'remove on a dead target (deleted file / closed agent / agent confirmed missing from the ' +
+      'registry) truly deletes it (including friend ' +
       'edges), while remove on a live agent friend/implicit entry only mutes it. ' +
       'action "prune" clears all dead-target subscriptions of this session in one call ' +
       '(including manual dead entries). remove without a single target accepts bulk filters ' +
@@ -1491,8 +1501,9 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         dead_only: {
           type: 'boolean',
           description:
-            'Bulk remove filter: only dead targets (deleted files / closed agents / delisted ' +
-            'scripts; fail-closed: missing snapshot or stat failure is NOT dead).',
+            'Bulk remove filter: only dead targets (deleted files / closed agents / agents ' +
+            'confirmed missing from the registry / delisted scripts; fail-closed: a missing ' +
+            'snapshot or a registry read failure is NOT dead).',
         },
         confirm: {
           type: 'boolean',

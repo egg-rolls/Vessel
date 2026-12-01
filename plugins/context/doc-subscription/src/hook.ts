@@ -37,6 +37,7 @@ import {
   type AgentSnapshot,
   agentSignature,
   agentSubscriptionKey,
+  isLocalAgentTarget,
   readAgentSnapshot,
 } from './agent.js';
 import {
@@ -46,6 +47,7 @@ import {
   type ScriptSpec,
 } from './config.js';
 import { splitDisplayLines, unifiedDiff } from './diff.js';
+import type { AgentRegistryState } from './friend-edges.js';
 import {
   type HealthSnapshot,
   healthSignature,
@@ -99,6 +101,14 @@ export interface BeforeLlmHookDeps {
   runner?: ScriptRunner;
   /** team-log 源端口（q-sub-unify-p2 M6，装配注入）；缺省 ⇒ 无观察（零回归） */
   teamLog?: TeamLogPort;
+  /**
+   * 注册态读（q-subscription-lifecycle B3 N2，装配经 agentEvents 端口注入）：
+   * evaluateTargetDeath 的 registry-missing 判据（§6.1）用；缺省 ⇒ 无此判据（零回归）。
+   * undefined = 读失败 / private fail-closed ⇒ 不判死。
+   */
+  registryStateOf?: (
+    memberId: string,
+  ) => Promise<AgentRegistryState | undefined> | AgentRegistryState | undefined;
 }
 
 /** 一次观察结果 */
@@ -296,9 +306,9 @@ export async function observeEntry(
 
 /**
  * 死亡事实种类（q-subscription-lifecycle B1，architect 裁定：开放可扩展形状）。
- * B1 产出 deleted/closed/delisted 三种；'missing' 为 B3 registry-missing 判据预留
- * （注册缺失⇒死，归 B3 port 落地后产出）——扩展只改评估函数单源，不触消费方接口
- * （removeSubscriptionEntry / bulk 循环 / dead_only 过滤均按「非 undefined ⇒ 死」消费）。
+ * B1 产出 deleted/closed/delisted 三种；B3（§6.1）扩展产出 'missing'（registry 确证
+ * 缺失⇒死）——扩展只改评估函数单源，不触消费方接口（removeSubscriptionEntry /
+ * bulk 循环 / dead_only 过滤均按「非 undefined ⇒ 死」消费）。
  */
 export type TargetDeathKind = 'deleted' | 'closed' | 'delisted' | 'missing';
 
@@ -313,8 +323,9 @@ export type TargetDeathKind = 'deleted' | 'closed' | 'delisted' | 'missing';
  * - file：边界拒绝 / stat 非 ENOENT 失败（权限 / IO）⇒ 不判死；ENOENT / 目录 ⇒ 'deleted'
  *   （与 observeEntry rev='deleted' 同口径；observeEntry 把一切 stat 失败记 deleted 是
  *   通知侧现态，删除侧只认 ENOENT，更保守）。
- * - agent：快照缺失 / 读失败 / private fail-closed ⇒ 不判死（无快照本就不观察）；
- *   快照 state='closed' ⇒ 'closed'。
+ * - agent：快照 state='closed' ⇒ 'closed'；否则 registry **确证缺失** ⇒ 'missing'
+ *   （B3 §6.1，仅本机目标——远端联邦地址本机 registry 必然无记录，判死会误杀远端订阅，
+ *   D7 候 P3）；快照缺失 / 读失败 / private fail-closed / 注册态读失败 ⇒ 不判死。
  * - script：live allowlist 无此名 ⇒ 'delisted'（除名 = 用户撤了命令信任，不可再订）。
  * - health down ≠ 死（节点重启瞬态）；team-log / 隐式账本（inbox/bash-job/bus）无死亡判据 ⇒ undefined。
  */
@@ -337,7 +348,19 @@ export async function evaluateTargetDeath(
   }
   if (source === 'agent') {
     const snapshot = await readAgentSnapshot(deps.config.stateDir, entry.path);
-    return snapshot?.state === 'closed' ? 'closed' : undefined;
+    if (snapshot?.state === 'closed') return 'closed';
+    // §6.1 registry-missing（B3 单源扩展）：确证无记录 ⇒ 死；读错误 ≠ 缺失。
+    // 判据 = 快照 closed OR registry 确证缺失；其余（alive / undefined / 读失败）不判死。
+    if (deps.registryStateOf !== undefined && isLocalAgentTarget(entry.path)) {
+      let registry: AgentRegistryState | undefined;
+      try {
+        registry = await deps.registryStateOf(entry.path);
+      } catch {
+        registry = undefined; // 读失败 ⇒ 不判死（fail-closed）
+      }
+      if (registry === 'missing') return 'missing';
+    }
+    return undefined;
   }
   if (source === 'script') {
     return deps.config.scripts.some((spec) => spec.name === entry.path) ? undefined : 'delisted';
@@ -785,12 +808,15 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
           } catch {
             agentObservation = undefined;
           }
-          if (agentObservation === undefined) continue;
           // 层①死目标 prune（B1，设计 §3）：死亡按快照 state='closed' 判，**非签名变化判**，
           // 置于 rev===notified_rev 短路之前（N1：存量已通知 closed 条目签名不变仍可达 prune）。
           // 死亡超越 D-4 保留（含 friend 边——死友边无发现价值）；manual 死目标通知一次+保留
           // （S1）；muted 条目静默退场（静音=用户不要卡）；已通知过 ⇒ 直接删（存量脱痂）。
-          if (agentObservation.snapshot.state === 'closed' && entry.origin !== 'manual') {
+          if (
+            agentObservation !== undefined &&
+            agentObservation.snapshot.state === 'closed' &&
+            entry.origin !== 'manual'
+          ) {
             if (entry.notified_rev !== agentObservation.rev && entry.muted !== true) {
               agentChangedCount += 1;
               if (agentLines.length < MAX_NOTICE_ENTRIES) {
@@ -801,6 +827,24 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             dirty = true;
             continue;
           }
+          // §6.1 registry-missing（B3）：快照缺失或非 closed ⇒ 单源 evaluateTargetDeath
+          // 补 'missing' 产出（registry 确证缺失；读失败 / private / 远端 ⇒ 不判死）。
+          // 静默退场（无快照素材可出卡，script 除名同口径）；manual 死目标保留（S1）。
+          // 与 S3 remove / §14 prune 共用同一判据单源，无第二套。
+          if (agentObservation === undefined || agentObservation.snapshot.state !== 'closed') {
+            let death: TargetDeathKind | undefined;
+            try {
+              death = await evaluateTargetDeath(entry, effectiveDeps);
+            } catch {
+              death = undefined; // 判据求值失败 ⇒ 不判死（fail-closed）
+            }
+            if (death === 'missing' && entry.origin !== 'manual') {
+              delete state.subscriptions[agentSubscriptionKey(entry.path)];
+              dirty = true;
+              continue;
+            }
+          }
+          if (agentObservation === undefined) continue;
           // 签名未变：不通知、不写盘（checked_at 不进签名，避免每 run 磁盘抖动）。
           if (agentObservation.rev === entry.notified_rev) continue;
           if (entry.muted !== true) {
