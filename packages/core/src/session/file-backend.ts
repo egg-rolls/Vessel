@@ -360,7 +360,10 @@ function parseHeaderScalars(
       } catch {
         return undefined;
       }
-      if (typeof value === 'object') return undefined;
+      // null 是合法 JSON 标量（typeof null === 'object' 是 JS 陷阱）：放行 null，
+      // 只挡真正的对象 / 数组（那应由上面的平衡跳过分支处理）。q-read-metadata-a V1：
+      // resume_after_restart 无标记恒写 null，若此处误拒 ⇒ 头部快路径整体退回（负优化）。
+      if (value !== null && typeof value === 'object') return undefined;
       out[key.value] = value;
       i = j;
     }
