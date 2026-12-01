@@ -70,6 +70,8 @@ export interface AgentSummary {
   presence?: 'live' | 'gone';
   state?: string;
   model?: string;
+  /** 显式 thinking 档位（只读 additive，q-thinking-agent-level-b2）；缺省 = 跟随默认链。 */
+  thinking_level?: string;
   system_prompt?: string;
   session_id?: string;
   /** v3 additive：角色；旧 gateway 缺失时按 owner 推断。 */
@@ -96,6 +98,11 @@ export interface AgentSummary {
 export interface AgentCreateInput {
   name?: string;
   model?: string;
+  /**
+   * 显式 thinking 档位（q-thinking-agent-level-b2 参数面，B3 接线备料）：
+   * auto/off/low/medium/high；缺省/auto = 跟随默认链（不物化，L-004）。
+   */
+  thinking_level?: string;
   system_prompt?: string;
   /** 缺省 = unbound（不加入 Team）。 */
   team_id?: string;
@@ -108,6 +115,8 @@ export interface AgentUpdateInput {
   agent_id: string;
   name?: string;
   model?: string;
+  /** 显式 thinking 档位；'auto' = 清除回落默认链；live 读下一请求生效（非 next_body）。 */
+  thinking_level?: string;
   system_prompt?: string;
   /** v3：转换角色；member 必须带 Team。 */
   role?: AgentRole;
