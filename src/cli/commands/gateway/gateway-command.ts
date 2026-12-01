@@ -710,7 +710,9 @@ async function liveNodeSurvivors(options: {
   const survivors: LiveNodeSurvivor[] = [];
   for (const entry of entries) {
     const record = await readGatewayPidRecord(entry.data_dir).catch(() => null); // benign: pid record 探针——读不出按无记录（保守判定）。
-    if (record === null || !isProcessAlive(record.pid)) continue;
+    // N1 残留收敛（q-pid-residual-converge）：handoff 幸存判定=adopt 方向判活，
+    // 派生 isLiveOwnedRecord 身份核单源（断电 PID 复用不得报幸存）；node_id 核保留。
+    if (record === null || !isLiveOwnedRecord(record)) continue;
     if (
       entry.node_id !== undefined &&
       record.node_id !== undefined &&
@@ -1654,7 +1656,8 @@ async function reportChildLifecycle(options: {
   let running = 0;
   for (const entry of entries) {
     const record = await readGatewayPidRecord(entry.data_dir).catch(() => null); // benign: pid record 探针——读不出按无记录（保守判定）。
-    const alive = record !== null && isProcessAlive(record.pid);
+    // N1 残留收敛：stop 报告「still running」=读面判活，派生身份核单源（PID 复用不得报活）。
+    const alive = record !== null && isLiveOwnedRecord(record);
     if (alive && record !== null) {
       running += 1;
       print(
@@ -1684,7 +1687,8 @@ async function reportChildLifecycle(options: {
       ? path.resolve(expandHome(context.config.hub.dataDir))
       : path.join(context.dataDir, 'hub');
   const hub = await readHubLockFile(hubDataDir).catch(() => null); // benign: hub 锁探针——读不出按无 hub。
-  const hubAlive = hub !== null && isProcessAlive(hub.pid);
+  // N1 残留收敛：hub「still running」报告同读面判活，派生身份核单源（hub.lock 带 started_at）。
+  const hubAlive = hub !== null && isLiveOwnedRecord(hub);
   if (hubAlive && hub !== null) {
     running += 1;
     print(
