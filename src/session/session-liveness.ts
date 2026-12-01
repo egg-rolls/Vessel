@@ -349,7 +349,7 @@ export function withLivenessRepair(
       return backend.loadForRead?.(sessionId) ?? backend.load(sessionId);
     },
     async exists(sessionId: string): Promise<boolean> {
-      return backend.exists?.(sessionId) ?? ((await backend.load(sessionId)) !== null);
+      return backend.exists?.(sessionId) ?? (await backend.load(sessionId)) !== null;
     },
     save(state: SessionState): Promise<void> {
       return backend.save(state);

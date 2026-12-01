@@ -38,7 +38,7 @@ import type { SessionEventRecord } from '../../packages/core/src/types/event.js'
 import type { ResumeScanRecord } from '../../packages/core/src/types/session.js';
 import { getLocale, type Locale, tIn } from '../i18n/index.js';
 import { isAutoResumeEligibleMarker } from './node-auto-resume.js';
-import { scanResumeMeta, type ResumeScanSession } from './resume-scan';
+import { type ResumeScanSession, scanResumeMeta } from './resume-scan';
 
 /** 等「准入」的预算（毫秒）：启动阶段不该为此久等，超时就留标记给下次启动。 */
 export const NODE_RESUME_SETTLE_MS = 10_000;

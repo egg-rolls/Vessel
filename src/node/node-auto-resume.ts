@@ -18,9 +18,12 @@
  */
 
 import type { RestartCardKey } from '../../packages/core/src/runtime/resume-recovery.js';
-import type { ResumeAfterRestart, ResumeScanRecord } from '../../packages/core/src/types/session.js';
+import type {
+  ResumeAfterRestart,
+  ResumeScanRecord,
+} from '../../packages/core/src/types/session.js';
 import type { DurableRunHandleLike, DurableRunOutcome } from '../run/durable-wiring';
-import { scanResumeMeta, type ResumeScanSession } from './resume-scan';
+import { type ResumeScanSession, scanResumeMeta } from './resume-scan';
 
 /** 启动扫描的读并发上限（与 node-resume 同口径）。 */
 const AUTO_RESUME_SCAN_CONCURRENCY = 16;
