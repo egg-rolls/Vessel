@@ -14,13 +14,19 @@
  */
 
 import type { SessionSubscriptionState, SubscriptionStore } from './store.js';
+import type { SubscribeToolDeps } from './tool.js';
 
 /** 装配注入的静音镜像端口（形状守卫见 index.ts isSubscriptionMutePort） */
 export interface SubscriptionMutePort {
   /** 整段替换该 session 的 muted 键集合（store 观察口回调） */
   refresh(state: SessionSubscriptionState): void;
-  /** 注册本实例 store（RPC 控制面复用同一实例） */
-  attach(store: SubscriptionStore): void;
+  /**
+   * 注册本实例 store（RPC 控制面复用同一实例）。
+   * control（q-subscription-control，additive 可选）：同实例的工具 deps
+   * （boundary/config/liveConfig/runner/teamLog）——控制面 add/remove/catalog
+   * 复用工具面同一份校验与活配置，不造第二套。旧装配只传 store 零回归。
+   */
+  attach(store: SubscriptionStore, control?: SubscribeToolDeps): void;
 }
 
 /** 提取状态里全部 muted=true 条目的键（镜像内容；无条目 = 默认开，D3） */

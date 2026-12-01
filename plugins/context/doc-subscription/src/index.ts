@@ -115,10 +115,18 @@ export {
   teamLogOffsetOf,
 } from './team-log.js';
 export {
+  type AddOutcome,
   autoSubscribePath,
   createSubscribeTool,
+  liveConfigOf,
   MAX_SUBSCRIBE_BYTES,
+  prepareAgentEntry,
+  prepareEntry,
+  prepareHealthEntry,
+  prepareScriptEntry,
+  prepareTeamLogEntry,
   readSubscribePath,
+  removeSubscriptionEntry,
   type SubscribeToolDeps,
 } from './tool.js';
 
@@ -214,7 +222,7 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
         config.stateDir,
         mutePort === undefined ? undefined : (state) => mutePort.refresh(state),
       );
-      if (mutePort !== undefined) mutePort.attach(store);
+      // attach 移到下方 toolDeps 构造后（q-subscription-control：store + 控制面 deps 一次交给桥）。
       // script 执行器：每实例一份（成员共享 hook 引用 ⇒ 单飞按 session+name 键控）。
       const runner = new ScriptRunner();
 
@@ -237,12 +245,13 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
         unsubscribeFriendEdges = registerFriendEdges(store, rawEvents);
       }
 
-      host.registerTool(
-        createSubscribeTool({ boundary, store, config, liveConfig, runner, teamLog }),
-      );
-      host.registerHook(
-        createBeforeLlmHook({ boundary, store, config, liveConfig, runner, teamLog }),
-      );
+      // 工具 deps 单份（q-subscription-control）：工具 / hook / 控制面 attach 共用
+      // 同一份 boundary/config/liveConfig/runner/teamLog——RPC add/remove/catalog
+      // 复用工具面校验与活配置，不造第二套。
+      const toolDeps = { boundary, store, config, liveConfig, runner, teamLog };
+      if (mutePort !== undefined) mutePort.attach(store, toolDeps);
+      host.registerTool(createSubscribeTool(toolDeps));
+      host.registerHook(createBeforeLlmHook(toolDeps));
       // auto-sub 同注入 live getter（q-doc-subscription-hot-gate 残留修复）：edit/write/read
       // 自动订阅的 cwd / maxFullBytes 热改即时生效，与手动 add / BeforeLlm 同一份活配置。
       host.registerHook(createAutoSubscribeHook({ boundary, store, config, liveConfig }));

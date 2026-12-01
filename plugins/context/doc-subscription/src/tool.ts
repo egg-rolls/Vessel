@@ -82,7 +82,7 @@ export interface SubscribeToolDeps {
 }
 
 /** add 的单个路径结果 */
-interface AddOutcome {
+export interface AddOutcome {
   entry?: SubscriptionEntry;
   input: string;
   reason?: string;
@@ -104,7 +104,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * 回落 install 快照。工具 handler 与自动订阅入口（autoSubscribePath / readSubscribePath）
  * 共用同一口径 —— 热改 cwd / maxFullBytes / stateDir / allowlist 在两条路都即时生效。
  */
-function liveConfigOf(deps: SubscribeToolDeps): DocSubscriptionConfig {
+export function liveConfigOf(deps: SubscribeToolDeps): DocSubscriptionConfig {
   if (deps.liveConfig === undefined) return deps.config;
   try {
     return deps.liveConfig();
@@ -143,8 +143,11 @@ function hasWildcard(input: string): boolean {
   return /[*?[\]{}]/.test(input);
 }
 
-/** 校验并构造条目；失败返回 reason（稳定错误码） */
-async function prepareEntry(
+/**
+ * 校验并构造条目；失败返回 reason（稳定错误码）。
+ * 导出供控制面 RPC add 复用（q-subscription-control：校验单源，不造第二套）。
+ */
+export async function prepareEntry(
   input: string,
   deps: SubscribeToolDeps,
   existing: SubscriptionEntry | undefined,
@@ -255,20 +258,32 @@ function formatRemove(
   if (key === undefined || state.subscriptions[key] === undefined) {
     return `not_found: ${rawPath ?? rawNode ?? rawTarget ?? rawName ?? id}`;
   }
-  // q-sub-unify-p2 M5（D-4，§6.2）：friend / implicit agent 条目 remove ⇒ 写 muted
-  // 保留条目（取关≠删好友）；纯显式订阅条目 ⇒ 删除（P1 现态语义不变）。
+  const outcome = removeSubscriptionEntry(state, key);
+  if (outcome === 'already_muted') return `muted: ${key} (already)`;
+  if (outcome === 'muted') return `muted: ${key}`;
+  return `removed: ${key}`;
+}
+
+/**
+ * 删除一条订阅的纯决策（q-subscription-control 导出：控制面 RPC remove 复用，
+ * 与工具面 formatRemove 同口径单源）。原地改 state：
+ * - agent 条目带 friend / origin implicit ⇒ 写 muted 保留（取关≠删好友，M5 D-4）；
+ * - 其余显式条目 ⇒ 删除（P1 现态语义）。
+ * 调用方负责落盘；'not_found' 时 state 不动。
+ */
+export function removeSubscriptionEntry(
+  state: SessionSubscriptionState,
+  key: string,
+): 'removed' | 'muted' | 'already_muted' | 'not_found' {
   const entry = state.subscriptions[key];
-  if (
-    entry !== undefined &&
-    entry.source === 'agent' &&
-    (entry.friend !== undefined || entry.origin === 'implicit')
-  ) {
-    if (entry.muted === true) return `muted: ${key} (already)`;
+  if (entry === undefined) return 'not_found';
+  if (entry.source === 'agent' && (entry.friend !== undefined || entry.origin === 'implicit')) {
+    if (entry.muted === true) return 'already_muted';
     entry.muted = true;
-    return `muted: ${key}`;
+    return 'muted';
   }
   delete state.subscriptions[key];
-  return `removed: ${key}`;
+  return 'removed';
 }
 
 /**
@@ -681,6 +696,51 @@ async function inspectSubscription(
   };
 }
 
+/**
+ * 校验并构造 team-log 条目（q-sub-unify-p2 M6；q-subscription-control 导出：
+ * 控制面 RPC add 复用，与工具面同口径单源）。canRead fail-closed 只订本 team；
+ * add 设基线 = 当前文件 size（不补历史）；重复 add 保留已有游标。
+ */
+export async function prepareTeamLogEntry(
+  input: string,
+  port: TeamLogPort,
+  sessionId: string,
+  existing: SubscriptionEntry | undefined,
+): Promise<AddOutcome> {
+  const target = input.trim();
+  if (target === '') return { input, reason: 'empty' };
+  if (!isValidTeamLogTarget(target)) return { input, reason: 'invalid_team_target' };
+  if (!(await port.canRead(target, sessionId))) return { input: target, reason: 'not_your_team' };
+  const filePath = port.pathFor(target);
+  if (filePath === undefined) return { input: target, reason: 'team_log_unavailable' };
+  let baseline = 0;
+  try {
+    baseline = (await stat(filePath)).size;
+  } catch {
+    // 日志尚未创建 ⇒ 基线 0（首条追加即通知）。
+  }
+  const key = teamLogSubscriptionKey(target);
+  return {
+    input: target,
+    entry: {
+      id: subscriptionId(key),
+      path: target,
+      input: target,
+      source: 'team-log',
+      rev: existing?.rev ?? `${baseline}:`,
+      notified_rev: existing?.notified_rev ?? `${baseline}:`,
+      seen_rev: existing?.seen_rev ?? '',
+      size: 0,
+      mtime_ms: existing?.mtime_ms ?? 0,
+      notified_at: existing?.notified_at ?? 0,
+      seen_at: existing?.seen_at ?? 0,
+      origin: existing?.origin ?? 'manual',
+      reads: [],
+      ...(existing?.friend !== undefined ? { friend: existing.friend } : {}),
+    },
+  };
+}
+
 /** 解析 health add 的输入目标列表（node + nodes，保持顺序） */
 function collectNodeInputs(args: Record<string, unknown>): string[] {
   const inputs: string[] = [];
@@ -702,7 +762,7 @@ function collectNodeInputs(args: Record<string, unknown>): string[] {
  * （health 的「首次通知」是基线确立，文件的首次全文在 inspect，口径差异有意）。
  * 重复 add 保留已有游标（避免无谓重通知）。
  */
-async function prepareHealthEntry(
+export async function prepareHealthEntry(
   input: string,
   deps: SubscribeToolDeps,
   existing: SubscriptionEntry | undefined,
@@ -838,7 +898,7 @@ function collectAgentInputs(args: Record<string, unknown>): string[] {
  * private fail-closed）⇒ rev=''，首次观察通知当前状态。重复 add 保留已有游标。
  * 已有 friend 块 / muted / origin 保留（好友边是成员级事实，不被手动 add 覆盖）。
  */
-async function prepareAgentEntry(
+export async function prepareAgentEntry(
   input: string,
   deps: SubscribeToolDeps,
   existing: SubscriptionEntry | undefined,
@@ -1030,7 +1090,7 @@ function collectNameInputs(args: Record<string, unknown>): string[] {
  * 基线：rev=''（首次成功输出全量投递，裁点 2：存量问题立刻可见；不同于 file/health
  * 的订阅时基线抑制）。重复 add 保留已有游标 / snapshot / 执行事实。
  */
-function prepareScriptEntry(
+export function prepareScriptEntry(
   input: string,
   config: DocSubscriptionConfig,
   existing: SubscriptionEntry | undefined,
@@ -1374,45 +1434,14 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
           const target = input.trim();
           if (seen.has(target)) continue;
           seen.add(target);
-          if (!isValidTeamLogTarget(target)) {
-            rejected.push({ input, reason: 'invalid_team_target' });
-            continue;
-          }
-          if (!(await port.canRead(target, sessionId))) {
-            rejected.push({ input: target, reason: 'not_your_team' });
-            continue;
-          }
-          const filePath = port.pathFor(target);
-          if (filePath === undefined) {
-            rejected.push({ input: target, reason: 'team_log_unavailable' });
-            continue;
-          }
-          let baseline = 0;
-          try {
-            baseline = (await stat(filePath)).size;
-          } catch {
-            // 日志尚未创建 ⇒ 基线 0（首条追加即通知）。
-          }
           const key = teamLogSubscriptionKey(target);
-          const existing = state.subscriptions[key];
-          const entry: SubscriptionEntry = {
-            id: subscriptionId(key),
-            path: target,
-            input: target,
-            source: 'team-log',
-            rev: existing?.rev ?? `${baseline}:`,
-            notified_rev: existing?.notified_rev ?? `${baseline}:`,
-            seen_rev: existing?.seen_rev ?? '',
-            size: 0,
-            mtime_ms: existing?.mtime_ms ?? 0,
-            notified_at: existing?.notified_at ?? 0,
-            seen_at: existing?.seen_at ?? 0,
-            origin: existing?.origin ?? 'manual',
-            reads: [],
-            ...(existing?.friend !== undefined ? { friend: existing.friend } : {}),
-          };
-          state.subscriptions[key] = entry;
-          added.push(entry);
+          const outcome = await prepareTeamLogEntry(target, port, sessionId, state.subscriptions[key]);
+          if (outcome.entry === undefined) {
+            rejected.push({ input: outcome.input, reason: outcome.reason ?? 'invalid' });
+            continue;
+          }
+          state.subscriptions[key] = outcome.entry;
+          added.push(outcome.entry);
         }
         if (added.length > 0) {
           try {

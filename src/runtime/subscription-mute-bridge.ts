@@ -24,14 +24,18 @@ import {
   type SubscriptionMutePort,
 } from '../../plugins/context/doc-subscription/src/mute';
 import type { SubscriptionStore } from '../../plugins/context/doc-subscription/src/store';
+import type { SubscribeToolDeps } from '../../plugins/context/doc-subscription/src/tool';
 
 /** session → muted 键集合（只记 muted=true 条目；无条目 = 默认开，D3） */
 const mirror = new Map<string, ReadonlySet<string>>();
 let attachedStore: SubscriptionStore | undefined;
+/** 控制面工具 deps（q-subscription-control）：与 store 同实例同批 attach；缺省 = 旧装配。 */
+let attachedControl: SubscribeToolDeps | undefined;
 
 /**
  * 注入插件 install 的端口（plugin-config 写进 doc-subscription 安装配置）。
  * refresh 整段替换该 session 的键集合（幂等）；空集合删键（镜像不留空壳）。
+ * control（additive 可选）：工具面同一份 deps，RPC add/remove/catalog 复用。
  */
 export const subscriptionMutePort: SubscriptionMutePort = {
   refresh(state): void {
@@ -39,8 +43,9 @@ export const subscriptionMutePort: SubscriptionMutePort = {
     if (keys.length === 0) mirror.delete(state.session_id);
     else mirror.set(state.session_id, new Set(keys));
   },
-  attach(store): void {
+  attach(store, control): void {
     attachedStore = store;
+    attachedControl = control;
   },
 };
 
@@ -56,6 +61,11 @@ export function isSubscriptionMuted(sessionId: string, key: string): boolean {
 /** 桥 attached 的 store 实例（RPC 控制面复用同一写者；undefined = 插件未装） */
 export function attachedSubscriptionStore(): SubscriptionStore | undefined {
   return attachedStore;
+}
+
+/** 桥 attached 的控制面工具 deps（q-subscription-control；undefined = 旧装配/插件未装） */
+export function attachedSubscriptionControl(): SubscribeToolDeps | undefined {
+  return attachedControl;
 }
 
 /**
@@ -85,4 +95,5 @@ export async function warmSubscriptionMuteMirror(service: AgentService): Promise
 export function unbindSubscriptionMute(): void {
   mirror.clear();
   attachedStore = undefined;
+  attachedControl = undefined;
 }
