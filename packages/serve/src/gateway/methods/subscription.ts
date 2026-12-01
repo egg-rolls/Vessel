@@ -36,6 +36,8 @@ export interface SubscriptionEntrySnapshot {
   muted: boolean;
   origin: string;
   rev: string;
+  /** tier 分账（B2 additive，origin 派生单源 tierOf：read/edit⇒auto，manual/implicit⇒persistent）。 */
+  tier?: 'auto' | 'persistent';
   friend?: FriendEdgeSnapshot;
 }
 
@@ -181,6 +183,8 @@ const entrySchema = {
     muted: { type: 'boolean' },
     origin: { type: 'string' },
     rev: { type: 'string' },
+    // B2 additive：tier 分账投影（origin 派生）；不入 required（旧 port 无此字段兼容）。
+    tier: { type: 'string', enum: ['auto', 'persistent'] },
     friend: {
       type: 'object',
       required: ['since', 'origin'],

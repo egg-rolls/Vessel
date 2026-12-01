@@ -70,6 +70,7 @@ import {
   type SessionSubscriptionState,
   type SubscriptionEntry,
   subscriptionId,
+  tierOf,
 } from '../../plugins/context/doc-subscription/src/store';
 import {
   type AddOutcome,
@@ -260,6 +261,8 @@ function project(state: SessionSubscriptionState): SubscriptionListResult {
       muted: entry.muted === true,
       origin: entry.origin ?? 'manual',
       rev: entry.rev,
+      // tier 分账投影（B2 additive）：tierOf 单源派生，与工具面 list / 面板同值。
+      tier: tierOf(entry),
       ...(entry.friend !== undefined ? { friend: entry.friend } : {}),
     }),
   );
