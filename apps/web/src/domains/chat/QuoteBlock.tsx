@@ -68,8 +68,74 @@ export function QuoteBlock({
 }
 
 /**
- * 输入框顶部的引用预览条：来源标识 + 摘要 + × 取消。
+ * 引用摘要条身（视觉单源，q-reference-card-unify）：引号图标 + 来源标识 + 摘要。
+ * 条身可点跳转（有目标时）。**回落预览条与输入框内原子卡共用这一份**——
+ * 两种 placement 同一套摘要渲染，不另画第二份（宪法 15 统一单源）。
+ */
+export function QuoteSummary({
+  quote,
+  onJump,
+}: {
+  quote: ComposerQuote;
+  onJump?: (messageId: string) => void;
+}) {
+  const jumpable = quote.messageId !== undefined && onJump !== undefined;
+  const sourceLabel =
+    quote.source === 'user' ? t('chat.quote.source.user') : t('chat.quote.source.assistant');
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: 条身点击跳转是鼠标便捷入口；键盘流走 × 与输入框，跳转不是必需动作
+    // biome-ignore lint/a11y/useKeyWithClickEvents: 同上：预览条不是可聚焦控件，键盘等价路径不存在（跳转是增强）
+    <div
+      className={cn('composer-quote-body', jumpable && 'composer-quote-jump')}
+      title={jumpable ? t('chat.quote.jump') : undefined}
+      onClick={
+        jumpable
+          ? () => {
+              if (quote.messageId !== undefined) onJump?.(quote.messageId);
+            }
+          : undefined
+      }
+    >
+      <span className="msg-quote-icon" aria-hidden="true">
+        <Icon name="quote" size={11} />
+      </span>
+      <span className="composer-quote-source">{sourceLabel}</span>
+      <span className="composer-quote-snippet">{quote.snippet}</span>
+    </div>
+  );
+}
+
+/** × 取消按钮（回落预览条与行内原子卡共用同一份图标 / 文案）。 */
+export function QuoteRemoveButton({ onRemove }: { onRemove: () => void }) {
+  return (
+    <button
+      type="button"
+      className="composer-quote-remove"
+      onClick={onRemove}
+      aria-label={t('chat.quote.remove')}
+      title={t('chat.quote.remove')}
+    >
+      <svg
+        width={11}
+        height={11}
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />
+      </svg>
+    </button>
+  );
+}
+
+/**
+ * 输入框顶部的引用预览条（回落视图）：来源标识 + 摘要 + × 取消。
  * 条身可点跳转（有目标时）；× 是独立按钮，不冒泡成跳转。
+ * q-reference-card-unify：摘要条身抽成 {@link QuoteSummary} 与行内原子卡共用。
  */
 export function ComposerQuoteBar({
   quote,
@@ -80,51 +146,10 @@ export function ComposerQuoteBar({
   onRemove: () => void;
   onJump?: (messageId: string) => void;
 }) {
-  const jumpable = quote.messageId !== undefined && onJump !== undefined;
-  const sourceLabel =
-    quote.source === 'user' ? t('chat.quote.source.user') : t('chat.quote.source.assistant');
   return (
     <div className="composer-quote-bar">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: 条身点击跳转是鼠标便捷入口；键盘流走 × 与输入框，跳转不是必需动作 */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: 同上：预览条不是可聚焦控件，键盘等价路径不存在（跳转是增强） */}
-      <div
-        className={cn('composer-quote-body', jumpable && 'composer-quote-jump')}
-        title={jumpable ? t('chat.quote.jump') : undefined}
-        onClick={
-          jumpable
-            ? () => {
-                if (quote.messageId !== undefined) onJump?.(quote.messageId);
-              }
-            : undefined
-        }
-      >
-        <span className="msg-quote-icon" aria-hidden="true">
-          <Icon name="quote" size={11} />
-        </span>
-        <span className="composer-quote-source">{sourceLabel}</span>
-        <span className="composer-quote-snippet">{quote.snippet}</span>
-      </div>
-      <button
-        type="button"
-        className="composer-quote-remove"
-        onClick={onRemove}
-        aria-label={t('chat.quote.remove')}
-        title={t('chat.quote.remove')}
-      >
-        <svg
-          width={11}
-          height={11}
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          strokeLinecap="round"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />
-        </svg>
-      </button>
+      <QuoteSummary quote={quote} onJump={onJump} />
+      <QuoteRemoveButton onRemove={onRemove} />
     </div>
   );
 }
