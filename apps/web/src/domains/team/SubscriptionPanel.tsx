@@ -200,6 +200,8 @@ export function SubscriptionPanel({
                 className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-3 py-2"
               >
                 <Badge>{entry.source}</Badge>
+                {/* tier 分账徽章（B2 additive：auto=系统挂的工作集，persistent=显式/成员级事实；旧 gateway 无字段不渲染） */}
+                {entry.tier !== undefined && <Badge>{entry.tier}</Badge>}
                 <span className="min-w-0 break-all font-mono text-sm">{entry.target}</span>
                 {entry.muted && <Badge>{t('team.member.subs.muted')}</Badge>}
                 {entry.friend !== undefined && (

@@ -21,6 +21,8 @@ export interface SubscriptionEntry {
   muted: boolean;
   origin: string;
   rev: string;
+  /** tier 分账（B2 additive，origin 派生：read/edit⇒auto，manual/implicit⇒persistent）；旧 gateway 无此字段。 */
+  tier?: 'auto' | 'persistent';
   friend?: SubscriptionFriendEdge;
 }
 
