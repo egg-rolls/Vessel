@@ -18,7 +18,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/States';
 import { useToast } from '../../components/ToastProvider';
-import { Badge, Button, Section } from '../../components/ui';
+import { Badge, Button, Section, Select } from '../../components/ui';
 import type { TeamControl } from '../../gateway/team-control';
 import type {
   SubscriptionCatalogResult,
@@ -256,8 +256,8 @@ export function SubscriptionPanel({
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1.5">
             <span className="text-xs text-faint">{t('team.member.subs.addSource')}</span>
-            <select
-              className="rounded-md border border-line bg-surface px-2.5 py-2 text-sm text-ink"
+            <Select
+              aria-label={t('team.member.subs.addSource')}
               value={addSource}
               onChange={(event) => {
                 setAddSource(event.target.value as ExplicitSource);
@@ -269,7 +269,7 @@ export function SubscriptionPanel({
                   {source}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="flex min-w-52 grow flex-col gap-1.5">
             <span className="text-xs text-faint">{t('team.member.subs.addTarget')}</span>
