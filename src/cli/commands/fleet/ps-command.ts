@@ -172,8 +172,7 @@ async function nodeProcess(
     record.node_id !== entry.node_id;
   // N1 残留收敛（q-pid-residual-converge）：ps node 行判活=读面派生身份核单源
   // （断电 PID 复用不得显示 running/采用 stale 端口）；node_id 核保留。
-  const live =
-    record !== null && isLiveOwnedRecord(record) && !identityMismatch ? record : null;
+  const live = record !== null && isLiveOwnedRecord(record) && !identityMismatch ? record : null;
   const port = live !== null ? live.port : await fallbackNodePort(entry, config, env);
   return {
     name: entry.name,
