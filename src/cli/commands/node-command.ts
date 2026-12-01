@@ -32,6 +32,7 @@ import {
   defaultCommandRunner,
   type GatewayPidRecord,
   type GatewayStateEntry,
+  isLiveOwnedRecord,
   isProcessAlive,
   readGatewayPidRecord,
 } from '../../gateway/pid';
@@ -214,7 +215,8 @@ async function nodeStatusCommand(
   }
 
   const record = await readGatewayPidRecord(context.dataDir);
-  const alive = record !== null && isProcessAlive(record.pid);
+  // N1 残留收敛（q-pid-residual-converge）：status 判活=读面派生身份核单源（PID 复用不得判活）。
+  const alive = record !== null && isLiveOwnedRecord(record);
   const health = await probeHttpHealth(
     fakeRecord(listen),
     1500,
@@ -372,7 +374,9 @@ async function nodeStopCommand(deps: NodeCommandDeps, force = false): Promise<nu
   const entry = snapshot.entries.find((item) => item.instance === DEFAULT_GATEWAY_INSTANCE);
   const record = entry?.record;
 
-  if (record === undefined || !isProcessAlive(record.pid)) {
+  // N1 残留收敛：stop 早退判活=up 方向派生身份核单源——pre-boot stale record（PID 复用）
+  // 按未运行处理（清理+退出），绝不进入停止/强杀流程误伤复用进程。杀方向归属复核不在此闸。
+  if (record === undefined || !isLiveOwnedRecord(record)) {
     if (entry !== undefined && entry.state === 'stale') {
       await cleanupGatewayStateEntry(context.dataDir, entry).catch(() => undefined); // benign: stale 清理尽力而为——残留由对账兜底。
     }
@@ -665,7 +669,8 @@ export async function nodeRestartCommand(
   });
   const entry = snapshot.entries.find((item) => item.instance === DEFAULT_GATEWAY_INSTANCE);
   const record = entry?.record;
-  const running = record !== undefined && isProcessAlive(record.pid);
+  // N1 残留收敛：restart「是否在跑」判定=up 方向派生身份核单源（与 nodeStopCommand 同口径）。
+  const running = record !== undefined && isLiveOwnedRecord(record);
 
   if (running && record !== undefined) {
     // 托管判定（镜像 nodeStopCommand）：托管节点不独立重启，指路舰队/平台 restart。
