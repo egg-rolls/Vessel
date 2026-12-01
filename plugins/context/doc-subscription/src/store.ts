@@ -650,7 +650,9 @@ export class SubscriptionStore {
         // 持久层（manual/implicit，含旧条目 origin 缺省 manual）全量携带，
         // 游标/reads/last_writer/friend/muted 现态语义不变。旧文件 unlink ⇒ auto 条目真删无残留。
         const subscriptions = Object.fromEntries(
-          Object.entries(oldState.subscriptions).filter(([, entry]) => tierOf(entry) === 'persistent'),
+          Object.entries(oldState.subscriptions).filter(
+            ([, entry]) => tierOf(entry) === 'persistent',
+          ),
         );
         const migrated: SessionSubscriptionState = {
           v: 1,

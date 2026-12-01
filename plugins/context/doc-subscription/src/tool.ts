@@ -1403,7 +1403,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
       'changes produce a short notice, and inspect returns the diff (full content on first read). ' +
       'edit/write auto-subscribe the files they touch (subscribe:false on those tools opts out); ' +
       'read does NOT auto-subscribe by default (subscribe:true on read opts in). ' +
-      'Entries carry a tier derived from origin: auto (read/edit, the current body\'s working set — ' +
+      "Entries carry a tier derived from origin: auto (read/edit, the current body's working set — " +
       'dropped on rotate, re-attached on the next edit/write) vs persistent (manual/implicit — ' +
       'kept across rotate). list shows tier per entry. ' +
       'source:"health" subscribes a node\'s health instead of a file: node is a local node_id ' +
