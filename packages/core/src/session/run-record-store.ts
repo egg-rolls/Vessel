@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import type { Message } from '../types/provider.js';
 import type { RunRecord, RunRecordStore, RunStatus } from '../types/run-record-store.js';
 import { atomicWrite } from './atomic-write.js';
+import { forEachBounded } from './file-backend.js';
 
 export type {
   RunRecord,
@@ -32,6 +33,14 @@ export {
 /** list 的默认与最大返回条数（DECISION-008 Addendum A-4） */
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
+
+/**
+ * `FileRunRecordStore.list` 逐文件读盘的**有界并发**度（V5，q-read-metadata-b）。
+ *
+ * 与侧车 `LIST_RICH_CONCURRENCY` / 启动恢复 `RECOVER_LIST_CONCURRENCY` 同款 16 路：
+ * 买的是「重叠等待」不是 CPU，对本地盘不抢带宽。排序需全量记录 ⇒ 不做 limit 早出/索引。
+ */
+const RUN_LIST_CONCURRENCY = 16;
 
 /** 合法 run 状态（用于磁盘形状校验） */
 const RUN_STATUSES: ReadonlySet<RunStatus> = new Set([
@@ -229,8 +238,13 @@ export class FileRunRecordStore implements RunRecordStore {
     }
 
     const records: RunRecord[] = [];
-    for (const entry of entries) {
-      if (!entry.endsWith('.json') || entry.startsWith('.')) continue;
+    // V5（q-read-metadata-b）：原串行逐文件 readFile+parse 全扫（生产 3408 文件 / 2.1MB），
+    // limit/offset 在全扫后才应用。改有界并发读（复用 core forEachBounded，16 路重叠等待）。
+    // 排序需全量记录 ⇒ 不做 limit 早出/索引（新缓存层禁）。每文件 try/catch 保留「损坏/
+    // 不可读跳过」语义（forEachBounded 首错即抛，故吞错须在回调内）；push 序无关——
+    // selectRecords 按 updated_at/run_id 排序，结果与串行逐值等值。
+    await forEachBounded(entries, RUN_LIST_CONCURRENCY, async (entry) => {
+      if (!entry.endsWith('.json') || entry.startsWith('.')) return;
       try {
         const content = await readFile(join(this.dir, entry), 'utf8');
         const record = toRunRecord(JSON.parse(content));
@@ -238,7 +252,7 @@ export class FileRunRecordStore implements RunRecordStore {
       } catch {
         // 损坏/不可读文件跳过
       }
-    }
+    });
 
     return selectRecords(records, opts);
   }
