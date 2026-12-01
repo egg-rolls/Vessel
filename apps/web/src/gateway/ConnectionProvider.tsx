@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import type { RotateFollowCandidate } from '../app/rotate-follow';
 import { useToast } from '../components/ToastProvider';
 import { t } from '../i18n';
 import { EventStore, type EventStoreSnapshot } from '../state/event-store';
@@ -143,6 +144,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [hello, setHello] = useState<HelloInfo | null>(null);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [epoch, setEpoch] = useState(0);
+  // q-rotate-auto-follow：只转发候选事实（onRotateCandidate 钩子）；倒计时状态机归
+  // AppShell 绑定（D4 单所有者），Provider 不持有倒计时/定时器。
+  const [rotateCandidate, setRotateCandidate] = useState<RotateFollowCandidate | null>(null);
   /**
    * `interactions.list` 本轮的结果（0.59）：`failed` 要在界面上说出来 ——
    * 「没有待批」和「拉不到待批」是两件事，混在一起就是这次那个真 bug 的观感。
@@ -490,6 +494,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         void useSessionStore.getState().refresh(client, { force: true });
         void hydrateInteractions();
       },
+      // q-rotate-auto-follow：新鲜度闸后的候选转 AppShell 绑定（守卫②③在那侧核）。
+      onRotateCandidate: (candidate) => setRotateCandidate(candidate),
     }),
     [client, hydrateInteractions],
   );
@@ -676,6 +682,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       respondPermission,
       respondAsk,
       ackNotify,
+      rotateCandidate,
     }),
     [
       client,
@@ -717,6 +724,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       respondPermission,
       respondAsk,
       ackNotify,
+      rotateCandidate,
     ],
   );
 

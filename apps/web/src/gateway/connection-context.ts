@@ -1,4 +1,5 @@
 import { createContext } from 'react';
+import type { RotateFollowCandidate } from '../app/rotate-follow';
 import type { EventStore } from '../state/event-store';
 import type { PendingFetchState } from './interaction-hydration';
 import type { ConnectionState, GatewayClient } from './node';
@@ -121,6 +122,13 @@ export interface ConnectionContextValue {
   respondAsk: (requestId: string, answers: AskUserAnswer[], batchId?: string) => Promise<void>;
   /** q-human-notify P1：确认一条通知已读（移出未读；不回流模型）。 */
   ackNotify: (requestId: string) => Promise<void>;
+  /**
+   * q-rotate-auto-follow：最近一个过新鲜度闸的 rotate 候选（additive；null = 没有）。
+   * Provider 只转发事实（connection-handlers 的 onRotateCandidate 钩子）；倒计时状态机
+   * 的唯一所有者是 AppShell 绑定（D4）。epoch 去重保证同一 (agent, epoch) 不会重复馈送，
+   * 每个候选都是新对象，React 侧按对象身份触发。
+   */
+  rotateCandidate: RotateFollowCandidate | null;
 }
 
 export const ConnectionContext = createContext<ConnectionContextValue | null>(null);

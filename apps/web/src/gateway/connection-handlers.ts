@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
+import { type RotateFollowCandidate, rotateFollowCandidate } from '../app/rotate-follow';
 import type { ToastApi } from '../components/ToastProvider';
 import type { EventStore } from '../state/event-store';
 import { useInteractionStore } from '../stores/interactionStore';
@@ -55,6 +56,13 @@ export interface ConnectionRecoveryHooks {
    * 终态（含 `interrupted`）拉回来。
    */
   onReconnected: () => void;
+  /**
+   * q-rotate-auto-follow：新鲜度闸 + epoch 去重后的 rotate 候选（D2 判据在
+   * app/rotate-follow.ts 纯函数单源）。可选钩子：Provider 转 AppShell 绑定起
+   * 可见倒计时条；守卫②③（正在看旧会话 / composer 非空）在 AppShell 侧核。
+   * 落盘回填走 applyTimelineRange，结构性不经此路径。
+   */
+  onRotateCandidate?: (candidate: RotateFollowCandidate) => void;
 }
 
 export interface ConnectionHandlerDeps {
@@ -125,6 +133,9 @@ export function createConnectionHandlers(deps: ConnectionHandlerDeps): () => voi
   const reconnectDetector = createReconnectDetector();
   // 新的连接目标（token / URL / 显式重连）：旧缓冲属于上一个连接，清空。
   eventStore.clear();
+  // q-rotate-auto-follow：epoch 去重 Map 与 eventStore.clear 同节奏重建（连接生命周期）。
+  // 自动重连不重建本闭包 ⇒ 取消过的 (agent, epoch) 在重连回放里不会重弹条（D2/V3）。
+  const lastFollowedEpoch = new Map<string, number>();
   // 缺口上报的出口（0.54 B1）：同一条 WS 连接上发 `timeline_gap` 帧，只记录、不改事实源。
   eventStore.setGapReporter((report) => {
     client.reportTimelineGap(
@@ -226,6 +237,12 @@ export function createConnectionHandlers(deps: ConnectionHandlerDeps): () => voi
     if (event.type === 'ask.user.answered') removeAskByEvent(event);
     if (event.type === 'notify.user.requested') addNotice(event);
     if (event.type === 'notify.user.acked') removeNoticeByEvent(event);
+    // q-rotate-auto-follow（D2）：rotation retired 的新鲜度闸 + epoch 去重在纯函数单源；
+    // 命中才馈送候选。陈旧 replay / 落盘回填不满足判据，retired notice 渲染不受影响。
+    if (event.type === 'agent.retired') {
+      const candidate = rotateFollowCandidate(event, Date.now(), lastFollowedEpoch);
+      if (candidate !== null) recovery.onRotateCandidate?.(candidate);
+    }
     if (
       event.type === 'run.completed' ||
       event.type === 'run.failed' ||
