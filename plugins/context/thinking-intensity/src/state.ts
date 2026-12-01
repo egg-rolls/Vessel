@@ -5,8 +5,10 @@
  * plugins[].config。热应用：模块级 live holder 每次 install（启动 + tools 热应用旁路
  * re-install）刷新；BeforeLlm hook 每轮读最新快照（见 index.ts）。
  *
- * 状态按 session_id 键控（成员会话互不串）；会话级覆盖是即时意图，进程重启即失，
- * 持久默认走 settings.default_level（设计 R4）。
+ * 档位单源 = agent 记录（q-thinking-agent-level-b2，C1 用户裁选项 A）：会话级覆盖
+ * 易失 Map（sessionLevels）已整体退役——agent 级值经宿主端口每请求 live 读，
+ * 持久（重启不丢）、随 agent 绑定继承（rotate/create 同值）。本模块只剩全局运行期
+ * 默认（runtimeDefault，set_level 无参全局旋钮，非副本）与请求期能力观测缓存。
  *
  * @module @vessel-agent/thinking-intensity/state
  */
@@ -90,41 +92,43 @@ export interface ObservedEntry {
   hint?: string;
 }
 
-/** 插件后端内存状态（模块级，跨 install 共享；按 session_id 键控）。 */
+/** 插件后端内存状态（模块级，跨 install 共享）。
+ * 档位覆盖不在此：agent 级单源（记录持久），经宿主端口读；observed 按 session_id
+ * 键控只是请求期能力观测缓存（provider/model 事实），不是档位副本。 */
 export interface ThinkingState {
-  sessionLevels: Map<string, Level>;
   runtimeDefault: Level | undefined;
   observed: Map<string, ObservedEntry>;
 }
 
 export function createState(): ThinkingState {
   return {
-    sessionLevels: new Map(),
     runtimeDefault: undefined,
     observed: new Map(),
   };
 }
 
-/** 档位解析优先级：session 覆盖 ?? 运行期默认 ?? settings 默认 ?? auto。 */
+/**
+ * 档位解析优先级（q-thinking-agent-level-b2）：
+ * agent 级显式值 ?? 运行期全局默认 ?? settings 默认 ?? auto。
+ * agentLevel 由调用方经宿主端口从 agent 记录 live 读（只存 concrete 档；
+ * 缺省 = 未设 = 跟随默认链）。
+ */
 export function resolveLevel(
   state: ThinkingState,
   settings: ThinkingSettings,
-  sessionId: string | undefined,
+  agentLevel: Level | undefined,
 ): Level {
-  if (sessionId !== undefined) {
-    const session = state.sessionLevels.get(sessionId);
-    if (session !== undefined) return session;
-  }
+  if (agentLevel !== undefined) return agentLevel;
   if (state.runtimeDefault !== undefined) return state.runtimeDefault;
   return settings.default_level;
 }
 
-/** 档位来源（get_state 展示）。 */
+/** 档位来源（get_state 展示）：agent 级单源 > 全局运行期 > settings。 */
 export function levelSource(
   state: ThinkingState,
-  sessionId: string | undefined,
-): 'session' | 'runtime' | 'settings' {
-  if (sessionId !== undefined && state.sessionLevels.has(sessionId)) return 'session';
+  agentLevel: Level | undefined,
+): 'agent' | 'runtime' | 'settings' {
+  if (agentLevel !== undefined) return 'agent';
   if (state.runtimeDefault !== undefined) return 'runtime';
   return 'settings';
 }

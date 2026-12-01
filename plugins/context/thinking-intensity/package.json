@@ -96,12 +96,12 @@
       "rpc": [
         {
           "name": "get_state",
-          "description": "Current level + provider capability for a session",
+          "description": "Current level (agent-level pin resolved via session) + provider capability",
           "permission": "read"
         },
         {
           "name": "set_level",
-          "description": "Set thinking level (session-scoped or global runtime default)",
+          "description": "Set thinking level: with session_id writes the owning agent's pin (auto = clear); without sets the global runtime default",
           "permission": "write"
         },
         {
