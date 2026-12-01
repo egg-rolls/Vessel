@@ -433,8 +433,9 @@ const PII_FAILURE_NEXT_STEP: Record<PiiHandleFailureReason, string> = {
     'The call was rejected before it ran, nothing was forwarded. ' +
     'Next: re-run the tool that produced the data to get a fresh handle, or ask the user to provide the value again.',
   invalidated_handle:
-    'PII handles were invalidated in bulk because the in-memory broker restarted; old placeholders from the ' +
-    'previous process can never be resolved again. The call was rejected before it ran, nothing was forwarded. ' +
+    "PII handles were invalidated in bulk: the in-memory broker no longer holds this session's ledger " +
+    '(process restart, idle cleanup, or capacity eviction); old placeholders can never be resolved again. ' +
+    'The call was rejected before it ran, nothing was forwarded. ' +
     'Next: re-fetch the source data to obtain new handles; if a raw value must be surfaced, request pii_reveal ' +
     'again after the re-fetch (it needs human approval).',
 };

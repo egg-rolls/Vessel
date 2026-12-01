@@ -59,6 +59,13 @@ export const PII_MAX_TOMBSTONES = 1024;
 export const PII_MAX_NOTIFIED_BATCHES = 32;
 
 /**
+ * 已删除 session 的成因记录上限（q-pii-handle-reveal-fix P1）。
+ * 只记 sessionId → 成因（sweep/evicted），**无真值无句柄**；用于把「整批失效」
+ * 环境卡的文案与真 restart 区分开（此前一律误标 broker restarted）。
+ */
+export const PII_MAX_DROPPED_SESSIONS = 1024;
+
+/**
  * 「面上的卡」频率上限：同一 session 每 60 秒至多一张（失效卡与容量卡共用预算）。
  *
  * 逐条失效会连续触发，没有防抖就是「逐个失败逐个发卡」的风暴；
@@ -73,8 +80,9 @@ export const PII_NOTICE_MIN_INTERVAL_MS = 60_000;
  * - `unknown_handle`：本 session 认识句柄机制、但这个 id 不是它发出去的
  *   （伪造 / 跨 session 混用 / 拼错）⇒ 重试没用，换数据。
  * - `expired_handle`：这个 id 以前是有效的，TTL 到了 ⇒ 重新取数据。
- * - `invalidated_handle`：**broker 重启**，本进程根本没给这个 session 发过句柄，
- *   整批失效（面）而不是个别句柄 ⇒ 需要一张系统级提示卡（每 session 至多一次）。
+ * - `invalidated_handle`：**整批失效**——本进程当前没有这个 session 的台账
+ *   （真重启 / 空闲清扫 / 容量驱逐，成因见 `invalidationCause`），整批失效（面）
+ *   而不是个别句柄 ⇒ 需要一张系统级提示卡（每 session 至多一次）。
  */
 export type { PiiHandleFailureReason } from './types.js';
 
@@ -115,6 +123,13 @@ export interface PiiProtectBatchResult {
 export type PiiResolveResult =
   | { ok: true; value: string; category: PiiCategory }
   | { ok: false; reason: PiiHandleFailureReason };
+
+/**
+ * 「整批失效」的成因（q-pii-handle-reveal-fix P1）：三档失败原因不变
+ * （仍 `invalidated_handle`，fail-closed 不动），成因只供**文案选择**——
+ * 空闲清扫 / 容量驱逐不是进程重启，不得误标「broker restarted」。
+ */
+export type PiiInvalidationCause = 'restart' | 'sweep' | 'evicted';
 
 interface Entry {
   category: PiiCategory;
@@ -196,7 +211,13 @@ function valueKey(category: PiiCategory, value: string): string {
  */
 export class PiiVault {
   private readonly sessions = new Map<string, SessionState>();
-  private readonly ttlMs: number;
+  /**
+   * 被删除 session 的成因（sweep = 空闲清扫 / evicted = 容量驱逐）。
+   * 真 restart 不在此表（进程重建后表为空）⇒ 查不到 = 按 restart 口径渲染。
+   * 只存 sessionId 与成因词，无真值；FIFO 上限 {@link PII_MAX_DROPPED_SESSIONS}。
+   */
+  private readonly droppedSessions = new Map<string, PiiInvalidationCause>();
+  private ttlMs: number;
   private readonly maxHandlesPerSession: number;
   private readonly maxSessions: number;
   private readonly now: () => number;
@@ -218,9 +239,14 @@ export class PiiVault {
     return this.enabled;
   }
 
-  configure(patch: { enabled?: boolean; entropy?: boolean }): void {
+  configure(patch: { enabled?: boolean; entropy?: boolean; ttlMs?: number }): void {
     if (patch.enabled !== undefined) this.enabled = patch.enabled;
     if (patch.entropy !== undefined) this.entropyEnabled = patch.entropy;
+    // TTL 可配置（q-pii-handle-reveal-fix P1）：只接受正有限数；非法值忽略（保持现值）。
+    // 真值只活内存的硬约束不动 —— 调的只是内存生命周期参数。
+    if (patch.ttlMs !== undefined && Number.isFinite(patch.ttlMs) && patch.ttlMs > 0) {
+      this.ttlMs = patch.ttlMs;
+    }
   }
 
   /**
@@ -296,6 +322,9 @@ export class PiiVault {
     const state = this.sessions.get(sessionId);
     const now = this.now();
     if (state !== undefined) {
+      // 活跃度协调（q-pii-handle-reveal-fix P1）：任何句柄引用尝试 = 会话活跃，
+      // 刷新 session 活跃时钟 —— 活跃会话的台账（含墓碑）不被空闲清扫/驱逐误删。
+      state.lastActivityAt = now;
       const entry = state.byHandle.get(handleId);
       if (entry !== undefined && entry.expiresAt > now) {
         entry.lastSeenAt = now;
@@ -509,6 +538,7 @@ export class PiiVault {
   /** 清空全部（测试 / 关停用）。 */
   reset(): void {
     this.sessions.clear();
+    this.droppedSessions.clear();
   }
 
   /** 惰性清理过期 entry / 过期 tombstone / 空闲 session。 */
@@ -520,7 +550,28 @@ export class PiiVault {
       }
       if (state.byHandle.size === 0 && now - state.lastActivityAt > this.ttlMs) {
         this.sessions.delete(sessionId);
+        this.recordDroppedSession(sessionId, 'sweep');
       }
+    }
+  }
+
+  /**
+   * 「整批失效」的成因（供环境卡文案选择，不改三档失败原因）。
+   * 查得到删除记录 ⇒ sweep/evicted；查不到 ⇒ 本进程从没给这个 session 发过
+   * 句柄，按真 restart 口径（持久化上下文里的旧占位符）。
+   */
+  invalidationCause(sessionId: string): PiiInvalidationCause {
+    return this.droppedSessions.get(sessionId) ?? 'restart';
+  }
+
+  /** 记一条 session 删除成因（无真值）；FIFO 上限防长会话撑大。 */
+  private recordDroppedSession(sessionId: string, cause: PiiInvalidationCause): void {
+    this.droppedSessions.delete(sessionId);
+    this.droppedSessions.set(sessionId, cause);
+    while (this.droppedSessions.size > PII_MAX_DROPPED_SESSIONS) {
+      const oldest = this.droppedSessions.keys().next();
+      if (oldest.done === true) break;
+      this.droppedSessions.delete(oldest.value);
     }
   }
 
@@ -551,15 +602,29 @@ export class PiiVault {
   }
 
   private evictOldestSession(): void {
+    // 活跃度协调（q-pii-handle-reveal-fix P1）：容量压力下优先驱逐**没有活句柄**
+    // 的最闲 session；只有全都持有活句柄时才动最闲的有台账 session（容量硬上限
+    // 不动，内存安全兜底保持）。
     let oldestKey: string | undefined;
     let oldestAt = Number.POSITIVE_INFINITY;
+    let oldestEmptyKey: string | undefined;
+    let oldestEmptyAt = Number.POSITIVE_INFINITY;
     for (const [key, state] of this.sessions) {
-      if (state.lastActivityAt < oldestAt) {
+      if (state.byHandle.size === 0) {
+        if (state.lastActivityAt < oldestEmptyAt) {
+          oldestEmptyAt = state.lastActivityAt;
+          oldestEmptyKey = key;
+        }
+      } else if (state.lastActivityAt < oldestAt) {
         oldestAt = state.lastActivityAt;
         oldestKey = key;
       }
     }
-    if (oldestKey !== undefined) this.sessions.delete(oldestKey);
+    const victim = oldestEmptyKey ?? oldestKey;
+    if (victim !== undefined) {
+      this.sessions.delete(victim);
+      this.recordDroppedSession(victim, 'evicted');
+    }
   }
 
   private handleFor(

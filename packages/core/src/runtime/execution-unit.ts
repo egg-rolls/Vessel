@@ -61,13 +61,13 @@ import {
   findHandles as findPiiHandleOccurrences,
   getPiiVault,
   PII_CAPACITY_NOTICE,
-  PII_INVALIDATION_NOTICE,
   type PiiAuditEntry,
   type PiiCategory,
   PiiHandleUnresolvedError,
   type PiiVault,
   piiHandleOf,
   renderDeadReferencesNotice,
+  renderInvalidationNotice,
 } from '../pii/index.js';
 // D2：跨模块只允许从 barrel 导入（不得直接引用 session 的内部文件）。
 import {
@@ -2285,18 +2285,20 @@ export class ExecutionUnit {
    * - `unknown_handle` / `expired_handle`：**只**是那个工具调用的失败
    *   （`retryable: false`，下一步写在错误文本里；卡片由工具失败卡承载），
    *   **不发**环境信息卡 —— 动作错误不是环境变化；
-   * - `invalidated_handle`：broker 重启导致**整批**失效（一次性影响所有在途句柄），
-   *   除工具失败外**再**发一张环境信息卡（每 session 至多一张，靠
-   *   `claimInvalidationNotice` 去重）。两者**并存**：卡解释「为什么突然都不行了」，
-   *   工具卡解释「这一次没做成」。
+   * - `invalidated_handle`：**整批**失效（真重启 / 空闲清扫 / 容量驱逐，一次性影响
+   *   所有在途句柄），除工具失败外**再**发一张环境信息卡（每 session 至多一张，靠
+   *   `claimInvalidationNotice` 去重；文案按 `invalidationCause` 区分成因）。两者**并存**：
+   *   卡解释「为什么突然都不行了」，工具卡解释「这一次没做成」。
    */
   private onPiiHandleFailure(error: unknown, sessionId: string): void {
     if (!(error instanceof PiiHandleUnresolvedError)) return;
     if (error.reason !== 'invalidated_handle') return;
     const vault = this.piiVault();
+    // 成因先取（claim 会重建 session 台账）：sweep/evicted 不是 restart，文案分开。
+    const cause = vault.invalidationCause(sessionId);
     if (!vault.claimInvalidationNotice(sessionId)) return;
     // 追加是异步的（journal append）；这里在同步回调里，发出去即可，失败不影响本次工具错误。
-    void this.appendNotice(PII_INVALIDATION_NOTICE.en);
+    void this.appendNotice(renderInvalidationNotice(cause));
     this.publishEvent({
       type: 'pii.handles.invalidated',
       run_id: this.activeRun?.runId ?? 'plugin',
@@ -2304,6 +2306,7 @@ export class ExecutionUnit {
       data: {
         session: sessionId,
         reason: error.reason,
+        cause,
         handle_count: error.handles.length,
       },
     });
@@ -2538,6 +2541,8 @@ export class ExecutionUnit {
     }
 
     // 去重 + 防抖一次判完：同批不重发；换一批新 id 且已过 60s 冷却才再发一张。
+    // 成因先取（shouldAnnounceDeadBatch 会重建 session 台账）：sweep/evicted ≠ restart。
+    const invalidationCause = systemic ? vault.invalidationCause(sessionId) : undefined;
     if (
       !vault.shouldAnnounceDeadBatch(
         sessionId,
@@ -2549,13 +2554,18 @@ export class ExecutionUnit {
     }
 
     if (systemic) {
-      // broker 重启导致整批失效：发「状态变化」卡（不逐条列 id，避免泄漏 + 噪音）。
-      await this.appendNotice(PII_INVALIDATION_NOTICE.en);
+      // 整批失效：发「状态变化」卡（不逐条列 id，避免泄漏 + 噪音）；文案按成因区分。
+      await this.appendNotice(renderInvalidationNotice(invalidationCause ?? 'restart'));
       this.publishEvent({
         type: 'pii.handles.invalidated',
         run_id: this.activeRun?.runId ?? 'plugin',
         ts: Date.now(),
-        data: { session: sessionId, reason: 'invalidated_handle', handle_count: dead.length },
+        data: {
+          session: sessionId,
+          reason: 'invalidated_handle',
+          cause: invalidationCause ?? 'restart',
+          handle_count: dead.length,
+        },
       });
       return;
     }

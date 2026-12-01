@@ -19,6 +19,7 @@
  */
 
 import type { PiiCategory } from './types.js';
+import type { PiiInvalidationCause } from './vault.js';
 
 /** 文案语言（模型侧提示默认 en；与其它环境卡提示保持一致）。 */
 export type PiiNoticeLocale = 'en' | 'zh-CN';
@@ -34,8 +35,8 @@ export interface PiiDeadReference {
 }
 
 const DEAD_REFERENCES_SUMMARY: Record<PiiNoticeLocale, string> = {
-  en: 'these references are no longer resolvable (expired, unknown, or invalidated by a restart).',
-  'zh-CN': '以下引用已无法解析（过期、未知，或运行时重启导致失效）。',
+  en: 'these references are no longer resolvable (expired, unknown, or invalidated in bulk).',
+  'zh-CN': '以下引用已无法解析（过期、未知，或整批失效）。',
 };
 
 const DEAD_REFERENCES_NEXT_STEP: Record<PiiNoticeLocale, string> = {
@@ -90,20 +91,52 @@ export function renderDeadReferencesNotice(
 /**
  * 「整批失效」环境信息卡文案（与容量卡共用每 session 一张的名额）。
  *
+ * **成因分文案**（q-pii-handle-reveal-fix P1）：空闲清扫（sweep）/ 容量驱逐
+ * （evicted）不是进程重启 —— 此前一律断言「broker restarted」误导用户以为
+ * 进程重启了。成因由 `PiiVault.invalidationCause` 提供；三档失败原因与
+ * fail-closed 行为不变，这里只选文案。
+ *
  * 形状与其它环境卡一致：首行必须是 `scope: summary`（Web 的 env-card 解析器就按这个形状
  * 解析，**没有** `[runtime] ` 前缀）。首词 `pii` 必须在
  * `packages/agent/src/env-info-scope.ts` 的 `ENV_INFO_SCOPES` 与 web 的
  * `ENV_NOTICE_SCOPES` 里都能对上（C3 词表对拍），卡头标签走
  * `chat.env.scope.pii`（en / zh-CN）。
  */
-export const PII_INVALIDATION_NOTICE: Record<PiiNoticeLocale, string> = {
-  en:
-    'pii: PII handles were invalidated in bulk — the in-memory PII broker restarted, so every ' +
-    '«pii:…» placeholder from before this restart is unusable. Re-fetch the source data to obtain new ' +
-    'placeholders; values can only be surfaced through pii_reveal with human approval.',
-  'zh-CN':
-    'pii: PII 句柄已整批失效 —— 内存 broker 重启，重启之前的所有 «pii:…» 占位符都不能再用。' +
-    '请重新获取原始数据以获得新占位符；需要真值时只能走 pii_reveal（需人工审批）。',
+export function renderInvalidationNotice(
+  cause: PiiInvalidationCause,
+  locale: PiiNoticeLocale = 'en',
+): string {
+  return PII_INVALIDATION_NOTICES[cause][locale];
+}
+
+const PII_INVALIDATION_NOTICES: Record<PiiInvalidationCause, Record<PiiNoticeLocale, string>> = {
+  restart: {
+    en:
+      'pii: PII handles were invalidated in bulk — the in-memory PII broker restarted, so every ' +
+      '«pii:…» placeholder from before this restart is unusable. Re-fetch the source data to obtain new ' +
+      'placeholders; values can only be surfaced through pii_reveal with human approval.',
+    'zh-CN':
+      'pii: PII 句柄已整批失效 —— 内存 broker 重启，重启之前的所有 «pii:…» 占位符都不能再用。' +
+      '请重新获取原始数据以获得新占位符；需要真值时只能走 pii_reveal（需人工审批）。',
+  },
+  sweep: {
+    en:
+      "pii: PII handles were invalidated in bulk — this session's in-memory PII ledger was cleaned up " +
+      'after an idle period (TTL sweep). The broker process did NOT restart. Re-fetch the source data to ' +
+      'obtain new placeholders; values can only be surfaced through pii_reveal with human approval.',
+    'zh-CN':
+      'pii: PII 句柄已整批失效 —— 本会话的内存 PII 台账在空闲一段时间后被例行清扫（TTL 到期）。' +
+      'broker 进程并未重启。请重新获取原始数据以获得新占位符；需要真值时只能走 pii_reveal（需人工审批）。',
+  },
+  evicted: {
+    en:
+      "pii: PII handles were invalidated in bulk — this session's in-memory PII ledger was evicted to " +
+      "stay within the broker's session capacity. The broker process did NOT restart. Re-fetch the source " +
+      'data to obtain new placeholders; values can only be surfaced through pii_reveal with human approval.',
+    'zh-CN':
+      'pii: PII 句柄已整批失效 —— 为守住内存 broker 的会话容量上限，本会话的 PII 台账被驱逐。' +
+      'broker 进程并未重启。请重新获取原始数据以获得新占位符；需要真值时只能走 pii_reveal（需人工审批）。',
+  },
 };
 
 /**

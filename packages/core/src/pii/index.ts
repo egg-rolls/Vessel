@@ -12,7 +12,8 @@
  *    就把真值换成占位符（同时中和外部伪造的 `«pii:…»`）。所以 store / 请求 / UI 是同一份
  *    字节（可见性对等），请求 messages 也天然只增不改（前缀缓存不废）。
  * 2. **工具参数求值前**：`runtime/tool-pipeline.ts` —— 占位符 → 真值，解不开就**报错**，
- *    绝不把占位符原样发给外部系统。
+ *    绝不把占位符原样发给外部系统。唯一窄豁免：`pii_reveal` 的 handle 字段（工具自身
+ *    输入引用键，handler 审批后 fail-closed resolve；见 `substituteArgsForTool`）。
  * 3. **失效通知**：`ExecutionUnit.appendPiiDeadNotice` —— append-only 下只能**追加一张
  *    env 卡**（列 id + 类别、不含真值、按批去重），不回改历史。
  */
@@ -21,10 +22,10 @@ export {
   PII_CAPACITY_NOTICE,
   PII_DEAD_REFERENCE_LIST_LIMIT,
   PII_ENV_DETAIL_MARK,
-  PII_INVALIDATION_NOTICE,
   type PiiDeadReference,
   type PiiNoticeLocale,
   renderDeadReferencesNotice,
+  renderInvalidationNotice,
 } from './notice.js';
 export {
   createPiiRevealTool,
@@ -69,12 +70,14 @@ export {
 export {
   getPiiVault,
   PII_HANDLE_TTL_MS,
+  PII_MAX_DROPPED_SESSIONS,
   PII_MAX_HANDLES_PER_SESSION,
   PII_MAX_NOTIFIED_BATCHES,
   PII_MAX_SESSIONS,
   PII_MAX_TOMBSTONES,
   PII_NOTICE_MIN_INTERVAL_MS,
   type PiiAuditEntry,
+  type PiiInvalidationCause,
   type PiiProtectBatchResult,
   type PiiProtectResult,
   type PiiResolveResult,

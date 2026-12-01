@@ -71,6 +71,12 @@ export interface PIIGuardrailConfig {
    * 也不要把 hash / base64 / diff 全打码。详见 core 的 `pii/rules.ts`。
    */
   entropy?: boolean;
+  /**
+   * 句柄 TTL（分钟，缺省 10；q-pii-handle-reveal-fix P1）。滑动续期：命中即续。
+   * 只调内存生命周期参数 —— 真值只活内存、审批解锁、fail-closed 硬约束不动。
+   * 合法范围 1..1440（超出钳制）；长会话频繁「句柄过期」时可适度调大。
+   */
+  handleTtlMinutes?: number;
 }
 
 /** E1：`install(host, {config})` 的窄类型（core 尚未声明第二参数） */
@@ -108,6 +114,9 @@ export function parsePiiGuardrailConfig(value: unknown): PIIGuardrailConfig {
   }
   if (value.action === 'report' || value.action === 'block') {
     parsed.action = value.action;
+  }
+  if (typeof value.handleTtlMinutes === 'number' && Number.isFinite(value.handleTtlMinutes)) {
+    parsed.handleTtlMinutes = Math.min(1440, Math.max(1, value.handleTtlMinutes));
   }
 
   if (Array.isArray(value.customPatterns)) {
@@ -257,6 +266,10 @@ export function createPiiGuardrailPlugin(config?: PIIGuardrailConfig): Plugin {
       vault.configure({
         enabled: merged.enabled !== false && merged.maskOnRead !== false,
         entropy: merged.entropy === true,
+        // TTL 可配置（q-pii-handle-reveal-fix P1）：缺省不传 = core 默认 10 分钟。
+        ...(merged.handleTtlMinutes !== undefined
+          ? { ttlMs: merged.handleTtlMinutes * 60_000 }
+          : {}),
       });
       // 审批解锁工具：权限判定复用现有 ask / permission 链（`checkPermission: 'ask'`）。
       if (typeof host.registerTool === 'function') {
