@@ -103,6 +103,7 @@ import {
   gatewayPidPath,
   inspectProcess,
   isGatewayCommandLine,
+  isLiveOwnedRecord,
   isProcessAlive,
   normalizeGatewayInstance,
   readGatewayPidRecord,
@@ -2584,7 +2585,7 @@ async function startupNodeName(
  * - 有 down ⇒ 调 `gateway.nodes.respawn` 让活 daemon 只重拉 down node（platform 不杀、
  *   pid 不变），据 report 渲染并返回退出码（number = 本路径已渲染结果）。
  *
- * 判活与 supervisor claim 同判据（gateway.pid record + isProcessAlive）；node 枚举
+ * 判活与 supervisor claim 同判据（gateway.pid record + isLiveOwnedRecord 身份核单源）；node 枚举
  * 复用 resolveLocalNodes（foreground 同源）。客户端复用 shutdownGateway 同款
  * createHttpRpcClient + effectivePlatformToken 平台链。
  */
@@ -2627,7 +2628,7 @@ async function respawnDownNodes(options: {
   const down: ResolvedLocalNode[] = [];
   for (const node of autoStart) {
     const pidRecord = await readGatewayPidRecord(node.entry.data_dir).catch(() => null); // benign: pid record 探针——读不出按无记录（保守判定，与 claim 同）。
-    if (pidRecord === null || !isProcessAlive(pidRecord.pid)) down.push(node);
+    if (pidRecord === null || !isLiveOwnedRecord(pidRecord)) down.push(node);
   }
   // node 全 up ⇒ 真 already running（早退逐字保留，不调 respawn RPC）。
   if (down.length === 0) return undefined;

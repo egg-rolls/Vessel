@@ -42,6 +42,7 @@ import {
   createCommandRunner,
   DEFAULT_GATEWAY_INSTANCE,
   isBeforeBoot,
+  isLiveOwnedRecord,
   isProcessAlive,
   normalizeGatewayInstance,
   readGatewayPidRecord,
@@ -1415,7 +1416,7 @@ export class NodeSupervisor {
         if (!spec.autoStart) {
           // 只读一次 pid 文件：区分「已经在跑」和「缺席」，两种都仍是 external。
           const record = await readGatewayPidRecord(spec.dataDir).catch(() => null); // benign: pid record 探针——读不出按无记录（保守判定）。
-          if (record === null || !isProcessAlive(record.pid)) return;
+          if (record === null || !isLiveOwnedRecord(record)) return;
           this.setState(spec, 'external', {
             spawned: false,
             pid: record.pid,
@@ -1433,10 +1434,10 @@ export class NodeSupervisor {
     return { spawned, adoptCandidates: this.pending.length - spawned };
   }
 
-  /** phase A 的单节点判定：已有活进程 → adopt 候选；否则 spawn。 */
+  /** phase A 的单节点判定：已有活进程（身份核单源 isLiveOwnedRecord）→ adopt 候选；否则 spawn。 */
   private async claim(spec: LocalNodeSpec): Promise<void> {
     const existing = await readGatewayPidRecord(spec.dataDir);
-    if (existing !== null && isProcessAlive(existing.pid)) {
+    if (existing !== null && isLiveOwnedRecord(existing)) {
       if (existing.node_id !== undefined && existing.node_id !== spec.nodeId) {
         // 不 spawn（会抢端口）、也不杀（不是我们的进程）。
         this.setState(spec, 'failed', {
@@ -1699,7 +1700,7 @@ export class NodeSupervisor {
    */
   async beginHub(spec: LocalHubSpec): Promise<HubSupervisorBeginResult> {
     const existing = await readHubLockFile(spec.dataDir);
-    if (existing !== null && isProcessAlive(existing.pid) && !isBeforeBoot(existing.started_at)) {
+    if (existing !== null && isLiveOwnedRecord(existing)) {
       return { ok: true, adopted: true, url: existing.url ?? '' };
     }
 
@@ -2059,7 +2060,7 @@ export class NodeSupervisor {
       //  --no-keep-nodes` 要能按它找到进程）。死条目顺手丢掉，避免跨代累积。
       const ownIds = new Set(own.map((child) => child.node_id));
       const carried = this.carried.filter(
-        (child) => !ownIds.has(child.node_id) && isProcessAlive(child.pid),
+        (child) => !ownIds.has(child.node_id) && isLiveOwnedRecord(child),
       );
       const body = [...carried, ...own];
       if (body.length === 0) {

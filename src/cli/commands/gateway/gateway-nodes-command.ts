@@ -38,7 +38,7 @@ import {
   synthesizeImplicitNode,
   writeNodeRegistry,
 } from '../../../gateway/node-registry';
-import { isProcessAlive, readGatewayPidRecord } from '../../../gateway/pid';
+import { isLiveOwnedRecord, readGatewayPidRecord } from '../../../gateway/pid';
 import { HUB_DEFAULT_PORT } from '../../../hub/server';
 import { guardListenerInheritance } from '../../../shared/socket-inherit-guard.js';
 import type { GatewayNodesCommand } from '../../args';
@@ -361,7 +361,7 @@ async function removeCommand(
   }
 
   const record = await readGatewayPidRecord(entry.data_dir);
-  if (record !== null && isProcessAlive(record.pid)) {
+  if (record !== null && isLiveOwnedRecord(record)) {
     printErr(ui.err(`node_running: node "${name}" is running (pid ${record.pid}); stop it first`));
     return 1;
   }
