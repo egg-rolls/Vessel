@@ -13,6 +13,8 @@
  * @module @vessel-agent/serve/platform/proxy-config
  */
 
+import { NODE_RPC_NAMESPACES } from '../gateway/methods/rpc-namespaces.js';
+
 /** 代理前缀：`/nodes/:nodeId/<node 路径>`。 */
 export const PROXY_BASE_PATH = '/nodes';
 
@@ -68,72 +70,29 @@ const PLUGIN_EMBED_STATIC_RE = /^\/plugins\/[a-z0-9][a-z0-9-]{1,63}\/ui\/(.+)$/;
  * 为什么按命名空间而不是逐条列方法：逐条列会随 node 加方法而静默失效（新方法一律被拒
  * ⇒「面板某个按钮点了没反应」），维护成本高的白名单最终会被人改成黑名单。命名空间是
  * 稳定集合，未知命名空间（= 平台不认识的扩展）仍然 fail-closed。
+ *
+ * q-rpc-namespace-single-source（L-075 structural，宪法 15.5 消副本类）：本集合不再
+ * 手动维护——从 node 方法模块的静态命名空间投影（gateway/methods/rpc-namespaces.ts）
+ * **单源派生**。node 加方法命名空间 ⇒ 方法模块自己的投影 const 更新 ⇒ 这里自动在位，
+ * 消 images/jobs/kanban/notify/subscription 五次同型漏加复发类。安全边界不变：
+ * fail-closed 未知命名空间仍拒；进程生死方法由下方 DENIED_RPC_METHODS 手动闸拒绝；
+ * node 侧每方法 permission 与 session 归属闸照常执行。
  */
-const ALLOWED_RPC_NAMESPACES: ReadonlySet<string> = new Set([
-  'agents',
-  'ask',
-  'attachments',
-  'capabilities',
-  'config',
-  'evals',
-  'events',
-  'feishu',
-  'gateway',
-  'health',
-  // q-images-proxy：media 图片卡（images.blob 读内容寻址 blob 池）经平台代理时缺
-  // 命名空间 ⇒ proxy_method_not_allowed（fail-closed；直连 node 正常）⇒ ToolImageCard
-  // 缩略图恒 unavailable。images.blob 只读（permission:'read'）且 node 侧有 session_id
-  // 归属闸（未命中统一 blob_missing，不泄漏存在性），不涉及进程生死 / 服务安装，
-  // 无需进 DENIED_RPC_METHODS；与 jobs/kanban 先例同口径，后续 images.* 新方法自动覆盖。
-  'images',
-  'interactions',
-  // q-inbox-ux-fix（jobs proxy 白名单缺口，lead 双员发现 / 用户裁示 approve）：
-  // 异步 bash 作业可视化（jobs.log 读 log tail / jobs.list badge 初始读）经平台代理
-  // 时缺命名空间 ⇒ proxy_method_not_allowed（fail-closed；直连 node 正常）。
-  // jobs.* 只读作业产物，不涉及进程生死 / 服务安装，无需进 DENIED_RPC_METHODS；
-  // 与 kanban 先例同口径，后续 jobs.* 新方法同命名空间自动覆盖。
-  'jobs',
-  // q-kanban-proxy：任务看板（kanban.get 读板 / kanban.archive 用户验收归档）。
-  // node 侧方法已就位（gateway/methods/kanban.ts），平台侧缺命名空间导致
-  // proxy_method_not_allowed（fail-closed）。两者都不涉及进程生死 / 服务安装，
-  // 无需进 DENIED_RPC_METHODS；后续 kanban.* 新方法同命名空间自动覆盖。
-  'kanban',
-  'mcp',
-  'metrics',
-  // q-notify-ack-proxy：人类通知已读确认（notify.ack 幂等收口为已读；不回流模型）。
-  // node 侧方法已就位（gateway/methods/interactions.ts），平台侧缺命名空间导致
-  // proxy_method_not_allowed（fail-closed）。重复 ack 沿用第一次结果（duplicate:true）
-  // 不再发事件；纯人类侧记账，不投放 / 不起新 run / 不投 inbox，不涉及进程生死 /
-  // 服务安装，无需进 DENIED_RPC_METHODS；与 jobs/kanban/images 先例同口径，
-  // 后续 notify.* 新方法同命名空间自动覆盖。
-  'notify',
-  'permission',
-  'permissions',
-  // 插件数据面 RPC（plugin.<id>.<method>）：embed 契约 §11 承诺代理模式可用，
-  // picker / embed 数据 / iframe 桥都走它（2026-11-23 用户裁决加入）。只加这一个
-  // 命名空间；DENIED_RPC_METHODS 与插件自身的方法白名单仍然生效。
-  'plugin',
-  'plugins',
-  'runs',
-  'sessions',
-  // q-subscription-proxy-fix：订阅管理面（subscription.list/add/remove/catalog/mute/unmute，
-  // MemberDetail 订阅面板）经平台代理时缺命名空间 ⇒ proxy_method_not_allowed
-  // （fail-closed；直连 node 正常）。node 侧方法已就位（gateway/methods/subscription.ts）。
-  // 六方法均为订阅状态读写（read/write permission），不涉及进程生死 / 服务安装，
-  // 无需进 DENIED_RPC_METHODS；与 jobs/kanban/images/notify 先例同口径，
-  // 后续 subscription.* 新方法同命名空间自动覆盖。
-  'subscription',
-  'teams',
-  'tools',
-  'trace',
-]);
+const ALLOWED_RPC_NAMESPACES: ReadonlySet<string> = NODE_RPC_NAMESPACES;
 
 /**
  * 显式拒绝的方法（即使命名空间在白名单里）。
  *
  * 判据：会改变**进程生死**或**服务安装**的方法——它们没有「浏览器会话」这个语义，
- * 只能由本机 CLI 做。0.55 方法表里目前没有 shutdown/update，这里是**预留的闸门**：
- * 将来 node 加了这类方法，默认也不会因为命名空间命中而被放行。
+ * 只能由本机 CLI 做。本表是 **deliberate 手动 curated 安全边界**（非方法表副本，
+ * 不从命名空间投影派生）：将来 node 加了这类方法，默认也不会因为命名空间命中而被放行。
+ *
+ * q-rpc-namespace-single-source：命名空间白名单改为单源派生后，node 命名空间整体在位，
+ * 进程生死方法必须显式列全——node.restart.self（admin 自重启预约，q-restart-p2b）此前
+ * 靠「node 命名空间不在手动白名单」隐式拒绝，派生化后该隐式屏障消失，故显式入表，
+ * 保持「进程生死方法无论命名空间命中都拒」不变量。drain.abort / gateway.reload 等
+ * admin 方法不改变进程生死，沿用 gateway.reload 先例：命名空间放行 + node 侧 admin
+ * rank 闸对浏览器会话拒绝（permission 闸仍执行）。
  */
 const DENIED_RPC_METHODS: ReadonlySet<string> = new Set([
   'gateway.install-service',
@@ -142,6 +101,7 @@ const DENIED_RPC_METHODS: ReadonlySet<string> = new Set([
   'gateway.restart',
   'node.shutdown',
   'node.restart',
+  'node.restart.self',
   'node.update',
 ]);
 
