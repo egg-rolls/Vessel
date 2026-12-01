@@ -254,9 +254,10 @@ export function SubscriptionPanel({
       {/* 增订（源选择 + 目标输入；校验在 RPC 单源） */}
       <Section title={t('team.member.subs.addTitle')}>
         <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1.5">
+          <label className="flex flex-col gap-1.5" htmlFor="subscription-add-source">
             <span className="text-xs text-faint">{t('team.member.subs.addSource')}</span>
             <Select
+              id="subscription-add-source"
               aria-label={t('team.member.subs.addSource')}
               value={addSource}
               onChange={(event) => {
