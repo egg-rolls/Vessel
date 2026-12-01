@@ -30,3 +30,10 @@ tags: [storage, durability, corruption, files]
 - **tenant 维度移除**：原文的「tenant 模式 foreign 判定」与「非 tenant 宽松语义」分支不再适用；单公司根布局下统一为中性语义。损坏检测、`SessionCorruptError`、列表降级、删除冲突分页与 `atomicWrite` 的 durable 默认值均不变。
 - **根布局**：数据直接位于 `<dataDir>/sessions` / `runs` / `events`；没有 `tenants/<tenant_id>` 层，也不再透传 `tenantId` 给 `FileRunRecordStore`。
 - **写意图锁**：写前互斥统一为 data-dir 级写意图锁（`src/data-lock.ts`），错误码 `data_locked`；运行时不获取写者锁。session / run 锁不变。
+
+## Errata（2.3 q-delete-integrity，决策 3 机制精化，不改原结论）
+
+- **结论逐字保全**：决策 3「损坏文件不可被静默删除」不变——删除守卫覆盖 C1–C5 全部 ADR 损坏类（读错误 / 头部区截断 / 头部形状不认 / 正文区截断 / 归属不符），损坏抛 `SessionCorruptError` 零删除（壳与 runs/events 级联都不动），恢复窗口不关闭。决策 2 的损坏判定口径（非 ENOENT 读错误 / JSON parse 失败 = 整份结构级）不变。
+- **机制精化（非结论修订）**：原文「`delete()` 一律先 `load()`」精化为分层单趟守卫——**删除编排层** `deleteSessionData`（`delete-session.ts`）先 **L1 元数据快判**（`existsVerified`：stat + 头部标量，缺失/头部损坏早拒，先于冲突检查与级联），壳存在时再 **L2 单趟整份结构校验**（`loadForRead`：(path,size,mtime) 快照缓存共享，温态零额外 parse、冷态整份 parse ≤1 次/会话/戳）；**存储层** `FileSessionStore.delete` 持 L1 存在性/归属守卫（unlink 前最后一道确认）。全部删除路径经 core 单源一处全覆盖（prune/autoPrune/RPC/CLI/TUI/agent 级联），无第二套判据。旧后端（无 `existsVerified`/`loadForRead`）双回退 `load`，行为逐字节不变。
+- **C4 缺口不排除出守卫**：L1 头部快路径读到 `"messages"` 键即停，对正文区结构损坏（C4，messages 占壳 ~94% 字节，随机 bit-rot 约 94% 落 L1 盲区）漏检；故 L2 整份 parse 守卫保留以挡 C4。两条廉价 L2 替代（侧车 attestation / 纯读侧结构扫描）已证伪。若未来认定 C4 应排除出删除守卫（接受 L1-only），那是**决策 3 结论修订**，须用户裁定 + ADR 修订流程，本 errata 不擅自降守卫。
+- **论证锚点**：q-delete-integrity-model 设计稿（外层仓 `docs/dev/design/q-delete-integrity-model-design.md`）§2.2 损坏类×检查器矩阵 / §2.3 廉价替代证伪 / §3 单趟守卫 / §4 交互面保全对照。交互面（`SessionCorruptError` 传播 / 损坏零删除 / 列表降级 / 删除冲突分页 / `sessions_deleted` 计数 / 缺失 no-op / 归属确认 / `session.deleted` 事件）全保全。
