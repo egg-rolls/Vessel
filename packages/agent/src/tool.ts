@@ -270,6 +270,8 @@ function mapDerived(
   // q-session-naming：首会话显式标题（形状校验在 service 逐条做，batch 不整批抛错）。
   if (record.title !== undefined) input.title = record.title;
   if (record.model !== undefined) input.model = record.model;
+  // thinking 档位（q-thinking-agent-level-b2）：形状/枚举校验在 service 逐条做。
+  if (record.thinking_level !== undefined) input.thinkingLevel = record.thinking_level;
   if (record.system_prompt !== undefined) input.systemPrompt = record.system_prompt;
   // q-hire-prompt：可选启动任务（形状校验在 service 逐条做，batch 不整批抛错）。
   if (record.startup_prompt !== undefined) input.startup_prompt = record.startup_prompt;
@@ -491,6 +493,13 @@ export function createAgentTool(
           type: 'string',
           description: 'create/hire: explicit model pin (omit to follow the node default model)',
         },
+        thinking_level: {
+          type: 'string',
+          description:
+            'create/hire: explicit thinking level pin (auto | off | low | medium | high). ' +
+            'Agent-level single source: sessions of this agent inherit it; omit or auto = ' +
+            'follow the default chain (no key persisted). Change later via agents.update.',
+        },
         system_prompt: { type: 'string', description: 'create/hire: optional system prompt' },
         visibility: {
           type: 'string',
@@ -510,11 +519,12 @@ export function createAgentTool(
             type: ['string', 'object'],
             description:
               'close: a member id or session id string; ' +
-              'create/hire: an object {name?, model?, system_prompt?, visibility?, title?, startup_prompt?}',
+              'create/hire: an object {name?, model?, thinking_level?, system_prompt?, visibility?, title?, startup_prompt?}',
           },
           description:
-            'create/hire: [{name?, model?, system_prompt?, visibility?, title?, startup_prompt?}] ' +
-            '(model = explicit pin, omit to follow the node default model); ' +
+            'create/hire: [{name?, model?, thinking_level?, system_prompt?, visibility?, title?, startup_prompt?}] ' +
+            '(model = explicit pin, omit to follow the node default model; ' +
+            'thinking_level = auto|off|low|medium|high, omit/auto to follow the default chain); ' +
             'close: [member id or session id]. ' +
             'Always emit the explicit entries; never an empty array',
         },
@@ -966,7 +976,14 @@ export function createAgentTool(
               ...(caller.team_id !== undefined ? { teamId: caller.team_id } : {}),
             };
           }
-          const singles = ['name', 'model', 'system_prompt', 'visibility', 'startup_prompt'];
+          const singles = [
+            'name',
+            'model',
+            'thinking_level',
+            'system_prompt',
+            'visibility',
+            'startup_prompt',
+          ];
           if (record.members !== undefined) {
             assertExclusive(record, singles, 'members', action);
             const entries = readBatch(record, 'members', action).map((entry) =>
