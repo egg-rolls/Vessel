@@ -1,11 +1,16 @@
 /**
- * subscription.* 方法（list / mute / unmute）—— 订阅注册表控制面（q-sub-unify-p2 M7）。
+ * subscription.* 方法（list / mute / unmute / add / remove / catalog）—— 订阅注册表控制面
+ * （q-sub-unify-p2 M7；q-subscription-control B3 additive：add/remove/catalog）。
  *
  * 设计 §5.2 / §9.2：模型本地订阅走 subscribe 工具（单一心智）；本组是 **UI / 控制面**
- * 观察与代操作口（vessel op=rpc 亦可达，方法级 permission 单源：list=read→allow，
- * mute/unmute=write→ask）。注册表唯一真相源是 doc-subscription 插件 store（装配经
- * 静音镜像桥 attach 的同一实例，per-session 串行链单写者）；serve 只出形状与稳定码。
+ * 观察与代操作口（vessel op=rpc 亦可达，方法级 permission 单源：list/catalog=read→allow，
+ * mute/unmute/add/remove=write→ask）。注册表唯一真相源是 doc-subscription 插件 store
+ * （装配经静音镜像桥 attach 的同一实例，per-session 串行链单写者）；serve 只出形状与稳定码。
  * 缺省（装配未注入 subscription 端口）= handler 返回 not_supported（jobs 同先例）。
+ *
+ * add/remove 只收显式源（file/health/script/agent/team-log）；隐式源（inbox/bash-job/bus）
+ * 增删走 mute/unmute（语义已裁：remove=静音，冻结稿 §4.4）。catalog 是可订目标目录
+ * （发现面，全局投影），与 P4 introspect（已注册 notice 源管理）正交（D-11）。
  *
  * @module @vessel-agent/serve
  */
@@ -51,11 +56,81 @@ export interface SubscriptionMuteResult {
   muted: boolean;
 }
 
+/** add 结果形状（q-subscription-control） */
+export interface SubscriptionAddResult {
+  key: string;
+  source: string;
+  target: string;
+}
+
+/** remove 结果形状：removed=删条目；muted=agent friend/implicit 条目写静音保留（取关≠删好友） */
+export interface SubscriptionRemoveResult {
+  key: string;
+  outcome: 'removed' | 'muted';
+}
+
+/** catalog 隐式源行（default-on：无条目=开；管理走 mute/unmute） */
+export interface CatalogImplicitRow {
+  source: string;
+  target: string;
+  default_on: boolean;
+}
+
+/** catalog script 池行（D-10 fail-closed：只投影声明面元数据，不暴露命令全文/cwd） */
+export interface CatalogScriptRow {
+  name: string;
+  scope: string;
+  schedule: 'run' | 'request' | 'interval';
+  interval_seconds?: number;
+  output: 'diff' | 'full';
+}
+
+/** catalog health 节点行（node registry 现态读面；只名/身份，不载路径） */
+export interface CatalogNodeRow {
+  node_id: string;
+  name: string;
+}
+
+/** catalog agent 候选行（canView 过滤后；private 不泄漏） */
+export interface CatalogAgentRow {
+  id: string;
+  name?: string;
+  role?: string;
+  team_id?: string;
+  visibility: string;
+}
+
+/** catalog team-log 候选行（可见 team） */
+export interface CatalogTeamRow {
+  team_id: string;
+  name: string;
+}
+
+/**
+ * catalog 结果形状（L-073 表层：只读元数据，有界投影；不载订阅正文/事件全文）。
+ * truncated=true ⇒ agents/teams 超上限被截断（roster 分页先例）。
+ */
+export interface SubscriptionCatalogResult {
+  implicit: CatalogImplicitRow[];
+  scripts: CatalogScriptRow[];
+  nodes: CatalogNodeRow[];
+  agents: CatalogAgentRow[];
+  teams: CatalogTeamRow[];
+  file: { allowed_roots: string[] };
+  truncated: boolean;
+}
+
 /** 装配注入的订阅控制面端口（缺省 = subscription.* 返回 not_supported）。 */
 export interface SubscriptionPort {
   list(agentId?: string): Promise<SubscriptionListResult>;
   mute(agentId: string, source: string, target?: string): Promise<SubscriptionMuteResult>;
   unmute(agentId: string, source: string, target?: string): Promise<SubscriptionMuteResult>;
+  /** 显式源增订（file/health/script/agent/team-log）；校验与工具面同口径单源。 */
+  add(agentId: string, source: string, target: string): Promise<SubscriptionAddResult>;
+  /** 显式源删订；agent friend/implicit 条目 ⇒ 写静音保留（与工具面 remove 同语义）。 */
+  remove(agentId: string, source: string, target: string): Promise<SubscriptionRemoveResult>;
+  /** 可订目标目录（发现面，全局投影）；viewer 决定 private 可见性（管理面 '*'）。 */
+  catalog(viewer?: string): Promise<SubscriptionCatalogResult>;
 }
 
 export interface SubscriptionMethodsDeps {
@@ -99,8 +174,108 @@ const muteParamsSchema = {
   required: ['agent_id', 'source'],
   properties: {
     agent_id: { type: 'string', minLength: 1 },
-    source: { type: 'string', enum: ['inbox', 'bash-job', 'bus', 'agent'] },
+    // q-subscription-control：source enum 统一补 team-log（显式源静音同 agent 先例）。
+    source: { type: 'string', enum: ['inbox', 'bash-job', 'bus', 'agent', 'team-log'] },
     target: { type: 'string' },
+  },
+} as const;
+
+/** add/remove 参数（显式源全量；隐式源增删走 mute/unmute） */
+const explicitParamsSchema = {
+  type: 'object',
+  required: ['agent_id', 'source', 'target'],
+  properties: {
+    agent_id: { type: 'string', minLength: 1 },
+    source: { type: 'string', enum: ['file', 'health', 'script', 'agent', 'team-log'] },
+    target: { type: 'string', minLength: 1 },
+  },
+} as const;
+
+const addResultSchema = {
+  type: 'object',
+  required: ['key', 'source', 'target'],
+  properties: {
+    key: { type: 'string' },
+    source: { type: 'string' },
+    target: { type: 'string' },
+  },
+} as const;
+
+const removeResultSchema = {
+  type: 'object',
+  required: ['key', 'outcome'],
+  properties: {
+    key: { type: 'string' },
+    outcome: { type: 'string', enum: ['removed', 'muted'] },
+  },
+} as const;
+
+const catalogResultSchema = {
+  type: 'object',
+  required: ['implicit', 'scripts', 'nodes', 'agents', 'teams', 'file', 'truncated'],
+  properties: {
+    implicit: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['source', 'target', 'default_on'],
+        properties: {
+          source: { type: 'string' },
+          target: { type: 'string' },
+          default_on: { type: 'boolean' },
+        },
+      },
+    },
+    scripts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['name', 'scope', 'schedule', 'output'],
+        properties: {
+          name: { type: 'string' },
+          scope: { type: 'string' },
+          schedule: { type: 'string', enum: ['run', 'request', 'interval'] },
+          interval_seconds: { type: 'number' },
+          output: { type: 'string', enum: ['diff', 'full'] },
+        },
+      },
+    },
+    nodes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['node_id', 'name'],
+        properties: { node_id: { type: 'string' }, name: { type: 'string' } },
+      },
+    },
+    agents: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'visibility'],
+        properties: {
+          id: { type: 'string' },
+          name: { type: 'string' },
+          role: { type: 'string' },
+          team_id: { type: 'string' },
+          visibility: { type: 'string' },
+        },
+      },
+    },
+    teams: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['team_id', 'name'],
+        properties: { team_id: { type: 'string' }, name: { type: 'string' } },
+      },
+    },
+    file: {
+      type: 'object',
+      required: ['allowed_roots'],
+      properties: { allowed_roots: { type: 'array', items: { type: 'string' } } },
+    },
+    truncated: { type: 'boolean' },
   },
 } as const;
 
@@ -165,6 +340,47 @@ export function createSubscriptionMethods(deps: SubscriptionMethodsDeps): RpcMet
         const source = stringParam(params, 'source');
         const target = typeof params.target === 'string' ? params.target : undefined;
         return await port.unmute(agentId, source, target);
+      },
+    },
+    {
+      name: 'subscription.add',
+      permission: 'write',
+      params_schema: explicitParamsSchema,
+      result_schema: addResultSchema,
+      handler: async (params) => {
+        const port = requirePort();
+        return await port.add(
+          stringParam(params, 'agent_id'),
+          stringParam(params, 'source'),
+          stringParam(params, 'target'),
+        );
+      },
+    },
+    {
+      name: 'subscription.remove',
+      permission: 'write',
+      params_schema: explicitParamsSchema,
+      result_schema: removeResultSchema,
+      handler: async (params) => {
+        const port = requirePort();
+        return await port.remove(
+          stringParam(params, 'agent_id'),
+          stringParam(params, 'source'),
+          stringParam(params, 'target'),
+        );
+      },
+    },
+    {
+      name: 'subscription.catalog',
+      permission: 'read',
+      params_schema: { type: 'object', properties: {} },
+      result_schema: catalogResultSchema,
+      handler: async (_params, ctx) => {
+        const port = requirePort();
+        // viewer 口径与 agents.list 同（visibleAgents）：agent 身份按自身可见性，
+        // 人类管理面 '*'（private 不因管理面身份放开，0.28 语义）。
+        const viewer = ctx.principal.agent_id ?? '*';
+        return await port.catalog(viewer);
       },
     },
   ];

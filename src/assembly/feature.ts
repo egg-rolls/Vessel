@@ -23,6 +23,7 @@ import type {
   GatewayRestartResult,
   LocalRpcOptions,
   PluginHostManager,
+  TeamControlLike,
 } from '../../packages/serve/src/index';
 import type { GatewayReloadApplier } from '../gateway/gateway-reload-wiring';
 import type { BootstrapResult } from '../runtime/bootstrap-types';
@@ -61,6 +62,8 @@ export interface AssemblyContext {
   // ── 晚绑定端口（装配序后段回填）──
   /** startOwner / agent 装配之后才有 */
   agent: LateRef<AgentControlLike>;
+  /** team 控制面（q-subscription-control additive：catalog 可见 team 清单；缺省 = agent 未启用） */
+  teams?: LateRef<TeamControlLike>;
   notice: LateRef<RuntimeNoticeBus>;
   pluginManager: LateRef<PluginHostManager>;
   /** gateway.restart 预约面（node-restart 工厂；惰性包装跨 TDZ 的接口化） */

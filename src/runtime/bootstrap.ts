@@ -805,6 +805,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     engineClient,
     executionRuntime,
     agent: { current: agentControl?.control },
+    teams: { current: agentControl?.team },
     notice: { current: noticeBus },
     pluginManager: { current: localPluginHostManager },
     gatewayRestart: { current: gatewayRestart },
