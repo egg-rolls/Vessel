@@ -557,15 +557,17 @@ function formatList(state: SessionSubscriptionState): string {
   for (const entry of entries) {
     const changeLabel =
       entry.rev === '' ? 'pending' : entry.rev !== entry.notified_rev ? 'changed' : 'notified';
+    // tier 分账标注（B2，设计 §2/§5）：每条 additive tier=auto|persistent（origin 派生单源）。
+    const tierLabel = `tier=${tierOf(entry)}`;
     // 隐式源条目（q-sub-unify-p2 M5，additive）：只在 muted 时物化，独立展示行。
     if (entry.source === 'inbox' || entry.source === 'bash-job' || entry.source === 'bus') {
-      lines.push(`  ${entry.path} id=${entry.id} source=${entry.source} muted`);
+      lines.push(`  ${entry.path} id=${entry.id} source=${entry.source} muted ${tierLabel}`);
       continue;
     }
-    // health 条目（additive）：独立展示行；file 条目输出逐字节不变（零回归）。
+    // health 条目（additive）：独立展示行（B2 起各源行尾 additive tier 标注）。
     if (entry.source === 'health') {
       lines.push(
-        `  ${entry.path} id=${entry.id} source=health rev=${describeHealthRev(entry.rev)} ${changeLabel}`,
+        `  ${entry.path} id=${entry.id} source=health rev=${describeHealthRev(entry.rev)} ${changeLabel} ${tierLabel}`,
       );
       continue;
     }
@@ -573,7 +575,7 @@ function formatList(state: SessionSubscriptionState): string {
     if (entry.source === 'agent') {
       const marks = `${entry.muted === true ? ' muted' : ''}${entry.friend !== undefined ? ` friend=${entry.friend.origin}` : ''}`;
       lines.push(
-        `  ${entry.path} id=${entry.id} source=agent rev=${describeAgentRev(entry.rev)}${marks} ${changeLabel}`,
+        `  ${entry.path} id=${entry.id} source=agent rev=${describeAgentRev(entry.rev)}${marks} ${changeLabel} ${tierLabel}`,
       );
       continue;
     }
@@ -581,7 +583,7 @@ function formatList(state: SessionSubscriptionState): string {
     if (entry.source === 'team-log') {
       const marks = entry.muted === true ? ' muted' : '';
       lines.push(
-        `  ${entry.path} id=${entry.id} source=team-log rev=${describeTeamLogRev(entry.rev)}${marks} ${changeLabel}`,
+        `  ${entry.path} id=${entry.id} source=team-log rev=${describeTeamLogRev(entry.rev)}${marks} ${changeLabel} ${tierLabel}`,
       );
       continue;
     }
@@ -602,7 +604,7 @@ function formatList(state: SessionSubscriptionState): string {
           : 'never';
       lines.push(
         `  ${entry.path} id=${entry.id} source=script rev=${describeRev(entry.rev)} ` +
-          `last_exit=${exitLabel} last_run=${lastRun} ${changeLabel}`,
+          `last_exit=${exitLabel} last_run=${lastRun} ${changeLabel} ${tierLabel}`,
       );
       continue;
     }
@@ -610,7 +612,7 @@ function formatList(state: SessionSubscriptionState): string {
     lines.push(
       `  ${entry.path} id=${entry.id} rev=${describeRev(entry.rev)} ` +
         `seen=${describeRev(entry.seen_rev)} bytes=${entry.size} ` +
-        `${changeLabel} ${unread ? 'unread' : 'read'}`,
+        `${changeLabel} ${unread ? 'unread' : 'read'} ${tierLabel}`,
     );
   }
   // q-sub-unify-p2 M5（§8 P2 项 3）：隐式源默认开/已静音投影（纯读注册表，不物化）。
