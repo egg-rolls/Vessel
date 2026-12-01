@@ -7852,8 +7852,16 @@ export class AgentServiceImpl implements AgentService {
 
   /**
    * 角色转换目标状态（不写记录）：
-   * - member：Team 必需（显式或已有），owner=self，清 parent，team 可见；
-   * - temporary：owner / parent = 转换者 `from`，Team 显式或沿用，有 Team 则 team 可见。
+   * - member：Team 必需（显式或已有），owner=self，team 可见；
+   * - temporary：owner=转换者 `from`，Team 显式或沿用，有 Team 则 team 可见。
+   *
+   * q-role-conversion-parent（D-5 语义统一）：parentId = 创建链，**转换不改写链**。
+   * 旧「清 parent」是「peer 无 parent」旧裁定的残留执法（与 createOne 禁令同批
+   * 2cff10af 引入），D-5 已推翻该裁定 ⇒ 清链失依据：temporary→member 清 parent 会丢
+   * 创建链（depth 归 0、peer 停下通知失父）。故 member 转换保留既有 parentId；
+   * member→temporary 同样保留既有创建链，仅无链（根成员/旧快照）时回落 parent=from
+   * （temporary 的 reply/distress 通道，现态行为不回归）。owner/visibility 口径不变，
+   * canView 只读 visibility/owner ⇒ 权限零影响；depth 由 memberDepths 单源自动续接。
    */
   private resolveRoleConversion(
     target: MemberRecord,
@@ -7881,14 +7889,22 @@ export class AgentServiceImpl implements AgentService {
       if (teamId === undefined) {
         throw new AgentError('invalid_input', 'member role requires a team');
       }
-      return { role, owner: target.id, teamId, visibility: 'team' };
+      return {
+        role,
+        owner: target.id,
+        // D-5：保留创建链（不清 parent）；无链 ⇒ 不带字段，updateOne 的 delete 为 no-op。
+        ...(nonEmpty(target.parentId) ? { parentId: target.parentId } : {}),
+        teamId,
+        visibility: 'team',
+      };
     }
     if (role === 'temporary') {
       const teamId = explicitTeamId ?? target.teamId;
       return {
         role,
         owner: from,
-        parentId: from,
+        // D-5：既有创建链优先保留；无链（根成员/旧快照）才回落转换者，保 reply 通道。
+        parentId: nonEmpty(target.parentId) ? target.parentId : from,
         ...(teamId !== undefined ? { teamId } : {}),
         visibility: teamId !== undefined ? 'team' : 'private',
       };
