@@ -3009,6 +3009,13 @@ export class AgentServiceImpl implements AgentService {
     // 会在 DTO 的 body_history 里出现两次。
     this.registry.retireBinding(record.id, entry.bindingId, at);
     if (wasPrimary) this.promotePrimary(record);
+    // q-rotate-auto-follow：rotation 档 additive 带新 primary session id。退役时刻新
+    // primary 已提交（performNewPrimarySwitch 先 setPrimaryBinding 再退役旧 body），取
+    // **当时** primary binding；取不到（或仍是旧 body 自己）则不带，fail-closed 不猜。
+    // close / TTL 回收等其它 reason 一字不动。retired 本就投递到旧会话订阅者，补这个
+    // 字段即让「正在看旧会话的人」拿到新会话事实（过滤契约零改动）。
+    const rotationNewSessionId =
+      reason === 'rotation' ? primaryBinding(record)?.bindingId : undefined;
     this.emitForSession('agent.retired', record, entry.bindingId, {
       body_id: entry.bindingId,
       epoch: entry.epoch,
@@ -3018,6 +3025,9 @@ export class AgentServiceImpl implements AgentService {
       // 只有 rotation 才带：close / delete 等路径保持「一律 fence」的旧语义。
       ...(entry.retirement?.reason === 'rotation'
         ? { retired_during_run_id: entry.retirement.runId }
+        : {}),
+      ...(rotationNewSessionId !== undefined && rotationNewSessionId !== entry.bindingId
+        ? { new_session_id: rotationNewSessionId }
         : {}),
     });
     this.scheduleSnapshot();

@@ -65,6 +65,15 @@ export interface AgentEvent {
    * 只 fence 后者。
    */
   retired_during_run_id?: string;
+  /**
+   * q-rotate-auto-follow：rotation 档 `agent.retired` additive 携带的新 primary session id。
+   *
+   * 只在 `reason === 'rotation'` 且退役时刻能取到 primary binding 时携带（取不到不带，
+   * fail-closed 不猜）；close / TTL 回收等其它 reason 一律不带。retired 本就投递到旧会话
+   * 订阅者（会话等值过滤天然满足），补这个字段让「正在看旧会话的人」拿到新会话事实，
+   * 前端据此做自动跟随（apps/web/src/app/rotate-follow.ts）。过滤契约零改动。
+   */
+  new_session_id?: string;
   message_id?: string;
   /** 消息来源（queued 事件） */
   from?: string;
