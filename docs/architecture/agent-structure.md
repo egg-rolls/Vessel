@@ -75,8 +75,16 @@ paths: [packages/agent/src/snapshot.ts, packages/agent/src/types.ts, packages/ag
 
 | 目标 | owner | parent | team | visibility |
 |---|---|---|---|---|
-| `member` | self | 无 | 必需 | team |
-| `temporary` | 转换者 | = owner | 可选 | team / private |
+| `member` | self | 保留创建链（无链 ⇒ 无） | 必需 | team |
+| `temporary` | 转换者 | 保留创建链；无链 ⇒ = owner | 可选 | team / private |
+
+- **转换不改写创建链（q-role-conversion-parent，D-5 语义统一）**：`parentId` = 创建链，
+  转换路径与创建路径同口径。旧「member 清 parent」是「peer 无 parent」旧裁定的残留执法
+  （D-5 已推翻），清链会丢创建链 ⇒ depth 归 0、peer 停下通知失父；现 member 转换保留既有
+  `parentId`，member→temporary 同样保留，仅无链（根成员/旧快照）时 temporary 回落
+  parent=转换者（保 reply/distress 通道，现态行为不回归）。depth 由 `memberDepths` 单源
+  自动续接（转换后不归 0）；owner/visibility 口径不变，`canView` 只读 visibility/owner ⇒
+  权限零影响。旧快照无 `parentId` 的存量成员转换后仍无链 ⇒ depth 0 诚实回落（additive）。
 
 - 权限：human / owner transport 可转任意可见成员；team-scoped token 只能转本队，不能换 Team。
 - 转换只改记录 + roster + snapshot，**不要求新 Body**；已有 Body 继续运行。
