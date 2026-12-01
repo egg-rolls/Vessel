@@ -84,11 +84,14 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   atomicWrite,
+  findPiiHandles,
+  getPiiVault,
   type Hook,
   HookType,
   type Logger,
   type Message,
   type MessageRef,
+  maskPii,
   noopLogger,
   type RunTrigger,
   readSidecar,
@@ -381,6 +384,13 @@ export interface AgentInboxAppendOptions {
    * `input` / `quiet` 缺省 false（先裁 consumed，仍满时继续裁最旧 unread）。
    */
   rejectWhenFull?: boolean;
+  /**
+   * 落盘遮蔽的 vault 作用域（q-pii-redaction-unify，**不落盘**）：条目自身没有
+   * 归属字段（`session_id` / `conversation_id` / `async_job.session_id`）时由调用方
+   * 显式传入消费会话（inbox insert 传工具 ctx.session_id；异步作业结果卡传起作业
+   * 的会话）。缺省按条目归属字段派生；都没有 ⇒ 直掩码（fail-closed）。
+   */
+  piiScope?: string;
 }
 
 export interface AgentInboxAppendResult {
@@ -674,6 +684,65 @@ function summaryOf(text: string): string {
   return collapsed.length > INBOX_SUMMARY_MAX
     ? `${collapsed.slice(0, INBOX_SUMMARY_MAX)}…`
     : collapsed;
+}
+
+// ---------------------------------------------------------------------------
+// PII 单源（q-pii-redaction-unify）：inbox 磁盘副本不含真值
+// （message-invariants「把真值写盘禁止」；此前 append 原文落盘是现态违反）
+// ---------------------------------------------------------------------------
+
+/**
+ * 条目的 vault 作用域 = 「这条正文将来被哪个会话消费」：input 投递带 `session_id`，
+ * wake 带 `conversation_id`，异步作业占位带 `async_job.session_id`。
+ * 都缺（老形状 / 自述 quiet）⇒ undefined，落盘降级直掩码（fail-closed）。
+ */
+export function inboxStorageScopeOf(message: {
+  session_id?: string;
+  conversation_id?: string;
+  async_job?: { session_id?: string };
+}): string | undefined {
+  return message.session_id ?? message.conversation_id ?? message.async_job?.session_id;
+}
+
+/**
+ * 落盘前唯一遮蔽点（I1 append 与 updateAsyncJob 共用）：与 append 闸同一个
+ * 进程级 vault（getPiiVault）⇒ 同 session 同值同 handle（三通道一致）。
+ * 作用域缺失时降级 core 直掩码（无句柄）：宁可不可恢复，也不把真值写盘。
+ */
+function protectInboxText(text: string, scope: string | undefined): string {
+  const vault = getPiiVault();
+  if (!vault.isEnabled || text.length === 0) return text;
+  if (scope !== undefined && scope !== '') return vault.protect(text, scope).text;
+  return maskPii(text).text;
+}
+
+/**
+ * 跨会话消费翻译：磁盘副本里的句柄属于**存储作用域**；消费会话不同（rotate 后
+ * 队头直投 / 新 body read）时，把真值从存储作用域的 vault 解出，交给消费会话的
+ * append 闸重新句柄化 —— 同值在新会话拿新 handle（硬约束 #2：跨 session 不共享）。
+ * 死句柄（TTL 过期 / 进程重启）原样保留：下游按既有口径中和 / 报 expired，绝不猜。
+ * **真值只出现在内存返回值里**：调用方只许把它送进 append 闸（admit / 工具结果），
+ * 绝不许再写盘。
+ */
+export function rescopeInboxText(
+  text: string,
+  fromScope: string | undefined,
+  toSession: string | undefined,
+): string {
+  if (fromScope === undefined || toSession === undefined || fromScope === toSession) return text;
+  if (!text.includes('«pii:')) return text;
+  const vault = getPiiVault();
+  if (!vault.isEnabled) return text;
+  let out = '';
+  let cursor = 0;
+  for (const occurrence of findPiiHandles(text)) {
+    const resolved = vault.resolve(fromScope, occurrence.id);
+    if (!resolved.ok) continue;
+    out += text.slice(cursor, occurrence.start) + resolved.value;
+    cursor = occurrence.end;
+  }
+  if (cursor === 0) return text;
+  return out + text.slice(cursor);
 }
 
 /**
@@ -990,6 +1059,12 @@ export class AgentInboxStore implements AgentInboxPort {
     }
     const sessionId = message.session_id;
     const refs = message.refs === undefined ? [] : normalizeRefs(message.refs);
+    // q-pii-redaction-unify：落盘前过同一 vault（真值禁写盘）。summary 从遮蔽后
+    // 正文派生 ⇒ list 预览 / 条带 / 侧车全链都不带真值。
+    const maskedText = protectInboxText(
+      message.text,
+      options?.piiScope ?? inboxStorageScopeOf(message),
+    );
     // 显示名只有展示用途：空串 / 纯空白按「没有名字」落盘（缺字段，不是空字符串），
     // 这样渲染侧只需要看「有没有」这一个判据。
     const fromName = senderNameOf(message.from_name);
@@ -997,8 +1072,8 @@ export class AgentInboxStore implements AgentInboxPort {
       id: message.id,
       ts: message.ts,
       source: message.source,
-      summary: summaryOf(message.text),
-      text: message.text,
+      summary: summaryOf(maskedText),
+      text: maskedText,
       status: 'unread',
       ...(sessionId !== undefined ? { session_id: sessionId } : {}),
       ...(message.conversation_id !== undefined
@@ -1261,9 +1336,11 @@ export class AgentInboxStore implements AgentInboxPort {
     };
     // 填结果正文（留档）：重算 summary，条目离开 running 排除集。可见投递由
     // service.completeAsyncJob 的结果条目承担，占位随后 markConsumed 退场（单路单卡）。
+    // q-pii-redaction-unify：原位回写同样过闸（占位的归属 = async_job.session_id）。
     if (patch.text !== undefined) {
-      message.text = patch.text;
-      message.summary = summaryOf(patch.text);
+      const maskedText = protectInboxText(patch.text, inboxStorageScopeOf(message));
+      message.text = maskedText;
+      message.summary = summaryOf(maskedText);
     }
     void this.enqueueWrite(state);
     this.notifyChange(agentId, {
@@ -2123,7 +2200,8 @@ export function createInboxTool(options: {
           options.agentId,
           { id, ts, source: options.agentId, text: input.content },
           // quiet：自述只落自己的 inbox —— 不唤醒、不成为 run input；全满时显式拒绝。
-          { delivery: 'quiet', rejectWhenFull: true },
+          // piiScope：自述条目无归属字段，落盘遮蔽用当前会话（读回时同会话句柄可解）。
+          { delivery: 'quiet', rejectWhenFull: true, piiScope: ctx.session_id },
         );
         await options.inbox.flush();
         if (!appended.accepted) {
@@ -2229,7 +2307,10 @@ export function createInboxTool(options: {
           id: message.id,
           ts: message.ts,
           source: message.source,
-          text: message.text,
+          // q-pii-redaction-unify：磁盘句柄属于存储作用域；消费会话不同（rotate
+          // 后新 body read）时先翻译回真值，工具结果过 append 闸重新句柄化。
+          // 同会话 ⇒ 原样（句柄已知，闸幂等）。死句柄原样保留（下游报 expired）。
+          text: rescopeInboxText(message.text, inboxStorageScopeOf(message), ctx.session_id),
           // 求救标记（additive）：与正文一并交出，模型据此知道这是遇难求救。
           ...(message.distress === true ? { distress: true } : {}),
           // 附件引用随正文一并交出（与直接投递同口径）：丢了它，带图消息经 inbox

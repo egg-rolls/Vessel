@@ -74,6 +74,8 @@ import {
   AgentInboxStore,
   deliveryFromNotify,
   type InboxAsyncJobMeta,
+  inboxStorageScopeOf,
+  rescopeInboxText,
 } from './inbox.js';
 import { memberCwdFromTeam } from './member-cwd.js';
 import { normalizeRefs } from './refs.js';
@@ -3158,7 +3160,9 @@ export class AgentServiceImpl implements AgentService {
         text: meta.content,
         ...(kind === 'bash' ? { origin: 'bash_job' as const } : {}),
       },
-      { delivery: 'wake' },
+      // piiScope：结果条目不带归属字段（wake），落盘遮蔽用起作业的会话 ⇒
+      // 与 hook 注入路 / 同步工具结果同值同 handle（q-pii-redaction-unify）。
+      { delivery: 'wake', piiScope: meta.sessionId },
     );
     if (!appended.accepted) {
       // inbox 满：结果仍在占位卡里（可 read），不丢；只记日志，不点火。
@@ -6349,7 +6353,11 @@ export class AgentServiceImpl implements AgentService {
     try {
       await this.admitInternal(
         {
-          content: head.text,
+          // q-pii-redaction-unify：磁盘副本已句柄化（存储作用域）；直投目标可能是
+          // rotate 后的新 body —— 先把真值从存储作用域解出（内存），admit 的 append
+          // 闸在目标会话重新句柄化。同会话 ⇒ 原样透传（闸幂等，同值同 handle）。
+          // 真值绝不回写 inbox：reuse_message_id 同 id append 幂等 no-op。
+          content: rescopeInboxText(head.text, inboxStorageScopeOf(head), entry.bindingId),
           agent_id: record.id,
           session_id: entry.bindingId,
           // bash_job = 成员自己的作业回报它自己：source 只是展示标签（'bash'），
