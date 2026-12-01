@@ -271,7 +271,15 @@ export function useComposerToolbarMenuActions(sessionId?: string): ComposerToolb
           ...(draftLocked
             ? { hint: t('chat.thinking.draftHint') }
             : readState?.hint !== undefined
-              ? { hint: pluginT(i18nByPlugin, item.pluginId, readState.hint, locale, readState.hint) }
+              ? {
+                  hint: pluginT(
+                    i18nByPlugin,
+                    item.pluginId,
+                    readState.hint,
+                    locale,
+                    readState.hint,
+                  ),
+                }
               : {}),
           onSelect: (value: string) => {
             // 乐观更新按钮文案；write 成功后重拉 read（失败回落由下一轮 read 收敛）。
