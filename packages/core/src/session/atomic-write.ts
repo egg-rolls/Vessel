@@ -12,8 +12,20 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { chmod, type FileHandle, mkdir, open, rename, unlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  type FileHandle,
+  mkdir,
+  open,
+  readdir,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
+import { noopLogger } from '../logging.js';
+import type { Logger } from '../types/logging.js';
 
 /** rename 尝试次数（含第一次） */
 export const ATOMIC_WRITE_RENAME_ATTEMPTS = 3;
@@ -209,4 +221,115 @@ async function writeAtomically(
   // benign: 重试耗尽清理临时文件，失败不掩盖原始错误（AtomicWriteError 重抛）。
   await unlink(tmpPath).catch(() => {});
   throw new AtomicWriteError(filePath, lastError);
+}
+
+/**
+ * 孤儿 tmp 启动清扫（宪法 15 防复发；q-bug-resolution-completeness-probe §4.2）。
+ *
+ * atomicWrite 在 writeTemp→rename 之间进程被强杀会留孤儿（失败路径自清，
+ * 强杀不给清理机会）。本机制在装配/启动时清扫**可证孤儿** tmp：
+ * - 精确命名匹配（与 writeAtomically 的 tmpPath 单源：`.{basename}.{randomUUID()}.tmp`）；
+ *   `.reclaim-*`（7 天 retention 取证窗，pid.ts collectGatewayState 自清）/活文件/其它 artifacts 绝不匹配；
+ * - 年龄阈值（缺省 >1h）：tmp 生命周期毫秒级（write+rename），超阈值即可证孤儿，防竞态活写者；
+ * - 有界：删除数量 + 时间预算双上限，残留下次启动再收；
+ * - 只删指定目录内的 regular file（不递归）；stat/unlink 失败跳过（benign），绝不阻断启动。
+ */
+
+/** 孤儿 tmp 命名模式（与 writeAtomically 的 tmpPath 构造单源；randomUUID 规范形状）。 */
+export const ATOMIC_WRITE_TMP_NAME_RE =
+  /^\..+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/;
+
+/** 孤儿判定年龄阈值：>1h 可证孤儿（tmp 生命周期毫秒级；防竞态活写者）。 */
+export const ORPHAN_TMP_MAX_AGE_MS = 3_600_000;
+/** 单次清扫删除数量上限（有界）。 */
+export const ORPHAN_TMP_MAX_DELETIONS = 200;
+/** 单次清扫时间预算 ms（有界）。 */
+export const ORPHAN_TMP_TIME_BUDGET_MS = 2_000;
+
+/** 孤儿 tmp 清扫选项（探针可注入；生产走缺省）。 */
+export interface OrphanTmpSweepOptions {
+  /** 当前时刻（探针注入）；缺省 Date.now() */
+  now?: number;
+  /** 孤儿判定年龄阈值；缺省 ORPHAN_TMP_MAX_AGE_MS（1h） */
+  maxAgeMs?: number;
+  /** 删除数量上限；缺省 ORPHAN_TMP_MAX_DELETIONS */
+  maxDeletions?: number;
+  /** 时间预算 ms；缺省 ORPHAN_TMP_TIME_BUDGET_MS */
+  timeBudgetMs?: number;
+  /** 诊断日志端口；缺省 noopLogger（调用方注入 createStderrLogger 等） */
+  logger?: Logger;
+}
+
+/** 孤儿 tmp 清扫结果（调用方观测；逐条删除明细走 logger）。 */
+export interface OrphanTmpSweepResult {
+  deleted: number;
+  /** 新于阈值（可能活写者）跳过数 */
+  skippedYoung: number;
+  /** stat/unlink 失败跳过数 */
+  errors: number;
+  /** 触数量/时间上限（残留下次启动再收） */
+  truncated: boolean;
+}
+
+/**
+ * 清扫指定目录内的孤儿 atomic-write tmp（启动缝调用；有界、只删可证孤儿）。
+ *
+ * 绝不抛错：目录缺失/不可读 ⇒ 空结果；单条 stat/unlink 失败跳过。
+ * 绝不触碰：非匹配名（活文件 / `.reclaim-*` / 其它 artifacts）、目录、新于阈值的 tmp。
+ */
+export async function sweepOrphanAtomicWriteTmps(
+  dir: string,
+  options: OrphanTmpSweepOptions = {},
+): Promise<OrphanTmpSweepResult> {
+  const now = options.now ?? Date.now();
+  const maxAgeMs = options.maxAgeMs ?? ORPHAN_TMP_MAX_AGE_MS;
+  const maxDeletions = options.maxDeletions ?? ORPHAN_TMP_MAX_DELETIONS;
+  const timeBudgetMs = options.timeBudgetMs ?? ORPHAN_TMP_TIME_BUDGET_MS;
+  const logger = options.logger ?? noopLogger;
+  const result: OrphanTmpSweepResult = {
+    deleted: 0,
+    skippedYoung: 0,
+    errors: 0,
+    truncated: false,
+  };
+  // benign: 目录缺失/不可读 ⇒ 不清扫；清扫绝不阻断启动。
+  const names = await readdir(dir).catch(() => [] as string[]);
+  const startedAt = Date.now();
+  for (const name of names) {
+    if (!ATOMIC_WRITE_TMP_NAME_RE.test(name)) continue;
+    if (result.deleted >= maxDeletions || Date.now() - startedAt > timeBudgetMs) {
+      result.truncated = true;
+      break;
+    }
+    const target = join(dir, name);
+    // benign: stat 失败跳过；残留下次启动再收。
+    const entry = await stat(target).catch(() => undefined);
+    if (entry === undefined || !entry.isFile()) continue;
+    const ageMs = now - entry.mtimeMs;
+    if (ageMs <= maxAgeMs) {
+      result.skippedYoung += 1;
+      continue;
+    }
+    // benign: unlink 失败跳过；残留下次启动再收。
+    const removed = await unlink(target).then(
+      () => true,
+      () => false,
+    );
+    if (!removed) {
+      result.errors += 1;
+      continue;
+    }
+    result.deleted += 1;
+    logger.info('atomic_write.orphan_tmp_swept', { path: target, age_ms: Math.round(ageMs) });
+  }
+  if (result.deleted > 0 || result.errors > 0 || result.truncated) {
+    logger.info('atomic_write.orphan_tmp_sweep', {
+      dir,
+      deleted: result.deleted,
+      skipped_young: result.skippedYoung,
+      errors: result.errors,
+      truncated: result.truncated,
+    });
+  }
+  return result;
 }

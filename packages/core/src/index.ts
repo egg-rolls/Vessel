@@ -372,6 +372,7 @@ export {
 } from './runtime/run-journal.js';
 // 会话后端
 export {
+  ATOMIC_WRITE_TMP_NAME_RE,
   AtomicWriteError,
   type AtomicWriteOptions,
   alignMessageSeqs,
@@ -403,6 +404,11 @@ export {
   MemorySessionStore,
   mergeHistoryProjection,
   noticeMessageIdOf,
+  ORPHAN_TMP_MAX_AGE_MS,
+  ORPHAN_TMP_MAX_DELETIONS,
+  ORPHAN_TMP_TIME_BUDGET_MS,
+  type OrphanTmpSweepOptions,
+  type OrphanTmpSweepResult,
   type ProjectableEvent,
   type ProjectionCursor,
   type ProjectMessagesOptions,
@@ -431,6 +437,7 @@ export {
   seedMessageIdOf,
   serializeProjectionCursor,
   sessionLogDirExists,
+  sweepOrphanAtomicWriteTmps,
   toSessionInfo,
   userMessageIdOf,
   withMessageId,

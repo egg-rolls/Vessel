@@ -23,9 +23,16 @@ export type {
   SessionStore,
 } from '../types/session.js';
 export {
+  ATOMIC_WRITE_TMP_NAME_RE,
   AtomicWriteError,
   type AtomicWriteOptions,
   atomicWrite,
+  ORPHAN_TMP_MAX_AGE_MS,
+  ORPHAN_TMP_MAX_DELETIONS,
+  ORPHAN_TMP_TIME_BUDGET_MS,
+  type OrphanTmpSweepOptions,
+  type OrphanTmpSweepResult,
+  sweepOrphanAtomicWriteTmps,
 } from './atomic-write.js';
 export {
   type DeriveCompactionIndexInput,
