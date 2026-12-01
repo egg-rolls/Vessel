@@ -118,7 +118,9 @@ export function Composer({
   contextUsage?: ComposerContextUsage;
   /**
    * 会话归属成员的模型切换入口（工具栏紧凑 pill，model-registry P2）。
-   * 缺省（会话无归属成员 / 草稿态）不渲染；数据由 ChatView 从选中会话喂入。
+   * agent 模式：会话带归属成员时由 ChatView 喂入；draft 模式（B1）：草稿态
+   * （agent 尚未创建）喂 draftModel/onDraftModelChange，选择落草稿槽。
+   * 缺省（会话无归属成员且非草稿）不渲染。
    */
   memberModel?: MemberModelSwitchProps;
   /**

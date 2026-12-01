@@ -770,15 +770,22 @@ export function ChatView({
             client={client}
             contextUsage={transcriptApi.contextUsage}
             memberModel={
-              // 成员模型切换入口（model-registry P2）：会话带归属成员才显示；
+              // 成员模型切换入口（model-registry P2）：会话带归属成员才显示 agent 模式；
               // 当前模型读 system_context.model（这具 body 最后看到的），不是 pin。
+              // 草稿态（B1）= draft 模式：agent 尚未创建，选择落草稿槽 pending，
+              // 首次发送随 createAgent 透传（useChatSubmit）。
               sessionsApi.selectedSession?.agent
                 ? {
                     agentId: sessionsApi.selectedSession.agent.id,
                     agentName: sessionsApi.selectedSession.agent.name,
                     currentModel: sessionsApi.sessionDetail?.system_context?.model,
                   }
-                : undefined
+                : draftActive
+                  ? {
+                      draftModel: submitApi.draftModel,
+                      onDraftModelChange: submitApi.setDraftModel,
+                    }
+                  : undefined
             }
             pendingFetch={pendingFetch}
             onRetryPendingFetch={() => {
