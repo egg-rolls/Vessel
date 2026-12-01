@@ -37,6 +37,7 @@ import type { BootstrapResult } from './bootstrap-types';
 import type { NodeHealthWatch } from './node-health-watch';
 import { unbindSubscriptionMute } from './subscription-mute-bridge';
 import { unbindTeamLog } from './team-log-bridge';
+import { unbindThinkingAgent } from './thinking-agent-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
 
 /** 关闭序列输入：稳定引用 + trunk 晚绑定 let 的 getter/setter 对。 */
@@ -303,6 +304,12 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
     // q-sub-unify-p2 M6：team-log 端口桥断链（best-effort）。
     try {
       unbindTeamLog();
+    } catch {
+      // 断链是 best-effort
+    }
+    // q-thinking-agent-level-b2：thinking agent 级端口桥断链（best-effort）。
+    try {
+      unbindThinkingAgent();
     } catch {
       // 断链是 best-effort
     }

@@ -105,6 +105,11 @@ export interface AgentServiceWiringOptions {
    * q-error-e2（§3.6）：结构化透传（code/ref/message/candidates）。
    */
   modelRefError?: (ref: string) => ModelRefErrorInfo | undefined;
+  /**
+   * 显式 thinking 档位校验口（q-thinking-agent-level-b2，透传 AgentService；
+   * 枚举单源在插件，装配层经 thinking-agent-bridge 注入）；缺省不校验（mock）。
+   */
+  thinkingLevelError?: (level: string) => string | undefined;
   limits?: UsageLimits;
   termination?: TerminationPolicy;
   contextMaxTokens?: number;
@@ -564,6 +569,9 @@ export async function createAgentServiceWiring(
       });
     },
     ...(options.modelRefError !== undefined ? { modelRefError: options.modelRefError } : {}),
+    ...(options.thinkingLevelError !== undefined
+      ? { thinkingLevelError: options.thinkingLevelError }
+      : {}),
   });
   serviceRef = service;
 

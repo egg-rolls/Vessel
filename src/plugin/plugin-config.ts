@@ -37,6 +37,7 @@ import { resolveAgentCwd } from '../data/path-resolution';
 import { agentEventsPort } from '../runtime/agent-events-bridge';
 import { subscriptionMutePort } from '../runtime/subscription-mute-bridge';
 import { teamLogPort } from '../runtime/team-log-bridge';
+import { thinkingAgentPort } from '../runtime/thinking-agent-bridge';
 
 /** core 0.6.1 的 install 形状；旧签名只用第一个参数也能工作 */
 export type PluginInstallOptions = { config?: Record<string, unknown> };
@@ -300,6 +301,13 @@ export function buildPluginConfigMap(
     agentEvents: agentEventsPort,
     mutePort: subscriptionMutePort,
     teamLog: teamLogPort,
+  };
+  // thinking agent 级端口（q-thinking-agent-level-b2）：晚绑定 bridge 同范式——
+  // install 时插件拿端口（形状守卫），wiring 后 bindThinkingAgentService 接上真实
+  // service。函数值 JSON.stringify 丢弃 ⇒ 热应用键比较不受影响（teamLog 同口径）。
+  map['thinking-intensity'] = {
+    ...(map['thinking-intensity'] ?? {}),
+    agentPort: thinkingAgentPort,
   };
   return map;
 }

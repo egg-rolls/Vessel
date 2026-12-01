@@ -63,6 +63,7 @@ import { createNodeHealthWatch, type NodeHealthWatch } from './node-health-watch
 import { createRuntimeNoticeBus, type RuntimeNoticeBus } from './runtime-notice';
 import { isSubscriptionMuted, warmSubscriptionMuteMirror } from './subscription-mute-bridge';
 import { bindTeamLogService } from './team-log-bridge';
+import { bindThinkingAgentService, thinkingLevelError } from './thinking-agent-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
 
 // q-sub-unify-p2 M4（D-2）：固定推送源 facade 装配期复核（各模块加载已自断言，
@@ -309,6 +310,8 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     ...(bundle.validateModelRefDetailed !== undefined
       ? { modelRefError: bundle.validateModelRefDetailed }
       : {}),
+    // thinking 档位枚举闸（q-thinking-agent-level-b2）：单源 = 插件 isLevel，经桥注入。
+    thinkingLevelError,
     limits: agentPlan.limits ?? limits,
     termination: memberTermination,
     ...(agentPlan.readOnlyTools !== undefined ? { readOnlyTools: agentPlan.readOnlyTools } : {}),
@@ -438,6 +441,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
   // q-sub-unify-p2 M6：team-log 端口桥接上真实 service / dataDir / tenantId
   // （install 时插件已拿端口；canRead fail-closed 只订本 team）。
   bindTeamLogService(wiring.service, ctx.dataDir, ctx.tenantId);
+  // q-thinking-agent-level-b2：thinking agent 级端口桥接上真实 service（同范式）——
+  // 插件读/写 agent 记录 thinkingLevel 单源（sessionLevels 已退役，零副本）。
+  bindThinkingAgentService(wiring.service);
   // q-restart-pa：作业元数据持久化 / 重启意图判据的权威 dataDir（进程级单槽，先于任何
   // 作业起步注入；缺省回退 env VESSEL_DATA_DIR）。
   configureBackgroundJobsDataDir(ctx.dataDir);
