@@ -66,6 +66,15 @@ export function isValidScriptName(name: string): boolean {
   return SCRIPT_NAME_RE.test(name);
 }
 
+/**
+ * 自动订阅模式（q-subscription-lifecycle B2，S5 endorse）：
+ * - 'write-only'（缺省）：edit/write 自动订阅，read 不自动挂（读一次参考 ≠ 永久盯）；
+ * - 'read+write'：现态行为（回滚开关，合法永久 compat）；
+ * - 'off'：纯显式（自动全关；subscribe add / subscribe:true 显式 opt-in 仍可用）。
+ * 单 enum 覆盖三态，不造 read/write 两个独立布尔（冗余面）。
+ */
+export type AutoSubscribeMode = 'off' | 'write-only' | 'read+write';
+
 /** 插件配置（解析后形态） */
 export interface DocSubscriptionConfig {
   /** 订阅状态目录；per-session JSON 写在 `<stateDir>/sessions/` */
@@ -109,6 +118,12 @@ export interface DocSubscriptionConfig {
    * 只认这里声明过的名字。
    */
   scripts: ScriptSpec[];
+  /**
+   * 自动订阅模式（B2，S5）：缺省 'write-only'（read 不自动挂，edit/write 保留）。
+   * 防御解析：旧 config 无此字段 / 非法值 ⇒ 'write-only'（新缺省，非现态回滚）。
+   * liveConfig 热改即时生效（auto-sub hook 每次调用读活配置，同 cwd/maxFullBytes 口径）。
+   */
+  autoSubscribe: AutoSubscribeMode;
 }
 
 /** 默认值 */
@@ -124,6 +139,7 @@ export const DEFAULT_CONFIG: Readonly<DocSubscriptionConfig> = {
   maxTotalBytesPerRun: 262144,
   enabled: true,
   scripts: [],
+  autoSubscribe: 'write-only',
 };
 
 /** 类型守卫：值是否为对象记录 */
@@ -229,6 +245,17 @@ function readEnvChannels(record: Record<string, unknown>): Record<string, EnvCha
 }
 
 /**
+ * 读取 autoSubscribe 字段（B2，S5；camelCase 优先，兼容 snake_case）。
+ * 防御解析：缺省 / 非法值 ⇒ 'write-only'（新缺省；旧 config 无字段零崩溃，
+ * 不回滚到 'read+write' 现态——回滚须用户显式配置）。
+ */
+function readAutoSubscribeMode(record: Record<string, unknown>): AutoSubscribeMode {
+  const value = record.autoSubscribe ?? record.auto_subscribe;
+  if (value === 'off' || value === 'write-only' || value === 'read+write') return value;
+  return DEFAULT_CONFIG.autoSubscribe;
+}
+
+/**
  * 解析 scripts allowlist（q-subscription-script，设计 §2.1）：
  * 沿用既有风格（camelCase/snake_case 双拼写、非法值回落默认、未知键忽略）。
  * 整块非法 ⇒ 空清单；单条非法（名字 / argv 不合法）⇒ 跳过该条（fail-closed）；
@@ -324,6 +351,7 @@ export function parseDocSubscriptionConfig(value: unknown): DocSubscriptionConfi
       DEFAULT_CONFIG.maxTotalBytesPerRun,
     enabled: readBoolean(source, 'enabled', 'enabled') ?? DEFAULT_CONFIG.enabled,
     scripts: parseScriptSpecs(source.scripts),
+    autoSubscribe: readAutoSubscribeMode(source),
     ...(envGranularity !== undefined ? { envGranularity } : {}),
     ...(envChannels !== undefined ? { envChannels } : {}),
   };
