@@ -64,6 +64,11 @@ agent 快照 state='closed' / script allowlist 除名）时，auto/implicit 条�
 （已通知过 ⇒ 直接删，存量脱痂；死亡判据置于 notified_rev 短路之前，签名不变的存量死条目仍可达）；
 manual 死目标通知一次+保留（S1）；script 除名静默删；health down ≠ 死不 prune；静音账本永不 prune。
 **线格式逐字不变**（deleted/closed 卡即现态通知行），删条目在通知行入 lines 后同一 dirty/save 链原子。
+**B3 增补（§6/§6.1）**：agent 目标死亡判据扩展 = 快照 closed **OR registry 确证缺失**（'missing'，
+单源 `evaluateTargetDeath`；读失败/超时/undefined ⇒ 不判死，读错误≠缺失；仅本机目标，远端候 P3）；
+missing 退场**静默无卡**（无快照素材，script 除名同口径），manual 保留（S1）。死主（订阅者自己 closed）
+退场不走观察循环——插件 lifecycle listener 收 `agent.closed` 事件经 MemberPointer O(1) 删态+指针
+（rejoin 双核守卫，零扫描真事件驱动；private fail-closed 不动），线格式零变化。
 
 去重口径（三条通道同族）：记住「模型现在相信的值」，注入一次就推进到当前值；下一轮 diff 为空就不再
 注入。同一变更只报一次，回滚（A→B→A）与「相信的值」不同、照样会报。

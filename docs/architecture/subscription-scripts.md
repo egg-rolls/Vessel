@@ -101,8 +101,8 @@ last_exit / last_duration_ms / last_error；schedule/output 不落快照，每�
 store 既有机器（**B2 起收养只携带持久层** manual/implicit；auto 层 read/edit rotate 退场，
 再触碰文件下次 edit/write 自动重挂——工作集自愈，无 TTL；`list` 每条 additive `tier=auto|persistent`
 标注，tierOf 单源 origin 派生，RPC/面板同值）。**生命周期 B1（q-subscription-lifecycle）**：`prune` action 一键清本 session
-死目标（deleted 文件 / closed agent / 除名 script；死亡判据 `evaluateTargetDeath` 单源，
-fail-closed 快照缺失/stat 非 ENOENT 失败不判死）；`remove` 无单目标 ⇒ bulk 过滤
+死目标（deleted 文件 / closed agent / registry 确证缺失 agent / 除名 script；死亡判据 `evaluateTargetDeath` 单源，
+fail-closed 快照缺失/stat 非 ENOENT 失败/registry 读失败不判死，读错误≠缺失；B3 §6.1 扩展 missing 产出，三消费方单源同值）；`remove` 无单目标 ⇒ bulk 过滤
 （source/tier/prefix/dead_only），裸全清缺省预览、`confirm:true` 才执行；死目标 remove 真删
 （S3，含 friend 块），活 agent friend/implicit 仍 mute（D-4 逐字不动）。RPC 面
 `subscription.prune` / `subscription.remove` 过滤同形状（write→ask）。

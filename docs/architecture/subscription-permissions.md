@@ -2,7 +2,7 @@
 title: 订阅架构权限矩阵：三层分离（消息/订阅/通知）
 kind: current
 triggers: [subscription-permissions, 订阅权限, 权限矩阵, 三层分离, 订阅不授予新可见性, canView, visibility 闸, 消息层, 订阅层, 通知层, 好友边, muted, ambient 注入, private fail-closed, 订阅可见性]
-paths: [packages/agent/src/registry.ts, packages/agent/src/team-service.ts, plugins/context/doc-subscription/src/agent.ts, plugins/context/doc-subscription/src/friend-edges.ts, plugins/context/doc-subscription/src/hook.ts, plugins/context/doc-subscription/src/store.ts]
+paths: [packages/agent/src/registry.ts, packages/agent/src/team-service.ts, plugins/context/doc-subscription/src/agent.ts, plugins/context/doc-subscription/src/friend-edges.ts, plugins/context/doc-subscription/src/hook.ts, plugins/context/doc-subscription/src/store.ts, plugins/context/doc-subscription/src/lifecycle-listener.ts]
 ---
 
 # 订阅架构权限矩阵：三层分离（q-sub-unify-p1 M7）
@@ -57,6 +57,16 @@ paths: [packages/agent/src/registry.ts, packages/agent/src/team-service.ts, plug
   通知一次+保留（显式意图神圣，S3 真删是逃生口）；静音账本（inbox/bash-job/bus）永不 prune；
   health down ≠ 死不 prune。死亡判据单源 `evaluateTargetDeath`（fail-closed：快照缺失/
   stat 非 ENOENT 失败不判死）；private fail-closed 无快照 ⇒ 不观察不 prune（权限零变化）。
+- **死主退场 + registry-missing（q-subscription-lifecycle B3，§6/§6.1）**：订阅者死（成员
+  closed）⇒ 插件 `lifecycle-listener.ts`（friend-edges 同构）收 `agent.closed` 事件 →
+  MemberPointer O(1) 定位 → rejoin 双核守卫（注册态仍 closed + 指针仍指向该 session）→
+  `store.deleteSessionState` 删态+指针（零扫描真事件驱动；best-effort 失败隔离；镜像清空）。
+  死亡判据单源扩展：agent 目标死亡 = 快照 closed **OR registry 确证缺失**（'missing'；
+  读失败/超时/undefined ⇒ 不判死，读错误 ≠ 缺失）；仅本机目标（远端联邦地址候 P3，D7）。
+  三消费方（层①观察 prune / S3 remove / §14 prune）共用同一判据；missing 退场静默无卡
+  （无快照素材），manual 死目标保留（S1）。private fail-closed 不动：private 注册态读 ⇒
+  undefined ⇒ 不判死不退场（宁保留，残留归 S6）。N2 端口 `registryStateOf` 晚绑定
+  （agent-events-bridge，service.identify 直查确证缺失；零新事件桥/零新 RPC 命名空间）。
 - 线格式：裸 `agent: N subscribed agents changed`（★D5），无方括号前缀
   （方括号 legacy 只属固定推送 [inbox]/[runtime]，P2/P4）。
 
