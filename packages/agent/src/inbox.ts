@@ -79,8 +79,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFileSync, statSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   atomicWrite,
@@ -91,8 +91,12 @@ import {
   type MessageRef,
   noopLogger,
   type RunTrigger,
+  readSidecar,
+  readSidecarSync,
+  type SidecarStamp,
   type ToolContext,
   type ToolDefinition,
+  writeSidecar,
 } from '@vessel-agent/core';
 import { errorText } from './error-text.js';
 import { normalizeRefs } from './refs.js';
@@ -258,6 +262,19 @@ export interface StoredInboxMessage {
    */
   triggered_by?: RunTrigger;
 }
+
+/**
+ * 元数据投影（q-inbox-metadata-seam）：`StoredInboxMessage` 减 `text` / `refs`，加写侧
+ * 派生镜像键 `chars = text.length`。侧车内容与 full 档即时投影共用这一份口径 ——
+ * list / counts / reconcile / recover / drain / distress 各取所需，一次投影覆盖全部
+ * 元数据消费点。`refs` 是附件路径 + 元信息、仅重放真需，归正文侧。
+ *
+ * 用 `Omit` 而不是手抄键表：主文件 additive 新键自动流入投影，不造第二份键清单。
+ */
+export type InboxMessageMeta = Omit<StoredInboxMessage, 'text' | 'refs'> & {
+  /** 正文总字符数（写侧派生镜像，与 session `message_count` 同一信任模型）。 */
+  chars: number;
+};
 
 export interface AgentInboxEntryInput {
   id: string;
@@ -629,7 +646,14 @@ interface AgentInboxState {
    * 的在途队列：多 live body 的成员里，A 退役不得放出 B 还在排队的消息。
    */
   held: Map<string, string>;
-  loaded: boolean;
+  /**
+   * 加载水位（q-inbox-metadata-seam，替代 boolean loaded；private 内部态，无对外契约）：
+   * `none` = 未读盘；`meta` = 仅元数据投影（侧车命中，`messages` 为空、正文未载）；
+   * `full` = 整份主文件已载。**水位不降级**：mutation / 正文读恒走 full（stateFor）。
+   */
+  level: 'none' | 'meta' | 'full';
+  /** meta 档投影数组（侧车命中）；full 档 meta 视图从 messages 即时投影，不另存。 */
+  meta?: InboxMessageMeta[];
   /** 损坏 / 不可读时为 false：不覆盖文件，读返回 [] */
   available: boolean;
 }
@@ -711,10 +735,22 @@ function cloneAsyncJob(meta: InboxAsyncJobMeta): InboxAsyncJobMeta {
  */
 function isStoredInboxMessage(value: unknown): value is StoredInboxMessage {
   if (!isRecord(value)) return false;
+  if (typeof value.text !== 'string') return false;
+  // refs 只校验「是数组」，条目形状在 cloneMessage 里过 `normalizeRefs`（逐条丢弃坏条目，
+  // 不因为一条坏引用把整个收件箱判成损坏）。
+  if (value.refs !== undefined && !Array.isArray(value.refs)) return false;
+  return isInboxMetaFields(value);
+}
+
+/**
+ * 元数据键形状校验（主文件与侧车共用单源：侧车 = 主文件减 text/refs 加 chars）。
+ * `summary` 在主文件可缺失（加载时派生）；侧车侧另要求它在场（写侧已派生，见
+ * `validateInboxMetaSidecar`）。其余口径与主文件逐条一致：不猜类型、缺字段当脏数据。
+ */
+function isInboxMetaFields(value: Record<string, unknown>): boolean {
   if (typeof value.id !== 'string' || value.id === '') return false;
   if (typeof value.ts !== 'number' || !Number.isFinite(value.ts)) return false;
   if (typeof value.source !== 'string') return false;
-  if (typeof value.text !== 'string') return false;
   if (value.status !== 'unread' && value.status !== 'consumed') return false;
   if (value.consumed_by_session !== undefined && typeof value.consumed_by_session !== 'string') {
     return false;
@@ -732,9 +768,6 @@ function isStoredInboxMessage(value: unknown): value is StoredInboxMessage {
   if (value.team_message_id !== undefined && typeof value.team_message_id !== 'string') {
     return false;
   }
-  // refs 只校验「是数组」，条目形状在 cloneMessage 里过 `normalizeRefs`（逐条丢弃坏条目，
-  // 不因为一条坏引用把整个收件箱判成损坏）。
-  if (value.refs !== undefined && !Array.isArray(value.refs)) return false;
   if (value.summary !== undefined && typeof value.summary !== 'string') return false;
   // 异步作业占位元数据 additive：缺省 = 普通消息；有它就必须是合法形状。
   if (value.async_job !== undefined && !isInboxAsyncJobMeta(value.async_job)) return false;
@@ -808,6 +841,84 @@ function cloneMessage(message: StoredInboxMessage): StoredInboxMessage {
         }
       : {}),
   };
+}
+
+/**
+ * 元数据投影（写侧 / full 档即时视图共用）：浅拷贝减 text/refs，加 chars 镜像键。
+ * 入参是**已归一的内存形状**（cloneMessage / append 产物），投影不再二次归一。
+ */
+function metaOf(message: StoredInboxMessage): InboxMessageMeta {
+  const meta: Partial<StoredInboxMessage> & { chars: number } = {
+    ...message,
+    chars: message.text.length,
+  };
+  delete meta.text;
+  delete meta.refs;
+  return meta as InboxMessageMeta;
+}
+
+/**
+ * 侧车条目归一（与 `cloneMessage` 的非正文键逐条同口径）：显示名 / team 关联 / async_job /
+ * triggered_by 的归一规则单源复用，保证 meta 路与 full 路投影等值（F3）。不猜、不编字段。
+ */
+function normalizeMeta(entry: InboxMessageMeta): InboxMessageMeta {
+  const meta: InboxMessageMeta = { ...entry };
+  const fromName = senderNameOf(entry.from_name);
+  if (fromName === undefined) delete meta.from_name;
+  else meta.from_name = fromName;
+  if (typeof entry.team_message_id !== 'string' || entry.team_message_id === '') {
+    delete meta.team_message_id;
+  }
+  if (entry.async_job !== undefined) meta.async_job = cloneAsyncJob(entry.async_job);
+  if (entry.triggered_by !== undefined) {
+    meta.triggered_by = {
+      request_id: entry.triggered_by.request_id,
+      rpc_method: entry.triggered_by.rpc_method,
+      ...(entry.triggered_by.agent_id !== undefined
+        ? { agent_id: entry.triggered_by.agent_id }
+        : {}),
+    };
+  }
+  return meta;
+}
+
+/**
+ * inbox 侧车磁盘信封（agent 域内容；机制三段见 core `storage/metadata-sidecar.ts` 单源）。
+ * 失效键 = 主文件 (size, mtimeMs)；messages 与主文件同序同长的元数据投影。
+ * 主文件形状零改动（chars 镜像只落侧车，旧读者 / CLI 离线视图 / 手改文件全不受影响）。
+ */
+interface InboxMetaSidecarFile {
+  v: 1;
+  inbox_size: number;
+  inbox_mtime_ms: number;
+  messages: InboxMessageMeta[];
+}
+
+/**
+ * 侧车内容形状校验（agent 域，注入机制叶 `readSidecar`）：版本 / 失效键 / 逐条形状
+ * 任一不认 ⇒ `undefined`（回退整份 loadSync，主文件仍是事实源）。缺字段当脏数据 ——
+ * 宁可多读一次整份，不许编一条假消息（与 session 侧车同口径）。
+ */
+function validateInboxMetaSidecar(
+  raw: Record<string, unknown>,
+  stamp: SidecarStamp,
+): InboxMessageMeta[] | undefined {
+  const file = raw as Partial<InboxMetaSidecarFile>;
+  if (file.v !== 1) return undefined;
+  if (file.inbox_size !== stamp.size || file.inbox_mtime_ms !== stamp.mtimeMs) return undefined;
+  if (!Array.isArray(file.messages)) return undefined;
+  const out: InboxMessageMeta[] = [];
+  for (const entry of file.messages) {
+    if (!isRecord(entry)) return undefined;
+    if (!isInboxMetaFields(entry)) return undefined;
+    // 侧车的 summary 恒在场（写侧派生镜像）；chars 是非负有限数。缺 / 错 ⇒ 脏数据回退。
+    if (typeof entry.summary !== 'string') return undefined;
+    if (typeof entry.chars !== 'number' || !Number.isFinite(entry.chars) || entry.chars < 0) {
+      return undefined;
+    }
+    out.push(normalizeMeta(entry as unknown as InboxMessageMeta));
+  }
+  return out;
 }
 
 export class AgentInboxStore implements AgentInboxPort {
@@ -980,21 +1091,20 @@ export class AgentInboxStore implements AgentInboxPort {
     agentId: string,
     options?: AgentInboxListOptions,
   ): { unread: number; pending: number; messages: AgentInboxListEntry[] } {
-    const state = this.stateFor(agentId);
+    // 元数据读路径（q-inbox-metadata-seam）：侧车命中即 meta 档，零整份读；held 从内存
+    // Map overlay（冷态 held=空，与今天一致 —— held 本不落盘，侧车不承载）。
+    const state = this.stateForMeta(agentId);
     if (!state.available) return { unread: 0, pending: 0, messages: [] };
-    const readable = this.readable(state);
+    const meta = this.metaView(state);
     const includeHeld = options?.includeHeld === true;
-    const selected = includeHeld
-      ? state.messages.filter(
-          (message) => message.status === 'unread' && !isRunningAsyncJob(message),
-        )
-      : readable;
-    const toEntry = (message: StoredInboxMessage): AgentInboxListEntry => ({
+    const selected = this.visible(state, meta, includeHeld);
+    const toEntry = (message: InboxMessageMeta): AgentInboxListEntry => ({
       id: message.id,
       ts: message.ts,
       source: message.source,
       summary: message.summary,
-      chars: message.text.length,
+      // chars 用写侧派生镜像键（侧车命中即免读正文）；full 档由 metaOf 从 text.length 投影。
+      chars: message.chars,
       held: state.held.has(message.id),
       // 归属只读透传：条带按会话过滤、启动恢复按会话重投都要它。
       ...(message.session_id !== undefined ? { session_id: message.session_id } : {}),
@@ -1008,11 +1118,11 @@ export class AgentInboxStore implements AgentInboxPort {
     const messages = selected.map(toEntry);
     // running 异步作业占位**沉底**（pinned-bottom）：不计 unread（模型还读不到），但要在
     // 列表里可见（科技蓝占位卡）。done/failed 后回到上面的正常队列（按插入序）。
-    for (const message of state.messages) {
+    for (const message of meta) {
       if (message.status === 'unread' && isRunningAsyncJob(message))
         messages.push(toEntry(message));
     }
-    return { ...this.counts(state), messages };
+    return { ...this.counts(state, meta), messages };
   }
 
   async read(
@@ -1023,7 +1133,7 @@ export class AgentInboxStore implements AgentInboxPort {
     const state = this.stateFor(agentId);
     if (!state.available) return [];
     // 缺省只取可读；includeHeld 时连 held 一起取（见下面的消费语义）。
-    const candidates = this.visible(state, selection.includeHeld === true);
+    const candidates = this.visible(state, state.messages, selection.includeHeld === true);
     let picked: StoredInboxMessage[];
     if (selection.ids !== undefined) {
       const byId = new Map(candidates.map((message) => [message.id, message]));
@@ -1183,7 +1293,7 @@ export class AgentInboxStore implements AgentInboxPort {
     if (!state.available) return undefined;
     // `readable()` 已经是「unread 且未被持有」的**入队序**数组（它只做 filter，不排序）。
     // 这里再跳过留档 / 空正文：它们的语义不是「等一轮 run」，直投只会把它们执行一遍。
-    const head = this.readable(state).find(
+    const head = this.readable(state, state.messages).find(
       (message) => message.quiet !== true && message.text.trim() !== '',
     );
     return head === undefined ? undefined : cloneMessage(head);
@@ -1197,6 +1307,28 @@ export class AgentInboxStore implements AgentInboxPort {
       typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? limit : all.length;
     // 入队序尾部 = 最近到达；reverse 成 newest-first。克隆交出，调用方改不动库。
     return all.slice(-take).reverse().map(cloneMessage);
+  }
+
+  /**
+   * 元数据版 history（q-inbox-metadata-seam，additive）：返回 meta 投影（newest-first），
+   * 供 reconcileAsyncJobs / distress 扫描等**只读元数据**的消费点用 —— 侧车命中即免整份
+   * 读正文。`history` 旧契约（含 text 的完整克隆）保留不删；正文真需仍走 history / read。
+   * 投影口径与 list 共用 metaView（meta 档侧车数组 / full 档即时投影），判据单源。
+   */
+  historyMeta(agentId: string, limit?: number): InboxMessageMeta[] {
+    const state = this.stateForMeta(agentId);
+    if (!state.available) return [];
+    const all = this.metaView(state);
+    const take =
+      typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? limit : all.length;
+    // 入队序尾部 = 最近到达；reverse 成 newest-first。浅拷贝交出（嵌套 async_job 克隆防改）。
+    return all
+      .slice(-take)
+      .reverse()
+      .map((message) => ({
+        ...message,
+        ...(message.async_job !== undefined ? { async_job: cloneAsyncJob(message.async_job) } : {}),
+      }));
   }
 
   discard(
@@ -1296,11 +1428,17 @@ export class AgentInboxStore implements AgentInboxPort {
    *
    * `unread` 只计可读（模型该自己读的），`pending` 只计 `unread ∩ held`（已被某个 body
    * 接管、会自动作为 run input 到达的）。两者互斥且 `unread + pending = unread 总数`。
+   *
+   * 判据只读 status / async_job / held —— meta 投影与 full 消息共有这些键，故同一判据
+   * 作用于两种视图（q-inbox-metadata-seam：list 走 meta 视图，read 走 full，单源不双份）。
    */
-  private counts(state: AgentInboxState): { unread: number; pending: number } {
+  private counts(
+    state: AgentInboxState,
+    messages: ReadonlyArray<{ id: string; status: string; async_job?: InboxAsyncJobMeta }>,
+  ): { unread: number; pending: number } {
     let unread = 0;
     let pending = 0;
-    for (const message of state.messages) {
+    for (const message of messages) {
       if (message.status !== 'unread') continue;
       // running 异步作业占位不计 unread（模型还读不到，与 readable 同口径；q-async-bash-viz）。
       if (isRunningAsyncJob(message)) continue;
@@ -1316,19 +1454,24 @@ export class AgentInboxStore implements AgentInboxPort {
    * **running 异步作业占位排除在外**（q-async-bash-viz）：它还没结果，不可被 read 消费 /
    * 弹出，也不当 run input（inputHead 复用本方法）。done/failed 后回到可读队列。
    */
-  private readable(state: AgentInboxState): StoredInboxMessage[] {
-    return state.messages.filter(
+  private readable<T extends { id: string; status: string; async_job?: InboxAsyncJobMeta }>(
+    state: AgentInboxState,
+    messages: readonly T[],
+  ): T[] {
+    return messages.filter(
       (message) =>
         message.status === 'unread' && !state.held.has(message.id) && !isRunningAsyncJob(message),
     );
   }
 
   /** unread 全集；`includeHeld` 时连 held 一起（read 的 includeHeld 用它）。running 占位仍排除。 */
-  private visible(state: AgentInboxState, includeHeld: boolean): StoredInboxMessage[] {
-    if (!includeHeld) return this.readable(state);
-    return state.messages.filter(
-      (message) => message.status === 'unread' && !isRunningAsyncJob(message),
-    );
+  private visible<T extends { id: string; status: string; async_job?: InboxAsyncJobMeta }>(
+    state: AgentInboxState,
+    messages: readonly T[],
+    includeHeld: boolean,
+  ): T[] {
+    if (!includeHeld) return this.readable(state, messages);
+    return messages.filter((message) => message.status === 'unread' && !isRunningAsyncJob(message));
   }
 
   private async consume(
@@ -1368,7 +1511,7 @@ export class AgentInboxStore implements AgentInboxPort {
         path: inboxPath(this.dataDir, this.tenantId, agentId),
         messages: [],
         held: new Map(),
-        loaded: false,
+        level: 'none',
         available: true,
       };
       this.agents.set(agentId, state);
@@ -1378,13 +1521,88 @@ export class AgentInboxStore implements AgentInboxPort {
 
   private stateFor(agentId: string): AgentInboxState {
     const state = this.stateEntry(agentId);
-    if (!state.loaded) this.loadSync(state);
+    // mutation / 正文读恒 full：meta 档升级读全文件（held Map 保留，applyRaw 只换 messages）。
+    if (state.level !== 'full') this.loadSync(state);
     return state;
   }
 
-  /** 同步懒加载；返回 available */
+  /**
+   * 元数据读路径（q-inbox-metadata-seam，**同步**：`list()` / `historyMeta()` 是同步契约口）：
+   * 侧车命中 → meta 档（零整份读）；miss / 损坏 / 旧文件无侧车 → 整份 loadSync（fail-safe，
+   * 语义与今天逐字节相同）+ 读侧自愈写侧车（排队收口进 writeChain，flush 覆盖，防「列一次
+   * 就退出」丢写）。held 仅内存 overlay，侧车不承载；事实源 inbox.json 不变。
+   * 异步预热走 `warm()`（await readFile 重叠 IO），两者共用 validate / 水位口径。
+   */
+  private stateForMeta(agentId: string): AgentInboxState {
+    const state = this.stateEntry(agentId);
+    if (state.level !== 'none') return state;
+    let stamp: SidecarStamp | undefined;
+    try {
+      const info = statSync(state.path);
+      stamp = { size: info.size, mtimeMs: info.mtimeMs };
+    } catch {
+      // benign: stat 失败（ENOENT / 不可读）⇒ 无侧车捷径，走整份 loadSync 既有口径。
+    }
+    if (stamp !== undefined) {
+      const meta = readSidecarSync(state.path, stamp, validateInboxMetaSidecar);
+      // inbox validate 永不返回 null（null 是 session 域的「空会话结论」）；!= null 同时
+      // 排除 miss(undefined) 与泛型签名里的 null，空数组 [] 是合法命中（零消息）。
+      if (meta != null) {
+        state.meta = meta;
+        state.level = 'meta';
+        return state;
+      }
+    }
+    this.loadSync(state);
+    // 自愈只在主文件可读且戳确认一致时落（读与 stat 之间可能被原子写替换，同 session
+    // infoForPath 的 confirm 口径）；写失败静默「下次再算」，绝不影响本次读结果。
+    if (state.available && stamp !== undefined) {
+      try {
+        const confirm = statSync(state.path);
+        if (confirm.size === stamp.size && confirm.mtimeMs === stamp.mtimeMs) {
+          this.queueMetaSidecarWrite(state, stamp);
+        }
+      } catch {
+        // benign: confirm stat 失败 ⇒ 跳过本次自愈（下次再算）。
+      }
+    }
+    return state;
+  }
+
+  /** meta 视图：meta 档用侧车投影数组；full 档从 messages 即时投影（不另存，防双份事实）。 */
+  private metaView(state: AgentInboxState): InboxMessageMeta[] {
+    if (state.level === 'meta' && state.meta !== undefined) return state.meta;
+    return state.messages.map(metaOf);
+  }
+
+  /**
+   * 读侧自愈写排队：payload 在排队时同步派生（与 enqueueWrite 同一快照口径，防半新半旧），
+   * 进 writeChain 串行 —— flush() 收口覆盖，且与主文件写不 interleave。
+   */
+  private queueMetaSidecarWrite(state: AgentInboxState, stamp: SidecarStamp): void {
+    let payload: InboxMetaSidecarFile;
+    try {
+      payload = {
+        v: 1,
+        inbox_size: stamp.size,
+        inbox_mtime_ms: stamp.mtimeMs,
+        messages: state.messages.map(metaOf),
+      };
+    } catch (error) {
+      this.logger.debug('agent.inbox.meta_serialize_failed', {
+        path: state.path,
+        error: errorText(error),
+      });
+      return;
+    }
+    const run = (): Promise<void> => writeSidecar(state.path, payload);
+    this.writeChain = this.writeChain.then(run, run);
+  }
+
+  /** 同步懒加载（整份，full 档）；返回 available */
   private loadSync(state: AgentInboxState): void {
-    state.loaded = true;
+    state.level = 'full';
+    state.meta = undefined;
     let raw: string;
     try {
       raw = readFileSync(state.path, 'utf8');
@@ -1401,24 +1619,50 @@ export class AgentInboxStore implements AgentInboxPort {
   }
 
   /**
-   * 异步预热（启动恢复有界并发用）：把懒加载的读盘从同步 `readFileSync` 换成
-   * `await readFile`，让多个成员的 inbox 读盘**重叠等待**（q-slow-startup-probe §4/§6.3）。
-   * 解析 / 校验 / 裁剪与 `loadSync` 共用 `applyRaw`，语义逐字节相同；预热后 `list()`
-   * 命中内存条目，不再读盘。**绝不抛**：缺失 / 损坏 / 不可读与 `loadSync` 同口径
-   * （ENOENT 当空、其它记日志 + available=false），不让启动恢复因单个 inbox 失败。
+   * 异步预热（启动恢复有界并发用，q-inbox-metadata-seam 改 meta 预热）：侧车优先
+   * （stat + 小文件读，不碰主文件正文），miss 退回整份 `await readFile`（现行为），
+   * 让多个成员的 inbox 读盘**重叠等待**（q-slow-startup-probe §4/§6.3）。解析 / 校验 /
+   * 裁剪与 `loadSync` 共用 `applyRaw`，语义逐字节相同；预热后 `list()` 命中内存条目，
+   * 不再读盘。**绝不抛**：缺失 / 损坏 / 不可读与 `loadSync` 同口径（ENOENT 当空、其它
+   * 记日志 + available=false），不让启动恢复因单个 inbox 失败。
    *
-   * 竞态守卫：`await` 期间若别的路径（`stateFor` / 另一次 warm）已加载，直接返回，
-   * 不用可能更旧的 raw 覆盖更新的内存态。
+   * 竞态守卫（水位不降级）：每个 `await` 之后若别的路径（`stateFor` / 另一次 warm）
+   * 已把水位推到 meta/full，直接返回，不用可能更旧的数据覆盖更新的内存态。
    */
   async warm(agentId: string): Promise<void> {
     const state = this.stateEntry(agentId);
-    if (state.loaded) return;
+    if (state.level !== 'none') return;
+    let stamp: SidecarStamp | undefined;
+    try {
+      const info = await stat(state.path);
+      stamp = { size: info.size, mtimeMs: info.mtimeMs };
+    } catch (error) {
+      if (state.level !== 'none') return;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        state.level = 'full';
+        state.meta = undefined;
+        return;
+      }
+      // 其它 stat 错误：不判损坏（与今天 warm 的 readFile 错误口径一致留给整份读判定）。
+    }
+    if (state.level !== 'none') return;
+    if (stamp !== undefined) {
+      const meta = await readSidecar(state.path, stamp, validateInboxMetaSidecar);
+      if (state.level !== 'none') return;
+      // != null 排除 miss(undefined) 与泛型 null（inbox validate 永不返回 null）；空数组合法命中。
+      if (meta != null) {
+        state.meta = meta;
+        state.level = 'meta';
+        return;
+      }
+    }
     let raw: string;
     try {
       raw = await readFile(state.path, 'utf8');
     } catch (error) {
-      if (state.loaded) return;
-      state.loaded = true;
+      if (state.level !== 'none') return;
+      state.level = 'full';
+      state.meta = undefined;
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
       state.available = false;
       this.logger.error('agent.inbox.load_failed', {
@@ -1427,9 +1671,21 @@ export class AgentInboxStore implements AgentInboxPort {
       });
       return;
     }
-    if (state.loaded) return;
-    state.loaded = true;
+    if (state.level !== 'none') return;
+    state.level = 'full';
+    state.meta = undefined;
     this.applyRaw(state, raw);
+    // 读侧自愈（miss 整份读是白读的，把结论记下）：戳确认一致才落，排队进 writeChain。
+    if (state.available && stamp !== undefined) {
+      try {
+        const confirm = await stat(state.path);
+        if (confirm.size === stamp.size && confirm.mtimeMs === stamp.mtimeMs) {
+          this.queueMetaSidecarWrite(state, stamp);
+        }
+      } catch {
+        // benign: confirm stat 失败 ⇒ 跳过本次自愈（下次再算）。
+      }
+    }
   }
 
   /** 解析 + 形状校验 + 裁剪（同步 / 异步加载共用，保证两条路口径一致）。 */
@@ -1509,13 +1765,17 @@ export class AgentInboxStore implements AgentInboxPort {
   private enqueueWrite(state: AgentInboxState): Promise<void> {
     if (!state.available) return Promise.resolve();
     let data: string;
+    let metaMessages: InboxMessageMeta[];
     try {
-      // 序列化在入队时同步完成，避免异步窗口里继续改数组导致半新半旧。
+      // 序列化在入队时同步完成，避免异步窗口里继续改数组导致半新半旧。侧车 payload 与
+      // 主文件 data 从**同一份克隆快照**派生（q-inbox-metadata-seam），保证投影等值（F3）。
+      const cloned = state.messages.map(cloneMessage);
       const file: InboxFile = {
         v: AGENT_INBOX_VERSION,
-        messages: state.messages.map(cloneMessage),
+        messages: cloned,
       };
       data = JSON.stringify(file);
+      metaMessages = cloned.map(metaOf);
     } catch (error) {
       this.logger.error('agent.inbox.serialize_failed', {
         path: state.path,
@@ -1528,6 +1788,26 @@ export class AgentInboxStore implements AgentInboxPort {
         await atomicWrite(state.path, data, { mode: 0o600, ensureDir: true });
       } catch (error) {
         this.logger.error('agent.inbox.write_failed', {
+          path: state.path,
+          error: errorText(error),
+        });
+        // 主文件没写成 ⇒ 不写侧车（派生物不许指向一份没写成的主文件）。
+        return;
+      }
+      // 写侧维护（best-effort，唯一写权威内追加段）：主文件写成功后 stat 取**实际**戳
+      // （原子 rename 后 stat 即新戳，与读侧 stat 天然一致）→ 写侧车（durable:false）。
+      // stat / 写失败只记 debug，**绝不影响主文件写入结果**（派生物口径；F1 实测闸）。
+      try {
+        const info = await stat(state.path);
+        const payload: InboxMetaSidecarFile = {
+          v: 1,
+          inbox_size: info.size,
+          inbox_mtime_ms: info.mtimeMs,
+          messages: metaMessages,
+        };
+        await writeSidecar(state.path, payload);
+      } catch (error) {
+        this.logger.debug('agent.inbox.meta_write_failed', {
           path: state.path,
           error: errorText(error),
         });

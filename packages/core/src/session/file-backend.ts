@@ -19,6 +19,13 @@ import {
   normalizeProjectionDeclaration,
   normalizePromptContextFingerprint,
 } from '../context/index.js';
+// 侧车机制单源（q-inbox-metadata-seam）：路径 / 读 / 写三段与 inbox 共用；内容 schema 留本域。
+import {
+  METADATA_SIDECAR_SUFFIX,
+  readSidecar,
+  sidecarPathOf,
+  writeSidecar,
+} from '../storage/metadata-sidecar.js';
 import type { Message } from '../types/provider.js';
 import type { RunUsage } from '../types/run-record-store.js';
 import type {
@@ -29,13 +36,6 @@ import type {
   SessionStatus,
   SessionStore,
 } from '../types/session.js';
-// 侧车机制单源（q-inbox-metadata-seam）：路径 / 读 / 写三段与 inbox 共用；内容 schema 留本域。
-import {
-  METADATA_SIDECAR_SUFFIX,
-  readSidecar,
-  sidecarPathOf,
-  writeSidecar,
-} from '../storage/metadata-sidecar.js';
 import { atomicWrite } from './atomic-write.js';
 // 侧车文件名常量：`scanIds()` 必须跳过它，否则同一个会话会被当成两个（见那处注释）。
 import { PROJECTION_CACHE_SUFFIX } from './projection-cache.js';

@@ -3194,8 +3194,9 @@ export class AgentServiceImpl implements AgentService {
    * 跳过 ⇒ 不会被 startupDispatchSweep 误点火），不起 run、不另插结果条目（结果已丢，
    * 没有可投的正文）。left / closed 成员也扫：孤儿卡是留档视觉，与成员能否接活无关。
    *
-   * 枚举走 registry.all() + history()（与 recover 同口径，不扫 inbox/ 目录）：
-   * history 是唯一不过滤 running 占位的只读口（list / read 都把 running 排除在外）。
+   * 枚举走 registry.all() + historyMeta()（与 recover 同口径，不扫 inbox/ 目录）：
+   * historyMeta 是唯一不过滤 running 占位的只读元数据口（list / read 都把 running 排除在外；
+   * q-inbox-metadata-seam：对账只读 status + async_job，侧车命中即免整份读正文）。
    * 逐卡失败不阻断（保持 running，下次启动再试）；每进程一次（幂等闸）。
    */
   async reconcileAsyncJobs(options?: {
@@ -3212,18 +3213,19 @@ export class AgentServiceImpl implements AgentService {
     // recoverPendingInputs 的 warm（runStartupRecovery）。原串行 history() 逐成员
     // readFileSync 全扫（含 left/closed），把 c+P2 / recover 的有界并发事实架空
     // （warm 到达时 state.loaded 全 true ⇒ no-op）。复用同款 forEachBounded 预热：
-    // reconcile 自己把全部成员 inbox 异步读盘重叠等待，下面 history 判据循环命中内存。
+    // reconcile 自己把全部成员 inbox 异步读盘重叠等待，下面判据循环命中内存。
     // **left/closed 也预热**（孤儿卡是留档视觉，与能否接活无关，判据循环不滤 closed）。
     // 只加速读盘，不改判据/顺序；warm 绝不抛（缺失/损坏同 loadSync 口径）。
+    // q-inbox-metadata-seam：warm 预热 meta 水位，判据循环走 historyMeta（元数据视图，正文仅真需升级）。
     const records = this.registry.all();
     await forEachBounded(records, RECOVER_LIST_CONCURRENCY, async (record) => {
       await store.warm(record.id);
     });
     for (const record of records) {
-      let orphans: ReturnType<typeof store.history>;
+      let orphans: ReturnType<typeof store.historyMeta>;
       try {
         orphans = store
-          .history(record.id)
+          .historyMeta(record.id)
           .filter(
             (message) => message.status === 'unread' && message.async_job?.status === 'running',
           );
@@ -4343,7 +4345,7 @@ export class AgentServiceImpl implements AgentService {
     if (trigger !== undefined && trigger.source === 'agent') push(trigger.from);
     const inbox = this.inbox;
     if (inbox !== undefined) {
-      for (const stored of inbox.history(record.id, DISTRESS_HISTORY_SCAN)) {
+      for (const stored of inbox.historyMeta(record.id, DISTRESS_HISTORY_SCAN)) {
         if (out.length >= 3) break;
         if (stored.distress === true) continue;
         push(stored.source);

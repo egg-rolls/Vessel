@@ -70,6 +70,7 @@ import {
   type SessionStore,
   sessionDirPath,
   sessionLogDirExists,
+  sidecarPathOf,
   type TenantPaths,
 } from '../../packages/core/src/index';
 import { TimelineEventLog } from '../../packages/core/src/timeline/read-port';
@@ -796,10 +797,18 @@ async function deleteSession(
 
 /** 删 agent 的 inbox 文件：记录都没了，这份队列再没有主人（失败只留下一个孤儿文件） */
 async function removeInbox(ctx: PruneContext, agentId: string): Promise<void> {
+  const main = inboxPath(ctx.tenantPaths.root, ctx.tenantId, agentId);
   try {
-    await rm(inboxPath(ctx.tenantPaths.root, ctx.tenantId, agentId), { force: true });
+    await rm(main, { force: true });
   } catch {
     // 记录已经删掉，这里失败不留数据损坏，只是多一个没有主人的文件
+  }
+  // 同删元数据侧车（q-inbox-metadata-seam）：侧车只描述主文件，主文件没了它就是垃圾
+  // （与 session delete 同删侧车先例同口径；dotfile 命名不扰任何扫描，但留着让目录越长越乱）。
+  try {
+    await rm(sidecarPathOf(main), { force: true });
+  } catch {
+    // benign: 同上 —— 失败只多一个没有主人的派生文件，不留数据损坏。
   }
 }
 
