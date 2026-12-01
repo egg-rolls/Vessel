@@ -131,7 +131,27 @@ export interface Message {
    * Provider 适配层忽略该字段（不参与请求体）。
    */
   refs?: MessageRef[];
+  /**
+   * `vessel:notice` 的生产者标记（additive，可缺省；q-pii-redaction-unify）。
+   *
+   * 为什么需要：append 侧脱敏对 `vessel:notice` 的豁免原本按**名字**一律放行，
+   * 假设「运行时卡只带状态与占位符 id，从不含真值」——bash-async 完成通知（输出
+   * 头尾预览）与 wake 摘要打破了这个假设。豁免收窄为**生产者白名单**：只有
+   * core / 装配层自产的纯状态卡（model / trim / pii-dead / 身份变更等）在构造处
+   * 盖 `CORE_NOTICE_PRODUCER`，豁免判定是**落盘字节的纯函数**（重灌 / 重建前缀
+   * 不分叉）；hook 注入的外部内容承载卡不带标记，照常过 vault.protect。
+   *
+   * Provider 适配层逐字段挑，该字段不进请求体。
+   */
+  notice_producer?: string;
 }
+
+/**
+ * `vessel:notice` 豁免白名单里唯一的生产者：core / 装配层自产纯状态卡。
+ * 外部内容承载卡（bash-async / runtime-notice bus / doc-subscription / refs /
+ * inbox 计数）**不得**使用它。
+ */
+export const CORE_NOTICE_PRODUCER = 'core';
 
 /** 使用量 */
 export interface Usage {

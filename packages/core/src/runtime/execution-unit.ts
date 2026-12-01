@@ -127,15 +127,16 @@ import type {
   ProjectionDeclaration,
   ProjectionMode,
 } from '../types/projection.js';
-import type {
-  ChatRequest,
-  EmptyResponsePolicy,
-  LLMProvider,
-  LLMResponse,
-  Message,
-  MessageRef,
-  ProviderRetryPolicy,
-  StreamChunk,
+import {
+  type ChatRequest,
+  CORE_NOTICE_PRODUCER,
+  type EmptyResponsePolicy,
+  type LLMProvider,
+  type LLMResponse,
+  type Message,
+  type MessageRef,
+  type ProviderRetryPolicy,
+  type StreamChunk,
 } from '../types/provider.js';
 import type { Run, RunInterruptReason, RunOptions, StreamSegmentState } from '../types/run.js';
 import type { RunRecord, RunUsage } from '../types/run-record-store.js';
@@ -1236,6 +1237,7 @@ export class ExecutionUnit {
           this.emitNoticeFactOnly(execution, execution.runId, {
             role: 'user',
             name: 'vessel:notice',
+            notice_producer: CORE_NOTICE_PRODUCER,
             content: text,
             timestamp,
             message_id: noticeMessageIdOf(execution.runId, timestamp),
@@ -1250,6 +1252,7 @@ export class ExecutionUnit {
     const message: Message = {
       role: 'user',
       name: 'vessel:notice',
+      notice_producer: CORE_NOTICE_PRODUCER,
       content: text,
       timestamp,
       message_id: noticeMessageIdOf(owner, timestamp),
@@ -1522,6 +1525,7 @@ export class ExecutionUnit {
     const message: Message = {
       role: 'user',
       name: 'vessel:notice',
+      notice_producer: CORE_NOTICE_PRODUCER,
       content: renderModelChangeNotice(from, this.model),
     };
     if (this.envUiOnly('model')) {
@@ -2325,7 +2329,15 @@ export class ExecutionUnit {
     // 运行时自己生成的 env 卡 / 提示（`vessel:notice`）**不脱敏**：
     // 它只带状态与占位符 id，从不含真值；而它的价值恰恰在于「把已经解不开的 id 原样
     // 列出来」，过一遍 `protect()` 的入站中和反而会把 id 抹成 «pii:neutralized»。
-    if (message.name === 'vessel:notice') return message;
+    //
+    // q-pii-redaction-unify：豁免从「按名字一律放行」收窄为**生产者白名单**——
+    // 只有构造处盖了 `CORE_NOTICE_PRODUCER` 的 core/装配层纯状态卡才豁免。
+    // bash-async 完成通知（输出预览）/ wake 摘要等外部内容承载卡不带标记，
+    // 照常过 vault.protect（hook 注入路经 appendInjectedMessages → addContext
+    // 到达这里，与同步工具结果同一单源）。判定只看落盘字节（重灌不分叉）。
+    if (message.name === 'vessel:notice' && message.notice_producer === CORE_NOTICE_PRODUCER) {
+      return message;
+    }
     const audit = new Map<string, PiiAuditEntry>();
     const transform = (text: string): string => {
       // 1) 句柄化：真值 → 占位符（超限降级为直接掩码；入站伪造的同形 token 一并中和）
@@ -2633,6 +2645,7 @@ export class ExecutionUnit {
     const notice: Message = {
       role: 'user',
       name: 'vessel:notice',
+      notice_producer: CORE_NOTICE_PRODUCER,
       content: renderToolSurfaceNotice(
         added.map((name) => ({
           name,
@@ -2658,8 +2671,11 @@ export class ExecutionUnit {
     const sessionId = this.lastSessionId ?? 'default';
     const state = await this.session.load(sessionId);
     if (state === null) return;
+    // q-pii-redaction-unify：无 active run 的 notice 快照同样过 append 闸
+    // （core 自产纯状态卡经生产者白名单仍豁免）——落盘与事件载荷都不带真值。
+    const masked = this.maskForAppend(message, sessionId);
     const messages = state.messages ?? [];
-    messages.push(message);
+    messages.push(masked);
     state.messages = messages;
     state.updated_at = Date.now();
     // 写 SessionState 也走 journal（EU 不持 session 写端口）。
@@ -2671,7 +2687,7 @@ export class ExecutionUnit {
       data: {
         run_id: 'notice',
         session_id: sessionId,
-        message,
+        message: masked,
         message_count: messages.length,
       },
       ts: Date.now(),
@@ -3320,13 +3336,15 @@ export class ExecutionUnit {
     // `agent:<alias>`）在首帧就带出去。渲染层不必等 `user.message`（那要过完
     // Input guardrail 的 await）才知道这条输入不是坐在键盘前的人说的。
     // 缺省不写：普通人类输入的载荷与今天逐字节一致。
+    // q-pii-redaction-unify：input 载荷过同一 append 闸（与落盘字节一致，
+    // 可见性对等）——事件 journal / trace 不再带真值。
     this.publishEvent({
       type: 'run.started',
       run_id: runId,
       data: {
         run_id: runId,
         session_id: sessionId,
-        input: userMessage.content,
+        input: this.maskForAppend(userMessage, sessionId).content,
         ...(userMessage.name !== undefined ? { input_name: userMessage.name } : {}),
         // q-error-e2 §3.7（additive）：RPC 触发的 run 携 correlation；缺省不写，
         // 内部触发的载荷与今天逐字节一致。
@@ -3351,10 +3369,13 @@ export class ExecutionUnit {
           injected,
           injectedMessageIdOf(runId, injectedIndex),
         );
+        // q-pii-redaction-unify：事实载荷与落盘同一份遮蔽后字节（投影重建 /
+        // 时间线 / trace 都不带真值）；addContext 内部再过一次闸是幂等 no-op。
+        const maskedInjected = this.maskForAppend(identifiedInjected, sessionId);
         this.publishEvent({
           type: 'message.injected',
           run_id: runId,
-          data: { run_id: runId, session_id: sessionId, message: identifiedInjected },
+          data: { run_id: runId, session_id: sessionId, message: maskedInjected },
           ts: Date.now(),
         });
         this.addContext(identifiedInjected, runId);
@@ -3386,10 +3407,16 @@ export class ExecutionUnit {
 
       // 0.18：用户输入是唯一真相源的一部分（run.started.input 是改写前文本，
       // 不能单独用于恢复）。记录实际写入上下文的消息原文。
+      // q-pii-redaction-unify：载荷用遮蔽后对象（与 store 同一份字节；事件投影
+      // 重建出的历史与落盘一致，trace journal 不带真值）。
       this.publishEvent({
         type: 'user.message',
         run_id: runId,
-        data: { run_id: runId, session_id: sessionId, message: identifiedUser },
+        data: {
+          run_id: runId,
+          session_id: sessionId,
+          message: this.stripReasoningFromMessage(this.maskForAppend(identifiedUser, sessionId)),
+        },
         ts: Date.now(),
       });
 
@@ -5600,13 +5627,17 @@ export class ExecutionUnit {
         injectedHookMessageIdOf(runId, this.injectedHookSeq),
       );
       this.injectedHookSeq += 1;
+      // q-pii-redaction-unify：事实载荷用遮蔽后字节（hook 注入的 bash-async
+      // 输出预览 / wake 摘要等外部内容不再以原文进 journal / 时间线 / trace）。
+      // addContext 内部再过一次闸：已遮蔽文本无新命中 ⇒ 幂等 no-op、审计不重复。
+      const masked = this.maskForAppend(identified, execution.sessionId);
       this.publishEvent({
         type: 'message.injected',
         run_id: runId,
         data: {
           run_id: runId,
           session_id: execution.workingContext.getSessionId(),
-          message: identified,
+          message: this.stripReasoningFromMessage(masked),
         },
         ts: Date.now(),
       });
@@ -5985,7 +6016,9 @@ export class ExecutionUnit {
         run_id: runId,
         session_id: execution.sessionId,
         // 持久化保留 reasoning_content；事件里剔除，避免思维链泄漏到 TUI/观测
-        message: this.stripReasoningFromMessage(identified),
+        // q-pii-redaction-unify：载荷用**遮蔽后**对象（与 store/请求/UI 同一份
+        // 字节，可见性对等）——此前带遮蔽前原文，trace 弱规则漏手机/证件类。
+        message: this.stripReasoningFromMessage(masked),
         message_count: workingContext.messages.length,
         // 0.55 P0：同一个现值口径（下一次请求视图的上界估算 + 锚点校正 + 地板）。
         // 以前这里是 `workingContext.tokenCount` = 上一次 provider 回报 + 增量，

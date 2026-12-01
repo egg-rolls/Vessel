@@ -32,7 +32,7 @@ import type {
   Message,
   SessionEventLogPort,
 } from '../../packages/core/src/index';
-import { HookType, noticeMessageIdOf } from '../../packages/core/src/index';
+import { getPiiVault, HookType, noticeMessageIdOf } from '../../packages/core/src/index';
 import {
   NOTICE_DETAILS_MAX,
   type RuntimeNotice,
@@ -259,11 +259,15 @@ export function createRuntimeNoticeHook(options: RuntimeNoticeHookOptions): Hook
         for (const entries of uiGroups.values()) {
           const text = formatNotices(entries.map((entry) => entry.notice));
           if (text === '') continue;
+          // q-pii-redaction-unify：ui-only 卡不进模型上下文（不经 append 闸），
+          // 但事实事件会落 journal / 时间线——外部内容（wake 摘要等）同样过
+          // 同一 vault.protect，真值不进事件载荷（只增不减遮蔽覆盖）。
+          const maskedText = getPiiVault().protect(text, ctx.session_id ?? '').text;
           const timestamp = Date.now();
           const message: Message = {
             role: 'user',
             name: 'vessel:notice',
-            content: text,
+            content: maskedText,
             timestamp,
             message_id: noticeMessageIdOf(uiRunId === '' ? 'notice' : uiRunId, timestamp),
           };

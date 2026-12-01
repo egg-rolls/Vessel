@@ -20,6 +20,7 @@ import {
   type TeamPermissionPolicy,
 } from '@vessel-agent/config';
 import {
+  CORE_NOTICE_PRODUCER,
   type CompactionReport,
   type ContextAnchor,
   type ContextSummarizer,
@@ -328,6 +329,9 @@ function noticeMessage(text: string, timestamp?: number): Message {
   return {
     role: 'user',
     name: 'vessel:notice',
+    // 装配层自产纯状态卡（身份变更 / 启动恢复提示）：与 core appendNotice 同一
+    // 生产者白名单，append 侧豁免脱敏（q-pii-redaction-unify）。
+    notice_producer: CORE_NOTICE_PRODUCER,
     content: text,
     timestamp: timestamp ?? Date.now(),
   };
