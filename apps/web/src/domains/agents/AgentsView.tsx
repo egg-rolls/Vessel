@@ -7,7 +7,8 @@
  * - 名称优先，缺失回退短 id；原始 agent_id 只在 Advanced details 出现。
  */
 import { PageScaffold, TableToolbar } from '@vessel-agent/plugin-ui';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { requestRefresh, useRefreshSignal } from '../../app/refresh';
 import { formatRoute, type Route } from '../../app/router';
 import { EmptyState, LoadingState, NotEnabledState } from '../../components/States';
 import { Button, SearchInput, Select } from '../../components/ui';
@@ -113,9 +114,11 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
   const rosterState = useAgentStore((state) => state.roster);
   const loadRoster = useAgentStore((state) => state.loadRoster);
   const selectAgent = useAgentStore((state) => state.selectAgent);
-  const reloadRoster = () => {
+  const reloadRoster = useCallback(() => {
     void loadRoster(nodes, teamControl);
-  };
+  }, [loadRoster, nodes, teamControl]);
+  // 面板「刷新当前视图」订阅（G1，照 KanbanView 先例）：store beginStoreLoad 保留旧展示，静默重拉。
+  useRefreshSignal(reloadRoster);
   // 事件触发 + interval 基线并存（SWR §4）：本 node 的 agent.*/run.* 到达即去抖重拉；
   // 跨 node roster 无事件源（E9 缺口），20s 基线照旧兜底远端节点。
   const rosterTick = useEventRefreshTick(
@@ -422,6 +425,10 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
                 {t('agents.filter.clear')}
               </Button>
             )}
+            {/* P6 显式刷新入口：dispatch vessel:refresh → useRefreshSignal(reloadRoster) 静默重拉。 */}
+            <Button size="small" onClick={requestRefresh}>
+              {t('common.refresh')}
+            </Button>
             <Button
               variant="primary"
               disabled={writableNodes.length === 0}
