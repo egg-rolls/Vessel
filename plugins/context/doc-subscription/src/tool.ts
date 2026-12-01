@@ -59,8 +59,13 @@ import {
   type SubscriptionEntry,
   type SubscriptionStore,
   subscriptionId,
+  tierOf,
 } from './store.js';
 import { describeTeamLogRev, observeTeamLogEntry, type TeamLogPort } from './team-log.js';
+
+// tier 派生单源在 store.ts（entry 类型拥有者；B2 迁居，收养过滤共用）；
+// re-export 保 B1 既有 import 面（bulk 过滤 / RPC port）不变。
+export { tierOf } from './store.js';
 
 /** 与 read 工具同口径 */
 export const MAX_SUBSCRIBE_BYTES = 8 * 1024 * 1024;
@@ -302,15 +307,6 @@ export function removeSubscriptionEntry(
   }
   delete state.subscriptions[key];
   return 'removed';
-}
-
-/**
- * tier 分账投影（q-subscription-lifecycle B1，设计 §2/§5：tier 由 origin 派生，零新存储字段）。
- * auto 层 = read/edit（系统挂的工作集）；持久层 = manual/implicit（用户显式 / 成员级事实）。
- * bulk 过滤与 B2 list/RPC/面板投影共用本单源。
- */
-export function tierOf(entry: SubscriptionEntry): 'auto' | 'persistent' {
-  return entry.origin === 'read' || entry.origin === 'edit' ? 'auto' : 'persistent';
 }
 
 /** bulk remove / prune 过滤器（设计 §14：组合选条目；缺省全不过滤 = 裸全清，须 confirm 闸）。 */

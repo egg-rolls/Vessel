@@ -187,6 +187,16 @@ export interface SubscriptionEntry {
   script?: ScriptEntryState;
 }
 
+/**
+ * tier 派生单源（q-subscription-lifecycle B1 立 / B2 迁居 store——entry 类型拥有者，
+ * 收养过滤与 list/RPC/面板投影共用，零新存储字段，宪法 15.5）：
+ * auto 层 = read/edit（系统挂的工作集）；持久层 = manual/implicit（用户显式 / 成员级事实）。
+ * tool.ts re-export 保 B1 既有 import 面不变。
+ */
+export function tierOf(entry: SubscriptionEntry): 'auto' | 'persistent' {
+  return entry.origin === 'read' || entry.origin === 'edit' ? 'auto' : 'persistent';
+}
+
 /** 一个 session 的订阅状态 */
 export interface SessionSubscriptionState {
   v: 1;
@@ -606,8 +616,9 @@ export class SubscriptionStore {
    * rotate 订阅迁移·新 body 惰性收养（设计 §2.6，零 service 改动）。
    *
    * 新 body 首访 BeforeLlm（ctx.agent_id 已知、本 session 无状态文件）→ 读成员指针 →
-   * 若指向旧 session 且旧状态文件存在 → 收养：旧状态全量（notified_rev 游标 / reads /
-   * last_writer / cleared_consumed）迁移为本 session 状态，更新指针，删旧文件。
+   * 若指向旧 session 且旧状态文件存在 → 收养：**持久层**（manual/implicit）条目全量
+   * （notified_rev 游标 / reads / last_writer / cleared_consumed）迁移为本 session 状态，
+   * 更新指针，删旧文件；**auto 层**（read/edit）不携带（B2 rotate 退场，工作集自愈）。
    * 整段挂进新 session 的 per-session 串行链（与 mutate/save 同链），原子不丢更新。
    *
    * 安全守卫 = 单活跃 body 不变量：rotate 保证同成员同一时刻只有一个活跃 body
@@ -634,11 +645,17 @@ export class SubscriptionStore {
         // 旧状态文件不存在 ⇒ 无可迁移内容（指针可能滞后），不收养。
         if (!(await this.stateFileExists(oldSessionId))) return;
         const oldState = await this.load(oldSessionId);
-        // 全量保留：subscriptions（含 notified_rev / reads / last_writer）+ cleared_consumed。
+        // auto 层 rotate 退场（B2，N3 三方认可）：read/edit 条目不携带新 body——
+        // auto 层 = 当前身体的工作集，再触碰文件下次 edit/write 自动重挂（自愈）；
+        // 持久层（manual/implicit，含旧条目 origin 缺省 manual）全量携带，
+        // 游标/reads/last_writer/friend/muted 现态语义不变。旧文件 unlink ⇒ auto 条目真删无残留。
+        const subscriptions = Object.fromEntries(
+          Object.entries(oldState.subscriptions).filter(([, entry]) => tierOf(entry) === 'persistent'),
+        );
         const migrated: SessionSubscriptionState = {
           v: 1,
           session_id: newSessionId,
-          subscriptions: oldState.subscriptions,
+          subscriptions,
           cleared_consumed: oldState.cleared_consumed,
         };
         await this.write(migrated);
