@@ -205,7 +205,12 @@ export function Composer({
     const caret = inputRef.current?.getCaretOffset() ?? current.length;
     const next =
       activeQuote === undefined ? current : replaceQuoteToken(current, activeQuote, caret);
-    if (next !== current) onChangeRef.current(next);
+    if (next !== current) {
+      onChangeRef.current(next);
+      // 同步推进 live ref：同一 effect flush 里随后的孤儿守卫读到插锚后的值，
+      // 不会把刚插的新锚当孤儿剥掉（顶替竞态守卫）。
+      valueRef.current = next;
+    }
   }, [quoteSignal]);
 
   // hydration / 一致性守卫（fail-safe）：正文里的引用锚 token 必须有对应权威字段，
@@ -232,7 +237,10 @@ export function Composer({
       if (orphan) changed = true;
       else cleaned += segment.token;
     }
-    if (changed) onChangeRef.current(cleaned);
+    if (changed) {
+      onChangeRef.current(cleaned);
+      valueRef.current = cleaned;
+    }
   }, [value, quote, sessionRefs, allSchemes]);
 
   /** OS 文件（drop / 截图粘贴）→ 插件 drop 处理器（上传暂存 + 指针位置插卡）。 */
