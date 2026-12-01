@@ -149,3 +149,20 @@ tags: [agent, body, rotate, epoch, fencing, snapshot, session, permission, cli]
   「阈值放行的」。
 - CLI / 人工 RPC（`sessions.create` / `sessions.restart`）直接走 service，不经过这道
   闸门、不被询问。
+
+## Errata（q-rotate-auto-follow：agent.retired rotation 档 additive new_session_id）
+
+> 2026-12-01，只追加。上文正文与 0.51 / 2.2.0 Errata 保留当时结论；以下为当前事实。
+> 现态口径见 [member-team.md §rotate](../architecture/member-team.md#rotate)。
+
+- **`agent.retired`（`reason: rotation`）additive 携带 `new_session_id`**（可选 string）：
+  退役时刻取**当时** primary binding 的 `bindingId`（`performNewPrimarySwitch` 先
+  `setPrimaryBinding(新)` 再退役旧 body，新 primary 已提交）；取不到（或仍是旧 body
+  自己）则**不带**，fail-closed 不猜。close / TTL 回收等其它 reason 一字不动。
+- **动机**：retired 本就投递到旧会话订阅者（会话等值过滤天然满足），而
+  `agent.session.activated`（带新 id）被等值过滤拒 —— 正在看旧会话的人拿不到新会话
+  事实。补字段在事实所在处，`acceptsEvent` 过滤契约零改动（不选 activated 例外路线）。
+- **消费方**：Web 前端自动跟随（`apps/web/src/app/rotate-follow.ts` 新鲜度闸 + 四守卫 +
+  可见倒计时条）；`retired_during_run_id` 的交棒轮语义（0.52 B′）不受影响。
+- 类型：`packages/agent/src/types/events.ts` `AgentEvent.new_session_id?: string`；
+  发射点：`packages/agent/src/service.ts` `retireExecutionUnitEntry` 的 retired payload。
