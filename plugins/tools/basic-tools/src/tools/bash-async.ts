@@ -214,9 +214,12 @@ interface AsyncBashJob {
    * workloadPid = 实际 bash workload（cmd.exe wrapper 的子进程，WSL 时是桥接进程）；
    * exitPath = wrapper 最后写的退出码文件；scriptPath = 命令脚本（收口清）。
    * 无管道 ⇒ 无泵：输出直落 logPath，收口由 pid 看门狗驱动（与重 attach 同机制）。
+   * undefined = 起步即完成的终态作业（q-bash-startup-exit-fallback：workload 在探针
+   * 快照前已退出，退出码文件可读）——终态作业绝不进 watchdog/timer/kill/persist，
+   * 下列消费方仅活作业可达（活作业必有 pid），guard 是类型守卫非行为变更。
    */
   readonly fileBased?: {
-    workloadPid: number;
+    workloadPid: number | undefined;
     wrapperPid: number;
     exitPath: string;
     scriptPath: string;
@@ -357,7 +360,8 @@ function pruneAsyncJobs(): void {
 /** q-restart-pa：杀一条作业（fileBased 按 workload pid；管道路按 proc 树）。 */
 function killAsyncJob(job: AsyncBashJob): void {
   if (job.fileBased !== undefined) {
-    killPidTree(job.fileBased.workloadPid);
+    // 起步即完成的终态作业无 workload pid（进程早已退出）；仅活作业可杀。
+    if (job.fileBased.workloadPid !== undefined) killPidTree(job.fileBased.workloadPid);
   } else if (job.proc !== undefined) {
     killProcessTree(job.proc);
   }
@@ -576,10 +580,13 @@ async function finalizeFileBasedJob(job: AsyncBashJob): Promise<void> {
 function watchFileBasedJob(job: AsyncBashJob): void {
   const fb = job.fileBased;
   if (fb === undefined) return;
+  const workloadPid = fb.workloadPid;
+  // 仅活作业装看门狗；起步即完成的终态作业无 pid，绝不进这里（类型守卫非行为变更）。
+  if (workloadPid === undefined) return;
   let ticks = 0;
   const timer = setInterval(() => {
     ticks += 1;
-    if (!isPidAlive(fb.workloadPid)) {
+    if (!isPidAlive(workloadPid)) {
       clearInterval(timer);
       void finalizeFileBasedJob(job).catch(() => {
         clearBackgroundJobRecord(job.id);
@@ -588,7 +595,7 @@ function watchFileBasedJob(job: AsyncBashJob): void {
     }
     // 周期指纹复核（~30s）：workload 退出后 pid 被复用 ⇒ 按退出收口，不误等。
     if (ticks % 15 === 0 && fb.startTime !== undefined) {
-      void probeProcessStartTime(fb.workloadPid).then((current) => {
+      void probeProcessStartTime(workloadPid).then((current) => {
         if (current !== fb.startTime) {
           clearInterval(timer);
           void finalizeFileBasedJob(job).catch(() => {
