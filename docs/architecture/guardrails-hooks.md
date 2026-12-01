@@ -1,8 +1,8 @@
 ---
 title: Guardrail 与 Hook
 kind: current
-triggers: [guardrail, hook, replacement, input, output, tool_call, tool_result, before_llm, 护栏, 钩子, 拦截, 替换, 输入输出, 工具调用]
-paths: [packages/core/src/types/guardrail.ts, packages/core/src/types/hook.ts, packages/core/src/**/*runner*]
+triggers: [guardrail, hook, replacement, input, output, tool_call, tool_result, before_llm, 护栏, 钩子, 拦截, 替换, 输入输出, 工具调用, pii, 遮蔽, notice]
+paths: [packages/core/src/types/guardrail.ts, packages/core/src/types/hook.ts, packages/core/src/**/*runner*, src/runtime/runtime-notice-hook.ts, plugins/security/guardrail-pii/src/rules.ts]
 ---
 
 # Guardrail 与 Hook
@@ -89,4 +89,16 @@ enum HookType {
 BeforeLlm 的 system 冻结，动态上下文只能尾部追加（见 [context](context.md#prefix)）。
 
 （ADR-054）`HookRunner` 对每个 hook 独立 try/catch。某个 hook 抛错时发 `hook.failed`（兼容既有订阅方）与 `hook.error`（统一信号），继续执行后续 hook，不终止 run，也不丢弃已聚合的结果。
+
+## PII 遮蔽与 hook 注入（q-pii-redaction-unify）
+
+BeforeLlm hook 写 `ctx.messages` 的注入消息（bash-async 完成通知 / runtime-notice
+bus / doc-subscription / refs / inbox 计数）**不是脱敏豁免路**：消费点
+`appendInjectedMessages → addContext → maskForAppend` 统一过同一 `vault.protect`
+（单源入口清单见 [message-invariants](message-invariants.md#pii-通道单源q-pii-redaction-unify2026-12-02)）。
+`vessel:notice` 的豁免按**生产者白名单**（`notice_producer: CORE_NOTICE_PRODUCER`
+的 core/装配层纯状态卡），不按名字一律放行——外部内容承载卡（输出预览 / wake
+摘要）照常遮蔽。ui-only 事实（`emitFact`）不进模型上下文，但事件载荷同样过闸。
+guardrail-pii 插件的 Output guardrail **只检测只报告**（永不返回 replacement）；
+其 read-side masker 是 core 句柄化之后的补充扩展点，检测规则委托 core 单源。
 

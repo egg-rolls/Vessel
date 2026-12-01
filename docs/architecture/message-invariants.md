@@ -1,8 +1,8 @@
 ---
 title: 消息不变量（可见性对等 / 请求 append-only）
 kind: current
-triggers: [message, append-only, prefix, cache, pii, mask, redact, handle, visibility, symmetry, session, transcript, request, prompt, 消息不变量, 可见性对等, 可见性, 前缀缓存, 提示词缓存, 压缩, 追加写, 脱敏, 系统提示词]
-paths: [docs/architecture/message-invariants.md]
+triggers: [message, append-only, prefix, cache, pii, mask, redact, handle, visibility, symmetry, session, transcript, request, prompt, 消息不变量, 可见性对等, 可见性, 前缀缓存, 提示词缓存, 压缩, 追加写, 脱敏, 系统提示词, inbox, notice, 通道单源, 遮蔽, vault]
+paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execution-unit.ts, packages/agent/src/inbox.ts, packages/core/src/pii/rules.ts, packages/core/src/observability/trace-redactor.ts]
 ---
 
 # 消息不变量
@@ -52,11 +52,44 @@ paths: [docs/architecture/message-invariants.md]
 
 | 事项 | 允许的做法 | 禁止的做法 |
 |---|---|---|
-| PII / 密钥脱敏 | 在**消息 append 的那一刻**落成占位符；真值留内存句柄仓库 | 请求构造时改历史；把真值写盘 |
+| PII / 密钥脱敏 | 在**消息 append 的那一刻**落成占位符；真值留内存句柄仓库；**inbox 落盘同过闸**（存储副本即占位符，见下节） | 请求构造时改历史；把真值写盘（含 inbox / 事件载荷 / trace） |
 | 真值获取 | 审批解锁（人批 + 一次性 + 审计） | 模型默认可见真值 |
 | 引用失效 | 追加一条环境信息消息（去重、讲状态） | 回改旧消息 / 逐调用发卡片 |
 | token 预算 / 上下文压缩 | **追加**摘要消息或新 run 的裁剪视图 | 改写既有消息内容 |
 | prompt cache 断点 | provider adapter 在**每次请求新建的 wire 对象**上附加 `cache_control`（Anthropic 原生：tools / system / 末条消息；OpenAI 兼容：模型名含 `claude` 或 `provider.promptCache: true` 时同样三处）；缓存键不含 `cache_control`，断点随轮次后移不影响命中 | 为打断点改写文本、重排消息，或把 `cache_control` 写回会话里的 Message / 共享 ToolSchema |
+
+## PII 通道单源（q-pii-redaction-unify，2026-12-02）
+
+**模型可见文本必过同一 `vault.protect`，入口清单必须完整**（L-075 同族教训：
+fail-closed 单源的缺口总在「哪些入口过闸」的清单不完整，不在单源本身）。现态入口清单：
+
+| 通道 | 过闸点 | 口径 |
+|---|---|---|
+| 同步工具结果 / 用户输入 / 历史重灌 | `ExecutionUnit.addContext → maskForAppend` | 落盘即占位符 |
+| BeforeLlm hook 注入（bash-async 完成通知 / runtime-notice bus / doc-subscription / refs / inbox 计数） | 同一条 `appendInjectedMessages → addContext → maskForAppend` | **不另造通道**；hook 直推 `ctx.messages` 的消息由消费点统一过闸 |
+| `vessel:notice` 豁免 | **生产者白名单**：只有构造处盖 `notice_producer: CORE_NOTICE_PRODUCER` 的 core/装配层纯状态卡（model / trim / pii-dead / 身份变更）豁免 | 豁免判定是落盘字节的纯函数（重灌/重建前缀不分叉）；外部内容承载卡一律过闸。豁免理由：纯状态卡要原样列出已解不开的占位符 id，过入站中和反而抹成 `«pii:neutralized»` |
+| inbox 存储层 | `AgentInboxStore.append`（I1）与 `updateAsyncJob` 原位回写落盘前过同一进程级 vault；作用域 = 条目归属会话（`session_id` / `conversation_id` / `async_job.session_id`，调用方可显式 `piiScope`） | 真值禁写盘；无作用域降级直掩码（fail-closed）。跨会话消费（rotate 后直投 / 新 body read）经 `rescopeInboxText` 从存储作用域解出真值（仅内存）交消费会话 append 闸重新句柄化——跨 session 不共享句柄（硬约束 #2）保持 |
+| 事件载荷 | `context.changed` / `message.injected` / `user.message` / `run.started.input` / 无 active run 快照路 / ui-only notice 事实 | 一律用**遮蔽后**字节（可见性对等：store = 请求 = UI = 事件）；trace redactor 是兜底第二层，不是手机/证件类的唯一防线 |
+
+**规则单源（宪法 15）**：检测规则唯一真相源 = `packages/core/src/pii/rules.ts`。
+guardrail-pii 插件委托 core（保留配置开关 / SSN / customPatterns 扩展点）；
+trace-redactor 字符串过 core 全规则，SECRET_PATTERNS 仅作整串升级触发器（短
+sk- / 行内 Bearer 覆盖更宽，删即削弱；行内 Bearer 已收敛进 core auth_header）。
+
+**保护优先级（用户安全政策 2026-12-01，main 转权威决策）**：
+- **API KEY / secret / credential/token = 高优先强保护**：全通道遮蔽 + 禁落盘，
+  绝不削弱只增不减；secret 优先级恒高于 phone/email 形状匹配（重叠消解 secret
+  整段先遮，防 secret 中数字串被 phone 形状误判放行）。
+- **phone / email = 低风险放宽**：phone 低置信形状命中（关键字窗口无个人数据
+  关键字，复用熵启发样板）默认**放行**——统计值误报自然解；高置信（phone/手机/
+  电话…窗口）仍遮。email 默认放行（规则保留，`maskEmail` / 插件 `detectEmail: true`
+  opt-in 回遮）。`maskLowConfidencePhone: true` 可 opt-in 恢复 phone 全遮。
+- **ID / card 维持现态**（校验位判据误报低，用户未明说放宽，候核）。
+
+**失效语义**：句柄失效只靠 TTL（10 分钟滑动）/ 空闲清扫 / 进程重启；
+`vault.endSession` 死代码已清（全仓从未有调用方）。inbox 磁盘副本的句柄在
+TTL 过期 / 重启后不可恢复（reveal 报 expired / invalidated）——真值只活在内存
+vault 是用户已拍硬约束，重新取数据走既有 pii-dead 工作流。
 
 ## 验证口径（用户行为验证，仓库无脚本）
 
