@@ -14,9 +14,14 @@
  * 3. `customPatterns` 自定义正则扩展点；
  * 4. 脱敏策略（full/partial/hash）——core 句柄化之后的补充打码形状。
  *
- * 覆盖面不削弱（只增不减）：core 规则集是原插件副本的超集——银行卡（15-19 位
- * 任意 Luhn ⊇ 原四卡组织形状）、身份证（粗日期校验 ⊇ 原严格日期校验）、邮箱
- * （含 `%` local part）、手机号（11 位 + 86 国家码 13 位，后者已收敛进 core）。
+ * 覆盖面（secret 只增不减；phone/email 按用户政策放宽）：core 规则集是原插件
+ * 副本的超集——银行卡（15-19 位任意 Luhn ⊇ 原四卡组织形状）、身份证（粗日期
+ * 校验 ⊇ 原严格日期校验）、手机号（11 位 + 86 国家码 13 位，后者已收敛进 core）。
+ * **用户安全政策（2026-12-01，main 转权威决策）**：保护重心 = API KEY/secret/
+ * credential/token（高优先强保护，全通道遮蔽 + 禁落盘，绝不削弱）；phone 低置信
+ * 形状命中与 email 默认放行（泄露风险低），高置信 phone（关键字窗口）仍遮；
+ * ID/card 维持现态（校验位误报低）。secret 优先级恒高于 phone/email 形状匹配
+ * （重叠消解 secret 整段先遮，防 secret 中数字串被 phone 形状误判放行）。
  */
 
 import { detectPiiHits, type PiiCategory } from '@vessel-agent/core';
@@ -71,12 +76,17 @@ export function detectPii(text: string, options: PiiRuleOptions = {}): PiiDetect
 
   // 1) core 全规则（整串数字分类 + 校验位 + 形态规则）。开关语义保持：
   //    显式 false ⇒ 排除对应类别；缺省全开。熵启发不在此启用（vault 专属开关）。
+  //    email 按用户安全政策（2026-12-01）默认放行：detectEmail 显式 true 才
+  //    opt-in 回遮（core maskEmail）；phone 低置信放行由 core 政策缺省生效。
   const excludeCategories = new Set<PiiCategory>();
   if (options.detectEmail === false) excludeCategories.add('email');
   if (options.detectPhone === false) excludeCategories.add('phone');
   if (options.detectIdCard === false) excludeCategories.add('id_card');
   if (options.detectCreditCard === false) excludeCategories.add('bank_card');
-  for (const hit of detectPiiHits(text, { excludeCategories })) {
+  for (const hit of detectPiiHits(text, {
+    excludeCategories,
+    ...(options.detectEmail === true ? { maskEmail: true } : {}),
+  })) {
     detections.push({
       type: typeOfCategory(hit.category),
       value: hit.text,

@@ -42,9 +42,9 @@ export { detectPii, isValidCnIdCard, maskText, passesLuhn } from './rules.js';
 export interface PIIGuardrailConfig {
   /** 总开关（缺省 true）：关掉后检测与脱敏一起停 */
   enabled?: boolean;
-  /** 是否检测邮箱 */
+  /** 是否检测邮箱（用户安全政策 2026-12-01 起缺省 false = 放行；true = opt-in 回遮） */
   detectEmail?: boolean;
-  /** 是否检测电话 */
+  /** 是否检测电话（缺省 true；低置信形状命中按 core 政策放行，高置信仍遮） */
   detectPhone?: boolean;
   /** 是否检测身份证号（大陆 18 位，校验位说了算） */
   detectIdCard?: boolean;
@@ -149,7 +149,10 @@ const DEFAULT_CONFIG: Required<
   maskOnRead: true,
   action: 'report',
   maskingStrategy: 'partial',
-  detectEmail: true,
+  // email 默认放行（用户安全政策 2026-12-01：phone/email 泄露风险低，保护重心
+  // API KEY/secret）；显式 detectEmail: true = opt-in 回遮。phone 低置信放行由
+  // core 政策缺省生效（高置信关键字窗口仍遮）。ID/card 维持现态（校验位判据）。
+  detectEmail: false,
   detectPhone: true,
   detectIdCard: true,
   detectSSN: true,

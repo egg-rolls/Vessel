@@ -11,6 +11,11 @@
  *    把打过码的文本再过一遍规则，结果不变（探针 h）。
  *
  * 零依赖：只用 JS 内建（无 `node:crypto`），因此浏览器侧也能跑。
+ *
+ * **用户安全政策（2026-12-01，q-pii-redaction-unify 重定向）**：保护重心 =
+ * API KEY/secret/credential/token（高优先强保护，绝不削弱）；phone 低置信形状
+ * 命中与 email 默认放行（`maskLowConfidencePhone` / `maskEmail` opt-in 回遮）；
+ * ID/card 维持校验位判据现态。secret 优先级恒高于 phone/email 形状匹配。
  */
 
 import {
@@ -163,6 +168,17 @@ const RULES: RuleSpec[] = [
       return { start, end: match.length };
     },
   },
+  // 行内 Bearer token（q-pii-redaction-unify：trace 弱规则收敛进 core 单源，
+  // secret 强保护只增不减——此前 core 只认行首 Authorization 头形状，行内
+  // `Bearer <token>` 漏遮）。只打 token 值，保留 Bearer 前缀（同 auth_header 口径）。
+  {
+    category: 'auth_header',
+    pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
+    span: (match) => {
+      const prefix = /\bBearer\s+/i.exec(match);
+      return { start: prefix ? prefix[0].length : 0, end: match.length };
+    },
+  },
   // --- API key / token 家族 ---
   { category: 'api_key', pattern: /\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{16,}\b/g },
   { category: 'api_key', pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g },
@@ -196,9 +212,9 @@ export const PII_ENTROPY_MIN_BITS = 4.5;
 export const PII_ENTROPY_KEYWORD_WINDOW = 40;
 
 /**
- * phone 置信度标注的关键字窗口（q-pii-redaction-unify P1）：复用熵启发的
- * 「同行前 N 字符关键字」样板。窗口含个人数据关键字 ⇒ high；否则 low。
- * **只标注不放行**——低置信命中照遮（fail-closed，见 PiiHit.confidence）。
+ * phone 置信度分流的关键字窗口（q-pii-redaction-unify P1）：复用熵启发的
+ * 「同行前 N 字符关键字」样板。窗口含个人数据关键字 ⇒ high（仍遮）；否则 low
+ * （默认放行，用户安全政策 2026-12-01；maskLowConfidencePhone opt-in 恢复全遮）。
  */
 const PHONE_KEYWORD =
   /(?:phone|mobile|tel(?:ephone)?|cell(?:phone)?|contact|手机|电话|联系人|联系方式|微信|wechat)/i;
@@ -281,14 +297,16 @@ export function detect(text: string, options: PiiDetectOptions = {}): PiiHit[] {
     const category = classifyDigits(m[0]);
     if (category) {
       const start = m.index ?? 0;
-      // phone 纯形状判据 ⇒ 置信度标注（只标注不放行，见 phoneConfidence）。
-      push(
-        category,
-        start,
-        m[0],
-        'rule',
-        category === 'phone' ? phoneConfidence(text, start) : undefined,
-      );
+      // phone 纯形状判据 ⇒ 置信度分流（用户安全政策 2026-12-01）：低置信默认
+      // 放行（统计值误报自然解）；高置信（关键字窗口）仍遮。secret 优先级恒高：
+      // 本分流只丢弃 phone 自身命中，secret 规则独立命中 + 重叠消解整段先遮。
+      if (category === 'phone') {
+        const confidence = phoneConfidence(text, start);
+        if (confidence === 'low' && options.maskLowConfidencePhone !== true) continue;
+        push(category, start, m[0], 'rule', confidence);
+      } else {
+        push(category, start, m[0]);
+      }
     }
   }
   for (const m of text.matchAll(CARD_GROUPED)) {
@@ -297,6 +315,9 @@ export function detect(text: string, options: PiiDetectOptions = {}): PiiHit[] {
 
   // 2) 形态规则（私钥 / 连接串 / 头值 / 邮箱 / key 家族）
   for (const rule of RULES) {
+    // email 默认放行（用户安全政策 2026-12-01：泄露风险低，保护重心 API KEY）；
+    // maskEmail: true opt-in 回遮。conn_string 里的邮箱不受影响（整段优先命中）。
+    if (rule.category === 'email' && options.maskEmail !== true) continue;
     for (const m of text.matchAll(rule.pattern)) {
       if (rule.validate && !rule.validate(m[0])) continue;
       const start = m.index ?? 0;

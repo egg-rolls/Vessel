@@ -33,12 +33,14 @@ export interface PiiHit {
   /** 规则命中 vs 熵启发命中（后者默认关） */
   source: 'rule' | 'entropy';
   /**
-   * 置信度标注（q-pii-redaction-unify P1，additive，**只标注不放行**）：
-   * phone 是纯形状判据（11 位 + `1[3-9]`，中国手机号段无校验位可用，信息论上
-   * 不可纯形状判别）。命中前关键字窗口（同行前 40 字符，复用熵启发样板）含
-   * 个人数据关键字 ⇒ `high`；否则 ⇒ `low`（统计值 / 编号等形状误报候选）。
-   * **低置信照遮**（fail-closed）：统计上下文自动放行 = 开真 PII 漏，opt-in
-   * 放宽是候裁点，本批不做。其余类别有校验位 / 高置信前缀，不写该字段。
+   * 置信度标注（q-pii-redaction-unify P1，additive）：phone 是纯形状判据
+   * （11 位 + `1[3-9]`，中国手机号段无校验位可用，信息论上不可纯形状判别）。
+   * 命中前关键字窗口（同行前 40 字符，复用熵启发样板）含个人数据关键字 ⇒
+   * `high`；否则 ⇒ `low`（统计值 / 编号等形状误报候选）。
+   * **用户安全政策（2026-12-01）**：低置信 phone 默认**放行**（不遮），高置信
+   * 仍遮；`maskLowConfidencePhone: true` 可 opt-in 恢复全遮。secret/API KEY
+   * 优先级恒高于 phone 形状（重叠消解保证 secret 整段先遮）。其余类别有校验位 /
+   * 高置信前缀，不写该字段。
    */
   confidence?: 'high' | 'low';
 }
@@ -56,6 +58,21 @@ export interface PiiDetectOptions {
    * core 自身路径（vault.protect / mask）不传 ⇒ 全规则，缺省零回归。
    */
   excludeCategories?: ReadonlySet<PiiCategory>;
+  /**
+   * phone 低置信命中遮蔽开关（用户安全政策 2026-12-01，main 转权威决策）：
+   * **缺省 false = 放行**——phone 是纯形状判据，统计值/编号误报是信息论限制；
+   * 用户裁定 phone 泄露风险低，低置信（关键字窗口无个人数据关键字）不再遮。
+   * 高置信（窗口含 phone/手机/电话…）仍遮。true = 恢复全遮（opt-in）。
+   * **secret/API KEY 优先级恒高于 phone 形状**：重叠消解 secret 先命中整段遮，
+   * 放行只作用于 phone 自身命中，绝不放宽 secret 规则。
+   */
+  maskLowConfidencePhone?: boolean;
+  /**
+   * email 遮蔽开关（用户安全政策 2026-12-01）：**缺省 false = 放行**——用户裁定
+   * email 泄露风险低（「天天被泄露」），保护重心是 API KEY/secret。规则保留，
+   * true = opt-in 回遮。连接串里的邮箱不受影响（conn_string 规则整段优先命中）。
+   */
+  maskEmail?: boolean;
 }
 
 /**
