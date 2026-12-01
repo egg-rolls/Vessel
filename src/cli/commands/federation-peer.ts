@@ -23,7 +23,7 @@ import {
   writeUserConfigRoot,
 } from '../../../packages/config/src/index';
 import { deleteFederationPeerSecret } from '../../federation/federation-secrets';
-import { isProcessAlive, readGatewayPidRecord } from '../../gateway/pid';
+import { isLiveOwnedRecord, readGatewayPidRecord } from '../../gateway/pid';
 import { reloadGateway } from '../../gateway/reload';
 import { resolveGatewayToken } from '../../gateway/transport-factory';
 import { t } from '../../i18n';
@@ -143,7 +143,9 @@ export async function tryReloadGateway(
   options: FederationPeerCommandOptions,
 ): Promise<ReloadOutcome> {
   const record = await readGatewayPidRecord(options.dataDir);
-  if (record === null || !isProcessAlive(record.pid)) {
+  // N1 残留收敛（q-pid-residual-converge）：reload 前判活=up 方向派生身份核单源
+  // （pre-boot stale record 不发 reload；文件监听/下次启动兜底语义不变）。
+  if (record === null || !isLiveOwnedRecord(record)) {
     return { attempted: false, ok: false, detail: '' };
   }
   const env = options.env ?? process.env;
