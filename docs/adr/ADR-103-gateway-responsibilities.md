@@ -109,3 +109,35 @@ tags: [gateway, platform, node, hub, auth, ticket, tls, operations, single-point
   - **D. 票据改成「gateway 代校验后透传」**：gateway 会变成数据面必经点，直接违反决策 2 的
     「不反代会话数据」，并把 8642 变成 run 的 KPI 依赖。否决。
 
+---
+
+## Addendum（2026-12-01，backend-steward 起草，main 评审落盘，owner 确认转 accepted 时 reconcile）
+
+> 本 ADR 状态 proposed（非 frozen），按 architect 会签 nuance：proposed 稿 acceptance 前可正常修订/注记，
+> 「errata」术语本为冻结稿；本 Addendum 是现态精化注记，非结论推翻。owner 转 accepted 时须 reconcile 下列现态。
+
+**1. adopt 判据写实（C2，N1 判活身份单源，C1 批 main HEAD aab76d23）**
+
+决策 1 A 组「adopt 三判据（`gateway.pid` 三元组）」措辞精化：
+- **adopt/up 判活方向**现单源 `isLiveOwnedRecord(record, {bootTime?, toleranceMs?})`（`src/gateway/pid.ts`，
+  = `isProcessAlive(pid) && !isBeforeBoot(started_at, opts)`，dead/pre-boot 两道闸，零网络探测，
+  复用 `collectGatewayState`/`classifyGatewayRecord` 身份核精华）。**防断电/重启后 PID 被无关进程复用**
+  （stale record started_at 早于 bootTime 不得判活；canary 实证 adopt 错进程→node_unreachable，C1 修后 spawn 非 adopt）。
+- 六消费方全派生（一行级）：supervisor `claim`/`external`/`carried`/`beginHub` + CLI `respawnDownNodes`/`nodes remove`。
+- **kill 方向 `recordOwnsPid` 三元归属复核（pid+started_at+node_id/hub.lock）不变**（更严，不同 concern，各自单源，不引叶）。
+- 原「三元组」措辞指 kill 归属复核；adopt 方向非三元而是身份核单源。`gateway-lifecycle.md` :25/:46 已写实（C1 随批）。
+
+**2. 残留裸 PID 副本收敛路线图（宪法第十五条 15.5 消副本类不永久化）**
+
+C1 立核心 adopt 单源为第一步；N1 原清单外残留裸 PID 副本（`gateway-command.ts liveNodeSurvivors:712` handoff 幸存判定 +
+stop 报告 :1656/:1686 + 广 CLI 族 node-command/hub-command/fleet ps/restart/federation-peer/doctor-fleet/node-listen/daemon）
+**续卡批逐一定性收敛**（fix/q-pid-residual-converge）：adopt/up 方向→派生 `isLiveOwnedRecord`；kill 方向→`recordOwnsPid` 不动；
+异 concern（纯进程存在探测非 ownership 判活）→文档化论证为何不收敛。残留不收敛即 band-aid 留债（用户最优原则），分期非 band-aid。
+
+**3. D1 现态偏离注记（proposed 前提 vs 0.58 现态，owner reconcile）**
+
+上下文「**Gateway 不反代 Node**——UI 直连 8644」与 0.58 代理默认 ON（`topology.md:26/56-58`）存在现态偏离。
+注记防后续评审引用 proposed「不反代」前提误判现态合规。**owner 确认转 accepted 时须 reconcile**：
+核 0.58 代理语义是否同「反代会话数据」concern（决策 2 禁的是会话数据反代/缓冲降级，代理若为出站/联邦控制面则不同 concern），
+据实修订前提或明确边界。本 Addendum 不预设结论，仅诚实注记偏离候 owner 裁。
+
