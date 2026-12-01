@@ -78,7 +78,7 @@ vessel migrate --from sqlite --to file-v2 --json
 - **幂等**：目标已存在同 `session_id` / `run_id` → `skipped`，不覆盖。
 - **保留字段**：`started_at` / `updated_at` / `status` / `messages` / `usage`。
 - **无 tenant_id 输出**：`--json` 的 `MigrateResult` 不含 `tenant_id`；SQLite / session schema 列仍保留（defer-3，不随本命令改写）。
-- **原子写**：目标文件走 core `atomicWrite`（temp + rename）。
+- **原子写**：目标文件走 core `atomicWrite`（temp + rename）。（q-orphan-tmp-sweep 注记 2026-12-02：平台启动缝新增孤儿 tmp 有界清扫〔精确命名+>1h，只删可证孤儿〕，additive 出口，atomicWrite/迁移语义零变更。）
 
 ## 5. 推荐流程
 
