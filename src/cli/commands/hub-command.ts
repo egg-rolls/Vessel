@@ -18,7 +18,7 @@ import {
   type VesselConfig,
 } from '../../../packages/config/src/index';
 import { expandHome, resolveDataDir } from '../../data/data-paths';
-import { collectGatewayState, isProcessAlive } from '../../gateway/pid';
+import { collectGatewayState, isLiveOwnedRecord, isProcessAlive } from '../../gateway/pid';
 import { createHubJoinStore } from '../../hub/join-store';
 import {
   HUB_NODE_STATE_FILE,
@@ -450,7 +450,9 @@ async function startHubDaemonCommand(
     return 1;
   }
   const existing = await readHubLockFile(hubDataDir);
-  if (existing !== null && isProcessAlive(existing.pid)) {
+  // N1 残留收敛（q-pid-residual-converge）：「already running」早退=up 方向判活，
+  // 派生身份核单源（beginHub 同形；断电 PID 复用不得挡住启动）。
+  if (existing !== null && isLiveOwnedRecord(existing)) {
     output(deps, ui.err(`hub already running (pid ${existing.pid}); data dir ${hubDataDir}`));
     return 1;
   }
