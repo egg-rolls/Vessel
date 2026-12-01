@@ -13,4 +13,5 @@ export * from './types/platform';
 export * from './types/protocol';
 export * from './types/runs';
 export * from './types/sessions';
+export * from './types/subscriptions';
 export * from './types/teams';

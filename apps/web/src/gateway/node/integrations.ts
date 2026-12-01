@@ -26,9 +26,9 @@ import type {
   ToolPolicyResult,
 } from '../types';
 import { canFallbackToRest } from './rpc';
-import { TeamsClient } from './teams';
+import { SubscriptionsClient } from './subscriptions';
 
-export abstract class IntegrationsClient extends TeamsClient {
+export abstract class IntegrationsClient extends SubscriptionsClient {
   /** 工具目录：canonical RPC 优先，旧 gateway 回退 WS legacy `tools.list`。 */
   async listTools(): Promise<ToolInfo[]> {
     const body = await this.listToolsRaw();

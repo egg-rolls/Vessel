@@ -17,6 +17,11 @@ import type {
   SessionCreateInput,
   SessionCreateResult,
   SessionDetail,
+  SubscriptionAddResult,
+  SubscriptionCatalogResult,
+  SubscriptionListResult,
+  SubscriptionMuteResult,
+  SubscriptionRemoveResult,
   TeamCreateInput,
   TeamDetail,
   TeamPostResult,
@@ -79,6 +84,29 @@ export interface TeamControl {
   closeAgent(agentId: string): Promise<AgentSummary>;
   /** 0.39：为成员新建 session（无来源 + startup_prompt；旧 session 保留只读）。 */
   createSession(input: SessionCreateInput): Promise<SessionCreateResult>;
+  /**
+   * subscription.* 控制面（q-subscription-control B4）：订阅注册表观察与代操作。
+   * 旧 gateway 无 add/remove/catalog 时报 method_not_found / not_supported，
+   * 调用方按失败降级（远端管理面候 P3，不预支）。
+   */
+  listSubscriptions(agentId?: string): Promise<SubscriptionListResult>;
+  muteSubscription(
+    agentId: string,
+    source: string,
+    target?: string,
+  ): Promise<SubscriptionMuteResult>;
+  unmuteSubscription(
+    agentId: string,
+    source: string,
+    target?: string,
+  ): Promise<SubscriptionMuteResult>;
+  addSubscription(agentId: string, source: string, target: string): Promise<SubscriptionAddResult>;
+  removeSubscription(
+    agentId: string,
+    source: string,
+    target: string,
+  ): Promise<SubscriptionRemoveResult>;
+  subscriptionCatalog(): Promise<SubscriptionCatalogResult>;
 }
 
 /** 额外节点的适配器；`resolveToken` 在每次请求时读取该节点自己的凭据。 */
@@ -156,6 +184,42 @@ export function createRemoteTeamControl(
     },
     createSession(input) {
       return call<SessionCreateResult>('sessions.create', input);
+    },
+    listSubscriptions(agentId) {
+      return call<SubscriptionListResult>('subscription.list', {
+        ...(agentId !== undefined ? { agent_id: agentId } : {}),
+      });
+    },
+    muteSubscription(agentId, source, target) {
+      return call<SubscriptionMuteResult>('subscription.mute', {
+        agent_id: agentId,
+        source,
+        ...(target !== undefined ? { target } : {}),
+      });
+    },
+    unmuteSubscription(agentId, source, target) {
+      return call<SubscriptionMuteResult>('subscription.unmute', {
+        agent_id: agentId,
+        source,
+        ...(target !== undefined ? { target } : {}),
+      });
+    },
+    addSubscription(agentId, source, target) {
+      return call<SubscriptionAddResult>('subscription.add', {
+        agent_id: agentId,
+        source,
+        target,
+      });
+    },
+    removeSubscription(agentId, source, target) {
+      return call<SubscriptionRemoveResult>('subscription.remove', {
+        agent_id: agentId,
+        source,
+        target,
+      });
+    },
+    subscriptionCatalog() {
+      return call<SubscriptionCatalogResult>('subscription.catalog', {});
     },
   };
 }

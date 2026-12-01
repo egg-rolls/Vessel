@@ -19,6 +19,7 @@ import {
   NotEnabledState,
   StaleNotice,
 } from '../../components/States';
+import { SegmentedTabs } from '../../components/Tabs';
 import { useToast } from '../../components/ToastProvider';
 import { Button, KeyValueList, Section } from '../../components/ui';
 import { useConnection } from '../../gateway/ConnectionProvider';
@@ -40,6 +41,7 @@ import type { MemberDetailProps } from './member-detail-types';
 import { memberStatus } from './member-status';
 import { shortAgentId } from './mention';
 import { RoleConversionSection } from './RoleConversionSection';
+import { SubscriptionPanel } from './SubscriptionPanel';
 
 export type { MemberDetailClient, MemberDetailProps } from './member-detail-types';
 
@@ -142,6 +144,8 @@ export function MemberDetail({
   );
 
   const toast = useToast();
+  // 两标签（D-12）：概览=现态 Section 堆叠原样；订阅=subscription.* 管理面板。
+  const [tab, setTab] = useState<'overview' | 'subscriptions'>('overview');
   const [rotateOpen, setRotateOpen] = useState(false);
   const [startupPrompt, setStartupPrompt] = useState('');
   const [rotating, setRotating] = useState(false);
@@ -214,6 +218,21 @@ export function MemberDetail({
     <div className="flex min-h-0 min-w-0 flex-col">
       {error && <StaleNotice message={t('team.error.stale')} onRetry={reload} />}
 
+      <SegmentedTabs
+        className="mt-0"
+        label={t('team.member.subs.tabLabel')}
+        tabs={[
+          { id: 'overview', label: t('team.member.subs.tab.overview') },
+          { id: 'subscriptions', label: t('team.member.subs.tab.subscriptions') },
+        ]}
+        value={tab}
+        onChange={setTab}
+        panelId="member-detail-panel"
+      />
+
+      {tab === 'subscriptions' ? (
+        <SubscriptionPanel client={client} agentId={member.agent_id} hasToken={hasToken} />
+      ) : (
       <div className="flex w-full flex-col gap-5">
         {/* 布局：标题左 / 动作右；字段宽屏双列分组，窄屏单列，标签值对齐留白。 */}
         <Section
@@ -321,6 +340,7 @@ export function MemberDetail({
           </div>
         </Section>
       </div>
+      )}
 
       {rotateOpen && (
         <ConfirmDialog

@@ -21,6 +21,7 @@ import { useNodeNames } from '../nodes/useNodeNames';
 import { MemberDetail } from '../team/MemberDetail';
 import { memberStatus } from '../team/member-status';
 import { roleLabelKey, roleOf } from '../team/role';
+import { SubscriptionPanel } from '../team/SubscriptionPanel';
 import { agentErrorText } from './agent-errors';
 import { agentDisplayName } from './agent-search';
 
@@ -138,6 +139,7 @@ export function AgentDetailView({
             onOpenBody={onOpenBody}
           />
         ) : (
+          <>
           <Section title={t('agents.detail.title')}>
             <KeyValueList
               items={[
@@ -205,6 +207,13 @@ export function AgentDetailView({
               />
             </details>
           </Section>
+          {/* 无 team 路径同覆盖（D-12）：订阅是 per-agent 私有状态，与 team 归属无关。 */}
+          <SubscriptionPanel
+            client={teamControl(node)}
+            agentId={member.agent_id}
+            hasToken={hasTokenFor(node)}
+          />
+        </>
         )}
       </div>
 
