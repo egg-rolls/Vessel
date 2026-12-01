@@ -53,6 +53,10 @@ export const messages = {
   'webBuild.stale': '前端更新失败 若要重试请重启',
   'webBuild.autobuildOff': '前端更新已关闭（不会自动重建）',
   'webBuild.reload': '刷新',
+  // q-rotate-auto-follow：可见倒计时条（取消复用 common.cancel）
+  'rotateFollow.countdown': '{name} 将在 {seconds}s 后切换到新会话',
+  'rotateFollow.ready': '新会话已就绪（{name}）',
+  'rotateFollow.switch': '立即切换',
   'nav.more': '更多',
   'nav.diagnostics': '诊断',
   'nav.moreSheet': '更多导航',

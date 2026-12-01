@@ -53,6 +53,10 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'webBuild.stale': 'Front-end update failed. Restart to retry',
   'webBuild.autobuildOff': 'Front-end auto-rebuild is off (nothing will rebuild it)',
   'webBuild.reload': 'Reload',
+  // q-rotate-auto-follow: visible countdown bar (cancel reuses common.cancel)
+  'rotateFollow.countdown': 'Switching to the new session of {name} in {seconds}s',
+  'rotateFollow.ready': 'New session ready ({name})',
+  'rotateFollow.switch': 'Switch now',
   'nav.more': 'More',
   'nav.diagnostics': 'Diagnostics',
   'nav.moreSheet': 'More navigation',

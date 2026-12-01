@@ -16,6 +16,7 @@ import type { PaletteItem } from '../state/palette';
 import { applyTheme, readStoredTheme, THEME_KEY } from '../state/theme';
 import { resourceData } from '../state/useResource';
 import { useAgentStore } from '../stores/agentStore';
+import { chatDraftKey, useComposerDraftStore } from '../stores/composerDraftStore';
 import { useUiStore } from '../stores/uiStore';
 import { AppBar } from './AppBar';
 import { BottomNav } from './BottomNav';
@@ -25,6 +26,17 @@ import type { PrimaryDomain } from './nav';
 import { routeBreadcrumb } from './nav';
 import { readNavPreference, writeNavPreference } from './nav-preference';
 import { buildPaletteItems } from './palette-items';
+import {
+  composerDraftNonEmpty,
+  ROTATE_FOLLOW_IDLE,
+  type RotateFollowCandidate,
+  type RotateFollowState,
+  rotateFollowCancel,
+  rotateFollowStart,
+  rotateFollowSwitch,
+  rotateFollowTick,
+  viewingRetiredSession,
+} from './rotate-follow';
 import { DEFAULT_ROUTE, formatRoute, type Route } from './router';
 import { ShellOverlays } from './ShellOverlays';
 import { ShellRouteView } from './ShellRouteView';
@@ -67,6 +79,7 @@ export function AppShell() {
     sessionInvalid,
     relogin,
     canRelogin,
+    rotateCandidate,
   } = useConnection();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -127,6 +140,65 @@ export function AppShell() {
       navigate({ domain: 'pending', ...(sessionId !== undefined ? { sessionId } : {}) }),
     [navigate],
   );
+
+  // q-rotate-auto-follow（D4）：倒计时 overlay 的**唯一所有者**。状态机/守卫判据全在
+  // app/rotate-follow.ts 纯函数单源；这里只喂事实（路由 / 草稿单源读，不镜像）并执行
+  // 出口动作（既有 navigate 路由；lastSession 由 useChatSessions 既有 effect 自动写）。
+  const [rotateFollow, setRotateFollow] = useState<RotateFollowState>(ROTATE_FOLLOW_IDLE);
+  // 定时器回调读最新值的 ref（state 仍是唯一事实源；ref 只为避免每秒重建 interval）。
+  const rotateFollowRef = useRef(rotateFollow);
+  rotateFollowRef.current = rotateFollow;
+  const rotateRouteRef = useRef(route);
+  rotateRouteRef.current = route;
+  // 候选只消费一次（按对象身份）：候选时刻不在看旧会话 ⇒ 之后切回也不补弹（V7）。
+  const consumedRotateCandidate = useRef<RotateFollowCandidate | null>(null);
+  useEffect(() => {
+    if (rotateCandidate === null || consumedRotateCandidate.current === rotateCandidate) return;
+    consumedRotateCandidate.current = rotateCandidate;
+    // 守卫②候选时刻：chat 且正在看旧会话才跟随；别页不候选、不弹条、不拽人。
+    if (!viewingRetiredSession(route, rotateCandidate.oldSessionId)) return;
+    // 守卫③候选时刻：草稿单源读；非空 ⇒ 手动形态（无倒计时自动动作）。
+    const draft =
+      useComposerDraftStore.getState().drafts[chatDraftKey(rotateCandidate.oldSessionId)];
+    setRotateFollow(rotateFollowStart(rotateCandidate, Date.now(), composerDraftNonEmpty(draft)));
+  }, [rotateCandidate, route]);
+  const rotateFollowCounting = rotateFollow.phase === 'countdown' && !rotateFollow.manual;
+  useEffect(() => {
+    if (!rotateFollowCounting) return;
+    // 单 setInterval（1s tick）：仅非 manual countdown 存活；收条/到点/dispose 即清。
+    const timer = window.setInterval(() => {
+      const current = rotateFollowRef.current;
+      if (current.phase !== 'countdown' || current.manual) return;
+      // 守卫②③到点各重核一次（倒计时期间用户可能切页/开始打字）；不满足静默收条。
+      const draft =
+        useComposerDraftStore.getState().drafts[chatDraftKey(current.candidate.oldSessionId)];
+      const result = rotateFollowTick(current, {
+        now: Date.now(),
+        viewingOldSession: viewingRetiredSession(
+          rotateRouteRef.current,
+          current.candidate.oldSessionId,
+        ),
+        composerNonEmpty: composerDraftNonEmpty(draft),
+      });
+      if (result.effect === 'switch') {
+        navigate({ domain: 'chat', sessionId: current.candidate.newSessionId });
+      }
+      if (result.state !== current) setRotateFollow(result.state);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [rotateFollowCounting, navigate]);
+  const switchRotateFollow = useCallback(() => {
+    const current = rotateFollowRef.current;
+    if (current.phase !== 'countdown') return;
+    const result = rotateFollowSwitch(current);
+    if (result.effect === 'switch') {
+      navigate({ domain: 'chat', sessionId: current.candidate.newSessionId });
+    }
+    setRotateFollow(result.state);
+  }, [navigate]);
+  const dismissRotateFollow = useCallback(() => {
+    setRotateFollow((prev) => rotateFollowCancel(prev));
+  }, []);
 
   // 0.37：外壳只把持久提示与 toast feed 组合成 items，渲染固定在 AppBar 中心。
   const shellItems = shellNoticeItems({
@@ -216,10 +288,31 @@ export function AppShell() {
     };
   })();
 
+  // q-rotate-auto-follow：可见倒计时条（守卫④）—— 复用 MessageBar，非第二份会话状态。
+  // manual 形态（composer 非空）无倒计时，常驻直到用户显式 [立即切换]/[取消]。
+  const rotateFollowItem: MessageBarItem | null = ((): MessageBarItem | null => {
+    if (rotateFollow.phase !== 'countdown') return null;
+    const { candidate, manual, secondsLeft } = rotateFollow;
+    const name = candidate.name ?? candidate.agentId;
+    return {
+      id: 'rotate-follow',
+      tone: 'info',
+      text: manual
+        ? t('rotateFollow.ready', { name })
+        : t('rotateFollow.countdown', { seconds: secondsLeft, name }),
+      actions: [
+        { label: t('rotateFollow.switch'), onClick: switchRotateFollow },
+        { label: t('common.cancel'), onClick: dismissRotateFollow },
+      ],
+      onDismiss: dismissRotateFollow,
+    };
+  })();
+
   const messageItems: MessageBarItem[] = [
     ...shellItems,
     ...(pendingItem ? [pendingItem] : []),
     ...(buildItem ? [buildItem] : []),
+    ...(rotateFollowItem ? [rotateFollowItem] : []),
     ...toastFeed.items.map((item) => ({
       id: `toast-${item.id}`,
       tone: item.kind,
