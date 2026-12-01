@@ -350,7 +350,11 @@ export function sessionAgentRoles(
     for (const entry of entries) {
       const raw = entry.role;
       const role =
-        raw === 'temporary' ? 'temporary' : raw === 'member' || raw === 'single' ? 'member' : undefined;
+        raw === 'temporary'
+          ? 'temporary'
+          : raw === 'member' || raw === 'single'
+            ? 'member'
+            : undefined;
       if (role === undefined) continue;
       for (const body of entry.bodies ?? []) put(bodySessionId(body), role);
       put(primaryBodySessionId(entry), role);
