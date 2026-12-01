@@ -29,6 +29,8 @@ import {
   tokenFingerprint,
   type VesselConfig,
 } from '../../../../packages/config/src/index';
+import { createStderrLogger } from '../../../../packages/core/src/logging';
+import { sweepOrphanAtomicWriteTmps } from '../../../../packages/core/src/session/atomic-write';
 import {
   formatEventLine,
   platformListenGuard,
@@ -3387,6 +3389,16 @@ export async function runPlatformGatewayForeground(
   // 接收 env（可能是注入副本），不同对象时一并卫生。
   sanitizeToolOutputEnv(process.env, dataDir);
   if (env !== process.env) sanitizeToolOutputEnv(env, dataDir);
+
+  // 孤儿 atomic-write tmp 启动清扫（宪法 15 防复发；q-bug-resolution-completeness-probe §4.2）：
+  // 进程在 tmp+rename 间被强杀留孤儿（生产 data 根 32 个实锤），失败路径自清但强杀无机会清。
+  // 复用 collectGatewayState retention 清扫先例（年龄阈值+有界），落平台前台启动缝——
+  // data 根正是 platform-watchdog 等 atomicWrite 消费根；只删可证孤儿（精确命名+>1h），
+  // 绝不触活文件/.reclaim-*（7 天 retention 另行自清）/其它 artifacts。
+  // benign: 清扫失败不阻断启动（残留下次启动再收；cleanupGatewayStateEntry 同口径）。
+  await sweepOrphanAtomicWriteTmps(dataDir, { logger: createStderrLogger() }).catch(
+    () => undefined,
+  );
 
   const command = options.command;
   let targetInstance = command.instance;
