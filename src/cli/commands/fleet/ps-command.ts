@@ -30,7 +30,7 @@ import {
   collectGatewayState,
   type GatewayStateEntry,
   type GatewayStateSnapshot,
-  isProcessAlive,
+  isLiveOwnedRecord,
   readGatewayPidRecord,
 } from '../../../gateway/pid';
 import { resolveGatewayToken } from '../../../gateway/transport-factory';
@@ -170,7 +170,10 @@ async function nodeProcess(
     entry.node_id !== undefined &&
     record.node_id !== undefined &&
     record.node_id !== entry.node_id;
-  const live = record !== null && isProcessAlive(record.pid) && !identityMismatch ? record : null;
+  // N1 残留收敛（q-pid-residual-converge）：ps node 行判活=读面派生身份核单源
+  // （断电 PID 复用不得显示 running/采用 stale 端口）；node_id 核保留。
+  const live =
+    record !== null && isLiveOwnedRecord(record) && !identityMismatch ? record : null;
   const port = live !== null ? live.port : await fallbackNodePort(entry, config, env);
   return {
     name: entry.name,
