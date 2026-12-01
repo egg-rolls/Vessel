@@ -127,6 +127,13 @@ export interface MemberStatus {
    * 模型（那由 system_context.model 表达）；写路径仍只走 agents.create/update。
    */
   model?: string;
+  /**
+   * 显式 thinking 档位 pin（q-thinking-agent-level-b2，只读 additive，照 model pin 先例）：
+   * 仅 record.thinkingLevel 有值（显式 concrete 档 off/low/medium/high）时出现；
+   * 缺省 / auto = 跟随默认链（runtimeDefault > settings.default_level），不写键。
+   * 写路径走 agents.create/update（thinking_level）；插件经宿主端口读同一记录。
+   */
+  thinking_level?: string;
   /** 进程内 presence（DTO 派生，不落盘） */
   presence?: MemberPresence;
   /** 归属（DTO 派生，持久化在 PersistedAgentRecord） */
@@ -173,6 +180,13 @@ export interface PersistedAgentRecord {
   team_id?: string;
   /** 显式 pin；缺省跟随当前 config（v5 起只在用户显式指定时落库） */
   model?: string;
+  /**
+   * 显式 thinking 档位（q-thinking-agent-level-b2 additive 裸键，照 model pin 先例）：
+   * 只存用户显式指定的 concrete 档（off/low/medium/high）；auto/缺省不写键 =
+   * 跟随默认链（L-004 不物化）。agent 级单源——会话经 agent 绑定派生，无会话级副本
+   *（thinking-intensity 插件 sessionLevels 易失 Map 已退役）。旧快照无此键 = 未设。
+   */
+  thinkingLevel?: string;
   system_prompt?: string;
   /**
    * 0.51：成员 cwd 快照（create 时显式选中 Team 的基础路径；additive，旧快照忽略未知键）。

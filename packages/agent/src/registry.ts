@@ -80,6 +80,8 @@ export interface MemberRecord {
   visibility: MemberVisibility;
   /** 显式 pin；缺省跟随当前 config（只在用户显式指定时落库） */
   model?: string;
+  /** 显式 thinking 档位（q-thinking-agent-level-b2；只存显式 concrete 档，auto/缺省不写键） */
+  thinkingLevel?: string;
   systemPrompt?: string;
   state: MemberState;
   /** 进程内 presence；不持久化 */
@@ -225,6 +227,8 @@ export function toMemberStatus(record: MemberRecord): MemberStatus {
     ...(record.usage !== undefined ? { usage: record.usage } : {}),
     // 显式 pin 只读外露（model-registry A+B）；缺省跟随默认，不写键。
     ...(record.model !== undefined ? { model: record.model } : {}),
+    // 显式 thinking 档位只读外露（q-thinking-agent-level-b2，照 model pin）；缺省不写键。
+    ...(record.thinkingLevel !== undefined ? { thinking_level: record.thinkingLevel } : {}),
   };
 }
 
@@ -271,6 +275,8 @@ export function toPersistedRecord(record: MemberRecord): PersistedAgentRecord {
     ...(record.parentId !== undefined ? { parent_id: record.parentId } : {}),
     // model 仅在显式 pin 时存在；缺省跟随 config，不写键。
     ...(record.model !== undefined ? { model: record.model } : {}),
+    // thinkingLevel 仅在显式 concrete 档时存在；auto/缺省不写键（L-004）。
+    ...(record.thinkingLevel !== undefined ? { thinkingLevel: record.thinkingLevel } : {}),
     ...(record.systemPrompt !== undefined ? { system_prompt: record.systemPrompt } : {}),
     // 0.51：成员 cwd 快照（additive：旧二进制会忽略未知键，本版读取时缺省即「没有」）
     ...(record.cwd !== undefined ? { cwd: record.cwd } : {}),

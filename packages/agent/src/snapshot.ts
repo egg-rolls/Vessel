@@ -275,6 +275,10 @@ function parseMember(value: unknown, version: number): PersistedAgentRecord | un
   // 显式 pin 与旧默认值 → 读侧一次性全清（D2 批准）；写回即 v5，之后不再丢。
   const model = version >= AGENT_SNAPSHOT_VERSION ? optionalString(value.model) : undefined;
   if (model !== undefined) record.model = model;
+  // thinkingLevel（q-thinking-agent-level-b2 additive）：新键，旧快照从未写过 ⇒ 无需
+  // 版本闸（不存在 model 那种 v1–v4 烧默认值问题）；缺省 = 未设，跟随默认链。
+  const thinkingLevel = optionalString(value.thinkingLevel);
+  if (thinkingLevel !== undefined) record.thinkingLevel = thinkingLevel;
   const systemPrompt = optionalString(value.system_prompt);
   if (systemPrompt !== undefined) record.system_prompt = systemPrompt;
   // 0.51：成员 cwd 快照（additive；旧快照没有这个键 = 没有成员 cwd）

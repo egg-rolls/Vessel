@@ -835,6 +835,8 @@ function recordFromStatus(status: PersistedAgentRecord, now: number): MemberReco
     rotation: 'stable',
     bindingHistory: bindingHistory.slice(-MAX_BINDING_HISTORY),
     ...(status.model !== undefined ? { model: status.model } : {}),
+    // thinking 档位随记录恢复（q-thinking-agent-level-b2；重启不丢，agent 级单源）。
+    ...(status.thinkingLevel !== undefined ? { thinkingLevel: status.thinkingLevel } : {}),
     ...(status.system_prompt !== undefined ? { systemPrompt: status.system_prompt } : {}),
     // 0.51：成员 cwd 快照随记录一起恢复；缺省 = 没有成员 cwd（工具退回全局默认）
     ...(status.cwd !== undefined ? { cwd: status.cwd } : {}),
