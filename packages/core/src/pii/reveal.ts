@@ -139,12 +139,16 @@ export function createPiiRevealTool(options: { vault?: PiiVault } = {}): ToolDef
       const sessionId = ctx.session_id;
       const handleId = readHandleId(args);
       if (handleId === undefined) {
+        // 错误白名单（与 vault.substitute 同口径，q-pii-handle-reveal-fix P0）：
+        // 错误文本只许出现占位符形状。入参可能是任意字符串（历史缺陷里 3.5 曾把
+        // handle 换成真值，原样回显 = 真值泄漏进 tool error ⇒ 模型上下文）——
+        // 非占位符形状一律渲染成 <invalid-handle>，绝不回显任意字符串。
+        const raw = (args as RevealInput | undefined)?.handle;
+        const occurrences = typeof raw === 'string' ? findHandles(raw) : [];
         throw new PiiHandleUnresolvedError(
-          [
-            typeof (args as RevealInput | undefined)?.handle === 'string'
-              ? String((args as RevealInput).handle)
-              : '<missing>',
-          ],
+          occurrences.length > 0
+            ? occurrences.map((occurrence) => occurrence.handle)
+            : ['<invalid-handle>'],
           'unknown_handle',
           sessionId,
         );

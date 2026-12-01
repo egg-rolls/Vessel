@@ -18,6 +18,7 @@
  * @module @vessel-agent/core/runtime
  */
 
+import { PII_REVEAL_TOOL_NAME } from '../pii/reveal.js';
 import { getPiiVault } from '../pii/vault.js';
 import type { EventStream, RunEvent } from '../types/event.js';
 import { GuardrailStage } from '../types/guardrail.js';
@@ -157,6 +158,40 @@ function errorText(error: unknown): string {
 const DEFAULT_PII_BOUNDARY: PiiHandleBoundary = {
   substitute: (args, sessionId) => getPiiVault().substituteDeep(args, sessionId),
 };
+
+/**
+ * 3.5 替换入口（q-pii-handle-reveal-fix P0）：`pii_reveal` 的 `handle` 入参豁免。
+ *
+ * **为什么豁免**：handle 是 reveal 工具**自身的输入引用键**，不是要发往外部系统的
+ * 载荷。无差别替换会把它换成真值 ⇒ handler `readHandleId(真值)` = undefined ⇒
+ * `unknown_handle`（工具吃自己输入，全占位符主形必炸；probe B1/B2 实证）。
+ *
+ * **豁免口径刻意窄**：只跳过 `pii_reveal` 的 `handle` 字段；其余字段（reason）与
+ * 所有其它工具的入参照旧全量过边界。豁免后 handle 原样进 handler，审批链
+ * （`checkPermission:'ask'` + `findApprovalId` 配对）与 fail-closed 三档 resolve
+ * 一字不动 —— 权限卡上人也看到的是占位符（批的是「解锁这个句柄」这个动作）。
+ */
+function substituteArgsForTool(
+  boundary: PiiHandleBoundary,
+  toolName: string,
+  args: unknown,
+  sessionId: string,
+): unknown {
+  if (
+    toolName === PII_REVEAL_TOOL_NAME &&
+    args !== null &&
+    typeof args === 'object' &&
+    !Array.isArray(args)
+  ) {
+    const record = args as Record<string, unknown>;
+    if ('handle' in record) {
+      const { handle, ...rest } = record;
+      const substitutedRest = boundary.substitute(rest, sessionId) as Record<string, unknown>;
+      return { ...substitutedRest, handle };
+    }
+  }
+  return boundary.substitute(args, sessionId);
+}
 
 /** 调用 handler 并应用 `ToolDefinition.timeout`（ADR-017(2b)）。 */
 async function invokeTool(tool: ToolDefinition, args: unknown, ctx: ToolContext): Promise<string> {
@@ -300,10 +335,12 @@ export function createToolPipeline(deps: ToolPipelineDeps): ToolPipeline {
       // 3.5 PII 句柄替换（0.52）：`«pii:…»` → 真值。
       //     刻意放在权限判定**之前** —— 人批准的必须是真实参数，而不是占位符；
       //     解不开就整调用失败（宁可失败，也不能把占位符原样发给外部系统）。
+      //     唯一窄豁免：`pii_reveal` 的 handle 字段（工具自身输入，见
+      //     `substituteArgsForTool`）——handler 审批后自会 fail-closed resolve。
       if (deps.pii !== false) {
         const boundary = deps.pii ?? DEFAULT_PII_BOUNDARY;
         try {
-          args = boundary.substitute(args, options.sessionId);
+          args = substituteArgsForTool(boundary, toolName, args, options.sessionId);
         } catch (error) {
           boundary.onHandleFailure?.(error, options.sessionId);
           return fail(errorText(error));
