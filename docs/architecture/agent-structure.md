@@ -19,7 +19,7 @@ paths: [packages/agent/src/snapshot.ts, packages/agent/src/types.ts, packages/ag
 - 所有 agent 都属于某个 Team（无 unbound member）；`main` 不例外。
 - `parent_id` 语义 = **创建链**（q-member-depth D-1/D-5，永久/临时同口径）：temporary 缺省 owner（雇佣者）；member 由 `spawnedBy` 自动派生——创建者是本机在册成员即落盘（`registry.get` 判据），human/RPC 无在册创建者 ⇒ 无 parent = 根。**显式 `input.parentId` 对 peer 仍拒绝**（API 契约不动）。`spawnedBy` 同时进 `agent.spawned` 审计事件。
 - `parent_id` 与 `owner` 正交：owner 承载归属 / private 可见性（`canView` 只读 visibility/owner），parent 只表达创建/层级事实，不参与权限判据。树深度由 `memberDepths` 从 parent 链派生（根 = 0，环/孤儿防御），四暴露点（agents.list / sessions agent.depth / teams roster / self-card）同一 resolver。
-- **迁移 additive（D-6）**：旧快照无 `parent_id` 的存量 member ⇒ depth 0 诚实回落，不做审计事件回填；随自然 recreate 逐步收敛。进程内 `peerOrigins` 降为存量兜底（新记录已落盘的不写，不留双源），peer 停下通知直读落盘链 ⇒ 重启后续接。
+- **迁移 additive（D-6）**：旧快照无 `parent_id` 的存量 member ⇒ depth 0 诚实回落，不做审计事件回填；随自然 recreate 逐步收敛。peer 停下通知直读落盘链 ⇒ 重启后续接。进程内 `peerOrigins` 兜底已退役（R2 脱痂批，L-076/宪法 15.7）：loadSnapshot 从不填 Map，存量兜底跨重启实际已死；无 parent 的旧记录诚实回落 undefined，不留双源。
 
 ## 数据模型 v5
 
