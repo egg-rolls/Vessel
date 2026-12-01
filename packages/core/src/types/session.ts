@@ -252,6 +252,20 @@ export interface SessionInfo {
   title_source?: SessionTitleSource;
 }
 
+/**
+ * 启动恢复扫描的**元数据记录**（q-read-metadata-a V1）：resume 两轮扫描只需要的最小字段集。
+ *
+ * resume 链（auto-resume / node-resume）枚举全会话只为读 `resume_after_restart` 标记
+ * （外加 node-resume 环境差异行用的 `prompt_context`），不需要 messages 正文。文件后端
+ * 用壳头部快路径（{@link SessionStore.loadResumeMeta}）免整壳 load；结构上 `SessionState`
+ * 满足本形状，故 {@link restartCandidates} 等判定函数可直接吃整壳或元数据记录。
+ */
+export interface ResumeScanRecord {
+  session_id: string;
+  resume_after_restart?: ResumeAfterRestart;
+  prompt_context?: PromptContextFingerprint;
+}
+
 /** Session 元数据存储 port（只收发 SessionState；不含事件日志） */
 export interface SessionStore {
   load(sessionId: string): Promise<SessionState | null>;
@@ -299,5 +313,16 @@ export interface SessionStore {
    * **必须**走 `load()` 拿独占对象。实现方应当把它冻结，让误写当场炸而不是悄悄污染缓存。
    */
   loadForRead?(sessionId: string): Promise<SessionState | null>;
+  /**
+   * 启动恢复扫描的元数据快路径（可选；q-read-metadata-a V1：resume 枚举别再整壳 load）。
+   *
+   * 只回 {@link ResumeScanRecord}（session_id + resume_after_restart + prompt_context），
+   * 不读 / 不 parse 占 ~94% 字节的 messages。文件后端实现成「壳头部前缀捕获标记」：
+   * 新壳恒把 `resume_after_restart` 写在 messages 之前（无标记写 null），头部见到该键即认；
+   * **头部没见到该键（旧壳键在 messages 后）/ 形状不认 / 前缀切断 ⇒ 实现方内部退回
+   * `load()` 整份 parse 再抽字段**（fail-safe，标记判据不回归）。会话不存在 ⇒ null。
+   * 没实现的后端（memory / sqlite）由调用方退回 `load()` 抽同样字段。
+   */
+  loadResumeMeta?(sessionId: string): Promise<ResumeScanRecord | null>;
   close?(): void;
 }

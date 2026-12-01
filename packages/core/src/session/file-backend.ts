@@ -23,6 +23,7 @@ import type { Message } from '../types/provider.js';
 import type { RunUsage } from '../types/run-record-store.js';
 import type {
   LegacyRunSnapshot,
+  ResumeScanRecord,
   SessionInfo,
   SessionState,
   SessionStatus,
@@ -303,9 +304,15 @@ function skipBalanced(text: string, i: number): number | undefined {
  * 只收字符串 / 数字 / 布尔 / null；遇到对象 / 数组值（如 `usage`）就平衡跳过；
  * 读到 `"messages"` 键即停（其后的巨大数组不碰）。任何异常（前缀切断 / 形状不认 /
  * 非法 token）返回 undefined ⇒ 调用方退回整份 parse。**不猜、不编字段**。
+ *
+ * `captureKeys`（q-read-metadata-a V1，可选）：这些键的对象 / 数组值不再跳过，而是
+ * 对平衡区间 `JSON.parse` 后收进 fields（小对象、bounded，如 resume_after_restart /
+ * prompt_context）。区间被前缀切断 / parse 失败 ⇒ 返回 undefined 退回整份。缺省不捕获，
+ * 既有调用方（infoFromHeader / existsVerified）行为逐字节不变。
  */
 function parseHeaderScalars(
   prefix: string,
+  captureKeys?: ReadonlySet<string>,
 ): { fields: Record<string, unknown>; messagesValueStart: number } | undefined {
   let i = skipJsonWs(prefix, 0);
   if (prefix[i] !== '{') return undefined;
@@ -332,6 +339,13 @@ function parseHeaderScalars(
     } else if (ch === '{' || ch === '[') {
       const end = skipBalanced(prefix, i);
       if (end === undefined) return undefined;
+      if (captureKeys?.has(key.value) === true) {
+        try {
+          out[key.value] = JSON.parse(prefix.slice(i, end));
+        } catch {
+          return undefined;
+        }
+      }
       i = end;
     } else {
       let j = i;
@@ -415,6 +429,40 @@ function infoFromHeader(prefix: string): SessionInfo | null | undefined {
     ...(branch !== undefined ? { branch } : {}),
   };
   return withTitleSource(info, header.title_source);
+}
+
+/** resume 头部快路径要捕获的对象键（q-read-metadata-a V1）：标记 + 环境指纹。 */
+const RESUME_HEADER_CAPTURE_KEYS: ReadonlySet<string> = new Set([
+  'resume_after_restart',
+  'prompt_context',
+]);
+
+/**
+ * 壳头部前缀 → resume 扫描元数据记录（q-read-metadata-a V1，免整壳 load）。
+ *
+ * 只取 session_id + resume_after_restart + prompt_context（resume 两轮扫描的全部所需）。
+ * **新壳凭据 = 头部见到 `resume_after_restart` 键**：writeSession 恒把它写在 messages 之前
+ * （无标记写 null）。头部没见到该键 ⇒ 旧壳（键在 messages 后）⇒ 返回 undefined 退回整份
+ * parse（fail-safe，标记判据不回归）。null ⇒ 无标记；对象 ⇒ normalizeResumeAfterRestart；
+ * 其它脏值不猜 ⇒ 退回。prompt_context 缺失即 undefined（与整份 parse 同口径）。
+ */
+function resumeMetaFromHeader(prefix: string): ResumeScanRecord | undefined {
+  const parsed = parseHeaderScalars(prefix, RESUME_HEADER_CAPTURE_KEYS);
+  if (parsed === undefined) return undefined;
+  const header = parsed.fields;
+  if (typeof header.session_id !== 'string') return undefined;
+  if (!('resume_after_restart' in header)) return undefined;
+  const markerRaw = header.resume_after_restart;
+  if (markerRaw !== null && (typeof markerRaw !== 'object' || Array.isArray(markerRaw))) {
+    return undefined;
+  }
+  const marker = normalizeResumeAfterRestart(markerRaw);
+  const promptContext = normalizePromptContextFingerprint(header.prompt_context);
+  return {
+    session_id: header.session_id,
+    ...(marker !== undefined ? { resume_after_restart: marker } : {}),
+    ...(promptContext !== undefined ? { prompt_context: promptContext } : {}),
+  };
 }
 
 /**
@@ -754,6 +802,61 @@ export class FileSessionStore implements SessionStore {
     return state;
   }
 
+  /**
+   * 启动恢复扫描的元数据快路径（q-read-metadata-a V1）：只回 resume 标记 + 环境指纹，
+   * 免读 / 免 parse 占 ~94% 字节的 messages。口径与 {@link load} 的 null / 损坏分支一致：
+   * 两处路径都不在 ⇒ null；头部可确认（新壳恒写 resume_after_restart 于 messages 前）⇒
+   * 直接抽字段；**头部不足（旧壳键在 messages 后 / 形状不认 / 前缀切断 / id 不符）⇒ 退回
+   * `load()` 整份 parse 再抽字段**（fail-safe，标记判据不回归）；损坏抛 SessionCorruptError。
+   * 主路径 / legacy 回退顺序与 {@link load} 完全一致。
+   */
+  async loadResumeMeta(sessionId: string): Promise<ResumeScanRecord | null> {
+    const primaryPath = this.filePath(sessionId);
+    const primary = await this.statForCache(primaryPath);
+    if (primary.kind === 'unknown') return this.resumeMetaFallback(sessionId);
+    if (primary.kind === 'present') {
+      const meta = await this.resumeMetaFromPath(primaryPath);
+      if (meta !== undefined && meta.session_id === sessionId) return meta;
+      return this.resumeMetaFallback(sessionId);
+    }
+
+    const legacyPath = this.legacyFilePath(sessionId);
+    if (legacyPath === undefined || legacyPath === primaryPath) return null;
+    const legacy = await this.statForCache(legacyPath);
+    if (legacy.kind === 'unknown') return this.resumeMetaFallback(sessionId);
+    if (legacy.kind === 'present') {
+      const meta = await this.resumeMetaFromPath(legacyPath);
+      if (meta !== undefined && meta.session_id === sessionId) return meta;
+      return this.resumeMetaFallback(sessionId);
+    }
+    return null;
+  }
+
+  /** 头部前缀捕获 resume 元数据；不足返回 undefined（调用方退回整份 load）。读错误抛损坏。 */
+  private async resumeMetaFromPath(path: string): Promise<ResumeScanRecord | undefined> {
+    let prefix: string | null;
+    try {
+      prefix = await readFilePrefix(path, INFO_HEADER_PREFIX_BYTES);
+    } catch (error) {
+      throw new SessionCorruptError(path, error);
+    }
+    if (prefix !== null) return resumeMetaFromHeader(prefix);
+    return undefined;
+  }
+
+  /** 头部不足时的 fail-safe：整份 load 再抽 resume 元数据（与 load 同一损坏 / null 口径）。 */
+  private async resumeMetaFallback(sessionId: string): Promise<ResumeScanRecord | null> {
+    const state = await this.load(sessionId);
+    if (state === null) return null;
+    return {
+      session_id: state.session_id,
+      ...(state.resume_after_restart !== undefined
+        ? { resume_after_restart: state.resume_after_restart }
+        : {}),
+      ...(state.prompt_context !== undefined ? { prompt_context: state.prompt_context } : {}),
+    };
+  }
+
   /** 冻结并写入快照缓存（LRU 上限与 `listRich` 同一个旋钮）。 */
   private cacheState(
     sessionId: string,
@@ -1075,16 +1178,20 @@ export class FileSessionStore implements SessionStore {
       // 据此免读 / 免 parse 占 ~94% 字节的 messages（infoFromHeader）；旧读者忽略此键，
       // 旧壳无此键 ⇒ 读侧退回整份 parse。写侧恒等于 messages.length，与正文一致。
       message_count: messages.length,
+      // q-read-metadata-a V1：续跑标记 + 环境指纹前移到 messages 之前（头部可取面）。
+      // resume 两轮启动扫描只读这两个键，头部快路径据此免整壳 load（loadResumeMeta）。
+      // resume_after_restart **恒写**（无标记写 null）：头部「见到该键」即新壳序的凭据，
+      // 读侧据此区分「新壳无标记(null)」与「旧壳键在 messages 后(头部见不到)」——后者退回
+      // 整份 parse（fail-safe）。null 经 normalizeResumeAfterRestart 读回 undefined，旧读者无感。
+      // JSON 键序对 parse 语义零影响；头部标量扫描器遇对象平衡跳过，infoFromHeader/existsVerified
+      // 不受影响（已核 writeSession 消费方无顺序依赖）。prompt_context 仍只在有值时写。
+      resume_after_restart: state.resume_after_restart ?? null,
+      ...(state.prompt_context !== undefined ? { prompt_context: state.prompt_context } : {}),
       messages,
       // 0.54 B3：缓存覆盖水位写两个键（正名 + 旧名同值）。旧键保留 = 旧读者不降级。
       ...projectionCacheKeysOf(state),
       // 0.52 C：真实用量锚点。旧文件没有这个键 ⇒ 读取时为 undefined ⇒ 裸估算（0.51 行为）。
       ...(state.context_anchor !== undefined ? { context_anchor: state.context_anchor } : {}),
-      ...(state.prompt_context !== undefined ? { prompt_context: state.prompt_context } : {}),
-      // 0.52 S1a：续跑标记。同样只在有值时写，旧文件形状不变。
-      ...(state.resume_after_restart !== undefined
-        ? { resume_after_restart: state.resume_after_restart }
-        : {}),
       // 0.52 V1：本段冻结的占位集合。同样只在有值时写。
       ...(state.cleared_tool_call_ids !== undefined
         ? { cleared_tool_call_ids: state.cleared_tool_call_ids }
