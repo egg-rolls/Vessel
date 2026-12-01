@@ -116,6 +116,13 @@ const ALLOWED_RPC_NAMESPACES: ReadonlySet<string> = new Set([
   'plugins',
   'runs',
   'sessions',
+  // q-subscription-proxy-fix：订阅管理面（subscription.list/add/remove/catalog/mute/unmute，
+  // MemberDetail 订阅面板）经平台代理时缺命名空间 ⇒ proxy_method_not_allowed
+  // （fail-closed；直连 node 正常）。node 侧方法已就位（gateway/methods/subscription.ts）。
+  // 六方法均为订阅状态读写（read/write permission），不涉及进程生死 / 服务安装，
+  // 无需进 DENIED_RPC_METHODS；与 jobs/kanban/images/notify 先例同口径，
+  // 后续 subscription.* 新方法同命名空间自动覆盖。
+  'subscription',
   'teams',
   'tools',
   'trace',
