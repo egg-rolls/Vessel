@@ -295,6 +295,57 @@ export async function observeEntry(
 }
 
 /**
+ * 死亡事实种类（q-subscription-lifecycle B1，architect 裁定：开放可扩展形状）。
+ * B1 产出 deleted/closed/delisted 三种；'missing' 为 B3 registry-missing 判据预留
+ * （注册缺失⇒死，归 B3 port 落地后产出）——扩展只改评估函数单源，不触消费方接口
+ * （removeSubscriptionEntry / bulk 循环 / dead_only 过滤均按「非 undefined ⇒ 死」消费）。
+ */
+export type TargetDeathKind = 'deleted' | 'closed' | 'delisted' | 'missing';
+
+/**
+ * 死亡事实评估（q-subscription-lifecycle B1 单源，设计 §3.1/§5 S3/§14）：
+ * remove 死目标真删 / bulk-prune / 过滤 remove 的调用方共用同一判据，不造第二套。
+ * 层①观察 prune 用观察循环已算出的死亡事实（rev='deleted' / 快照 state='closed'），
+ * 判据口径与本函数一致（file=stat ENOENT/目录；agent=快照 state；script=live allowlist 除名）。
+ * 返回 undefined = 不判死（活目标 / fail-closed）。
+ *
+ * fail-closed（宁保留不判死）：
+ * - file：边界拒绝 / stat 非 ENOENT 失败（权限 / IO）⇒ 不判死；ENOENT / 目录 ⇒ 'deleted'
+ *   （与 observeEntry rev='deleted' 同口径；observeEntry 把一切 stat 失败记 deleted 是
+ *   通知侧现态，删除侧只认 ENOENT，更保守）。
+ * - agent：快照缺失 / 读失败 / private fail-closed ⇒ 不判死（无快照本就不观察）；
+ *   快照 state='closed' ⇒ 'closed'。
+ * - script：live allowlist 无此名 ⇒ 'delisted'（除名 = 用户撤了命令信任，不可再订）。
+ * - health down ≠ 死（节点重启瞬态）；team-log / 隐式账本（inbox/bash-job/bus）无死亡判据 ⇒ undefined。
+ */
+export async function evaluateTargetDeath(
+  entry: SubscriptionEntry,
+  deps: BeforeLlmHookDeps,
+): Promise<TargetDeathKind | undefined> {
+  const source = entry.source ?? 'file';
+  if (source === 'file') {
+    if (evaluatePath(entry.path, deps.boundary) !== 'allow') return undefined;
+    let info: Stats | undefined;
+    try {
+      info = await stat(entry.path);
+    } catch (error) {
+      return (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
+        ? 'deleted'
+        : undefined;
+    }
+    return info.isDirectory() ? 'deleted' : undefined;
+  }
+  if (source === 'agent') {
+    const snapshot = await readAgentSnapshot(deps.config.stateDir, entry.path);
+    return snapshot?.state === 'closed' ? 'closed' : undefined;
+  }
+  if (source === 'script') {
+    return deps.config.scripts.some((spec) => spec.name === entry.path) ? undefined : 'delisted';
+  }
+  return undefined;
+}
+
+/**
  * 观察侧自改抑制判定（设计 §2.3，sameOrigin 跳过）。
  *
  * 即将通知的变更恰是本 session/agent 最近一次写入的内容（观察 rev === last_writer.rev）
@@ -735,6 +786,21 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             agentObservation = undefined;
           }
           if (agentObservation === undefined) continue;
+          // 层①死目标 prune（B1，设计 §3）：死亡按快照 state='closed' 判，**非签名变化判**，
+          // 置于 rev===notified_rev 短路之前（N1：存量已通知 closed 条目签名不变仍可达 prune）。
+          // 死亡超越 D-4 保留（含 friend 边——死友边无发现价值）；manual 死目标通知一次+保留
+          // （S1）；muted 条目静默退场（静音=用户不要卡）；已通知过 ⇒ 直接删（存量脱痂）。
+          if (agentObservation.snapshot.state === 'closed' && entry.origin !== 'manual') {
+            if (entry.notified_rev !== agentObservation.rev && entry.muted !== true) {
+              agentChangedCount += 1;
+              if (agentLines.length < MAX_NOTICE_ENTRIES) {
+                agentLines.push(agentNoticeLine(entry, agentObservation.snapshot));
+              }
+            }
+            delete state.subscriptions[agentSubscriptionKey(entry.path)];
+            dirty = true;
+            continue;
+          }
           // 签名未变：不通知、不写盘（checked_at 不进签名，避免每 run 磁盘抖动）。
           if (agentObservation.rev === entry.notified_rev) continue;
           if (entry.muted !== true) {
@@ -807,14 +873,23 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
           const spec = config.scripts.find((candidate) => candidate.name === entry.path);
           const scope = spec?.scope ?? 'script';
           const key = scriptFlightKey(sessionId, entry.path);
+          // 层① script 除名静默 prune（B1，S1）：live allowlist 无此名 ⇒ 目标已不存在且
+          // 不可再订（not_in_allowlist fail-closed）；config 除名是用户自己的动作，无需通知。
+          // disarm 现态保留。除名 ≠ cadence off（off 只是静默，条目保留）。
+          if (spec === undefined) {
+            runner.disarmInterval(key);
+            delete state.subscriptions[scriptSubscriptionKey(entry.path)];
+            dirty = true;
+            continue;
+          }
           // 本词 off ⇒ 整段静默（不 drain / 不出卡）+ disarm timer。
           if (scriptScopeCadence(scope) === 'off') {
             runner.disarmInterval(key);
             continue;
           }
-          // interval 真 timer（P1）：幂等 arm（interval 变更重设相位）；非 interval 调度 /
-          // allowlist 删名 ⇒ disarm（tick 闭包内另有 live 自校验，idle 热改双保险）。
-          if (spec !== undefined && typeof spec.schedule === 'object') {
+          // interval 真 timer（P1）：幂等 arm（interval 变更重设相位）；非 interval 调度
+          // ⇒ disarm（tick 闭包内另有 live 自校验，idle 热改双保险；除名已在上方 prune）。
+          if (typeof spec.schedule === 'object') {
             runner.armInterval(
               key,
               spec.schedule.intervalSeconds * 1000,
@@ -823,8 +898,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
           } else {
             runner.disarmInterval(key);
           }
-          const kickoffDue =
-            spec !== undefined && scriptKickoffDue(spec.schedule, scriptFirstOfRun);
+          const kickoffDue = scriptKickoffDue(spec.schedule, scriptFirstOfRun);
           let outcome: ScriptProcessOutcome;
           try {
             outcome = processScriptEntry(entry, spec, runner, sessionId, config, now, kickoffDue);
@@ -851,6 +925,21 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
           observation = undefined;
         }
         if (observation === undefined) continue;
+
+        // 层①死目标 prune（q-subscription-lifecycle B1，设计 §3）：死亡判据置于
+        // rev===notified_rev 短路**之前**（N1）——存量已通知死条目签名不变仍可达 prune。
+        // manual 死目标通知一次+保留（S1 分层消解：显式意图神圣，文件可重建）；
+        // auto 层（read/edit）通知一次后退场；已通知过 deleted ⇒ 直接删（存量脱痂）。
+        // 删条目在通知行入 lines 后同一 dirty/save 链原子（线格式素材已提取，不依赖条目存活）。
+        if (observation.rev === 'deleted' && entry.origin !== 'manual') {
+          if (entry.notified_rev !== 'deleted') {
+            changedCount += 1;
+            if (lines.length < MAX_NOTICE_ENTRIES) lines.push(noticeLine(entry, observation));
+          }
+          delete state.subscriptions[entry.path];
+          dirty = true;
+          continue;
+        }
 
         // 已在通知里出现过：只刷新观察值，不再通知。
         if (observation.rev === entry.notified_rev) {
