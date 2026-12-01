@@ -21,7 +21,7 @@ import {
   type GatewayStateKind,
   type GatewayStateSnapshot,
   gatewayPidPath,
-  isProcessAlive,
+  isLiveOwnedRecord,
   normalizeGatewayInstance,
   readGatewayPidRecord,
 } from './pid';
@@ -282,7 +282,10 @@ export async function startGatewayDaemon(options: StartDaemonOptions): Promise<S
   const deadline = Date.now() + (options.waitMs ?? DEFAULT_WAIT_MS);
   while (Date.now() < deadline) {
     const record = await readGatewayPidRecord(options.dataDir, instance, stateKind);
-    if (record && record.pid === child.pid && isProcessAlive(record.pid)) {
+    // N1 残留收敛（q-pid-residual-converge）：就绪确认接受的 record 被下游当活监听地址消费
+    // =ownership 判活，派生身份核单源；pid 等值锁（本次 spawn 的 child）保留。
+    // 边缘：PID 复用恰撞未清理的 pre-boot stale record 时，不得拿旧地址当就绪回执。
+    if (record && record.pid === child.pid && isLiveOwnedRecord(record)) {
       // benign: 确认启动后关闭日志句柄，失败不掩盖成功结果。
       await handle.close().catch(() => undefined);
       return { ok: true, record, logPath };
@@ -313,7 +316,8 @@ export async function startGatewayDaemon(options: StartDaemonOptions): Promise<S
 
   // 超时后对账：PID 文件已出现且进程仍活 → 视为已启动但未确认，留给用户查看。
   const raced = await readGatewayPidRecord(options.dataDir, instance, stateKind);
-  if (raced !== null && raced.pid === child.pid && isProcessAlive(raced.pid)) {
+  // N1 残留收敛：超时对账同上——接受的 record 同样是活地址回执，派生身份核单源。
+  if (raced !== null && raced.pid === child.pid && isLiveOwnedRecord(raced)) {
     return { ok: true, record: raced, logPath, unconfirmed: true };
   }
 
