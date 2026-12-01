@@ -28,8 +28,9 @@ paths: [apps/web/src/stores/**]
 
 ## 3. Composer 草稿（`composerDraftStore.ts`）
 
-- 正文 + mention chips + 待发送引用 + 会话引用 + 消息引用按 key 保存：切页面 / 切会话 / **刷新**都恢复。存储是 `sessionStorage`（不是 localStorage）：同标签页刷新可恢复，关标签即清；草稿因此多一份浏览器磁盘副本（用户明确要求的取舍）。
+- 正文 + mention chips + 待发送引用 + 会话引用 + 消息引用 + 草稿态模型 pending 按 key 保存：切页面 / 切会话 / **刷新**都恢复。存储是 `sessionStorage`（不是 localStorage）：同标签页刷新可恢复，关标签即清；草稿因此多一份浏览器磁盘副本（用户明确要求的取舍）。
 - key：会话 `chat:new` / `chat:<sessionId>`，团队 `team:<nodeKey>:<teamId>`。
 - 有界：单条正文 ≤ 32 KiB（UTF-8 超出截断保前缀）；最多落盘 50 槽（按最后写入淘汰，内存仍全量）；引用单槽 ≤ 32 条（与 core `Message.refs` 同上限）；会话引用单槽 ≤ 8 条（按 sessionId 去重）；消息引用单槽只持一条（引用是「回复哪一句」的指向）。
+- 草稿态模型 pending（`model?`，q-agent-model-selector B1）：新会话草稿选定的模型 pin，只存显式选择（缺省 = 跟随节点默认，不物化 L-004）；首次发送随 `agents.create` 透传落 agent 级单源（`PersistedAgentRecord.model`），成功后调用方清除（发送期间改选的新值不被顺手抹掉，与 refs 同口径）。**不搬入已有会话槽**（`adoptNewChatDraft` 不携带）：已有会话的模型是 agent pin 单源，切换走 `agents.update`，搬运会造成第二份模型事实。
 - 落盘节流 debounce 300ms；`pagehide` / `beforeunload` / 转后台同步 flush；SSR / 隐私模式懒 hydrate + 全程 try/catch，失败静默降级纯内存。
 - 分层：stores 不反向 import `domains/**`——chips / refs 只用结构类型（`ComposerChip` / `ComposerSessionRef` / `ComposerQuote`）；发送成功后调用方 `clear(key)`；选择器未命中回退**冻结空值**（`Object.is` 快照比较要求引用稳定）。
