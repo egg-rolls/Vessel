@@ -213,6 +213,14 @@ export interface AgentServiceOptions {
    * wiring 直接透传 ModelRefError 字段；agent 包最小结构类型，不反向依赖 config。
    */
   modelRefError?: (ref: string) => ModelRefErrorInfo | undefined;
+  /**
+   * 显式 thinking 档位校验口（q-thinking-agent-level-b2，照 modelRefError 注入范式）：
+   * create/hire 与 update 的显式 thinkingLevel 落盘前过闸；非法 → invalid_input。
+   * 枚举单源在 thinking-intensity 插件（isLevel），装配层经 bridge 注入，agent 包
+   * 不 import 插件。缺省不校验（mock / 纯内存零回归）；源记录拷贝不重验。
+   * 返回错误文案 = 拒绝；undefined = 放行。
+   */
+  thinkingLevelError?: (level: string) => string | undefined;
 }
 
 /**

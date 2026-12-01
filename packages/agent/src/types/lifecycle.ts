@@ -28,6 +28,12 @@ export interface CreateMemberInput {
    */
   title?: string;
   model?: string;
+  /**
+   * 显式 thinking 档位（q-thinking-agent-level-b2，照 model pin 先例）：
+   * auto/off/low/medium/high；只存显式 concrete 档，auto/缺省不写键 = 跟随默认链
+   *（L-004）。校验闸 = thinkingLevelError 注入端口（缺省不校验）。
+   */
+  thinkingLevel?: string;
   systemPrompt?: string;
   visibility?: MemberVisibility;
   /**
@@ -84,7 +90,7 @@ export interface CreateBatchInput {
 }
 
 /** update 可修改的配置字段（事件里只出现这些名字，绝不带 prompt 正文） */
-export type AgentUpdateField = 'name' | 'model' | 'system_prompt';
+export type AgentUpdateField = 'name' | 'model' | 'system_prompt' | 'thinking_level';
 
 /**
  * 更新成员（0.25）。
@@ -93,6 +99,10 @@ export type AgentUpdateField = 'name' | 'model' | 'system_prompt';
  * `name` 是**新名字**，不是选择器；改名立即生效。
  * `model` / `systemPrompt` 只写入记录，由**下一次 spawn 的 ExecutionUnit** 使用；
  * 当前已存在的 ExecutionUnit 不会因 update 而重建。
+ * `thinkingLevel`（q-thinking-agent-level-b2）写同一记录，但生效语义不同：
+ * thinking 插件每请求 live 读 agent 记录 ⇒ **下一次 LLM 请求即生效**（不进 system
+ * 前缀，无需换 body）；'auto' = 清除显式档位回落默认链。故 thinking_level 变更
+ * 不带 applies_to:'next_body'。
  */
 export interface AgentUpdateInput {
   /** 选择器：成员 id / 当前 Binding session / 唯一当前名字 */
@@ -102,6 +112,8 @@ export interface AgentUpdateInput {
   /** 新名字 */
   name?: string;
   model?: string;
+  /** 显式 thinking 档位；'auto' = 清除（回落默认链）；缺省 = 不改。 */
+  thinkingLevel?: string;
   systemPrompt?: string;
   /** 角色转换目标（member 需要 Team；temporary 的 owner 取 `from`）；不触发新 ExecutionUnit */
   role?: AgentRole;
@@ -116,10 +128,11 @@ export interface AgentUpdateBatchInput {
   updates: AgentUpdateInput[];
 }
 
-/** 更新结果：`applies_to: 'next_body'` 只在 model / systemPrompt 实际变化时出现 */
+/** 更新结果：`applies_to: 'next_body'` 只在 model / systemPrompt 实际变化时出现
+ *（thinking_level 是 live 读，下一请求即生效，不带此标记）。 */
 export interface AgentUpdateResult {
   agent: MemberStatus;
-  /** 实际变化的字段名（顺序：name → model → system_prompt） */
+  /** 实际变化的字段名（顺序：name → model → thinking_level → system_prompt） */
   changed: AgentUpdateField[];
   applies_to?: 'next_body';
 }

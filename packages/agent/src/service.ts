@@ -1012,6 +1012,8 @@ export class AgentServiceImpl implements AgentService {
   private readonly humanDistress: AgentServiceOptions['humanDistress'];
   /** 显式 model pin 的注册 ref 校验口（第 6 修；装配层注入，缺省不校验）。 */
   private readonly modelRefError: AgentServiceOptions['modelRefError'];
+  /** 显式 thinking 档位校验口（q-thinking-agent-level-b2；装配层注入，缺省不校验）。 */
+  private readonly thinkingLevelError: AgentServiceOptions['thinkingLevelError'];
   /**
    * 成员停下判定的待发定时器（agentId → timer）。
    *
@@ -1131,6 +1133,7 @@ export class AgentServiceImpl implements AgentService {
     this.peerStops = options.peerStops;
     this.humanDistress = options.humanDistress;
     this.modelRefError = options.modelRefError;
+    this.thinkingLevelError = options.thinkingLevelError;
     this.ready = this.loadSnapshot();
   }
 
@@ -1364,6 +1367,20 @@ export class AgentServiceImpl implements AgentService {
           ref: info.ref,
           ...(info.candidates !== undefined ? { candidates: info.candidates } : {}),
         },
+      });
+    }
+  }
+
+  /**
+   * 显式 thinking 档位落盘前的枚举闸（q-thinking-agent-level-b2，照 assertModelRef
+   * 注入范式）：枚举单源在 thinking-intensity 插件，装配层经 bridge 注入；缺省不校验
+   *（mock / 纯内存零回归）。'auto' 是合法输入（= 清除 / 不物化），由调用方处置。
+   */
+  private assertThinkingLevel(level: string): void {
+    const message = this.thinkingLevelError?.(level);
+    if (message !== undefined) {
+      throw new AgentError('invalid_input', `thinking_level: ${message}`, {
+        operation: 'assertThinkingLevel',
       });
     }
   }
@@ -1634,6 +1651,13 @@ export class AgentServiceImpl implements AgentService {
       // 必须是可解析 ref，落盘前拒绝毒 pin（batch 经 createOne 逐条拒绝，不整批抛错）。
       this.assertModelRef(model);
       record.model = model;
+    }
+    // thinking 档位（q-thinking-agent-level-b2，照 model pin 先例）：只存显式 concrete
+    // 档；auto/缺省不写键 = 跟随默认链（L-004 不物化）。三入口同闸（wire/工具/Web）。
+    const thinkingLevel = optionalString(input.thinkingLevel);
+    if (thinkingLevel !== undefined) {
+      this.assertThinkingLevel(thinkingLevel);
+      if (thinkingLevel !== 'auto') record.thinkingLevel = thinkingLevel;
     }
     const systemPrompt = optionalString(input.systemPrompt);
     if (systemPrompt !== undefined) record.systemPrompt = systemPrompt;
@@ -1920,6 +1944,12 @@ export class AgentServiceImpl implements AgentService {
     const inputModel = optionalString(input.model);
     if (inputModel !== undefined) this.assertModelRef(inputModel);
     const model = inputModel ?? source.model;
+    // thinking 档位同构（q-thinking-agent-level-b2）：显式 input > 源显式值；'auto'
+    // 显式清除（不继承源）；缺省继承源。只校验显式 input，源拷贝不重验。
+    const inputThinking = optionalString(input.thinkingLevel);
+    if (inputThinking !== undefined) this.assertThinkingLevel(inputThinking);
+    const thinkingLevel =
+      inputThinking === 'auto' ? undefined : (inputThinking ?? source.thinkingLevel);
     const systemPrompt = optionalString(input.systemPrompt) ?? source.systemPrompt;
     const spawnedBy = optionalString(input.spawnedBy);
 
@@ -1954,6 +1984,7 @@ export class AgentServiceImpl implements AgentService {
     record.teamId = teamId;
     if (source.parentId !== undefined) record.parentId = source.parentId;
     if (model !== undefined) record.model = model;
+    if (thinkingLevel !== undefined) record.thinkingLevel = thinkingLevel;
     if (systemPrompt !== undefined) record.systemPrompt = systemPrompt;
     // 派生成员与源同一个 Team ⇒ 同一个成员 cwd（仍是快照，不重新判定「显式」与否）。
     if (source.cwd !== undefined) record.cwd = source.cwd;
@@ -2598,6 +2629,8 @@ export class AgentServiceImpl implements AgentService {
     if (source.parentId !== undefined) record.parentId = source.parentId;
     // 只继承源的显式 pin；缺省跟随当前 config，不落库。
     if (source.model !== undefined) record.model = source.model;
+    // thinking 档位随源继承（q-thinking-agent-level-b2，照 model pin；只存显式值）。
+    if (source.thinkingLevel !== undefined) record.thinkingLevel = source.thinkingLevel;
     // 派生成员与源同一个 Team ⇒ 同一个成员 cwd（0.51 Bug 1：cwd 也是身份快照的一部分）
     if (source.cwd !== undefined) record.cwd = source.cwd;
 
@@ -7668,15 +7701,20 @@ export class AgentServiceImpl implements AgentService {
 
     const name = readUpdateString(record, 'name');
     const model = readUpdateString(record, 'model');
+    const thinkingLevel = readUpdateString(record, 'thinkingLevel');
     const systemPrompt = readUpdateString(record, 'systemPrompt');
     const requestedRole = readUpdateRole(record);
     if (
       name === undefined &&
       model === undefined &&
+      thinkingLevel === undefined &&
       systemPrompt === undefined &&
       requestedRole === undefined
     ) {
-      throw new AgentError('invalid_input', 'update requires name, model, systemPrompt or role');
+      throw new AgentError(
+        'invalid_input',
+        'update requires name, model, thinkingLevel, systemPrompt or role',
+      );
     }
 
     const conversion =
@@ -7695,6 +7733,20 @@ export class AgentServiceImpl implements AgentService {
     if (model !== undefined && model !== target.model) {
       target.model = model;
       changed.push('model');
+    }
+    // thinking 档位（q-thinking-agent-level-b2）：'auto' = 清除显式值回落默认链；
+    // concrete 档落盘前过枚举闸。live 读 ⇒ 下一请求即生效（不进 applies_to）。
+    if (thinkingLevel !== undefined) {
+      this.assertThinkingLevel(thinkingLevel);
+      if (thinkingLevel === 'auto') {
+        if (target.thinkingLevel !== undefined) {
+          delete target.thinkingLevel;
+          changed.push('thinking_level');
+        }
+      } else if (thinkingLevel !== target.thinkingLevel) {
+        target.thinkingLevel = thinkingLevel;
+        changed.push('thinking_level');
+      }
     }
     if (systemPrompt !== undefined && systemPrompt !== target.systemPrompt) {
       target.systemPrompt = systemPrompt;
@@ -7739,6 +7791,7 @@ export class AgentServiceImpl implements AgentService {
     // 下一轮变成一条环境信息；没有活体时是 no-op（下一次 spawn 直接用新记录建卡）。
     if (changed.length > 0 || conversion !== undefined) this.syncSelfCardIdentity(target);
 
+    // thinking_level 不在此列：插件每请求 live 读记录，下一 LLM 请求即生效（非 next_body）。
     const affectsNextBinding = changed.includes('model') || changed.includes('system_prompt');
     return {
       agent: this.statusFor(target),
