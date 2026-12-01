@@ -677,6 +677,53 @@ export class SubscriptionStore {
     }
   }
 
+  /**
+   * 死主退场（q-subscription-lifecycle B3，设计 §6）：删该 session 订阅态文件 + 成员指针。
+   * close 事件驱动（lifecycle-listener），affected session 经 MemberPointer O(1) 定位，零扫描。
+   *
+   * 整段挂进该 session 的 per-session 串行链（与 mutate/save 同链）；链内**重核指针仍指向
+   * 该 session**（rotate 迁移 / 已清理 ⇒ 跳过，单活跃 body 不变量同收养守卫）。
+   * 注册态仍 closed 的 rejoin 双核守卫由调用方（listener 经 port registryStateOf）在调用前核。
+   *
+   * 删指针前再读一次指针（防跨链竞态：收养链在另一 session 键上并发写新指针时，
+   * 不误删已迁移的新指针）；态文件 / 指针文件删除均 best-effort（可能已不存在）。
+   * 镜像清空（observed(emptyState)）与收养同口径。返回是否执行了退场。
+   */
+  async deleteSessionState(memberId: string, sessionId: string): Promise<boolean> {
+    const previous = this.chains.get(sessionId) ?? Promise.resolve();
+    let deleted = false;
+    const next = previous
+      // benign: 串行链续接——前次失败经调用方 promise 可见（save 注释：调用方决定是否吞掉）。
+      .catch(() => {})
+      .then(async () => {
+        const pointer = await this.readMemberPointer(memberId);
+        if (pointer === undefined || pointer.session_id !== sessionId) return;
+        await this.unlinkState(sessionId);
+        const recheck = await this.readMemberPointer(memberId);
+        if (recheck !== undefined && recheck.session_id === sessionId) {
+          await this.unlinkMemberPointer(memberId);
+        }
+        this.observed(emptyState(sessionId));
+        deleted = true;
+      });
+    this.chains.set(sessionId, next);
+    try {
+      await next;
+      return deleted;
+    } finally {
+      if (this.chains.get(sessionId) === next) this.chains.delete(sessionId);
+    }
+  }
+
+  /** 删成员指针文件（best-effort：可能已不存在；死主退场用，B3） */
+  private async unlinkMemberPointer(memberId: string): Promise<void> {
+    try {
+      await unlink(this.memberPointerPath(memberId));
+    } catch {
+      // 指针文件可能已不存在
+    }
+  }
+
   /** 实际落盘：同目录临时文件 + rename */
   private async write(state: SessionSubscriptionState): Promise<void> {
     const dir = path.join(this.stateDir, 'sessions');

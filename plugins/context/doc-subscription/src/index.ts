@@ -23,6 +23,7 @@ import { createAutoSubscribeHook } from './auto-sub.js';
 import { type DocSubscriptionConfig, parseDocSubscriptionConfig } from './config.js';
 import { type AgentEventsPort, registerFriendEdges } from './friend-edges.js';
 import { createBeforeLlmHook } from './hook.js';
+import { registerLifecycleListener } from './lifecycle-listener.js';
 import type { SubscriptionMutePort } from './mute.js';
 import { ScriptRunner } from './script.js';
 import { SubscriptionStore } from './store.js';
@@ -42,6 +43,7 @@ export {
 export { type UnifiedDiffOptions, type UnifiedDiffResult, unifiedDiff } from './diff.js';
 export {
   type AgentEventsPort,
+  type AgentRegistryState,
   type FriendSpawnEvent,
   registerFriendEdges,
 } from './friend-edges.js';
@@ -70,6 +72,7 @@ export {
   teamLogSubscriptionKey,
 } from './implicit.js';
 export { consumeClearedToolResults } from './lifecycle.js';
+export { registerLifecycleListener } from './lifecycle-listener.js';
 export { mutedKeysOf, type SubscriptionMutePort } from './mute.js';
 export {
   CODE_HEAVINESS_NOTICE_SCOPE,
@@ -178,6 +181,8 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
   let installedRunner: ScriptRunner | undefined;
   // 好友边 listener 退订口（q-sub-unify-p1 M6；dispose 可达）。
   let unsubscribeFriendEdges: (() => void) | undefined;
+  // 死主退场 listener 退订口（q-subscription-lifecycle B3；dispose 可达）。
+  let unsubscribeLifecycle: (() => void) | undefined;
   return {
     name: DOC_SUBSCRIPTION_PLUGIN_NAME,
     version: '0.27.0',
@@ -241,14 +246,21 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
         typeof rawConfig === 'object' && rawConfig !== null
           ? (rawConfig as Record<string, unknown>).agentEvents
           : undefined;
+      // 注册态读（B3 N2）：端口可选方法，绑定后注入 toolDeps（工具/hook/RPC 控制面
+      // 共用同一份 ⇒ evaluateTargetDeath 单源三消费方同值）；缺省 ⇒ 无此判据零回归。
+      let registryStateOf: AgentEventsPort['registryStateOf'];
       if (isAgentEventsPort(rawEvents)) {
         unsubscribeFriendEdges = registerFriendEdges(store, rawEvents);
+        // 死主退场（B3 §6）：同端口同范式——agent.closed → MemberPointer O(1) 定位
+        // → rejoin 双核守卫 → 删态+指针（零扫描真事件驱动；best-effort 失败隔离）。
+        unsubscribeLifecycle = registerLifecycleListener(store, rawEvents);
+        registryStateOf = rawEvents.registryStateOf?.bind(rawEvents);
       }
 
       // 工具 deps 单份（q-subscription-control）：工具 / hook / 控制面 attach 共用
       // 同一份 boundary/config/liveConfig/runner/teamLog——RPC add/remove/catalog
       // 复用工具面校验与活配置，不造第二套。
-      const toolDeps = { boundary, store, config, liveConfig, runner, teamLog };
+      const toolDeps = { boundary, store, config, liveConfig, runner, teamLog, registryStateOf };
       if (mutePort !== undefined) mutePort.attach(store, toolDeps);
       host.registerTool(createSubscribeTool(toolDeps));
       host.registerHook(createBeforeLlmHook(toolDeps));
@@ -264,6 +276,8 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
       installedRunner = undefined;
       unsubscribeFriendEdges?.();
       unsubscribeFriendEdges = undefined;
+      unsubscribeLifecycle?.();
+      unsubscribeLifecycle = undefined;
     },
   };
 }
