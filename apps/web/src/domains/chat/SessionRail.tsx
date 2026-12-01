@@ -25,6 +25,7 @@ export const SessionRail = memo(function SessionRail({
   agentAddresses,
   agentAddressesById,
   agentDepths,
+  agentRoles,
   agentLabels,
   agentRetiredLabels,
   defaultSession,
@@ -68,6 +69,8 @@ export const SessionRail = memo(function SessionRail({
   agentAddressesById: ReadonlyMap<string, { node: string; team?: string }>;
   /** 会话 → 树深度（depth-color D1：roster 反查档；主路径是 session.agent.depth）。 */
   agentDepths: ReadonlyMap<string, number>;
+  /** 会话 → 成员角色（q-member-depth D-3：roster 反查档；主路径是 session.agent.role）。 */
+  agentRoles: ReadonlyMap<string, 'member' | 'temporary'>;
   /** 非 team 成员 primary 会话的第二行：`名字@primary`（拿不到节点地址时才有值）。 */
   agentLabels: ReadonlyMap<string, string>;
   agentRetiredLabels: ReadonlyMap<string, string>;
@@ -122,6 +125,7 @@ export const SessionRail = memo(function SessionRail({
           agentAddresses={agentAddresses}
           agentAddressesById={agentAddressesById}
           agentDepths={agentDepths}
+          agentRoles={agentRoles}
           agentLabels={agentLabels}
           agentRetiredLabels={agentRetiredLabels}
           defaultSession={defaultSession}

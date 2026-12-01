@@ -535,6 +535,9 @@ export const sessionInfoSchema = {
         // Additive (depth-color D1)：成员树深度（parent 链服务端真值，根 = 0）。
         // 老 gateway 不返回 ⇒ 前端回落 roster 反查 / 不着色。
         depth: { type: 'integer', minimum: 0 },
+        // Additive (q-member-depth D-3)：成员角色（临时子标题 opacity 主路径源）。
+        // 老 gateway 不返回 ⇒ 前端回落 roster 反查 / 不加 opacity。
+        role: { type: 'string', enum: ['member', 'temporary'] },
       },
     },
   },

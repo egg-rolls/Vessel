@@ -549,6 +549,7 @@ export function ChatView({
           agentAddresses={sessionsApi.agentAddresses}
           agentAddressesById={sessionsApi.agentAddressesById}
           agentDepths={sessionsApi.agentDepths}
+          agentRoles={sessionsApi.agentRoles}
           agentLabels={sessionsApi.agentLabels}
           agentRetiredLabels={sessionsApi.agentRetiredLabels}
           defaultSession={sessionsApi.defaultSessionEntry}

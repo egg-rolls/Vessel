@@ -92,6 +92,15 @@
   }
 }
 
+/* q-member-depth D-3/D-8：临时成员地址子标题 60% opacity——role 维与 depth hue
+   正交（同一 span 两属性 data-depth/data-role，record.role 单源派生）。
+   只在现役地址档消费；退役 / 徽标灰档不加（状态语义优先，depth-color D3 同口径）。
+   WCAG 诚实声明（D-8 用户已接受）：light 主题对比度 ~2.7:1 < AA 4.5:1——子标题是
+   辅助信息通道（标题承载身份，1.4.1 透明度非唯一通道）；dark 主题混深底损失小。 */
+.session-agent.session-agent-address[data-role='temporary'] {
+  opacity: 0.6;
+}
+
 /* primary body 徽标退成中性灰，与其它元信息同级；用 muted 而非更弱的 faint，
    10px 小字仍可读（BodyHistory 的 primary Badge 同步用 muted）。 */
 .session-agent.session-agent-primary {

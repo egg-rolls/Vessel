@@ -1,3 +1,5 @@
+import type { AgentRole } from './agents';
+
 /** 会话摘要（/v1/sessions 返回的 SessionInfo） */
 export interface SessionInfo {
   session_id: string;
@@ -30,6 +32,11 @@ export interface SessionInfo {
      * 会话卡地址子标题色相轮转的主路径；老 gateway 缺省 ⇒ roster 反查 / 不着色。
      */
     depth?: number;
+    /**
+     * Additive (q-member-depth D-3)：成员角色（record.role 单源派生）。
+     * 临时成员子标题 opacity 的主路径；老 gateway 缺省 ⇒ roster 反查 / 不加 opacity。
+     */
+    role?: AgentRole;
   };
 }
 

@@ -73,6 +73,7 @@ export function SessionList({
   agentAddresses,
   agentAddressesById,
   agentDepths,
+  agentRoles,
   agentLabels,
   agentRetiredLabels,
   defaultSession,
@@ -125,6 +126,12 @@ export function SessionList({
    * （服务端绑定）；老 gateway 无 agent 字段时回落到这里。都没有 ⇒ 不着色（accent-ink）。
    */
   agentDepths?: ReadonlyMap<string, number>;
+  /**
+   * session_id → 成员角色（q-member-depth D-3：roster 反查档）。主路径是
+   * session.agent.role（服务端绑定）；老 gateway 缺省时回落到这里。
+   * temporary ⇒ 地址子标题 data-role + 60% opacity；都没有 ⇒ 不加（零回归）。
+   */
+  agentRoles?: ReadonlyMap<string, 'member' | 'temporary'>;
   /**
    * session_id → `名字@primary`：非 team 成员（临时成员 / 未加入 Team / 不在本 team 的
    * agent）的 primary body 会话。只在拿不到节点地址时顶上，团队成员一个都没有。
@@ -401,6 +408,20 @@ export function SessionList({
                         'data-depth': depth,
                         style: { '--depth-h': String(depthHue) } as CSSProperties,
                       };
+                // 深度缩进（q-member-depth D-2/D-7）：会话行按 depth 缩进，cap 4 防深层
+                // 挤压；保留日分组 / 搜索平铺（不做树重排）。与 hue 开关独立：depth 有值
+                // 即缩进（depth-color enabled 只管色相）。缺省 / 0 ⇒ 不缩进（零回归）。
+                const depthIndent =
+                  depth !== undefined && depth > 0
+                    ? ({
+                        paddingLeft: `calc(min(${depth}, 4) * var(--session-depth-step))`,
+                      } as CSSProperties)
+                    : undefined;
+                // 临时成员 opacity（q-member-depth D-3）：主路径 session.agent.role，
+                // 回落 roster 反查；只 temporary 加 data-role（member 是默认档不加属性）。
+                // 与 depth hue 正交：同一 span 两属性，前端不重算 parent 链。
+                const agentRole = session.agent?.role ?? agentRoles?.get(session.session_id);
+                const roleProps = agentRole === 'temporary' ? { 'data-role': 'temporary' } : {};
                 const snippet = query.trim() ? searchSnippets?.get(session.session_id) : undefined;
                 const preview =
                   snippet ??
@@ -414,6 +435,7 @@ export function SessionList({
                       isEntering(session.session_id) ? 'motion-appear' : ''
                     }`.trim()}
                     key={session.session_id}
+                    style={depthIndent}
                     // 会话卡可拖拽到输入框成为引用 chip（session-ref.ts）。重命名编辑中
                     // 禁用拖拽：那时拖的是选中文本，不是会话。点击选中行为不变。
                     draggable={!editing}
@@ -503,7 +525,11 @@ export function SessionList({
                             )}
                           </span>
                           {agentAddress && (
-                            <span className="session-agent session-agent-address" {...depthProps}>
+                            <span
+                              className="session-agent session-agent-address"
+                              {...depthProps}
+                              {...roleProps}
+                            >
                               {agentAddress}
                             </span>
                           )}
@@ -514,7 +540,7 @@ export function SessionList({
                                   ? 'session-agent session-agent-address'
                                   : 'session-agent session-agent-primary'
                               }
-                              {...(ownAgentLive ? depthProps : {})}
+                              {...(ownAgentLive ? { ...depthProps, ...roleProps } : {})}
                             >
                               {ownAgentTitle}
                             </span>
@@ -524,7 +550,11 @@ export function SessionList({
                             // 拿不到节点地址，但用户得看得出卡片是谁的 —— primary 一词仍复用
                             // t('team.member.primaryBadge')，不新增 i18n key。
                             // 现役 ⇒ 主题色（与节点地址同一抹），表达「还活着、可派活」。
-                            <span className="session-agent session-agent-address" {...depthProps}>
+                            <span
+                              className="session-agent session-agent-address"
+                              {...depthProps}
+                              {...roleProps}
+                            >
                               {agentLabel}
                             </span>
                           )}

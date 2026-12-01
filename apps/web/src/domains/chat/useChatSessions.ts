@@ -35,6 +35,7 @@ import {
   sessionAgentDepths,
   sessionAgentLabels,
   sessionAgentRetiredLabels,
+  sessionAgentRoles,
 } from './session-agent-labels';
 import {
   browserSessionStorage,
@@ -139,6 +140,9 @@ export function useChatSessions({
   // 会话 → 树深度（depth-color D1）：roster 反查档，与地址同一条派生链。
   // 主路径是 session.agent.depth（服务端绑定）；这里补老 gateway 无 agent 字段时的回落。
   const agentDepths = useMemo(() => sessionAgentDepths(rosters, sessions), [rosters, sessions]);
+  // 会话 → 成员角色（q-member-depth D-3）：roster 反查档，与深度同一条派生链。
+  // 主路径是 session.agent.role（服务端绑定）；这里补老 gateway 缺字段时的回落。
+  const agentRoles = useMemo(() => sessionAgentRoles(rosters, sessions), [rosters, sessions]);
   // 归属到已停用 agent 的会话只做标记、不做过滤：会话是用户自己的历史，隐藏等于
   // 把找回入口弄丢（0.51 裁决）。反查不到（别的节点 / 窗口截断 / 旧 gateway）→ 不标。
   const closedAgentSessions = useMemo(() => closedAgentSessionIds(rosters), [rosters]);
@@ -565,6 +569,7 @@ export function useChatSessions({
     agentAddresses,
     agentAddressesById,
     agentDepths,
+    agentRoles,
     agentLabels,
     agentRetiredLabels,
     closedAgentSessions,

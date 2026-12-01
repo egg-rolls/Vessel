@@ -713,6 +713,12 @@ export interface SessionAgentBinding {
    * 老适配器缺省 ⇒ 不写键，前端回落 roster 反查 / 不着色。
    */
   depth?: number;
+  /**
+   * 成员角色（q-member-depth D-3 additive）：只认 'member' | 'temporary'
+   * （同 depth 校验模式）；临时成员子标题 opacity 的主路径源。
+   * 老适配器缺省 / 形状不对 ⇒ 不写键，前端回落 roster 反查 / 不加 opacity。
+   */
+  role?: 'member' | 'temporary';
 }
 
 export interface SessionMethodsDeps {
@@ -1786,12 +1792,17 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
         typeof member.depth === 'number' && Number.isInteger(member.depth) && member.depth >= 0
           ? member.depth
           : undefined;
+      // 成员角色（q-member-depth D-3）：只认 member / temporary 两值（同 depth 校验
+      // 模式）；老适配器缺省 / 形状不对 ⇒ 不写键，前端回落 roster 反查。
+      const role =
+        member.role === 'member' || member.role === 'temporary' ? member.role : undefined;
       const base = {
         id: member.id,
         ...(name === undefined ? {} : { name }),
         state: String(member.state ?? ''),
         ...(presence === undefined ? {} : { presence }),
         ...(depth === undefined ? {} : { depth }),
+        ...(role === undefined ? {} : { role }),
       } satisfies Omit<SessionAgentBinding, 'primary'>;
       const live = typeof member.session_id === 'string' ? member.session_id : '';
       if (live !== '' && !bindings.has(live)) bindings.set(live, { ...base, primary: true });

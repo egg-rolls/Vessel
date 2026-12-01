@@ -307,3 +307,55 @@ export function sessionAgentDepths(
   }
   return depths;
 }
+
+/**
+ * roster + 会话列表 -> session_id 到成员角色的映射（q-member-depth D-3）。
+ *
+ * 与 sessionAgentDepths 同一遍历骨架（bodies / body_history / primaryBodySessionId
+ * 复用）：现役 body 与退役 body 都产出——退役档不消费（灰档状态语义优先，
+ * depth-color D3 同口径）。
+ *
+ * role 是服务端 record.role 真值（LabelAgent.role 透传），与 depth 正交两维单源：
+ * hue = depth 维（parent 链派生）、opacity = role 维（本映射），同一 span 两属性，
+ * **前端不重算 parent 链**。老 gateway 不下发 ⇒ 不产出 ⇒ 不加 opacity。
+ *
+ * - 只认 member / temporary（single 是旧口径的 member，归一 member，与
+ *   rosterEntryIsTeamMember 同口径）；缺失 / 其他值 ⇒ 不产出（不从 owner 猜第二套）；
+ * - sessions 缺省 = 不过滤；给了就只为列表里真实存在的会话产出；
+ * - live body 优先：迟到的 body_history 不许覆盖现役会话的角色。
+ */
+export function sessionAgentRoles(
+  rosters: readonly LabelRoster[],
+  sessions?: readonly LabelSession[],
+): ReadonlyMap<string, 'member' | 'temporary'> {
+  const listed = sessions
+    ? new Set(
+        sessions
+          .map((session) => trimId(session.session_id))
+          .filter((id): id is string => id !== undefined),
+      )
+    : undefined;
+
+  const roles = new Map<string, 'member' | 'temporary'>();
+  const put = (sessionId: string | undefined, role: 'member' | 'temporary') => {
+    if (sessionId === undefined) return;
+    if (listed && !listed.has(sessionId)) return;
+    if (roles.has(sessionId)) return;
+    roles.set(sessionId, role);
+  };
+
+  for (const roster of rosters) {
+    const entries: LabelAgent[] = [...(roster.agents ?? [])];
+    for (const team of roster.rosters ?? []) entries.push(...(team.members ?? []));
+    for (const entry of entries) {
+      const raw = entry.role;
+      const role =
+        raw === 'temporary' ? 'temporary' : raw === 'member' || raw === 'single' ? 'member' : undefined;
+      if (role === undefined) continue;
+      for (const body of entry.bodies ?? []) put(bodySessionId(body), role);
+      put(primaryBodySessionId(entry), role);
+      for (const body of entry.body_history ?? []) put(trimId(body.session_id), role);
+    }
+  }
+  return roles;
+}

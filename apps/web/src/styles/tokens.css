@@ -28,6 +28,9 @@
      色相 --depth-h 由会话卡 per-card 内联；主题切换自动换 L/C（CSS 级联）。 */
   --depth-l: var(--depth-l-light, 0.4714);
   --depth-c: var(--depth-c-light, 0.0887);
+  /* q-member-depth D-2/D-7：会话卡深度缩进步长（结构 token，主题无关）。
+     行内 padding-left = calc(min(depth, 4) * 步长)；depth 缺省 / 0 ⇒ 不缩进。 */
+  --session-depth-step: 12px;
   --ok: #0b7f66;
   --ok-soft: rgba(11, 127, 102, 0.1);
   --warn: #4a4a4e;
