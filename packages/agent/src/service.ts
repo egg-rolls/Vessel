@@ -3208,7 +3208,18 @@ export class AgentServiceImpl implements AgentService {
     if (this.asyncJobReconcileDone) return empty;
     this.asyncJobReconcileDone = true;
     const result: AgentAsyncJobReconcileResult = { ...empty };
-    for (const record of this.registry.all()) {
+    // V4（q-read-metadata-b）：reconcile 在装配期 await（agent-assembly.ts），先于
+    // recoverPendingInputs 的 warm（runStartupRecovery）。原串行 history() 逐成员
+    // readFileSync 全扫（含 left/closed），把 c+P2 / recover 的有界并发事实架空
+    // （warm 到达时 state.loaded 全 true ⇒ no-op）。复用同款 forEachBounded 预热：
+    // reconcile 自己把全部成员 inbox 异步读盘重叠等待，下面 history 判据循环命中内存。
+    // **left/closed 也预热**（孤儿卡是留档视觉，与能否接活无关，判据循环不滤 closed）。
+    // 只加速读盘，不改判据/顺序；warm 绝不抛（缺失/损坏同 loadSync 口径）。
+    const records = this.registry.all();
+    await forEachBounded(records, RECOVER_LIST_CONCURRENCY, async (record) => {
+      await store.warm(record.id);
+    });
+    for (const record of records) {
       let orphans: ReturnType<typeof store.history>;
       try {
         orphans = store
