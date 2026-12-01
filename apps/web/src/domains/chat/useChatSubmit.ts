@@ -23,8 +23,8 @@ import { errorMessage } from './errors';
 import { type StartInNewAgentResult, startInNewAgent } from './new-session';
 import { pendingSends } from './pending-sends';
 import { composeQuoteText, type QuotableMessage, quoteOfMessage } from './quote-ref';
-import { refsErrorText } from './refs-error';
 import { stripReferenceTokens } from './reference-cards';
+import { refsErrorText } from './refs-error';
 import { composeSessionRefText, type SessionRefChip } from './session-ref';
 
 /** 两组引用是否同序同内容（只有 `path` / `kind` 参与比较，展示值不参与）。 */

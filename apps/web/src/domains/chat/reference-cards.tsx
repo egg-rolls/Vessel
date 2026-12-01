@@ -25,7 +25,7 @@ import {
 } from '../../components/ui/RichComposer';
 import { t } from '../../i18n';
 import type { ComposerQuote, ComposerSessionRef } from '../../stores/composerDraftStore';
-import { QuoteRemoveButton, QuoteSummary } from './QuoteBlock';
+import { QuoteSummary } from './QuoteBlock';
 import { type SessionRefScope, sessionRefBadges, sessionRefDescription } from './session-ref';
 
 /** 宿主保留 scheme（vessel- 前缀，与 vessel-ref 同族；草稿 token 不发送，消息侧天然不见）。 */
@@ -166,7 +166,8 @@ function QuoteRefCard({ target, onRemove }: AtomicCardProps) {
   };
   return (
     <span className="reference-card quote-ref-card" title={quote.snippet}>
-      <QuoteSummary quote={quote} onJump={ctx.onJumpQuote} />      <RemoveButton label={t('chat.quote.remove')} onRemove={remove} />
+      <QuoteSummary quote={quote} onJump={ctx.onJumpQuote} />{' '}
+      <RemoveButton label={t('chat.quote.remove')} onRemove={remove} />
     </span>
   );
 }
@@ -202,10 +203,7 @@ function SessionRefCard({ target, onRemove }: AtomicCardProps) {
           {badge}
         </span>
       ))}
-      <RemoveButton
-        label={t('chat.sessionRef.remove', { name: chip.title })}
-        onRemove={remove}
-      />
+      <RemoveButton label={t('chat.sessionRef.remove', { name: chip.title })} onRemove={remove} />
     </span>
   );
 }

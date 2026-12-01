@@ -858,6 +858,79 @@ button.tool-image-thumb:focus-visible {
   color: var(--danger);
 }
 
+/* ── 输入框内引用原子卡（q-reference-card-unify）──
+   quote / session 行内卡与图片/资源卡（file-ref-card）同族几何：inline-flex chip、
+   1em 行高混排、× 删除。quote 卡条身复用 .composer-quote-body / .composer-quote-snippet
+   （与回落预览条同一份视觉单源）；session 卡 marker + 会话名 + 渐进披露徽章镜像回落 chip。 */
+
+.reference-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 320px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-raised, var(--raised));
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.4;
+  vertical-align: middle;
+  cursor: default;
+}
+
+/* quote 卡：条身（图标 + 来源 + 一行摘要）占满剩余宽，摘要单行省略（裁点④）。 */
+.quote-ref-card .composer-quote-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.reference-card-remove {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.reference-card-remove:hover {
+  color: var(--danger);
+  background: var(--line);
+}
+
+/* session 卡：类别短标记（与回落 chip 的 kind 标记同形）+ 会话名 + 徽章。 */
+.reference-card-marker {
+  flex: none;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  color: var(--faint);
+}
+
+.reference-card-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 160px;
+}
+
+.reference-card-badge {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
 /* 引用跳转的落点闪烁：只动底色（不推挤布局），1.2s 淡出。
    reduced-motion 下不播（base.css 统一关动画，这里再显式兜一层）。 */
 @keyframes quote-flash {

@@ -21,8 +21,8 @@ import { ComposerQuoteBar } from './QuoteBlock';
 import {
   HOST_REFERENCE_SCHEMES,
   QUOTE_SCHEME,
-  ReferenceCardsProvider,
   type ReferenceCardsContextValue,
+  ReferenceCardsProvider,
   replaceQuoteToken,
   SESSION_SCHEME,
   sessionTokenOf,
@@ -162,7 +162,11 @@ export function Composer({
   // canSend 按**剥引用锚 token 后**的正文判（q-reference-card-unify 裁点①）：
   // quote-only / session-only 草稿不因 token 文本算正文而变可发送（保住「必须有正文」现语义）。
   const canSend =
-    hasToken && connected && !disabled && !submitting && stripReferenceTokens(value).trim().length > 0;
+    hasToken &&
+    connected &&
+    !disabled &&
+    !submitting &&
+    stripReferenceTokens(value).trim().length > 0;
 
   // composer 内嵌扩展（插件贡献的原子卡片 scheme / OS 文件处理器）+ 编辑端口。
   const { atomicSchemes, dropHandlers } = useComposerExtensions();
@@ -192,7 +196,6 @@ export function Composer({
   // quote 插卡（入口③）：信号自增 ⇒ 单槽顶替插锚（replaceQuoteToken 先剥旧 vessel-quote
   // token 再在校正光标处插新锚，一次 onChange 避免删/插两步 DOM 竞态）。无 messageId 的
   // quote 只剥旧锚不插新（回落上方行）。信号不变时早退（敲字 / 字段刷新不触发）。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: quoteSignal 是 nonce 触发器，其余经 live ref 读现值
   useEffect(() => {
     if (quoteSignal === lastQuoteSignalRef.current) return;
     lastQuoteSignalRef.current = quoteSignal;
@@ -201,9 +204,7 @@ export function Composer({
     const activeQuote = quoteRef.current;
     const caret = inputRef.current?.getCaretOffset() ?? current.length;
     const next =
-      activeQuote === undefined
-        ? current
-        : replaceQuoteToken(current, activeQuote, caret);
+      activeQuote === undefined ? current : replaceQuoteToken(current, activeQuote, caret);
     if (next !== current) onChangeRef.current(next);
   }, [quoteSignal]);
 
@@ -432,58 +433,58 @@ export function Composer({
           }
         />
         <ReferenceCardsProvider value={referenceCardsValue}>
-        <ComposerField
-          contextUsage={contextUsage}
-          sessionId={sessionId}
-          port={port}
-          slot={memberModel !== undefined ? <MemberModelSwitch {...memberModel} /> : undefined}
-          primary={
-            !hasToken || !connected ? (
-              <Button variant="primary" onClick={onOpenConnection}>
-                {t('common.configureConnection')}
-              </Button>
-            ) : (
-              <ComposerSendButton
-                label={submitting ? t('chat.composer.sending') : t('chat.composer.send')}
-                disabled={!canSend}
-                onClick={onSubmit}
-              />
-            )
-          }
-        >
-          <RichComposer
-            ref={inputRef}
-            className="composer-input"
-            value={value}
-            onChange={onChange}
-            onCompositionEnd={() => {
-              compositionEndRef.current = Date.now();
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-              // chip/原子卡 button 焦点：放行原生激活（Enter 开预览/移除），不吞默认不发送（D-1）。
-              if ((event.target as HTMLElement).closest('button')) return;
-              // Ctrl / Cmd + Enter 是显式发送和弦；裸 Enter 保持既有发送行为，
-              // Shift+Enter 仍换行（RichComposer 内部插入换行）。三条路径共用 canSend。
-              const chord = event.ctrlKey || event.metaKey;
-              if (!chord && event.shiftKey) return;
-              event.preventDefault();
-              // Safari 在 compositionend 后可能再补一个 Enter：时间窗内只阻止默认行为。
-              if (Date.now() - compositionEndRef.current < 50) return;
-              if (canSend) onSubmit();
-            }}
-            onPasteFiles={(files) => {
-              dispatchFiles(files, inputRef.current?.getCaretOffset() ?? null);
-            }}
-            placeholder={placeholder}
-            disabled={!hasToken || !connected || submitting || disabled}
-            spellCheck={false}
-            aria-label={t('chat.composer.input')}
-            enterKeyHint="send"
-            atomicSchemes={allSchemes}
-            atomicPort={port}
-          />
-        </ComposerField>
+          <ComposerField
+            contextUsage={contextUsage}
+            sessionId={sessionId}
+            port={port}
+            slot={memberModel !== undefined ? <MemberModelSwitch {...memberModel} /> : undefined}
+            primary={
+              !hasToken || !connected ? (
+                <Button variant="primary" onClick={onOpenConnection}>
+                  {t('common.configureConnection')}
+                </Button>
+              ) : (
+                <ComposerSendButton
+                  label={submitting ? t('chat.composer.sending') : t('chat.composer.send')}
+                  disabled={!canSend}
+                  onClick={onSubmit}
+                />
+              )
+            }
+          >
+            <RichComposer
+              ref={inputRef}
+              className="composer-input"
+              value={value}
+              onChange={onChange}
+              onCompositionEnd={() => {
+                compositionEndRef.current = Date.now();
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                // chip/原子卡 button 焦点：放行原生激活（Enter 开预览/移除），不吞默认不发送（D-1）。
+                if ((event.target as HTMLElement).closest('button')) return;
+                // Ctrl / Cmd + Enter 是显式发送和弦；裸 Enter 保持既有发送行为，
+                // Shift+Enter 仍换行（RichComposer 内部插入换行）。三条路径共用 canSend。
+                const chord = event.ctrlKey || event.metaKey;
+                if (!chord && event.shiftKey) return;
+                event.preventDefault();
+                // Safari 在 compositionend 后可能再补一个 Enter：时间窗内只阻止默认行为。
+                if (Date.now() - compositionEndRef.current < 50) return;
+                if (canSend) onSubmit();
+              }}
+              onPasteFiles={(files) => {
+                dispatchFiles(files, inputRef.current?.getCaretOffset() ?? null);
+              }}
+              placeholder={placeholder}
+              disabled={!hasToken || !connected || submitting || disabled}
+              spellCheck={false}
+              aria-label={t('chat.composer.input')}
+              enterKeyHint="send"
+              atomicSchemes={allSchemes}
+              atomicPort={port}
+            />
+          </ComposerField>
         </ReferenceCardsProvider>
       </div>
     </ChatDock>
