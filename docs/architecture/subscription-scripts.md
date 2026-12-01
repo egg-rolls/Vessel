@@ -23,7 +23,8 @@ paths: [plugins/context/doc-subscription/src/script.ts, plugins/context/doc-subs
 
 ```yaml
 plugins:
-  doc-subscription:
+  - name: doc-subscription        # plugins 必须是数组条目形（- name: ...），map 形必撞校验，见下注
+    enabled: true
     config:
       scripts:
         - name: doc-sync            # 订阅名（唯一键，[A-Za-z0-9_-]{1,64}）
@@ -40,6 +41,12 @@ plugins:
           output: diff              # diff（缺省）| full
           timeout_ms: 30000         # 缺省 30s；stdout 上限 max_output_bytes 缺省 64KiB
 ```
+
+**形状硬要求（防再漂移）**：`plugins` 必须是**数组条目形**（`- name: <插件名>` + `enabled` / `config`），
+map 形（`plugins: doc-subscription: ...`）校验必失败——`packages/config/src/validator.ts`
+「plugins must be an array」（:730-732，数组 + name 非空 + config 为对象）；canary 接线
+`fleets/canary-config.yaml` doc-subscription 条目即同款正确形。裸名 `bun` 本机可 spawn
+（npm root 下有真身 exe，L-072；command argv 数组直 spawn 不经 shell）。
 
 camelCase/snake_case 双拼写；非法值回落默认；重名首条生效。canary 接线同款两条目
 （doc-sync / code-size 带专词）已落 `fleets/canary-config.yaml`（外层仓，应用归 lead sync）。

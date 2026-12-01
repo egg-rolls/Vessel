@@ -1,3 +1,10 @@
+---
+title: 订阅架构权限矩阵：三层分离（消息/订阅/通知）
+kind: current
+triggers: [subscription-permissions, 订阅权限, 权限矩阵, 三层分离, 订阅不授予新可见性, canView, visibility 闸, 消息层, 订阅层, 通知层, 好友边, muted, ambient 注入, private fail-closed, 订阅可见性]
+paths: [packages/agent/src/registry.ts, packages/agent/src/team-service.ts, plugins/context/doc-subscription/src/agent.ts, plugins/context/doc-subscription/src/friend-edges.ts, plugins/context/doc-subscription/src/hook.ts, plugins/context/doc-subscription/src/store.ts]
+---
+
 # 订阅架构权限矩阵：三层分离（q-sub-unify-p1 M7）
 
 > 设计稿：`docs/dev/design/subscription-unify-design.md` §9（外层仓）。
