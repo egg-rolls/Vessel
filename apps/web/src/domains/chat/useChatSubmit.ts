@@ -11,6 +11,7 @@ import {
   chatDraftKey,
   MAX_COMPOSER_REFS,
   MAX_COMPOSER_SESSION_REFS,
+  useComposerDraftModel,
   useComposerDraftStore,
   useComposerDraftText,
   useComposerQuote,
@@ -104,10 +105,18 @@ export function useChatSubmit({
   const sessionRefs = useComposerSessionRefs(draftKey);
   /** 待发送的消息引用（q-message-quote；与草稿同槽、同生命周期）。 */
   const quote = useComposerQuote(draftKey);
+  /** 草稿态模型 pending（B1；与草稿同槽）：首次发送随 createAgent 透传落 agent pin。 */
+  const draftModel = useComposerDraftModel(draftKey);
   const setRefs = useComposerDraftStore((state) => state.setRefs);
   const setSessionRefs = useComposerDraftStore((state) => state.setSessionRefs);
   const setQuote = useComposerDraftStore((state) => state.setQuote);
+  const setModel = useComposerDraftStore((state) => state.setModel);
   const writeDraft = useComposerDraftStore((state) => state.setText);
+  /** 写草稿态模型 pending（MemberModelSwitch draft 模式的落点；undefined = 清除）。 */
+  const setDraftModel = useCallback(
+    (model: string | undefined) => setModel(draftKey, model),
+    [setModel, draftKey],
+  );
   // 读和写共用 `chatDraftKey`：key 只由「当前会话」决定，不再看 `window.location.hash`。
   // 早先写入按实时 hash 定位（为了 edit / 重发回填），于是 `navigate()` 与 `hashchange`
   // 之间那一拍写下的字会落到另一个槽，用户看到的输入框与真实存的槽不是同一个。
@@ -176,6 +185,9 @@ export function useChatSubmit({
     // key 与读取同源（`chatDraftKey`）：普通发送 = 当前会话；edit / 重试的正文是
     // `setInputForSession(nextSessionId, …)` 回填到目标会话槽的，清空的也是那一槽。
     const sourceKey = chatDraftKey(sessionIdOverride ?? selectedId);
+    // 草稿态模型 pending 在 await 之前快照（与 refs 同口径）：只随「创建新 agent」
+    // 透传；已有会话投递不带（模型是 agent 级单源，切换走 agents.update）。
+    const submittedModel = useComposerDraftStore.getState().drafts[sourceKey]?.model;
     // 0.28（CONTRACT §3）：草稿态 = 一个新 agent。先 `agents.create`（只给客户端生成的
     // 唯一名）拿 `{id, session_id}`，再 `runs.start{agent_id}`；`runs.start` 失败时
     // best-effort 回收，不留空 agent。选中已有会话时按 session 投递，行为不变。
@@ -214,6 +226,7 @@ export function useChatSubmit({
             client.submitRun(agentInput, sessionId, agentId, submitRefs),
           text,
           submitRefs,
+          submittedModel,
         );
         run = started.run;
         nextSessionId = started.sessionId;
@@ -261,6 +274,12 @@ export function useChatSubmit({
       if (submittedQuote !== undefined) {
         const current = useComposerDraftStore.getState().drafts[sourceKey]?.quote;
         if (sameQuote(current, submittedQuote)) setQuote(sourceKey, undefined);
+      }
+      // 模型 pending 同一口径：已随 createAgent 落 agent pin 单源，草稿槽清除
+      // （发送期间用户改选的新值不被顺手抹掉；失败路径不清，重试仍带原选择）。
+      if (!targetSessionId && submittedModel !== undefined) {
+        const current = useComposerDraftStore.getState().drafts[sourceKey]?.model;
+        if (current === submittedModel) setModel(sourceKey, undefined);
       }
       if (!targetSessionId) navigate({ domain: 'chat', sessionId: nextSessionId });
       // 排队态不在客户端记账：条带读 `agents.inbox`（按 session_id 过滤），这里只给反馈。
@@ -450,6 +469,10 @@ export function useChatSubmit({
     setInput,
     /** 回填到指定会话的草稿槽（sessions.create 的 edit / 重发在 navigate 之后立刻用）。 */
     setInputForSession,
+    /** 草稿态模型 pending（B1）：MemberModelSwitch draft 模式读值。 */
+    draftModel,
+    /** 写草稿态模型 pending（undefined = 清除 = 跟随节点默认）。 */
+    setDraftModel,
     submitting,
     /** 待发送的附件引用（只有路径；按会话键存，与草稿同族）。 */
     refs,

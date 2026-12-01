@@ -3,7 +3,8 @@
  *
  * 草稿态的首次发送必须走契约的顺序，**不能**省成一次 `runs.start`：
  * ```
- * ① agents.create{ agents: [{ name: <客户端生成的唯一名> }] }  → results[0].agent.{id, session_id}
+ * ① agents.create{ agents: [{ name: <客户端生成的唯一名>, model?: <显式 pin> }] }
+ *    → results[0].agent.{id, session_id}
  * ② runs.start{ agent_id }                                    → run_id + session_id
  * ```
  * 两条禁止（都是静默错误，不报错也不会有测试抓住）：
@@ -85,10 +86,17 @@ export async function startInNewAgent(
   submitRun: SubmitRun,
   input: string,
   refs?: readonly MessageRef[],
+  model?: string,
   name: string = newSessionAgentName(),
 ): Promise<StartInNewAgentResult> {
-  // 契约 §3 ①：只给 name —— 不传 kind（⇒ temporary）、不传 owner、不传 team。
-  const agent = await control.createAgent({ name });
+  // 契约 §3 ①：只给 name + 可选显式 model pin —— 不传 kind（⇒ temporary）、不传 owner、
+  // 不传 team。model 缺省 / 空 = 不传该键 = 跟随节点默认（L-004 不物化）；wire /
+  // service 闸已存在（agents.create readModelParam → createOne assertModelRef），
+  // 落盘即 agent 级单源 PersistedAgentRecord.model，会话经 spawn 继承。
+  const agent = await control.createAgent({
+    name,
+    ...(model !== undefined && model !== '' ? { model } : {}),
+  });
   const agentId = agent.id ?? agent.agent_id;
   if (!agentId) throw new Error('agents.create returned no agent id');
 
