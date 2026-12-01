@@ -1015,17 +1015,6 @@ export class AgentServiceImpl implements AgentService {
    */
   private readonly peerStopTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /**
-   * peer 成员 → 创建者成员 id（**只在进程内**，不落盘、不进 schema）。
-   *
-   * q-member-depth D-1 起创建链已持久化：createOne 在 spawnedBy 为本机在册成员时
-   * 自动落 `record.parentId`，`peerParentIdFor` 直读落盘链 ⇒ 重启后 peer 停下通知
-   * 不再丢。本 Map 降为**存量兜底**：只服务旧快照无 parentId 的记录与创建者未登记
-   * 的边缘（新记录已落盘的不写这里，不留双源），随存量消亡可退役。
-   *
-   * 未命中（旧快照重启后、来源不可知）就**静默不报**：绝不伪造父级、也不遍历成员去猜。
-   */
-  private readonly peerOrigins = new Map<string, string>();
-  /**
    * 0.41：run id → 已计过的 cycle 边（同 run 同 from/to 只计一次）；run settle 清理。
    * owner run 由 root runtime 直跑、AgentService 不 settle；按契约 §9 A5b option b
    * 接受进程内小泄漏，重启清空，A5b 探针记录。不做容量淘汰（淘汰会让同 run 的边重计、
@@ -1668,7 +1657,6 @@ export class AgentServiceImpl implements AgentService {
       presence: 'live',
       ...(spawnedBy !== undefined ? { spawned_by: spawnedBy } : {}),
     });
-    this.rememberPeerOrigin(record, spawnedBy);
     // 事件描述实体：冷建也发 `session.created`（不带 source 字段）。best-effort。
     await this.appendSessionEvent(record.id, 'session.created', {
       side: 'new',
@@ -2036,7 +2024,6 @@ export class AgentServiceImpl implements AgentService {
       keep_projected: seedResult.keepProjected,
       copied_messages: seedResult.copiedMessages,
     });
-    this.rememberPeerOrigin(record, spawnedBy);
     // q-session-naming：与 createOne 同口径 —— 显式 title 优先，agent 派生缺省用成员名。
     if (title !== undefined || spawnedBy !== undefined) {
       await this.nameNewSession(record, record.sessionId, title);
@@ -5395,29 +5382,13 @@ export class AgentServiceImpl implements AgentService {
   }
 
   /**
-   * 记录 peer 成员的创建者（进程内兜底）：q-member-depth D-1 起创建链已持久化在
-   * `parentId`（spawnedBy 在册即落盘），已落盘的记录**不再写 Map**（不留双源）。
-   * 这里只服务两类残余：旧快照无 parentId 的存量记录、创建者未在本机登记的边缘。
-   * 只记不可自指、非空的值；不落盘。
-   */
-  private rememberPeerOrigin(record: MemberRecord, spawnedBy: string | undefined): void {
-    if (record.role !== 'member') return;
-    if (nonEmpty(record.parentId)) return;
-    if (!nonEmpty(spawnedBy)) return;
-    if (spawnedBy === record.id) return;
-    this.peerOrigins.set(record.id, spawnedBy);
-  }
-
-  /**
    * 成员的父成员 id：直读落盘的 `parentId`（q-member-depth D-1 起永久/临时同口径，
-   * 创建链持久化 ⇒ 重启不丢）；旧快照无 parentId 的存量 peer 退回进程内创建者链接
-   * （`peerOrigins` 兜底，随存量消亡退役）。两者都没有 → undefined（静默不报，不猜）。
+   * 创建链持久化 ⇒ 重启不丢）。无值 → undefined（静默不报，不猜）。
+   * 进程内 `peerOrigins` 兜底已退役（R2 脱痂批，L-076/宪法 15.7）：loadSnapshot 从不填
+   * Map，存量兜底跨重启实际已死；新数据单源守卫（542b5116）早已在位，不留双源。
    */
   private peerParentIdFor(member: MemberRecord): string | undefined {
-    if (nonEmpty(member.parentId)) return member.parentId;
-    const origin = this.peerOrigins.get(member.id);
-    if (origin === undefined) return undefined;
-    return nonEmpty(origin) ? origin : undefined;
+    return nonEmpty(member.parentId) ? member.parentId : undefined;
   }
 
   /**
