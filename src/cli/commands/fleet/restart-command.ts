@@ -30,6 +30,7 @@ import {
   collectGatewayState,
   type GatewayPidRecord,
   type GatewayStateEntry,
+  isLiveOwnedRecord,
   isProcessAlive,
   readGatewayPidRecord,
 } from '../../../gateway/pid';
@@ -379,7 +380,9 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
   }
   // 触发者 node 的监听记录（隐式拓扑 node dataDir == 舰队 dataDir）。
   const nodeRecord = await readGatewayPidRecord(dataDir);
-  if (nodeRecord === null || !isProcessAlive(nodeRecord.pid)) {
+  // N1 残留收敛（q-pid-residual-converge）：触发者 node 判活=up 方向派生身份核单源
+  // （断电 PID 复用不得向 stale record 发预约 RPC）。
+  if (nodeRecord === null || !isLiveOwnedRecord(nodeRecord)) {
     printErr(ui.err(`restart --self: no running node in ${dataDir} (gateway.pid absent or dead)`));
     return 1;
   }
@@ -696,8 +699,10 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
     let platformOk = true;
     for (const target of handoff.targets) {
       const record = await readGatewayPidRecord(dataDir, target.instance, 'platform');
+      // N1 残留收敛：健康确认预计闸=up 方向派生身份核单源（pre-boot stale record 不探活；
+      // 最终身份仍由 /health role 判定，口径不变）。
       const health =
-        record !== null && isProcessAlive(record.pid)
+        record !== null && isLiveOwnedRecord(record)
           ? await probeHttpHealth(record, 800, false)
           : undefined;
       if (health?.role !== 'platform') {
@@ -706,8 +711,9 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
       }
     }
     const nodeRecord = await readGatewayPidRecord(handoff.node.data_dir);
+    // N1 残留收敛：触发者 node 健康确认预计闸同上（身份核单源；role 判定不变）。
     const nodeHealth =
-      nodeRecord !== null && isProcessAlive(nodeRecord.pid)
+      nodeRecord !== null && isLiveOwnedRecord(nodeRecord)
         ? await probeHttpHealth(nodeRecord, 800, tls)
         : undefined;
     // node 监听判据与 collectGatewayState 同口径：role 非 platform 即 node 面。
