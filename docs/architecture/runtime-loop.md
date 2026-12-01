@@ -33,7 +33,7 @@ loop:
     response = provider.chat({ messages, tools, stream: true, on_chunk → 发 llm.stream.chunk })
     # 传输层断开 / 过载且本次请求零增量 → 退避重试（见下方「Provider 重试」）；reasoning_content 由 Provider 累积，不进 on_chunk / 事件流
     累计 token 用量；context.updateRealTokens(本次 prompt_tokens + completion_tokens)
-    发 llm.response
+    发 llm.response（正文非空的轮次 additive 带 message_id = assistantMessageIdOf(runId, 段序)；段序 loop 内计数，首次从请求视图续编水位起算 ⇒ resume 不撞号；空轮不占号无 id）
     await hooks.run(AfterLlm, hookCtx)
     # 空响应兜底：无 content 且无 tool_calls ⇒ seamless 重调（缺省 2 次，丢弃空轮，llm.empty_response action=seamless）
     #   → 耗尽升级一次 nudge（注入 vessel:notice 继续消息）→ 仍空 ⇒ 空轮原样写回 + 抛 EmptyResponseExhaustedError

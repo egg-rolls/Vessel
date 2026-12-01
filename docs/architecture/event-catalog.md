@@ -26,7 +26,7 @@ paths: [packages/core/src/types/event.ts, packages/core/src/events/**]
 |---|---|---|
 | `run.started` | `RunStartedPayload`（`input` / 可选 `input_name`） | execution-unit |
 | `llm.request` | `LlmRequestPayload` | execution-unit |
-| `llm.response` | `LlmResponsePayload` | execution-unit |
+| `llm.response` | `LlmResponsePayload`（additive `message_id`：assistant 正文段确定性身份，写者盖、live 按 seq 归属消费；空轮缺省） | execution-unit |
 | `llm.stream.chunk` | `LlmStreamChunkPayload` | execution-unit |
 | `llm.stream.summary` | `LlmStreamSummaryPayload`（段落骨架，无正文） | execution-unit |
 | `llm.retry` | `LlmRetryPayload`（`attempt` / `backoff_ms` / `error_code` / `scope`；默认隐藏的内部事件） | execution-unit |

@@ -2,7 +2,7 @@
 title: 消息不变量（可见性对等 / 请求 append-only）
 kind: current
 triggers: [message, append-only, prefix, cache, pii, mask, redact, handle, visibility, symmetry, session, transcript, request, prompt, 消息不变量, 可见性对等, 可见性, 前缀缓存, 提示词缓存, 压缩, 追加写, 脱敏, 系统提示词, inbox, notice, 通道单源, 遮蔽, vault]
-paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-pipeline.ts, packages/agent/src/inbox.ts, packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/notice.ts, packages/core/src/observability/trace-redactor.ts]
+paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/session/message-identity.ts, packages/agent/src/inbox.ts, packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/notice.ts, packages/core/src/observability/trace-redactor.ts]
 ---
 
 # 消息不变量
@@ -24,6 +24,7 @@ paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execu
 - 「引用已失效」这类状态变化 ⇒ **追加一条新消息**（环境信息卡，用户与模型同见），不许回改旧消息；
 - 追加按 session 去重、只讲状态、**不含任何真值或片段**；
 - 越界示例（**禁止**）：请求构造时把历史里的 `«pii:x»` 改写成 `«pii-expired:x»`；把历史中的原文替换成掩码；给旧消息补字段。
+- **身份盖章澄清（q-frontend-message-dedup 批 1）**：`run_segment` / `message_id` 是 **additive 身份事实**，只在落盘漏斗（`RunJournal.saveSessionState`）与事件投影（`projectMessages`）两个出口由 `assignMessageIdentities` 统一盖（只补缺、已有值永不重写；assistant 确定性 id = `assistantMessageIdOf(runId, segment)`，与 `userMessageIdOf` 同族）。这不是「请求构造时给旧消息补字段」：正文逐字节不动，旧数据（已有段序、无 id）一个字节不迁移（ADR-105 D4/R5），无 id 旧数据走前端显式 legacy 退路。
 
 ## 3. 系统提示词 / 环境块 / 工具集不可变，分段只有 new / pop
 
