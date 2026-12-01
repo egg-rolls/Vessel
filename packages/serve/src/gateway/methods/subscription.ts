@@ -1,6 +1,7 @@
 /**
- * subscription.* 方法（list / mute / unmute / add / remove / catalog）—— 订阅注册表控制面
- * （q-sub-unify-p2 M7；q-subscription-control B3 additive：add/remove/catalog）。
+ * subscription.* 方法（list / mute / unmute / add / remove / prune / catalog）—— 订阅注册表控制面
+ * （q-sub-unify-p2 M7；q-subscription-control B3 additive：add/remove/catalog；
+ * q-subscription-lifecycle B1 additive：prune dead-only + remove bulk 过滤/裸全清 confirm 闸）。
  *
  * 设计 §5.2 / §9.2：模型本地订阅走 subscribe 工具（单一心智）；本组是 **UI / 控制面**
  * 观察与代操作口（vessel op=rpc 亦可达，方法级 permission 单源：list/catalog=read→allow，
@@ -8,8 +9,10 @@
  * （装配经静音镜像桥 attach 的同一实例，per-session 串行链单写者）；serve 只出形状与稳定码。
  * 缺省（装配未注入 subscription 端口）= handler 返回 not_supported（jobs 同先例）。
  *
- * add/remove 只收显式源（file/health/script/agent/team-log）；隐式源（inbox/bash-job/bus）
- * 增删走 mute/unmute（语义已裁：remove=静音，冻结稿 §4.4）。catalog 是可订目标目录
+ * add/remove 单条只收显式源（file/health/script/agent/team-log）；隐式源（inbox/bash-job/bus）
+ * 增删走 mute/unmute（语义已裁：remove=静音，冻结稿 §4.4）。remove 无单目标 ⇒ bulk 过滤
+ * （隐式账本条目逐条 mute 幂等，永不真删）；prune = dead-only 一键清（§14，write→ask 同 remove）。
+ * catalog 是可订目标目录
  * （发现面，全局投影），与 P4 introspect（已注册 notice 源管理）正交（D-11）。
  *
  * @module @vessel-agent/serve
@@ -67,6 +70,29 @@ export interface SubscriptionAddResult {
 export interface SubscriptionRemoveResult {
   key: string;
   outcome: 'removed' | 'muted';
+}
+
+/**
+ * bulk 过滤参数（q-subscription-lifecycle B1 §14，与工具面 parseBulkFilter 同形状单源）：
+ * remove 无单目标时按过滤选条目；全缺省 = 裸全清，须 confirm:true 才执行（否则预览）。
+ * prune 动作 = dead_only:true 固定过滤（手动清死目标，含 manual 死条目 = S3 批量版）。
+ */
+export interface SubscriptionBulkFilterParams {
+  source?: string;
+  tier?: string;
+  prefix?: string;
+  dead_only?: boolean;
+  confirm?: boolean;
+}
+
+/** bulk 结果形状（reuse removed/muted 词表 additive 计数 + 有界清单；preview=true 未执行） */
+export interface SubscriptionBulkResult {
+  preview: boolean;
+  removed: number;
+  muted: number;
+  preserved: number;
+  entries: Array<{ key: string; outcome: 'removed' | 'muted' }>;
+  truncated: boolean;
 }
 
 /** catalog 隐式源行（default-on：无条目=开；管理走 mute/unmute） */
@@ -129,6 +155,11 @@ export interface SubscriptionPort {
   add(agentId: string, source: string, target: string): Promise<SubscriptionAddResult>;
   /** 显式源删订；agent friend/implicit 条目 ⇒ 写静音保留（与工具面 remove 同语义）。 */
   remove(agentId: string, source: string, target: string): Promise<SubscriptionRemoveResult>;
+  /**
+   * §14 bulk 单源路径（q-subscription-lifecycle B1）：过滤 remove / 裸全清（confirm 闸）/
+   * prune dead-only 共用；逐条复用 removeSubscriptionEntry（死目标真删 S3 / 活 friend mute D-4）。
+   */
+  bulkRemove(agentId: string, filter: SubscriptionBulkFilterParams): Promise<SubscriptionBulkResult>;
   /** 可订目标目录（发现面，全局投影）；viewer 决定 private 可见性（管理面 '*'）。 */
   catalog(viewer?: string): Promise<SubscriptionCatalogResult>;
 }
@@ -207,6 +238,41 @@ const removeResultSchema = {
   properties: {
     key: { type: 'string' },
     outcome: { type: 'string', enum: ['removed', 'muted'] },
+  },
+} as const;
+
+/** bulk 过滤参数（remove 无单目标 / prune 共用；与工具面 schema 同形状） */
+const bulkFilterProps = {
+  source: {
+    type: 'string',
+    enum: ['file', 'health', 'script', 'agent', 'inbox', 'bash-job', 'bus', 'team-log'],
+  },
+  tier: { type: 'string', enum: ['auto', 'persistent'] },
+  prefix: { type: 'string' },
+  dead_only: { type: 'boolean' },
+  confirm: { type: 'boolean' },
+} as const;
+
+const bulkResultSchema = {
+  type: 'object',
+  required: ['preview', 'removed', 'muted', 'preserved', 'entries', 'truncated'],
+  properties: {
+    preview: { type: 'boolean' },
+    removed: { type: 'number' },
+    muted: { type: 'number' },
+    preserved: { type: 'number' },
+    entries: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['key', 'outcome'],
+        properties: {
+          key: { type: 'string' },
+          outcome: { type: 'string', enum: ['removed', 'muted'] },
+        },
+      },
+    },
+    truncated: { type: 'boolean' },
   },
 } as const;
 
@@ -367,15 +433,62 @@ export function createSubscriptionMethods(deps: SubscriptionMethodsDeps): RpcMet
     {
       name: 'subscription.remove',
       permission: 'write',
-      params_schema: explicitParamsSchema,
-      result_schema: removeResultSchema,
+      // §14 additive：target 在 ⇒ 单条 remove（现态）；缺省 ⇒ bulk 过滤 / 裸全清 confirm 闸。
+      params_schema: {
+        type: 'object',
+        required: ['agent_id'],
+        properties: {
+          agent_id: { type: 'string', minLength: 1 },
+          source: bulkFilterProps.source,
+          target: { type: 'string' },
+          tier: bulkFilterProps.tier,
+          prefix: bulkFilterProps.prefix,
+          dead_only: bulkFilterProps.dead_only,
+          confirm: bulkFilterProps.confirm,
+        },
+      },
+      // 双形结果（单条 {key,outcome} / bulk {preview,removed,…}）：校验器子集无 oneOf
+      // （schemas.ts 口径），用超集形状——两形字段皆可选声明，required 不跨形强加。
+      result_schema: {
+        type: 'object',
+        properties: {
+          ...removeResultSchema.properties,
+          ...bulkResultSchema.properties,
+        },
+      },
       handler: async (params) => {
         const port = requirePort();
-        return await port.remove(
-          stringParam(params, 'agent_id'),
-          stringParam(params, 'source'),
-          stringParam(params, 'target'),
-        );
+        const agentId = stringParam(params, 'agent_id');
+        const target =
+          typeof params.target === 'string' && params.target.trim() !== ''
+            ? params.target
+            : undefined;
+        if (target !== undefined) {
+          return await port.remove(agentId, stringParam(params, 'source'), target);
+        }
+        return await port.bulkRemove(agentId, {
+          ...(typeof params.source === 'string' ? { source: params.source } : {}),
+          ...(typeof params.tier === 'string' ? { tier: params.tier } : {}),
+          ...(typeof params.prefix === 'string' ? { prefix: params.prefix } : {}),
+          dead_only: params.dead_only === true,
+          confirm: params.confirm === true,
+        });
+      },
+    },
+    {
+      // §14 prune：dead-only 一键清（含 manual 死条目 = S3 逃生口批量版，手动非自动）。
+      // permission write→ask 同 remove 口径；命名空间 subscription 已在 structural 投影（L-075 零改动）。
+      name: 'subscription.prune',
+      permission: 'write',
+      params_schema: {
+        type: 'object',
+        required: ['agent_id'],
+        properties: { agent_id: { type: 'string', minLength: 1 } },
+      },
+      result_schema: bulkResultSchema,
+      handler: async (params) => {
+        const port = requirePort();
+        return await port.bulkRemove(stringParam(params, 'agent_id'), { dead_only: true });
       },
     },
     {

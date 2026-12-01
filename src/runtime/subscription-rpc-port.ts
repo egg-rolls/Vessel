@@ -1,5 +1,6 @@
 /**
- * 订阅控制面端口实现（q-sub-unify-p2 M7；q-subscription-control B3 additive）。
+ * 订阅控制面端口实现（q-sub-unify-p2 M7；q-subscription-control B3 additive；
+ * q-subscription-lifecycle B1 additive：S3 死目标真删 + §14 bulkRemove 单源路径）。
  *
  * vessel op=rpc subscription.list/mute/unmute/add/remove/catalog 的装配侧实现：
  * 注册表唯一真相源是 doc-subscription 插件 store——经静音镜像桥 attach 的**同一实例**
@@ -30,6 +31,8 @@ import type { VesselConfig } from '../../packages/config/src/index';
 import type { AgentControlLike } from '../../packages/serve/src/agent-control';
 import type {
   SubscriptionAddResult,
+  SubscriptionBulkFilterParams,
+  SubscriptionBulkResult,
   SubscriptionCatalogResult,
   SubscriptionEntrySnapshot,
   SubscriptionListResult,
@@ -43,6 +46,7 @@ import {
   isValidAgentTarget,
 } from '../../plugins/context/doc-subscription/src/agent';
 import { isValidScriptName } from '../../plugins/context/doc-subscription/src/config';
+import { evaluateTargetDeath } from '../../plugins/context/doc-subscription/src/hook';
 import {
   BUS_SUBSCRIPTION_SCOPES,
   busSubscriptionKey,
@@ -69,14 +73,18 @@ import {
 } from '../../plugins/context/doc-subscription/src/store';
 import {
   type AddOutcome,
+  disarmRemovedScripts,
   liveConfigOf,
+  parseBulkFilter,
   prepareAgentEntry,
   prepareEntry,
   prepareHealthEntry,
   prepareScriptEntry,
   prepareTeamLogEntry,
   removeSubscriptionEntry,
+  runBulkRemove,
   type SubscribeToolDeps,
+  type SubscriptionBulkOutcome,
 } from '../../plugins/context/doc-subscription/src/tool';
 import { loadNodeRegistry, synthesizeImplicitNode } from '../gateway/node-registry';
 import { agentEventsPort } from './agent-events-bridge';
@@ -428,11 +436,17 @@ export function createSubscriptionRpcPort(
       }
       const key = await resolveExplicitKey(source, target, deps);
       const sessionId = await resolveSession(agentId);
+      // S3 死亡事实单源求值（与工具面 formatRemove 同口径）：死目标真删含 friend 块；
+      // 活目标 D-4 逐字不动。live config 同口径（stateDir 热改即时生效）。
+      const effectiveDeps: SubscribeToolDeps = { ...deps, config: liveConfigOf(deps) };
       let outcome: 'removed' | 'muted' | 'already_muted' | 'not_found' = 'not_found';
       await store.mutate(
         sessionId,
-        (state) => {
-          outcome = removeSubscriptionEntry(state, key);
+        async (state) => {
+          const entry = state.subscriptions[key];
+          const death =
+            entry !== undefined ? await evaluateTargetDeath(entry, effectiveDeps) : undefined;
+          outcome = removeSubscriptionEntry(state, key, death);
           // not_found / already_muted ⇒ 无变化不写盘（幂等，与工具面同口径）。
           return outcome === 'removed' || outcome === 'muted' ? state : undefined;
         },
@@ -447,6 +461,59 @@ export function createSubscriptionRpcPort(
         deps.runner?.disarmInterval(scriptFlightKey(sessionId, target.trim()));
       }
       return { key, outcome: outcome === 'removed' ? 'removed' : 'muted' };
+    },
+
+    /**
+     * §14 bulk 单源路径（q-subscription-lifecycle B1）：subscription.prune（dead-only）与
+     * subscription.remove 无单目标（过滤 / 裸全清 confirm 闸）共用。逐条复用
+     * removeSubscriptionEntry（死目标真删 S3 / 活 friend mute D-4 / 隐式账本 mute 幂等）；
+     * 一次 store.mutate per-session 串行链内循环原子落盘；预览跑 state 副本零副作用。
+     */
+    async bulkRemove(
+      agentId: string,
+      filter: SubscriptionBulkFilterParams,
+    ): Promise<SubscriptionBulkResult> {
+      const store = requireStore();
+      const deps = requireControl();
+      const sessionId = await resolveSession(agentId);
+      const effectiveDeps: SubscribeToolDeps = { ...deps, config: liveConfigOf(deps) };
+      const parsed = parseBulkFilter({
+        source: filter.source,
+        tier: filter.tier,
+        prefix: filter.prefix,
+        dead_only: filter.dead_only,
+      });
+      if (typeof parsed === 'string') {
+        throw new RpcError('invalid_params', parsed);
+      }
+      const bareFullClear =
+        parsed.source === undefined &&
+        parsed.tier === undefined &&
+        parsed.prefix === undefined &&
+        parsed.deadOnly !== true;
+      if (bareFullClear && filter.confirm !== true) {
+        // 预览不执行（与工具面同口径）：同一决策函数跑 state 副本。
+        const state = await store.load(sessionId);
+        const preview = await runBulkRemove(structuredClone(state), parsed, effectiveDeps);
+        return { preview: true, ...preview };
+      }
+      let outcome: SubscriptionBulkOutcome = {
+        removed: 0,
+        muted: 0,
+        preserved: 0,
+        entries: [],
+        truncated: false,
+      };
+      await store.mutate(
+        sessionId,
+        async (state) => {
+          outcome = await runBulkRemove(state, parsed, effectiveDeps);
+          return outcome.removed > 0 || outcome.muted > 0 ? state : undefined;
+        },
+        agentId,
+      );
+      disarmRemovedScripts(outcome, deps, sessionId);
+      return { preview: false, ...outcome };
     },
 
     async catalog(viewer?: string): Promise<SubscriptionCatalogResult> {
