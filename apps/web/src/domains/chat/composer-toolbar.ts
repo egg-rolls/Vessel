@@ -236,8 +236,13 @@ export function useComposerToolbarMenuActions(sessionId?: string): ComposerToolb
       }));
       // 置灰只看过滤后是否还有可选项：不支持的模型仍可经 auto 清 override；
       // 无 auto 项的菜单在 options 为空时照旧整体置灰。
+      // C3 止血（B1）：草稿态（无 sessionId）sessionScoped 菜单置灰 —— 此时 write
+      // 不带 session_id 会落插件全局运行期默认（全节点缺省），与「给这个新会话设档」
+      // 意图错位。hint「创建后可设」；draft 本地 pending 随创建透传候 B2 参数面。
+      const draftLocked = menu.sessionScoped === true && sessionId === undefined;
       const disabled =
         !connected ||
+        draftLocked ||
         readState?.enabled === false ||
         (options !== undefined && filtered.length === 0);
       actions.push({
@@ -250,13 +255,24 @@ export function useComposerToolbarMenuActions(sessionId?: string): ComposerToolb
           // pill 前缀标签（用户验收①）：宿主 catalog 提供「思考:」/「Thinking:」，
           // 与 auto 豁免同在宿主归一层；工具栏 / Select 只认通用 prefix 字段。
           prefix: t('chat.thinking.label'),
-          ...(readState?.current !== undefined ? { current: readState.current } : {}),
+          // draftLocked（C3）：hint 文案直接进 pill 显示（「思考: 创建后可设」）——
+          // 置灰 popup 打不开、disabled 按钮 hover 事件被浏览器吞，footer / tooltip
+          // 均不可达；reuse ToolbarMenuButton「current 不在档位表 ⇒ 合成显示项」
+          // 既有路径，零契约改动。全局默认值不回显（那不是本草稿会话的值）。
+          ...(draftLocked
+            ? { current: t('chat.thinking.draftHint') }
+            : readState?.current !== undefined
+              ? { current: readState.current }
+              : {}),
           // hint 通用解析（q-ti-hint）：契约允许 i18n key 或短文案——先按插件
           // catalog 解析（plugin[locale]→plugin.en→宿主 t），未命中回落原文。
           // 宿主零插件专属代码：任何插件的 hint key 都走这一条。
-          ...(readState?.hint !== undefined
-            ? { hint: pluginT(i18nByPlugin, item.pluginId, readState.hint, locale, readState.hint) }
-            : {}),
+          // draftLocked（C3）优先：宿主 catalog「创建后可设」，盖过插件 read hint。
+          ...(draftLocked
+            ? { hint: t('chat.thinking.draftHint') }
+            : readState?.hint !== undefined
+              ? { hint: pluginT(i18nByPlugin, item.pluginId, readState.hint, locale, readState.hint) }
+              : {}),
           onSelect: (value: string) => {
             // 乐观更新按钮文案；write 成功后重拉 read（失败回落由下一轮 read 收敛）。
             setStates((prev) => ({ ...prev, [key]: { ...prev[key], current: value } }));

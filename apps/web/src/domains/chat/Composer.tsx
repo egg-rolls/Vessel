@@ -137,7 +137,7 @@ export function Composer({
   onAddSessionRef?: (chip: SessionRefChip) => boolean;
   /** 渐进披露基准：当前会话的节点 / 团队（同队同节点不显 team / node 徽章）。 */
   currentScope?: SessionRefScope;
-  /** 当前会话 id（P3 思考强度菜单 sessionScoped write）；缺省（草稿态）按全局默认。 */
+  /** 当前会话 id（P3 思考强度菜单 sessionScoped write）；缺省（草稿态）菜单置灰（C3 止血）。 */
   sessionId?: string;
   /**
    * 待发送的消息引用（q-message-quote：hover 工具栏「引用」产生；草稿槽持有）。

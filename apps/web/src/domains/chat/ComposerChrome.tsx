@@ -240,7 +240,7 @@ export function ComposerToolbarBar({
   /** 扩展槽里宿主自绘的控件。 */
   children?: ReactNode;
   className?: string;
-  /** 当前会话 id（P3 菜单 sessionScoped write 注入）；缺省（草稿态）菜单按全局默认。 */
+  /** 当前会话 id（P3 菜单 sessionScoped write 注入）；缺省（草稿态）sessionScoped 菜单置灰（C3）。 */
   sessionId?: string;
   /** 编辑端口（file-ref P3 additive）：插件 toolbar action 档点击时注入；缺省不渲染。 */
   port?: ComposerEditorPort;
