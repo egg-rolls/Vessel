@@ -66,6 +66,12 @@ export interface MemberRecord {
   /** 已退役 Binding 的历史；只追加，最多 MAX_BINDING_HISTORY 条 */
   bindingHistory: BindingHistoryEntry[];
   name?: string;
+  /**
+   * 创建链（q-member-depth D-1/D-5 统一语义）：创建/来源者的成员 id。
+   * temporary = 雇佣者（缺省 owner）；member = spawnedBy 在册成员（自动落盘，
+   * 显式 input.parentId 仍拒绝）。与 owner（归属）正交，不参与权限判据。
+   * depth 由 memberDepths 从本链派生（根 = 0）；旧快照无值 ⇒ 诚实回落 0。
+   */
   parentId?: string;
   /** 成员角色（v3 持久化） */
   role: AgentRole;

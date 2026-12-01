@@ -1017,12 +1017,12 @@ export class AgentServiceImpl implements AgentService {
   /**
    * peer 成员 → 创建者成员 id（**只在进程内**，不落盘、不进 schema）。
    *
-   * 为什么需要：peer 成员（`role: 'member'`）按设计**没有 `parentId`**（`createOne` 拒绝
-   * member 带 parentId），创建人只出现在 `agent.spawned` 审计事件里（`spawnedBy`
-   * 按 types.ts 的裁定不持久化）。于是 `peerStopChangeFor` 拿不到「谁该收到停下通知」，
-   * 父级是 `main`、成员是 peer 这种最常见的场景一条通知都发不出去。
+   * q-member-depth D-1 起创建链已持久化：createOne 在 spawnedBy 为本机在册成员时
+   * 自动落 `record.parentId`，`peerParentIdFor` 直读落盘链 ⇒ 重启后 peer 停下通知
+   * 不再丢。本 Map 降为**存量兜底**：只服务旧快照无 parentId 的记录与创建者未登记
+   * 的边缘（新记录已落盘的不写这里，不留双源），随存量消亡可退役。
    *
-   * 未命中（进程重启后的老成员、来源不可知）就**静默不报**：绝不伪造父级、也不遍历成员去猜。
+   * 未命中（旧快照重启后、来源不可知）就**静默不报**：绝不伪造父级、也不遍历成员去猜。
    */
   private readonly peerOrigins = new Map<string, string>();
   /**
@@ -1527,6 +1527,15 @@ export class AgentServiceImpl implements AgentService {
       if (input.parentId !== undefined) {
         throw new AgentError('invalid_input', 'peer members must not have a parent');
       }
+      // q-member-depth D-1/D-5：parentId 语义统一为「创建链」（推翻「peer 无 parent」
+      // 旧裁定；归属仍由 owner 承载，两字段正交，权限判据零变化）。显式 input.parentId
+      // 依旧拒绝（API 契约不动），但 spawnedBy 是本机在册成员时自动落盘创建链——
+      // memberDepths 单源由此覆盖永久成员，peer 停下通知重启后不再丢链。
+      // 在册判据与 deliverStartupPrompt 同口径（registry.get，只认成员 id）；
+      // human/RPC 无 spawnedBy / 创建者未登记 ⇒ 无 parent = 根 0（现态行为）。
+      if (nonEmpty(spawnedBy) && spawnedBy !== id && this.registry.get(spawnedBy) !== undefined) {
+        parentId = spawnedBy;
+      }
     } else {
       parentId = optionalString(input.parentId);
       // contractor 缺省以 owner（雇佣者）为 parent；无 kind 的旧请求保持无 parent。
@@ -1683,8 +1692,9 @@ export class AgentServiceImpl implements AgentService {
     // 投递之后取，调用方看到的 state 已反映首轮（queued / running）。
     if (startupPrompt !== undefined) {
       // q-startup-source-fix：创建者 = spawnedBy（工具层声明）或 parentId
-      // （contractor 的 parent 缺省 owner）；peer 无 parentId，人 RPC 缺省
-      // owner=human ⇒ 未登记 ⇒ deliverStartupPrompt 回落 system。
+      // （contractor 的 parent 缺省 owner；q-member-depth D-1 起 peer 的 parentId
+      // 亦为 spawnedBy 在册落盘）；人 RPC 缺省 owner=human ⇒ 未登记 ⇒
+      // deliverStartupPrompt 回落 system。
       await this.deliverStartupPrompt(
         record,
         startupPrompt,
@@ -4319,8 +4329,8 @@ export class AgentServiceImpl implements AgentService {
   /**
    * 求救收件人解析（按优先级，去重，至多 3 个候选）：
    *
-   * 1. **parent/创建者**：contractor 的落盘 `parentId`、peer 的进程内创建者链接
-   *    （`peerParentIdFor`），再加持久化的 `sourceAgentId`（重启后 peer 链接丢了它还在）；
+   * 1. **parent/创建者**：落盘 `parentId`（q-member-depth D-1 起永久/临时同口径，
+   *    `peerParentIdFor` 直读；存量 peer 退进程内兜底），再加持久化的 `sourceAgentId`；
    * 2. **fallback 最近发送者**：本轮输入若来自 agent 就是它；否则扫 inbox 历史
    *    （newest-first，含 consumed）找最近一个本机 agent 来源。跳过 distress 条目
    *    （自身难保的求救者不是救援对象）与人类 / 系统 / 联邦来源。
@@ -5381,19 +5391,23 @@ export class AgentServiceImpl implements AgentService {
   }
 
   /**
-   * 记录 peer 成员的创建者（进程内）：`role: 'member'` 没有 `parentId`，
-   * 创建者只在这一刻可得。只记不可自指、非空的值；不落盘。
+   * 记录 peer 成员的创建者（进程内兜底）：q-member-depth D-1 起创建链已持久化在
+   * `parentId`（spawnedBy 在册即落盘），已落盘的记录**不再写 Map**（不留双源）。
+   * 这里只服务两类残余：旧快照无 parentId 的存量记录、创建者未在本机登记的边缘。
+   * 只记不可自指、非空的值；不落盘。
    */
   private rememberPeerOrigin(record: MemberRecord, spawnedBy: string | undefined): void {
     if (record.role !== 'member') return;
+    if (nonEmpty(record.parentId)) return;
     if (!nonEmpty(spawnedBy)) return;
     if (spawnedBy === record.id) return;
     this.peerOrigins.set(record.id, spawnedBy);
   }
 
   /**
-   * 成员的父成员 id：contractor 用落盘的 `parentId`；peer 成员没有 parentId，
-   * 退回进程内的创建者链接（`peerOrigins`）。两者都没有 → undefined（静默不报，不猜）。
+   * 成员的父成员 id：直读落盘的 `parentId`（q-member-depth D-1 起永久/临时同口径，
+   * 创建链持久化 ⇒ 重启不丢）；旧快照无 parentId 的存量 peer 退回进程内创建者链接
+   * （`peerOrigins` 兜底，随存量消亡退役）。两者都没有 → undefined（静默不报，不猜）。
    */
   private peerParentIdFor(member: MemberRecord): string | undefined {
     if (nonEmpty(member.parentId)) return member.parentId;

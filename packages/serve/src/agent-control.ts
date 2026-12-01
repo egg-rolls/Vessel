@@ -107,7 +107,10 @@ export interface AgentCreateLikeInput {
    * gateway 不传，沿用 AgentService 的 `DEFAULT_OWNER`。
    */
   owner?: string;
-  /** 审计用调用者 id（只写入 `agent.spawned` 事件，不持久化）。 */
+  /**
+   * 调用者 id：写入 `agent.spawned` 审计事件；q-member-depth D-1 起若为本机在册
+   * 成员，peer 创建自动派生落盘 parentId（创建链），不再仅审计。
+   */
   spawnedBy?: string;
   /** 同 `owner`，合成 owner 创建的成员与 owner 建立父子关系。 */
   parent_id?: string;

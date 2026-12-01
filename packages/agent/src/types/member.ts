@@ -102,6 +102,7 @@ export interface MemberStatus {
   id: string;
   session_id: string;
   name?: string;
+  /** 创建链成员 id（q-member-depth D-1：永久/临时同口径；与 owner 正交） */
   parent_id?: string;
   /**
    * 树深度（depth-color D1 additive）：parent 链解析的服务端真值（根 = 0）。
@@ -158,6 +159,7 @@ export interface PersistedAgentRecord {
   /** 第一具 Binding 的 session（兼容旧数据） */
   session_id: string;
   name?: string;
+  /** 创建链成员 id（q-member-depth D-1 持久化：member 的 spawnedBy 在册即落盘；旧快照无值） */
   parent_id?: string;
   /** 成员角色（v3 写入必填；v1 / v2 读取时按 owner 推断） */
   role: AgentRole;

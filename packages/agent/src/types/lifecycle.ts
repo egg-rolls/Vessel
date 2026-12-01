@@ -30,6 +30,10 @@ export interface CreateMemberInput {
   model?: string;
   systemPrompt?: string;
   visibility?: MemberVisibility;
+  /**
+   * 显式 parent（仅 temporary 接受；peer 显式声明仍拒绝——API 契约不动）。
+   * q-member-depth D-1：peer 的创建链由 spawnedBy 自动落盘，不经本字段。
+   */
   parentId?: string;
   /**
    * 归属 principal：string = temporary 的雇佣者；null = 显式 peer（role member）；
@@ -40,7 +44,10 @@ export interface CreateMemberInput {
   kind?: 'peer' | 'contractor';
   /** 按已存在 Team 绑定（成员派生路径）；不存在 → invalid_input */
   teamId?: string;
-  /** 调用者 id（审计用，不持久化；仅写入 agent.spawned 事件） */
+  /**
+   * 调用者 id：写入 agent.spawned 审计事件；q-member-depth D-1 起若为本机在册
+   * 成员，peer 创建时自动派生落盘 parentId（创建链），不再仅审计。
+   */
   spawnedBy?: string;
   /**
    * 0.19 S3：显式 workspace（只有 CLI 能传；模型工具不能伪造）。
