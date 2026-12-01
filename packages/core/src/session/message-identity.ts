@@ -18,6 +18,10 @@
  * 段序口径（与 Web 侧一致）：只数「role 是 assistant 且正文非空（trim 后）」的消息，
  * 0 起。只有 tool_calls、正文为空的那一轮不占号 —— 它在时间线上不产生正文段。
  *
+ * q-frontend-message-dedup 批 1：新盖段序的同一笔补确定性 `message_id`
+ * （`assistantMessageIdOf`），assistant 从此与 user/inject/notice 同族拥有跨路径
+ * 稳定身份；`dropDuplicateMessageIds` 随之自动覆盖 assistant 双写。
+ *
  * @module @vessel-agent/core/session
  */
 
@@ -33,6 +37,20 @@ import type { Message } from '../types/provider.js';
  */
 export function userMessageIdOf(runId: string): string {
   return `${runId}:user`;
+}
+
+/**
+ * assistant 正文段的稳定 id（q-frontend-message-dedup 批 1）。
+ *
+ * 形状 `${runId}:assistant:${segment}`：`segment` 与 `run_segment` 同口径（本 run 内
+ * 第几条「正文非空的 assistant 消息」，0 起，续编）。与 `userMessageIdOf` 同族同哲学：
+ * **确定、可复算、跨进程一致、幂等** —— 同一段正文不论被谁写（落盘漏斗 / 事件投影 /
+ * `llm.response` 发射）都得到同一个 id，于是「落盘那份 ↔ SSE live 那份」第一次有了
+ * 跨路径稳定身份，渲染层不必再猜「这两段正文是不是一回事」（启发式认领降为无 id
+ * 旧数据的 legacy 退路）。刻意不用 uuid：不可复算的 id 双写撞不上同号，幂等守卫就失效。
+ */
+export function assistantMessageIdOf(runId: string, segment: number): string {
+  return `${runId}:assistant:${String(segment)}`;
 }
 
 /**
@@ -201,6 +219,11 @@ export function withRunIdentity(message: Message, runId: string): Message {
  *
  * 调用点必须保证「同一批消息按会话顺序排列」（`state.messages` / 投影结果都是），
  * 否则「最大段序 + 1」的续编会给出与流式侧不一致的号。
+ *
+ * q-frontend-message-dedup 批 1：**新盖段序的同一笔**补确定性 `message_id`
+ * （`assistantMessageIdOf`，只补缺 —— 已有 id 原样，resume / 重投影不伪造）。
+ * 已带 `run_segment` 的旧消息（0.56 前后落盘、无 id）**一个字节都不动**：
+ * 旧数据不迁移（ADR-105 D4/R5），无 id 走前端显式 legacy 退路。
  */
 export function assignMessageIdentities(messages: readonly Message[]): void {
   if (messages.length === 0) return;
@@ -219,6 +242,31 @@ export function assignMessageIdentities(messages: readonly Message[]): void {
     }
     const next = known === undefined ? 0 : known + 1;
     message.run_segment = next;
+    // 段序与身份同一笔盖：只补缺（withMessageId 语义），已有 id 的消息原样。
+    if (typeof message.message_id !== 'string' || message.message_id.length === 0) {
+      message.message_id = assistantMessageIdOf(runId, next);
+    }
     lastByRun.set(runId, next);
   }
+}
+
+/**
+ * 该 run **下一条**正文段的段序（续编水位 + 1；与 `assignMessageIdentities` 同口径）。
+ *
+ * 用途：`runToolCallingLoop` 在 resume 接管时给段序计数起算 —— 被中断 run 的已有段
+ * 已盖章（投影 / 落盘漏斗盖的），loop 从水位续编而不是从 0 重数，发射的
+ * `llm.response.message_id` 才不与历史段撞号。纯读函数，不改入参。
+ */
+export function nextAssistantSegmentOf(messages: readonly Message[], runId: string): number {
+  let known: number | undefined;
+  for (const message of messages) {
+    if (message.run_id !== runId || !occupiesSegment(message)) continue;
+    const assigned = message.run_segment;
+    if (typeof assigned === 'number' && Number.isFinite(assigned)) {
+      known = known === undefined ? assigned : Math.max(known, assigned);
+    } else {
+      known = known === undefined ? 0 : known + 1;
+    }
+  }
+  return known === undefined ? 0 : known + 1;
 }

@@ -91,6 +91,13 @@ export interface LlmResponsePayload extends BaseEventPayload {
   content?: string;
   tool_calls?: unknown[];
   finish_reason: string;
+  /**
+   * 该 assistant 正文段的确定性身份（q-frontend-message-dedup 批 1，additive）：
+   * `assistantMessageIdOf(runId, segment)`，写者（loop）发射时盖 —— live 侧按 seq
+   * 归属取这个 id，**不得用自己的段序计数自造**（ADR-105 §8）。正文为空（不占段）
+   * 的轮次缺省；旧事件无此字段，消费端走 legacy 退路。
+   */
+  message_id?: string;
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;

@@ -25,6 +25,8 @@
  * 消息身份（additive `run_id` / `run_segment`）：`run_id` 取自事件的 `data.run_id`，
  * 段序由 `assignMessageIdentities` 在投影末尾统一补（与落盘漏斗同一个函数）。
  * 缺 `run_id` 的旧事件两个字段都缺省 —— 消费端退回内容比较。
+ * assistant `message_id`（q-frontend-message-dedup 批 1）：`llm.response` 载荷里写者
+ * 盖的原样带出；缺省时由 `assignMessageIdentities` 新盖段序的同一笔补。
  *
  * 不产生消息的事件（run.* / permission / context.* / limit 等）直接忽略。
  *
@@ -40,7 +42,7 @@ import {
   type MessageRefKind,
 } from '../types/provider.js';
 import type { ToolCall } from '../types/tool.js';
-import { assignMessageIdentities, withRunIdentity } from './message-identity.js';
+import { assignMessageIdentities, withMessageId, withRunIdentity } from './message-identity.js';
 
 /** 投影所需的最小事件形状（与 `SessionEventRecord` 结构兼容） */
 export interface ProjectableEvent {
@@ -172,6 +174,21 @@ function asToolCalls(value: unknown): ToolCall[] | undefined {
 function withEventRunId(message: Message, data: Record<string, unknown>): Message {
   const runId = readString(data.run_id);
   return runId === undefined ? message : withRunIdentity(message, runId);
+}
+
+/**
+ * 带出 `llm.response` 载荷里写者盖的 `message_id`（q-frontend-message-dedup 批 1）。
+ *
+ * assistant 正文段的确定性身份由 loop 发射时盖（`assistantMessageIdOf`）；投影是
+ * 纯读侧重建，必须把这份事实原样带出去（与 `asMessage` 对 `message_id` 的口径一致），
+ * 而不是从段序重算 —— 重算就是消费者自造幂等键（ADR-105 §8 禁止）。旧事件无此字段
+ * 时保持缺省，由 `assignMessageIdentities` 新盖段序时补（旧数据已有段序的不动）。
+ */
+function withPayloadMessageId(message: Message, data: Record<string, unknown>): Message {
+  const messageId = readString(data.message_id);
+  return messageId === undefined || messageId.length === 0
+    ? message
+    : withMessageId(message, messageId);
 }
 
 /**
@@ -504,27 +521,33 @@ export function extendProjection(
             function: { name: started.name, arguments: started.arguments },
           };
         });
-        const assistant = withEventRunId(
-          {
-            role: 'assistant',
-            content,
-            tool_calls: effective,
-            timestamp: event.ts,
-            ...(reasoning ? { reasoning_content: reasoning } : {}),
-          },
+        const assistant = withPayloadMessageId(
+          withEventRunId(
+            {
+              role: 'assistant',
+              content,
+              tool_calls: effective,
+              timestamp: event.ts,
+              ...(reasoning ? { reasoning_content: reasoning } : {}),
+            },
+            data,
+          ),
           data,
         );
         messages.push(assistant);
         messageSeqs.push(event.seq);
         lastAssistant = undefined;
       } else {
-        const assistant = withEventRunId(
-          {
-            role: 'assistant',
-            content,
-            timestamp: event.ts,
-            ...(reasoning ? { reasoning_content: reasoning } : {}),
-          },
+        const assistant = withPayloadMessageId(
+          withEventRunId(
+            {
+              role: 'assistant',
+              content,
+              timestamp: event.ts,
+              ...(reasoning ? { reasoning_content: reasoning } : {}),
+            },
+            data,
+          ),
           data,
         );
         messages.push(assistant);

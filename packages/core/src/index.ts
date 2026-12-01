@@ -381,6 +381,7 @@ export {
   appendCompactionIndex,
   askAnswerMessageIdOf,
   assignMessageIdentities,
+  assistantMessageIdOf,
   atomicWrite,
   COMPACTION_INDEX_FILE,
   COMPACTION_INDEX_MAX_BYTES,

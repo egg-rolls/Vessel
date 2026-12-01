@@ -14,6 +14,7 @@
  */
 
 import { LimitExceededError } from '../limits/index.js';
+import { assistantMessageIdOf, nextAssistantSegmentOf } from '../session/message-identity.js';
 import type { ContextCompactedReason } from '../types/context.js';
 import type { RunEvent } from '../types/event.js';
 import { GuardrailStage } from '../types/guardrail.js';
@@ -502,6 +503,11 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
   let previousResponseAt: number | undefined;
   let previousToolCalls: number | undefined;
   let previousToolsMs: number | undefined;
+  // q-frontend-message-dedup 批 1：本 run 下一条 assistant 正文段的段序（盖
+  // llm.response.message_id 用）。懒起算：首次发射时从当轮请求视图续编水位取
+  // （resume 接管的已有段已盖章，从水位 + 1 续而不是从 0 重数，不与历史段撞号）；
+  // 口径与 assignMessageIdentities 完全一致（正文非空的 assistant 消息才占号）。
+  let nextAssistantSegment: number | undefined;
   // q-restart-p2a：上一完整工具批的工具名（boundary.last_completed_tools 同源）。
   let lastCompletedToolNames: string[] | undefined;
   while (true) {
@@ -805,6 +811,20 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
       }
     }
 
+    // q-frontend-message-dedup 批 1：assistant 正文段盖确定性身份（additive）。
+    // 口径与落盘漏斗 occupiesSegment 一致：正文 trim 非空才占号；空轮（含 nudge /
+    // exhausted 写回的空 assistant 轮）不占号、无 id。段序首次从当轮请求视图的续编
+    // 水位起算（resume 安全），此后 loop 内每占一段 +1 —— 与 assignMessageIdentities
+    // 同一口径，落盘 / 投影盖的 id 与这里发射的 id 对同一段是同一个字符串。
+    if (nextAssistantSegment === undefined) {
+      nextAssistantSegment = nextAssistantSegmentOf(messages, runId);
+    }
+    const segmentOccupied = (response.content ?? '').trim().length > 0;
+    const assistantMessageId = segmentOccupied
+      ? assistantMessageIdOf(runId, nextAssistantSegment)
+      : undefined;
+    if (segmentOccupied) nextAssistantSegment += 1;
+
     // 0.18：reasoning 只写入会话事件日志（resume 需要），**不进入对外发布的事件**。
     // ADR-077：默认不把思维链发给 UI / trace；TUI 仅在 includeReasoning=true 时
     // 通过 `llm.stream.chunk` 的 reasoning_delta 展示。
@@ -815,6 +835,7 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
       tool_calls: response.tool_calls,
       finish_reason: response.finish_reason,
       usage: response.usage,
+      ...(assistantMessageId !== undefined ? { message_id: assistantMessageId } : {}),
       ...(requestCost !== undefined ? { cost: requestCost } : {}),
     };
     ctx.events.emit(

@@ -68,6 +68,7 @@ export { FileSessionStore, forEachBounded, SessionCorruptError } from './file-ba
 export {
   askAnswerMessageIdOf,
   assignMessageIdentities,
+  assistantMessageIdOf,
   dropDuplicateMessageIds,
   injectedHookMessageIdOf,
   injectedMessageIdOf,
