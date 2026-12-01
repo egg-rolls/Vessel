@@ -1,5 +1,6 @@
 import { t } from '../i18n';
-import type { GatewayClient } from './client';
+import { type GatewayClient, GatewayHttpError } from './client';
+import { errorMessage } from './connection-utils';
 
 /**
  * 连接层：关码分类 + 建连流程。
@@ -21,6 +22,73 @@ export function classifyCloseCode(code: number): CloseClassification {
     return { kind: 'terminal', lastError: t('gateway.connection.protocolMismatch') };
   }
   return { kind: 'reconnect' };
+}
+
+export type ProbeErrorClassification =
+  | { kind: 'terminal'; reason: 'auth' | 'origin' | 'other' }
+  | { kind: 'retryable' };
+
+/**
+ * probe / connect 失败分类（q-webui-connection-grace D2，与 classifyCloseCode 同族）。
+ *
+ * - terminal：鉴权 / Origin / 配置类 —— 立即报，不进宽限（fail loud，重试无意义）；
+ * - retryable：服务未就绪类 —— 静默退避重试（network 含超时；代理实证码 502
+ *   node_unreachable / 504 node_timeout / 503 proxy_busy / 404 node_not_found，
+ *   见 serve platform/proxy.ts）。
+ *
+ * 判据单源（Q10）：use-report-connect-error 的 terminal 判定与 connection-handlers
+ * 的首连/重连重试判定都调本函数，不再各自手写 401/403 副本。协议不兼容终态走 WS
+ * 关码 4400（classifyCloseCode），probe 层没有对应 HTTP 码。
+ *
+ * 纯函数：只看 error 本身，不摸 client / DOM / 定时器；重试排程在 handler 层。
+ */
+export function classifyProbeError(error: unknown): ProbeErrorClassification {
+  if (error instanceof GatewayHttpError) {
+    if (error.status === 401 || error.code === 'unauthorized') {
+      return { kind: 'terminal', reason: 'auth' };
+    }
+    if (
+      error.status === 403 ||
+      error.code === 'forbidden_origin' ||
+      error.code === 'invalid_host'
+    ) {
+      return { kind: 'terminal', reason: 'origin' };
+    }
+    if (error.code === 'network') return { kind: 'retryable' };
+    if (
+      error.code === 'node_unreachable' ||
+      error.code === 'node_timeout' ||
+      error.code === 'proxy_busy' ||
+      error.code === 'node_not_found'
+    ) {
+      return { kind: 'retryable' };
+    }
+    if (
+      error.status === 502 ||
+      error.status === 503 ||
+      error.status === 504 ||
+      error.status === 404
+    ) {
+      return { kind: 'retryable' };
+    }
+    return { kind: 'terminal', reason: 'other' };
+  }
+  // 非 HTTP 错误（WS 建连失败的 plain Error / 未知异常）：fail loud 立即报。
+  // WS 关码的终态/重连分类由 offClose 的 classifyCloseCode 负责；非终态关码在
+  // handler 层已排程退避，错误只暂存（见 connection-handlers scheduleRetry）。
+  return { kind: 'terminal', reason: 'other' };
+}
+
+/**
+ * probe / connect 失败的 lastError 文案（单源）：network 给「未启动或地址错误」的
+ * 可诊断文案，其余取错误消息。use-report-connect-error 即时落盘与 ConnectionProvider
+ * 宽限到点 surface 共用这一份，暂存槽不存第二份文案逻辑。
+ */
+export function connectErrorText(error: unknown): string {
+  if (error instanceof GatewayHttpError && error.code === 'network') {
+    return t('gateway.connection.unreachable', { detail: error.message });
+  }
+  return errorMessage(error);
 }
 
 export interface ConnectTarget {

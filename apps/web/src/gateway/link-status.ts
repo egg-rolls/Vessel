@@ -25,6 +25,18 @@ export type ConnectionState = 'idle' | 'connecting' | 'open' | 'reconnecting' | 
 /** 断开宽限期：2s 内的抖动不提示（平台层 0.6s / node 1–2.5s 的折中）。 */
 export const LINK_GRACE_MS = 2000;
 
+/**
+ * 启动宽限期（q-webui-connection-grace D1）：冷启动首连窗的时间预算，与 LINK_GRACE_MS
+ * 同工厂（createLinkStatusMachine）不同参的第二实例用，只在 hello===null（本连接上下文
+ * 从未连上）期间有效。
+ *
+ * 取值依据（用户裁①=30s）：平台层重启 ~0.6s / node 重启 1–2.5s 是既有实证（见上）；
+ * 冷启动全链（platform spawn + node spawn + 注册 + web 就绪）时长【待测】，30s 覆盖
+ * 常见冷启且不让真故障等太久——terminal 类（鉴权/Origin/协议）不受本窗影响立即报。
+ * V1 canary 实测后校准归后续批，勿在此预建「可达即延长」之类的细化。
+ */
+export const STARTUP_GRACE_MS = 30_000;
+
 export type LinkPhase = 'connected' | 'grace' | 'offline';
 
 export interface LinkSnapshot {

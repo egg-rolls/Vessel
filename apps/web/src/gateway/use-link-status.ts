@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 
-import { type ConnectionState, createLinkStatusMachine, type LinkSnapshot } from './link-status';
+import {
+  type ConnectionState,
+  createLinkStatusMachine,
+  type LinkSnapshot,
+  type LinkStatusOptions,
+} from './link-status';
 
 /**
  * 把「连接状态机」接到 React 上（0.52，S1d）。
@@ -10,8 +15,10 @@ import { type ConnectionState, createLinkStatusMachine, type LinkSnapshot } from
  * 2. 每次 connectionState 变化喂给它；
  * 3. 按 `noticeAt()` 排一个宽限定时器 —— 到点才把「断开」变成可见提示。
  */
-export function useLinkStatus(state: ConnectionState): LinkSnapshot {
-  const [machine] = useState(() => createLinkStatusMachine());
+export function useLinkStatus(state: ConnectionState, options?: LinkStatusOptions): LinkSnapshot {
+  // options 只在建机时取一次（graceMs/now 都是常量注入，不随渲染变）；缺省不传 =
+  // createLinkStatusMachine() 原样，2s 断线窗行为逐字不变（q-webui-connection-grace D1）。
+  const [machine] = useState(() => createLinkStatusMachine(options));
   const [snapshot, setSnapshot] = useState<LinkSnapshot>(() => machine.snapshot());
 
   useEffect(() => {
