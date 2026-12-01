@@ -9,8 +9,9 @@
  *   卡片类串与 ToolsPanel 逐字同款；不再套 GHOST 局部皮肤（那是宿主设置域先例）。
  * - Trust badges are server-derived (trustState rule); the frontend only consumes.
  * - trust_set is the only trust write path; rescan rebuilds the index.
- * - Refresh strategy: refetch after mutations + manual refresh + window focus.
- *   No host event subscription (P1 adds no events, design §7).
+ * - Refresh strategy: SWR via shared useStaleWhileRevalidate (data-refresh-swr.md) —
+ *   host refreshKey + mutations + manual refresh + window focus + 15s interval all
+ *   revalidate (keep old data); filter/page/selected-id changes are new queries.
  * - Content preview is the human surface (§9.5): no trust gate, no loads write.
  *   P1 renders markdown as <pre> (plugin-ui has no embed-reachable markdown
  *   renderer yet; design §8.3 open question 2 — no third-party runtime dep).
@@ -28,16 +29,19 @@ import {
   Section,
   Select,
   TableToolbar,
+  useStaleWhileRevalidate,
 } from '@vessel-agent/plugin-ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Translator } from './i18n';
 import {
   EmptyState,
   ErrorState,
+  fmtStaleTime,
   isUnknownIdError,
   LoadingState,
-  type LoadState,
   Modal,
+  RefreshingHint,
+  StaleNotice,
   toError,
   type ViewProps,
 } from './shared';
@@ -125,11 +129,13 @@ interface Notice {
   text: string;
 }
 
+/** 后台轮询间隔（SWR 规范 §4：usage 同款 15s 基线；隐藏暂停由 hook 条款 6 保证）。 */
+const SKILLS_POLL_MS = 15_000;
+
 export function SkillsView({ client, refreshKey, t }: ViewProps) {
-  const [listState, setListState] = useState<LoadState<ListResult>>({ status: 'loading' });
-  const [loadsState, setLoadsState] = useState<LoadState<LoadsResult>>({ status: 'loading' });
-  const [detailState, setDetailState] = useState<LoadState<GetResult> | null>(null);
   const [query, setQuery] = useState('');
+  /** 去抖后的查询（250ms）：只有落定的输入参与查询身份，逐键不清空旧列表。 */
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [source, setSource] = useState<'' | SkillSource>('');
   const [tag, setTag] = useState('');
   const [offset, setOffset] = useState(0);
@@ -141,60 +147,47 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
 
   const refresh = useCallback(() => setInnerRefresh((value) => value + 1), []);
 
-  const loadList = useCallback(async (): Promise<void> => {
-    setListState({ status: 'loading' });
-    try {
-      const data = await client.call<ListResult>('list', {
-        ...(query !== '' ? { query } : {}),
+  // SWR（docs/architecture/data-refresh-swr.md）：list/loads/detail 三个独立 hook 实例。
+  // 过滤 / 分页 / 选中 id = 查询身份（queryKey，变化 = 新查询清 data，条款 3）；
+  // host refreshKey + 内部刷新计数 + 15s 轮询 = revalidate（保留旧数据，条款 2）。
+  const swrRefreshKey = refreshKey + innerRefresh;
+
+  const listSwr = useStaleWhileRevalidate<ListResult>({
+    load: () =>
+      client.call<ListResult>('list', {
+        ...(debouncedQuery !== '' ? { query: debouncedQuery } : {}),
         ...(source !== '' ? { source } : {}),
         ...(tag !== '' ? { tag } : {}),
         offset,
         limit: PAGE_LIMIT,
-      });
-      setListState({ status: 'ready', data });
-    } catch (error) {
-      setListState({ status: 'error', error: toError(error) });
-    }
-  }, [client, query, source, tag, offset]);
+      }),
+    queryKey: [debouncedQuery, source, tag, offset],
+    intervalMs: SKILLS_POLL_MS,
+    refreshKey: swrRefreshKey,
+  });
 
-  const loadLoads = useCallback(async (): Promise<void> => {
-    try {
-      const data = await client.call<LoadsResult>('loads');
-      setLoadsState({ status: 'ready', data });
-    } catch (error) {
-      setLoadsState({ status: 'error', error: toError(error) });
-    }
-  }, [client]);
+  const loadsSwr = useStaleWhileRevalidate<LoadsResult>({
+    load: () => client.call<LoadsResult>('loads'),
+    intervalMs: SKILLS_POLL_MS,
+    refreshKey: swrRefreshKey,
+  });
 
-  const loadDetail = useCallback(
-    async (id: string): Promise<void> => {
-      setDetailState({ status: 'loading' });
-      try {
-        const data = await client.call<GetResult>('get', { id });
-        setDetailState({ status: 'ready', data });
-      } catch (error) {
-        setDetailState({ status: 'error', error: toError(error) });
-      }
-    },
-    [client],
-  );
+  const detailSwr = useStaleWhileRevalidate<GetResult>({
+    load: () => client.call<GetResult>('get', { id: selectedId ?? '' }),
+    queryKey: [selectedId],
+    intervalMs: SKILLS_POLL_MS,
+    refreshKey: swrRefreshKey,
+    enabled: selectedId !== null,
+  });
 
-  // 列表：过滤 / 分页 / 刷新驱动；query 输入去抖 250ms
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh counters are explicit refetch triggers.
+  // query 输入去抖 250ms；落定查询变化同批回第一页（避免新旧 offset 双发查询）。
   useEffect(() => {
-    const timer = setTimeout(() => void loadList(), query !== '' ? 250 : 0);
+    const timer = setTimeout(() => {
+      setDebouncedQuery(query);
+      setOffset(0);
+    }, query !== '' ? 250 : 0);
     return () => clearTimeout(timer);
-  }, [loadList, refreshKey, innerRefresh, query]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh counters are explicit refetch triggers.
-  useEffect(() => {
-    void loadLoads();
-  }, [loadLoads, refreshKey, innerRefresh]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh counters are explicit refetch triggers.
-  useEffect(() => {
-    if (selectedId !== null) void loadDetail(selectedId);
-  }, [loadDetail, selectedId, refreshKey, innerRefresh]);
+  }, [query]);
 
   // 页面聚焦重拉（设计 §8.2；不订阅宿主事件）
   useEffect(() => {
@@ -203,20 +196,15 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
     return () => window.removeEventListener('focus', onFocus);
   }, [refresh]);
 
-  // 过滤变化回到第一页
-  // biome-ignore lint/correctness/useExhaustiveDependencies: filters are explicit reset triggers.
-  useEffect(() => {
-    setOffset(0);
-  }, [query, source, tag]);
-
-  const items = listState.status === 'ready' ? listState.data.items : [];
-  const total = listState.status === 'ready' ? listState.data.total : 0;
+  const listData = listSwr.data;
+  const items = listData?.items ?? [];
+  const total = listData?.total ?? 0;
 
   /** 每技能加载会话计数（loads RPC 派生；详情标题徽章用） */
   const loadCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    if (loadsState.status !== 'ready') return counts;
-    for (const session of loadsState.data.sessions) {
+    if (loadsSwr.data === undefined) return counts;
+    for (const session of loadsSwr.data.sessions) {
       const seen = new Set<string>();
       for (const load of session.loaded) {
         if (seen.has(load.id)) continue;
@@ -225,7 +213,7 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
       }
     }
     return counts;
-  }, [loadsState]);
+  }, [loadsSwr.data]);
 
   const tagOptions = useMemo(() => {
     const tags = new Set<string>();
@@ -284,16 +272,16 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
   }
 
   function closeDetail(): void {
+    // enabled=false 时 hook 自行清 data（条款 3）；无需手动重置详情态。
     setSelectedId(null);
-    setDetailState(null);
   }
 
-  const detail = detailState?.status === 'ready' ? detailState.data : undefined;
+  const detail = detailSwr.data;
   const detailEntry = detail?.entry;
   const detailTrust = detail?.trust ?? 'unknown';
   const detailLoads =
-    loadsState.status === 'ready' && selectedId !== null
-      ? loadsState.data.sessions.flatMap((session) =>
+    loadsSwr.data !== undefined && selectedId !== null
+      ? loadsSwr.data.sessions.flatMap((session) =>
           session.loaded
             .filter((load) => load.id === selectedId)
             .map((load) => ({ ...load, sessionId: session.sessionId })),
@@ -312,7 +300,10 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
         />
         <Select
           value={source}
-          onChange={(event) => setSource(event.target.value as '' | SkillSource)}
+          onChange={(event) => {
+            setSource(event.target.value as '' | SkillSource);
+            setOffset(0);
+          }}
           aria-label={t('detail.source')}
           className="w-36"
         >
@@ -323,7 +314,10 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
         </Select>
         <Select
           value={tag}
-          onChange={(event) => setTag(event.target.value)}
+          onChange={(event) => {
+            setTag(event.target.value);
+            setOffset(0);
+          }}
           aria-label={t('detail.tags')}
           className="w-40"
         >
@@ -338,11 +332,12 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
           {t('skills.rescan')}
         </Button>
         <Button onClick={refresh}>{t('common.refresh')}</Button>
-        {listState.status === 'ready' ? (
+        {listData !== undefined ? (
           <span className="ml-1.5 inline-block rounded-full bg-sunken px-1.5 py-0.5 font-mono text-xs text-muted">
             {items.length}/{total}
           </span>
         ) : null}
+        {listSwr.isRefreshing ? <RefreshingHint label={t('common.updating')} /> : null}
       </TableToolbar>
 
       {notice !== null ? (
@@ -354,22 +349,31 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
         </p>
       ) : null}
 
-      {listState.status === 'loading' ? (
-        <LoadingState label={t('common.loading')} />
-      ) : listState.status === 'error' ? (
+      {listSwr.isLoading ? <LoadingState label={t('common.loading')} /> : null}
+      {listSwr.error !== undefined && listData === undefined ? (
         <ErrorState
-          error={listState.error}
-          onRetry={() => void loadList()}
+          error={listSwr.error}
+          onRetry={listSwr.reload}
           title={t('common.loadError')}
           retryLabel={t('common.retry')}
         />
-      ) : total === 0 ? (
-        query !== '' || source !== '' || tag !== '' ? (
-          <EmptyState title={t('skills.noMatch')} description={t('skills.searchPlaceholder')} />
+      ) : null}
+      {/* 刷新失败但旧数据仍在：细微 stale 提示 + 重试，绝不撤数据（SWR 条款 2）。 */}
+      {listSwr.error !== undefined && listData !== undefined ? (
+        <StaleNotice
+          message={t('common.stale', { time: fmtStaleTime(listSwr.updatedAt) })}
+          onRetry={listSwr.reload}
+          retryLabel={t('common.retry')}
+        />
+      ) : null}
+      {listData !== undefined ? (
+        total === 0 ? (
+          debouncedQuery !== '' || source !== '' || tag !== '' ? (
+            <EmptyState title={t('skills.noMatch')} description={t('skills.searchPlaceholder')} />
+          ) : (
+            <EmptyState title={t('skills.empty.title')} description={t('skills.empty.description')} />
+          )
         ) : (
-          <EmptyState title={t('skills.empty.title')} description={t('skills.empty.description')} />
-        )
-      ) : (
         <>
           {/* skills-cols-*：自定义列数 utility（embed.css / styles.css 定义）。
               不用 grid-cols-*：宿主 utilities 层含 .grid-cols-1（ToolsPanel 等），
@@ -415,22 +419,22 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
             onNext={() => setOffset(offset + PAGE_LIMIT)}
           >
             <span className="text-faint">
-              {t('skills.generatedAt', { ts: listState.data.generatedAt })}
+              {t('skills.generatedAt', { ts: listData.generatedAt })}
             </span>
           </Pager>
         </>
-      )}
+        )
+      ) : null}
 
-      {selectedId !== null && detailState !== null ? (
+      {selectedId !== null ? (
         <Modal
           label={t('skills.dialogLabel', { name: detailEntry?.name ?? shortId(selectedId) })}
           closeLabel={t('common.close')}
           onClose={closeDetail}
         >
-          {detailState.status === 'loading' ? (
-            <LoadingState label={t('common.loading')} />
-          ) : detailState.status === 'error' ? (
-            isUnknownIdError({ message: detailState.error.message }) ? (
+          {detailSwr.isLoading ? <LoadingState label={t('common.loading')} /> : null}
+          {detailSwr.error !== undefined && detailSwr.data === undefined ? (
+            isUnknownIdError({ message: detailSwr.error.message }) ? (
               <MissingSkill
                 id={selectedId}
                 t={t}
@@ -440,13 +444,23 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
               />
             ) : (
               <ErrorState
-                error={detailState.error}
-                onRetry={() => void loadDetail(selectedId)}
+                error={detailSwr.error}
+                onRetry={detailSwr.reload}
                 title={t('common.loadError')}
                 retryLabel={t('common.retry')}
               />
             )
-          ) : detailEntry === undefined ? (
+          ) : null}
+          {/* 详情 revalidate 失败但旧数据仍在：细微 stale 提示，不撤内容（SWR 条款 2）。 */}
+          {detailSwr.error !== undefined && detailSwr.data !== undefined ? (
+            <StaleNotice
+              message={t('common.stale', { time: fmtStaleTime(detailSwr.updatedAt) })}
+              onRetry={detailSwr.reload}
+              retryLabel={t('common.retry')}
+            />
+          ) : null}
+          {detailSwr.data !== undefined ? (
+            detailEntry === undefined ? (
             isUnknownIdError(detail?.error) ? (
               <MissingSkill
                 id={selectedId}
@@ -614,7 +628,8 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
                 )}
               </Section>
             </>
-          )}
+            )
+          ) : null}
         </Modal>
       ) : null}
     </PageScaffold>

@@ -13,6 +13,8 @@ const EN = {
   'common.retry': 'Retry',
   'common.refresh': 'Refresh',
   'common.loadError': 'Could not load this view',
+  'common.updating': 'Updating…',
+  'common.stale': 'Update failed; showing data from {time}.',
 
   'common.close': 'Close',
   'common.prev': 'Previous',
@@ -93,6 +95,8 @@ const ZH: Record<MessageKey, string> = {
   'common.retry': '重试',
   'common.refresh': '刷新',
   'common.loadError': '无法加载此视图',
+  'common.updating': '更新中…',
+  'common.stale': '更新失败，显示 {time} 的数据。',
 
   'common.close': '关闭',
   'common.prev': '上一页',
