@@ -271,7 +271,13 @@ export interface ConfigMethodsDeps {
  * 方法名首段一致；平台代理白名单经 `gateway/methods/rpc-namespaces.ts` 从这里派生——
  * 新增命名空间只改这一处。
  */
-export const CONFIG_RPC_NAMESPACES = ['capabilities', 'config', 'health', 'plugins', 'tools'] as const;
+export const CONFIG_RPC_NAMESPACES = [
+  'capabilities',
+  'config',
+  'health',
+  'plugins',
+  'tools',
+] as const;
 
 export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinition[] {
   const {
