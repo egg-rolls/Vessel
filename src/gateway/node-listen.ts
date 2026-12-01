@@ -16,7 +16,7 @@ import {
   resolveGatewayNodePorts,
   type VesselConfig,
 } from '../../packages/config/src/index';
-import { type GatewayPidRecord, isProcessAlive, readGatewayPidRecord } from './pid';
+import { type GatewayPidRecord, isLiveOwnedRecord, readGatewayPidRecord } from './pid';
 import { gatewayBaseUrl } from './reload';
 
 /** node 监听描述（0.49 G1：`serve.port` 显式值，否则 8644）。 */
@@ -54,7 +54,8 @@ export function nodeListenFromConfig(config: VesselConfig): NodeListenInfo {
  *   的就是「进程还在，但什么都不动」）；
  * - 状态页把别人的 node 显示成「自己的 node up」。
  *
- * 只在记录**活着**且 `node_id` 不冲突时采用；其余一律回落到配置（不猜、不改记录）。
+ * 只在记录**活着且非 pre-boot**（isLiveOwnedRecord 身份核单源）且 `node_id` 不冲突时采用；
+ * 其余一律回落到配置（不猜、不改记录）。
  */
 export async function preferLiveNodeListen(
   nodeDataDir: string,
@@ -63,7 +64,9 @@ export async function preferLiveNodeListen(
 ): Promise<{ listen: NodeListenInfo; source: 'record' | 'config'; pid?: number }> {
   // benign: pid record 探针——读不出/进程不活回落 config（source 标注）。
   const record = await readGatewayPidRecord(nodeDataDir).catch(() => null);
-  if (record === null || !isProcessAlive(record.pid)) {
+  // N1 残留收敛（q-pid-residual-converge）：「活进程自己写的地址」判活=adopt 方向
+  // 派生身份核单源——pre-boot stale record（断电 PID 复用）不得采用其地址（防探活打到别人进程）。
+  if (record === null || !isLiveOwnedRecord(record)) {
     return { listen: fallback, source: 'config' };
   }
   if (
