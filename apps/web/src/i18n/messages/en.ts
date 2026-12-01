@@ -413,8 +413,15 @@ export const messages: Record<keyof typeof zhMessages, string> = {
     'Picking a registered model pins it for this member: the live body and current run stay unchanged; it applies to the next body / resumed run, when an environment notice is appended to the session. Empty = no change.',
   'chat.memberModel.saved': 'Model updated for {name}; applies to the next body / resumed run',
   'chat.memberModel.failed': 'Model switch failed',
+  // draft mode (q-agent-model-selector B1): new-session draft, agent not yet created
+  'chat.memberModel.draftTooltip': 'Pick a model for the new session (pinned at creation)',
+  'chat.memberModel.draftTitle': 'New session model',
+  'chat.memberModel.draftHint':
+    'Picking a registered model pins it for the agent when the new session is created; empty = follow the node default. The choice is held in the draft and persisted on first send.',
   // Prefix label for the thinking-intensity menu pill (user acceptance ①): "Thinking: <level>"
   'chat.thinking.label': 'Thinking:',
+  // C3 stop-gap (B1): draft-state sessionScoped menu disabled hint (set after creation)
+  'chat.thinking.draftHint': 'Available after creation',
   // 0.18 UX3: relative time + context length
   'time.today': 'Today',
   'time.yesterday': 'Yesterday',

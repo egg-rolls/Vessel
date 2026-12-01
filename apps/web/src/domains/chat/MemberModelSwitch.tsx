@@ -11,6 +11,12 @@
  * （这具 body 最后看到的模型）。pill 窄宽（max-w-36）+ 截断，完整模型名进 Tooltip。
  * 打开弹窗时经 `agents.get` 读显式 pin（model-registry A+B 用户批准，只读 DTO），
  * 有 pin 则预填选择器并展示「当前固定」；读失败诚实降级（不显示 pin、不预填）。
+ *
+ * draft 模式（q-agent-model-selector B1）：`agentId` 缺省 = agent 尚未创建（新会话
+ * 草稿）。不读 agents.get、不写 agents.update —— 选择落草稿槽 pending
+ * （`draftModel` / `onDraftModelChange`，composerDraftStore 按 draftKey 键控），
+ * 首次发送随 `agents.create` 透传落 agent 级单源。空值 = 清除 pending = 跟随节点
+ * 默认（L-004 不物化）。pill / ModelPicker / 弹窗全 reuse agent 模式，不造第二套。
  */
 import { useRef, useState } from 'react';
 import { ModalShell } from '../../components/Modal';
@@ -25,10 +31,15 @@ import { composerQuietIconTone } from './composer-controls';
 import { errorMessage } from './errors';
 
 export interface MemberModelSwitchProps {
-  agentId: string;
+  /** agent 模式：归属成员 id。缺省 = draft 模式（agent 尚未创建，值落草稿槽）。 */
+  agentId?: string;
   agentName?: string;
   /** 这具 body 最后看到的模型（system_context.model）；缺省 = 未知，不显示假值。 */
   currentModel?: string;
+  /** draft 模式：草稿槽 pending 值；缺省 = 跟随节点默认（不物化）。 */
+  draftModel?: string;
+  /** draft 模式：写草稿槽（undefined = 清除 pending）。缺省时 draft 提交不可用。 */
+  onDraftModelChange?: (model: string | undefined) => void;
 }
 
 /**
@@ -46,7 +57,13 @@ const memberModelPillClass = cn(
   composerQuietIconTone,
 );
 
-export function MemberModelSwitch({ agentId, agentName, currentModel }: MemberModelSwitchProps) {
+export function MemberModelSwitch({
+  agentId,
+  agentName,
+  currentModel,
+  draftModel,
+  onDraftModelChange,
+}: MemberModelSwitchProps) {
   useLocale();
   const toast = useToast();
   const { client, hasToken, connectionState } = useConnection();
@@ -58,21 +75,25 @@ export function MemberModelSwitch({ agentId, agentName, currentModel }: MemberMo
   const [error, setError] = useState<string | null>(null);
   // 打开序号：防止上一次打开的迟到 fetch 覆盖本次状态。
   const openSeq = useRef(0);
-  const name = agentName?.trim() || agentId;
+  // draft 模式（B1）：agent 尚未创建 —— 不读 agents.get / 不写 agents.update，
+  // 选择落草稿槽 pending，首次发送随 createAgent 透传。
+  const isDraft = agentId === undefined;
+  const name = agentName?.trim() || agentId || '';
   const canWrite = hasToken && connectionState === 'open';
-  const knownModel = currentModel !== undefined && currentModel !== '' ? currentModel : undefined;
+  const shownModel = isDraft ? draftModel : currentModel;
+  const knownModel = shownModel !== undefined && shownModel !== '' ? shownModel : undefined;
   // Tooltip / 无障碍名：动作说明 + 完整模型名（pill 内截断，悬浮看全名）。
-  const label =
-    knownModel !== undefined
-      ? `${t('chat.memberModel.tooltip')} · ${knownModel}`
-      : t('chat.memberModel.tooltip');
+  const tooltipBase = isDraft ? t('chat.memberModel.draftTooltip') : t('chat.memberModel.tooltip');
+  const label = knownModel !== undefined ? `${tooltipBase} · ${knownModel}` : tooltipBase;
 
   const openModal = () => {
     const seq = ++openSeq.current;
-    setValue('');
+    setValue(isDraft ? (draftModel ?? '') : '');
     setPin(undefined);
     setError(null);
     setOpen(true);
+    // draft：无 agent 记录可回读，预填草稿 pending 即可。
+    if (isDraft) return;
     // 显式 pin 只读回显（A+B）；agents.get 不可用 / 旧 gateway 无字段 → 静默降级。
     client
       .rpc<{ agent?: { model?: string } }>('agents.get', { agent_id: agentId })
@@ -88,6 +109,13 @@ export function MemberModelSwitch({ agentId, agentName, currentModel }: MemberMo
   };
 
   const submit = async () => {
+    if (isDraft) {
+      // draft：写草稿槽 pending（空 = 清除 = 跟随节点默认，L-004）；不上 wire。
+      if (onDraftModelChange === undefined || value === (draftModel ?? '')) return;
+      onDraftModelChange(value === '' ? undefined : value);
+      setOpen(false);
+      return;
+    }
     if (busy || value === '' || value === pin) return;
     setBusy(true);
     setError(null);
@@ -123,7 +151,7 @@ export function MemberModelSwitch({ agentId, agentName, currentModel }: MemberMo
       </Tooltip>
       {open && (
         <ModalShell
-          label={t('chat.memberModel.title', { name })}
+          label={isDraft ? t('chat.memberModel.draftTitle') : t('chat.memberModel.title', { name })}
           onClose={() => {
             if (!busy) setOpen(false);
           }}
@@ -131,22 +159,26 @@ export function MemberModelSwitch({ agentId, agentName, currentModel }: MemberMo
           closeLabel={t('common.close')}
           size="sm"
         >
-          <h2 className="modal-title">{t('chat.memberModel.title', { name })}</h2>
+          <h2 className="modal-title">
+            {isDraft ? t('chat.memberModel.draftTitle') : t('chat.memberModel.title', { name })}
+          </h2>
           <div className="flex flex-col gap-2">
             {pin !== undefined && (
               <p className="mt-1 mb-0 text-sm text-muted">
                 {t('chat.memberModel.currentPin', { model: pin })}
               </p>
             )}
-            <p className="mt-1 mb-0 text-sm text-muted">
-              {knownModel !== undefined
-                ? t('chat.memberModel.currentBody', { model: knownModel })
-                : t('chat.memberModel.currentUnknown')}
-            </p>
+            {!isDraft && (
+              <p className="mt-1 mb-0 text-sm text-muted">
+                {knownModel !== undefined
+                  ? t('chat.memberModel.currentBody', { model: knownModel })
+                  : t('chat.memberModel.currentUnknown')}
+              </p>
+            )}
             <Field
               label={t('agents.form.model')}
               htmlFor="member-model-picker"
-              hint={t('chat.memberModel.hint')}
+              hint={isDraft ? t('chat.memberModel.draftHint') : t('chat.memberModel.hint')}
             >
               <ModelPicker
                 id="member-model-picker"
@@ -167,10 +199,19 @@ export function MemberModelSwitch({ agentId, agentName, currentModel }: MemberMo
               </Button>
               <Button
                 variant="primary"
-                disabled={busy || value === '' || value === pin}
+                disabled={
+                  busy ||
+                  (isDraft
+                    ? onDraftModelChange === undefined || value === (draftModel ?? '')
+                    : value === '' || value === pin)
+                }
                 onClick={() => void submit()}
               >
-                {busy ? t('common.processing') : t('team.form.submitEdit')}
+                {busy
+                  ? t('common.processing')
+                  : isDraft
+                    ? t('common.confirm')
+                    : t('team.form.submitEdit')}
               </Button>
             </div>
           </div>

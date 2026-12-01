@@ -402,8 +402,15 @@ export const messages = {
     '选择注册模型 = 为该成员固定（pin）：活体 body 与当前 run 不变，下一具 body / 续接 run 生效，届时会话会追加一条环境信息卡。留空 = 不修改。',
   'chat.memberModel.saved': '已更新 {name} 的模型，下一具 body / 续接 run 生效',
   'chat.memberModel.failed': '模型切换失败',
+  // draft 模式（q-agent-model-selector B1）：新会话草稿，agent 尚未创建，选择落草稿槽
+  'chat.memberModel.draftTooltip': '为新会话选择模型（创建时固定）',
+  'chat.memberModel.draftTitle': '新会话模型',
+  'chat.memberModel.draftHint':
+    '选择注册模型 = 创建新会话时为该 agent 固定（pin）；留空 = 跟随节点默认。选择先存草稿，首次发送时随创建落盘。',
   // 思考强度菜单 pill 的前缀标签（用户验收①）：pill 显示「思考: <档位>」
   'chat.thinking.label': '思考:',
+  // C3 止血（B1）：草稿态 sessionScoped 菜单置灰提示（创建后才可设，禁写全局默认）
+  'chat.thinking.draftHint': '创建后可设',
   // 0.18 UX3：会话列表相对时间与会话头上下文长度
   'time.today': '今天',
   'time.yesterday': '昨天',
