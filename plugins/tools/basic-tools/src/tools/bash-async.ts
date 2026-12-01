@@ -448,6 +448,9 @@ async function persistBackgroundJobStart(job: AsyncBashJob): Promise<string | un
 
 /** q-restart-pa：detach 时更新盘上清单（重启退出 sweep 跳过 detached 的盘上依据）。 */
 function persistBackgroundJobDetached(job: AsyncBashJob): void {
+  // 终态守卫（F4）：已收口的作业不得重持久化为 detached —— 否则重启 sweep 跳过死作业、
+  // 启动 adopt 标 lost，成功作业反挂 background_stopped 疤（q-bash-async-duplicate 次生损害）。
+  if (job.notice !== undefined) return;
   const dataDir = backgroundJobsDataDir();
   if (dataDir === undefined || job.pid === undefined) return;
   void (async () => {
@@ -503,9 +506,16 @@ async function readJobExitCode(exitPath: string): Promise<number | null> {
 async function finalizeFileBasedJob(job: AsyncBashJob): Promise<void> {
   const fb = job.fileBased;
   if (fb === undefined) return;
+  // 终态守卫（q-bash-async-duplicate-fix F1，单源 job 终态，复用既有字段不新增状态）：
+  // 已收口（notice 有值）或收口在途（finishedAt 入口同步写）⇒ 幂等返回，防看门狗
+  // isPidAlive 分支与指纹复核分支双 finalize 竞态。detach 后真退出放行（走清理分支）。
+  if (job.detached !== true && (job.notice !== undefined || job.finishedAt !== undefined)) return;
+  // 收口即取消超时定时器（对齐管道路 finalizeAsyncBash）——必须在首个 await 前的同步段，
+  // 否则读退出码重试窗口内定时器仍可 firing，给已死进程造假超时（主根因 R1）。
+  if (job.timer !== undefined) clearTimeout(job.timer);
+  job.finishedAt = Date.now();
   const exitCode = await readJobExitCode(fb.exitPath);
   job.exitCode = exitCode;
-  job.finishedAt = Date.now();
   try {
     appendFileSync(job.logPath, `\n# process_exited: ${exitCode ?? 'null'}\n`, 'utf-8');
   } catch {
@@ -592,6 +602,8 @@ function watchFileBasedJob(job: AsyncBashJob): void {
 
 /** fileBased 超时断连接（kill_on_timeout=false）：输出本就在文件，无泵可换向。 */
 function detachFileBasedJob(job: AsyncBashJob): void {
+  // 终态守卫（F1/F4）：已收口 ⇒ 不 detach、不重持久化死作业、不泄漏死引用、不覆盖真通知。
+  if (job.notice !== undefined) return;
   job.detached = true;
   detachedAsyncProcs.set(job.id, job);
   persistBackgroundJobDetached(job);
@@ -608,11 +620,20 @@ function detachFileBasedJob(job: AsyncBashJob): void {
       0,
       Math.round(((job.finishedAt ?? Date.now()) - job.startedAt) / 1000),
     );
+    // F3：文案读实际态 —— 看门狗轮询窗口内进程可能已退出（日志已有 exit 行 / pid 已死）。
+    // 真在跑才说「process left running」（真超时语义逐字不变）；已退出则如实陈述，
+    // 不再出现「通知说仍在跑、预览里却带着 process_exited: 0」的自相矛盾。
+    const exitedMatch = /# process_exited: (-?\d+|null)/.exec(output);
+    const alreadyExited =
+      exitedMatch !== null || (job.pid !== undefined && !isPidAlive(job.pid));
+    const outcome = alreadyExited
+      ? `timed out after ${job.timeoutMs}ms · process already exited (exit ${exitedMatch?.[1] ?? job.exitCode ?? 'unknown'}) before timeout`
+      : `timed out after ${job.timeoutMs}ms · process left running (kill_on_timeout=false)`;
     const head = [
-      `[runtime] bash job ${job.id} finished — timed out after ${job.timeoutMs}ms · process left running (kill_on_timeout=false) · ${elapsed}s`,
+      `[runtime] bash job ${job.id} finished — ${outcome} · ${elapsed}s`,
       `${ASYNC_NOTICE_DETAIL_MARK}cmd: ${oneLineText(job.command)}`,
       `${ASYNC_NOTICE_DETAIL_MARK}cwd: ${job.cwd}`,
-      `${ASYNC_NOTICE_DETAIL_MARK}log: ${job.logPath} (live output keeps appending)`,
+      `${ASYNC_NOTICE_DETAIL_MARK}log: ${job.logPath} (${alreadyExited ? 'process already exited' : 'live output keeps appending'})`,
       `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail at timeout; the log path has all of it):`,
     ].join('\n');
     const cut = cutToTokenBudget(output, MAX_ASYNC_PREVIEW_TOKENS);
@@ -753,6 +774,8 @@ async function startFileBasedAsyncBash(options: {
   });
   if (options.timeoutMs > 0) {
     job.timer = setTimeout(() => {
+      // 终态守卫（F1）：已收口 ⇒ 定时器是残留竞态，静默幂等，绝不给死作业造假超时。
+      if (job.notice !== undefined) return;
       job.timedOut = true;
       job.sweptBy ??= 'timeout';
       if (job.killOnTimeout) {
@@ -874,6 +897,8 @@ export async function startAsyncBash(options: {
   // 0 = 不限时（缺省）：没有死线，用一个 ref'd 保活心跳承接同一语义（真正退出时清除）。
   if (options.timeoutMs > 0) {
     job.timer = setTimeout(() => {
+      // 终态守卫（F1，与 fileBased 路同判据）：已收口 ⇒ 残留竞态静默幂等。
+      if (job.notice !== undefined) return;
       job.timedOut = true;
       job.sweptBy ??= 'timeout';
       if (job.killOnTimeout) {
@@ -959,6 +984,9 @@ async function deliverAsyncNotice(
   exitCode: number | null,
   logPath: string,
 ): Promise<void> {
+  // 投递幂等闸（F2）：announced 语义从「hook 不再注入」扩为「任何通道不再投递」——
+  // 同一作业只投一次，第二个源事件（残留定时器 / 未来新路径）到此静默幂等。
+  if (job.announced === true) return;
   const sink = asyncSinkSlot().sink;
   if (sink === undefined || job.sessionId === undefined) return;
   // q-sub-unify-p2 M3d（D10）：静音 ⇒ 带旗标走 sink（占位卡照旧原位更新，quiet 不 wake）；
@@ -1028,6 +1056,8 @@ function createLogAppender(target: string): { push: (text: string) => void; open
  * 16 MiB 预算，超了只读不存）。进程真正退出时 finalizeAsyncBash 的 detached 分支补记 exit 行。
  */
 function detachAsyncJob(job: AsyncBashJob): void {
+  // 终态守卫（F1/F4，与 fileBased 路同判据）：已收口 ⇒ 不 detach、不重持久化、不覆盖真通知。
+  if (job.notice !== undefined) return;
   // fileBased 作业输出本就在文件，走 detachFileBasedJob（无泵可换向）。
   if (job.sinks === undefined) {
     detachFileBasedJob(job);
