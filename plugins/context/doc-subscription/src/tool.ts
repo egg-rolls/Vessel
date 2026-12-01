@@ -413,9 +413,12 @@ export function formatBulkOutcome(outcome: SubscriptionBulkOutcome, preview: boo
     `${preview ? 'preview (not executed)' : 'bulk'}: removed=${outcome.removed} muted=${outcome.muted} preserved=${outcome.preserved}`,
   ];
   for (const item of outcome.entries) lines.push(`  ${item.outcome}: ${item.key}`);
-  if (outcome.truncated) lines.push(`  … entries list truncated at ${BULK_ENTRIES_MAX} (counts complete)`);
+  if (outcome.truncated)
+    lines.push(`  … entries list truncated at ${BULK_ENTRIES_MAX} (counts complete)`);
   if (preview) {
-    lines.push('confirm:true required to execute (bare full clear includes live explicit entries).');
+    lines.push(
+      'confirm:true required to execute (bare full clear includes live explicit entries).',
+    );
   }
   return lines.join('\n');
 }

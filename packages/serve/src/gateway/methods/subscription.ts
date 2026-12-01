@@ -159,7 +159,10 @@ export interface SubscriptionPort {
    * §14 bulk 单源路径（q-subscription-lifecycle B1）：过滤 remove / 裸全清（confirm 闸）/
    * prune dead-only 共用；逐条复用 removeSubscriptionEntry（死目标真删 S3 / 活 friend mute D-4）。
    */
-  bulkRemove(agentId: string, filter: SubscriptionBulkFilterParams): Promise<SubscriptionBulkResult>;
+  bulkRemove(
+    agentId: string,
+    filter: SubscriptionBulkFilterParams,
+  ): Promise<SubscriptionBulkResult>;
   /** 可订目标目录（发现面，全局投影）；viewer 决定 private 可见性（管理面 '*'）。 */
   catalog(viewer?: string): Promise<SubscriptionCatalogResult>;
 }
