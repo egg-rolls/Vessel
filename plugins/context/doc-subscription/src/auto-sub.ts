@@ -6,6 +6,10 @@
  * read 成功后把所读行范围记为 read 引用（line-level）。他人再改该文件 → 自己下个 run 边界
  * 收到 files 卡（read 订阅可带范围 diff 明细行）→ inspect diff → 适配（研究草案 §3.5）。
  *
+ * - **autoSubscribe mode 闸**（q-subscription-lifecycle B2，S5）：config 缺省 'write-only'
+ *   ⇒ read 不自动挂（读一次参考 ≠ 永久盯），edit/write 保留自动；'read+write' = 现态回滚开关；
+ *   'off' = 自动全关。显式 subscribe:true 覆盖 config 缺省（opt-in），subscribe:false opt-out。
+ *
  * - **attempt-based**（edit/write）：业务错误（edit 未匹配 / write EEXIST）也订阅——尝试改 X = 关心 X；
  *   AfterTool 不带结果文本（tool-calling-loop.ts:667-672），无法区分业务成功，既有面零新管道。
  * - **read 分支自然成功近似**：clamp/offset/limit 校验天然滤掉失败 read（readSubscribePath，tool.ts），
@@ -22,7 +26,12 @@
  */
 
 import type { Hook, HookContext } from '@vessel-agent/core';
-import { autoSubscribePath, readSubscribePath, type SubscribeToolDeps } from './tool.js';
+import {
+  autoSubscribePath,
+  liveConfigOf,
+  readSubscribePath,
+  type SubscribeToolDeps,
+} from './tool.js';
 
 /** 注册名（幂等注册用） */
 export const AUTO_SUBSCRIBE_HOOK = 'doc-subscription-auto';
@@ -37,9 +46,15 @@ export function createAutoSubscribeHook(deps: SubscribeToolDeps): Hook {
       const input = ctx.input;
       if (typeof input !== 'object' || input === null) return;
       const record = input as Record<string, unknown>;
-      // opt-out 对 edit/write/read 同口径（用户已批）：缺省自动订阅，显式 false 跳过。
+      // opt-out 对 edit/write/read 同口径（用户已批）：显式 false 跳过。
       if (record.subscribe === false) return;
+      // autoSubscribe mode 闸（B2，S5）：缺省 'write-only' ⇒ read 不自动挂；
+      // 显式 subscribe:true = opt-in 覆盖 config 缺省（任何 mode 下都挂，AX 兜底链完整）。
+      // live 配置每次调用读（热改即时生效，同 cwd/maxFullBytes 口径）。
+      const mode = liveConfigOf(deps).autoSubscribe;
+      const explicitOptIn = record.subscribe === true;
       if (ctx.tool === 'read') {
+        if (!explicitOptIn && mode !== 'read+write') return;
         try {
           await readSubscribePath(deps, ctx.session_id ?? 'default', record, ctx.cwd, ctx.agent_id);
         } catch {
@@ -48,6 +63,7 @@ export function createAutoSubscribeHook(deps: SubscribeToolDeps): Hook {
         return;
       }
       if (ctx.tool !== 'edit' && ctx.tool !== 'write') return;
+      if (!explicitOptIn && mode === 'off') return;
       const rawPath = typeof record.path === 'string' ? record.path : '';
       if (rawPath.trim() === '') return;
       try {
