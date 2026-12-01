@@ -63,8 +63,8 @@ import { createNodeHealthWatch, type NodeHealthWatch } from './node-health-watch
 import { createRuntimeNoticeBus, type RuntimeNoticeBus } from './runtime-notice';
 import { isSubscriptionMuted, warmSubscriptionMuteMirror } from './subscription-mute-bridge';
 import { bindTeamLogService } from './team-log-bridge';
-import { bindThinkingAgentService, thinkingLevelError } from './thinking-agent-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
+import { bindThinkingAgentService, thinkingLevelError } from './thinking-agent-bridge';
 
 // q-sub-unify-p2 M4（D-2）：固定推送源 facade 装配期复核（各模块加载已自断言，
 // 此处显式引用保证装配路径加载 + 投递族不变量可见）：bus/peer 走 ambient 注入族。

@@ -37,8 +37,8 @@ import type { BootstrapResult } from './bootstrap-types';
 import type { NodeHealthWatch } from './node-health-watch';
 import { unbindSubscriptionMute } from './subscription-mute-bridge';
 import { unbindTeamLog } from './team-log-bridge';
-import { unbindThinkingAgent } from './thinking-agent-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
+import { unbindThinkingAgent } from './thinking-agent-bridge';
 
 /** 关闭序列输入：稳定引用 + trunk 晚绑定 let 的 getter/setter 对。 */
 export interface ShutdownSequenceContext {
