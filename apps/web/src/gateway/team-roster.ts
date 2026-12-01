@@ -34,7 +34,7 @@ export interface NodeRoster extends NodeTeams {
   agents?: readonly AgentSummary[];
   /** 列表成功、个别 Team 详情失败的个数（不伪装成空团队）。 */
   partialErrors: number;
-  /** 本轮请求失败，但保留了上一次成功的 teams / rosters。 */
+  /** 本轮请求失败（节点级），或个别 Team 详情失败（team 级部分保留），但保留了上一次成功的 teams / rosters。 */
   stale?: boolean;
 }
 
@@ -102,6 +102,10 @@ function hasRosterData(roster: NodeRoster | undefined): roster is NodeRoster {
 /**
  * 合并相邻两轮节点结果：失败节点保留上一轮成功数据并标 `stale`，
  * 成功节点清掉旧数据 / stale 标记。没有历史数据时才返回空列表（由 UI 报错）。
+ *
+ * team 级部分失败同族语义（G9a，条款 2 执法扩面）：节点 ok 但个别 `teams.get`
+ * 失败时，失败 team 保留上一轮成功 entry（整 entry + stale），不再丢弃 team 归属
+ * 导致详情页 `agent.team` flap；本轮 teams.list 已不存在的 team 不保留（已删除）。
  */
 export function mergeNodeRosters(
   previous: readonly NodeRoster[],
@@ -109,8 +113,20 @@ export function mergeNodeRosters(
 ): NodeRoster[] {
   const previousByNode = new Map(previous.map((roster) => [nodeKeyOf(roster.node), roster]));
   return next.map((roster) => {
-    if (roster.ok) return { ...roster, stale: false };
     const known = previousByNode.get(nodeKeyOf(roster.node));
+    if (roster.ok) {
+      if (roster.partialErrors > 0 && hasRosterData(known)) {
+        const fresh = new Set(roster.rosters.map((entry) => entry.team.team_id));
+        const listed = new Set(roster.teams.map((team) => team.team_id));
+        const retained = known.rosters.filter(
+          (entry) => listed.has(entry.team.team_id) && !fresh.has(entry.team.team_id),
+        );
+        if (retained.length > 0) {
+          return { ...roster, rosters: [...roster.rosters, ...retained], stale: true };
+        }
+      }
+      return { ...roster, stale: false };
+    }
     if (!hasRosterData(known)) return { ...roster, stale: false };
     return {
       ...known,
