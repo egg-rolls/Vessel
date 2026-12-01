@@ -50,6 +50,14 @@
  * - 同一条消息落盘两份（真机有实例，见 `noteDuplicateIdentity`）时，历史侧丢弃后者 +
  *   计数 + 首次 warn —— 重复从「靠内容猜不出来」变成「可观测的一个数字」；
  * - 旧数据没有该字段时**逐字节**走上面那两层，一个行为都不变。
+ *
+ * q-frontend-message-dedup 批 2 起，assistant 正文 / 思考段也有 `message_id` 了
+ * （服务端 `assistantMessageIdOf`，fold 按 seq 归属标到段上）：**装配面身份闸
+ * （`history.messageIds.has` ⇒ live 让位）成为所有带身份消息的单 dedup gate** ——
+ * 无状态幂等谓词，每帧判定，谁先到 / 重放几次同 id 只一份，方向恒「live 让位、
+ * 历史永不隐藏」。认领（段序 / 内容启发式 + 粘住账本）**收窄为无 message_id 旧数据
+ * 的显式 legacy 退路**（D4 过渡 compat；退役判据 = 生产活跃会话无身份 assistant
+ * 占比 = 0，达标后批 3 撤）。
  */
 import type { Message, MessageRef, ProjectionView, RunEvent } from '../../gateway/types';
 import type { SessionDetail } from '../../gateway/types/sessions';
@@ -268,6 +276,14 @@ export interface RunTextItem extends ItemMeta {
    */
   segmentIndex?: number;
   /**
+   * 这段正文所属 assistant 消息的稳定 id（q-frontend-message-dedup 批 2，additive）。
+   *
+   * 来自 fold 按 seq 归属标上的写者 id（`llm.response.message_id`，服务端盖）——
+   * **不是**前端自造。有它时装配面身份闸直接判定（`history.messageIds.has` ⇒ 让位），
+   * 不再走段序 / 内容启发式认领；缺省 = 旧数据 / 尾部仍在流式 ⇒ legacy 认领退路。
+   */
+  messageId?: string;
+  /**
    * 这段正文是否仍在流式收字。
    *
    * 只影响 Markdown 的渲染策略（分档节流 + 未闭合块的保守降级，见
@@ -284,6 +300,8 @@ export interface RunReasoningItem extends ItemMeta {
   streaming: boolean;
   startedAt?: number;
   endedAt?: number;
+  /** 该段所属 assistant 消息的稳定 id（同 RunTextItem.messageId；思考与正文同属一条消息）。 */
+  messageId?: string;
 }
 
 export interface ToolItem extends ItemMeta {
@@ -1709,10 +1727,17 @@ function buildLiveItemsOfGroup(group: RunGroup): TranscriptItem[] {
   // 段序表（同上理由：`ChatRenderItem` 可能不带 `segmentIndex`，但 key 透传）：
   // 身份认领要用「本 run 内第几段正文」，见 `ClaimSegment.segmentIndex`。
   const segmentsOf = new Map<string, number>();
+  // 身份表（q-frontend-message-dedup 批 2，同上理由：key 透传）：fold 按 seq 归属
+  // 标在段上的写者 message_id，这里原样带到 run-text / run-reasoning item ——
+  // 装配面身份闸（history.messageIds.has）据此让位，消费者不自造 id。
+  const messageIdsOf = new Map<string, string>();
   for (const item of group.items) {
     if (item.anchorSeq !== undefined) anchors.set(item.key, item.anchorSeq);
     if (item.kind === 'text' && item.segmentIndex !== undefined) {
       segmentsOf.set(item.key, item.segmentIndex);
+    }
+    if ((item.kind === 'text' || item.kind === 'reasoning') && item.messageId !== undefined) {
+      messageIdsOf.set(item.key, item.messageId);
     }
   }
   // 组内时间**单调**：每个 item 用自己事件时间，但不允许比前一个 item 更早
@@ -1805,6 +1830,7 @@ function buildLiveItemsOfGroup(group: RunGroup): TranscriptItem[] {
     if (item.kind === 'text') {
       const anchor = anchors.get(item.key);
       const segmentIndex = segmentsOf.get(item.key);
+      const messageId = messageIdsOf.get(item.key);
       items.push({
         kind: 'run-text',
         // 段身份 = 该段首个 delta 的 seq；没有锚点的手工分组退回段序（测试 / 子 agent 用）。
@@ -1817,6 +1843,8 @@ function buildLiveItemsOfGroup(group: RunGroup): TranscriptItem[] {
         // 段序：与落盘消息的 `run_segment` 对身份用（0.51）。没有它的手工分组
         // （测试 / 子 agent）落回下面的局部 `textIndex`，行为与之前一致。
         segmentIndex: segmentIndex ?? textIndex,
+        // 稳定身份（批 2）：有它走装配面身份闸，不再走段序 / 内容认领。
+        ...(messageId !== undefined ? { messageId } : {}),
         // 正文段用最后一个 delta 的时间（该段结束时刻）。
         ...(itemTs(item.endedAt ?? item.startedAt) !== undefined
           ? { ts: itemTs(item.endedAt ?? item.startedAt) }
@@ -1828,6 +1856,7 @@ function buildLiveItemsOfGroup(group: RunGroup): TranscriptItem[] {
     }
     if (item.kind === 'reasoning') {
       const anchor = anchors.get(item.key);
+      const messageId = messageIdsOf.get(item.key);
       items.push({
         kind: 'run-reasoning',
         key: `run:${group.runId}:reasoning:${anchor ?? reasoningIndex}`,
@@ -1836,6 +1865,8 @@ function buildLiveItemsOfGroup(group: RunGroup): TranscriptItem[] {
         streaming: false,
         // 段锚点（同上：让位与交棒按它认这一段）。
         ...(anchor !== undefined ? { anchorSeq: anchor } : {}),
+        // 稳定身份（批 2）：思考与正文同属一条 assistant 消息，同一个 id 一起让位。
+        ...(messageId !== undefined ? { messageId } : {}),
         ...(item.startedAt !== undefined ? { startedAt: item.startedAt } : {}),
         ...(item.endedAt !== undefined ? { endedAt: item.endedAt } : {}),
         // 思考段用最后一个 reasoning_delta 的时间（该段结束时刻）。
@@ -1997,6 +2028,13 @@ export interface ClaimSegment {
    * 「live 这一段就是落盘那一条」。缺失（手工分组 / 旧事件回放）⇒ 该段只走内容认领。
    */
   segmentIndex?: number;
+  /**
+   * 该段所属 assistant 消息的稳定 id（批 2；fold 按 seq 归属标的写者 id）。
+   *
+   * **有它的段不进认领**（身份闸直接判定，见 computeClaimCore 的收窄）；
+   * 缺省 = 旧数据 / 尾部仍在流式 ⇒ 本认领退路就是为它保留的（legacy compat）。
+   */
+  messageId?: string;
 }
 
 /**
@@ -2013,6 +2051,13 @@ export interface ClaimRunFacts {
   status: RunGroup['status'];
   /** 输入正文（trim 后）。空 = 这一轮没有可认领的输入。 */
   input: string;
+  /**
+   * 输入消息的稳定 id（批 2；`RunGroup.inputMessageId`，0.56 服务端盖）。
+   *
+   * 有它时输入走装配面身份闸，**不进启发式认领**（user 分支同步收窄）；
+   * 缺省 = 旧 gateway / 旧数据 ⇒ uniqueInputOfRun / 内容认领退路照旧。
+   */
+  inputMessageId?: string;
   /** 输出（`run.completed.output`；缺失时用已流出的第一段正文兜底）。 */
   output: string;
   running: boolean;
@@ -2059,6 +2104,7 @@ function claimRunFactsOfGroup(group: RunGroup): ClaimRunFacts {
       ...(item.kind === 'text' && item.segmentIndex !== undefined
         ? { segmentIndex: item.segmentIndex }
         : {}),
+      ...(item.messageId !== undefined ? { messageId: item.messageId } : {}),
     });
     // 正文：run.completed.output 缺失时用**已流出的第一段正文**兜底（同一段文本即可认领）。
     if (item.kind === 'text' && fallbackOutput.length === 0) fallbackOutput = item.text;
@@ -2089,6 +2135,7 @@ function claimRunFactsOfGroup(group: RunGroup): ClaimRunFacts {
     runId: group.runId,
     status: group.status,
     input: trimText(group.input),
+    ...(group.inputMessageId !== undefined ? { inputMessageId: group.inputMessageId } : {}),
     output: trimText(group.output).length > 0 ? trimText(group.output) : trimText(fallbackOutput),
     running: group.status === 'running',
     ...(startTs !== undefined ? { startTs } : {}),
@@ -2235,6 +2282,10 @@ interface ClaimCore {
  * 被 guardrail 打码过就展示打码后的），差异记进 `stats.rewrittenSegments` 留痕。
  * 身份缺失 / 不唯一（旧数据、`RunOptions.messages` 注入与真实输入并存、撞号）⇒ 退回内容
  * 路径，**不猜**。runtime 上下文（`vessel:*`）不算输入，见 `inputsByRun`。
+ *
+ * **批 2 收窄（q-frontend-message-dedup D4）**：本函数整体降级为**无 message_id 旧数据
+ * 的 legacy 退路** —— 带稳定 id 的输入（`fact.inputMessageId`）与段（`segment.messageId`）
+ * 直接跳过，由装配面身份闸（每帧幂等谓词）判定，启发式认领不介入。
  */
 function computeClaimCore(
   history: HistoryIndex,
@@ -2246,6 +2297,9 @@ function computeClaimCore(
   let cursor = -Infinity;
   for (const fact of facts) {
     if (fact.input.length === 0) continue;
+    // 批 2 收窄（q-frontend-message-dedup D4）：带稳定 id 的输入走装配面身份闸
+    // （messageId 相等 ⇒ 让位），启发式认领不介入 —— 本退路只为无 id 旧数据保留。
+    if (fact.inputMessageId !== undefined) continue;
     // ① 身份认领：历史里属于**这个 run** 的人类输入只有一条时，它就是这一轮的输入。
     //    为什么要求唯一：一次 run 可以有多条 user 消息（`RunOptions.messages` 注入 +
     //    真实输入），拿错一条就会把真正的输入藏起来，而历史那条渲染的是别的内容。
@@ -2315,6 +2369,10 @@ function computeClaimCore(
     const tripped = repeatedSegmentIndexes(fact.segments);
     let unclaimed = 0;
     for (const segment of fact.segments) {
+      // 批 2 收窄（D4）：带稳定 id 的段走装配面身份闸（每帧幂等谓词），不进
+      // 段序 / 内容启发式 —— E1 段序错位 / E2-E3 撞号 / E4 内容改写从此与它无关；
+      // 也不计 unclaimedSegments（那是 legacy 无 id 数据的取数面）。
+      if (segment.messageId !== undefined) continue;
       const text = normalizeText(segment.text);
       if (text.length === 0) continue;
       const identity =
@@ -2934,11 +2992,17 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
         identityAudit.byIdentity += 1;
         continue;
       }
-      if (emittedLiveMessageIds.has(liveMessageId)) {
-        noteDuplicateIdentity('live', liveMessageId);
-        continue;
+      // 批 2：正文 / 思考段是「同一条消息的多个段」（mid-stream flush，E1）——
+      // 一条 assistant 消息合法地对应 N 个 live 段，它们共享同一个 message_id。
+      // live↔live 同 id 丢后者只管**消息级** item（一 id 一条：输入 / 注入卡）；
+      // 段级唯一性由 key=anchorSeq + 事件层 seq 单游标守，在这里登记会误丢后段。
+      if (item.kind !== 'run-text' && item.kind !== 'run-reasoning') {
+        if (emittedLiveMessageIds.has(liveMessageId)) {
+          noteDuplicateIdentity('live', liveMessageId);
+          continue;
+        }
+        emittedLiveMessageIds.add(liveMessageId);
       }
-      emittedLiveMessageIds.add(liveMessageId);
     }
 
     if (unloadedBefore !== undefined && item.ts !== undefined && item.ts < unloadedBefore) {
@@ -2978,7 +3042,15 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
     //
     // 判据是**账本里的让位集合**（按段锚点），不是「这一帧的内容相等」：正文继续增长
     // 不会让已成立的让位失效（DESIGN.md §4.2 规则 1，消除抖动型重复）。
-    if ((item.kind === 'run-text' || item.kind === 'run-reasoning') && isYielded(decision, item)) {
+    //
+    // 批 2 收窄（D4）：这条启发式让位**只对无 message_id 的旧数据**生效。带 id 的段
+    // 由上面的身份闸（每帧幂等谓词）判定 —— 账本结论可能粘住在「段还没拿到 id」的
+    // 旧帧上（llm.response 晚到才盖章），让旧锚点结论继续生效就是拿启发式盖身份闸。
+    if (
+      (item.kind === 'run-text' || item.kind === 'run-reasoning') &&
+      item.messageId === undefined &&
+      isYielded(decision, item)
+    ) {
       continue;
     }
     const claimedUser = runId === undefined ? undefined : claimedUserByRun.get(runId);

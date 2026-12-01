@@ -1,7 +1,9 @@
 /**
  * 事件模型（纯函数）：按 run_id 分组，把 `llm.stream.chunk` 的 text_delta
- * 拼成文本块、reasoning_delta 拼成独立的思考块。去重不在这里：live 与 history 的
- * 同一个逻辑对象由 domains/chat/transcript-items.ts 的认领合并。
+ * 拼成文本块、reasoning_delta 拼成独立的思考块。去重判定不在这里：live 与 history
+ * 的同一个逻辑对象由 domains/chat/transcript-items.ts 的**身份闸**（message_id 相等
+ * 即让位）合并；本文件只把写者在 `llm.response` 盖的 message_id 按 seq 归属标到段上
+ * （q-frontend-message-dedup 批 2），无 id 旧数据仍由认领 legacy 退路桥接。
  */
 import type { MessageRef, RunEvent, StreamChunk } from '../gateway/types';
 import { type ErrorMeta, type ErrorVisibility, errorMetaOf } from './error-visibility';
@@ -48,6 +50,17 @@ export type TimelineItem =
        * 于是身份指到别的段上去（那是把内容藏起来的唯一危险方向）。
        */
       segmentIndex?: number;
+      /**
+       * 该段所属 assistant 消息的稳定 id（q-frontend-message-dedup 批 2，additive）。
+       *
+       * **写者给的，不是 fold 自造**（ADR-105 §8）：取自本段 delta seq 所归属的那条
+       * `llm.response` 载荷的 `message_id`（服务端 loop 盖的确定性 id）。判据 = seq
+       * 归属：上一条 llm.response 之后 flush 的正文段都属于下一条 llm.response ——
+       * mid-stream 可见事件把一次 LLM 调用切成多段时，这些段拿到**同一个 id**，
+       * 装配面身份闸让它们一起让位（段序错位从此与身份无关）。缺省 = 旧 gateway /
+       * 尾部仍在流式（response 未到）⇒ 装配面走 legacy 认领退路。
+       */
+      messageId?: string;
     }
   | {
       kind: 'reasoning';
@@ -58,6 +71,8 @@ export type TimelineItem =
       endedAt?: number;
       /** 该段首个 `reasoning_delta` 的 seq（同正文段，见上）。 */
       anchorSeq?: number;
+      /** 该段所属 assistant 消息的稳定 id（同正文段，见上；思考与正文同属一条消息）。 */
+      messageId?: string;
     }
   /** 上下文生命周期事件：按语义 notice 渲染，不再落成原始事件卡。 */
   | { kind: 'notice'; event: RunEvent; key: string; anchorSeq?: number }
@@ -317,9 +332,19 @@ export function createFold(runId: string): RunFold {
   let reasoningStartedAt: number | undefined;
   let reasoningEndedAt: number | undefined;
   let reasoningAnchor: number | undefined;
+  /**
+   * 上一条 `llm.response` 以来 flush 的正文 / 思考段（q-frontend-message-dedup 批 2）。
+   *
+   * seq 归属判据的增量实现：事件按 seq 单游标有序到达（EventStore.push / I5 闸），
+   * 所以「上一条 llm.response 之后 flush 的段」=「delta seq 落在下一条 llm.response
+   * 区间（llm.request.seq < anchorSeq <= llm.response.seq）的段」。response 到达时
+   * 把写者盖的 message_id 标给它们（消费者不自造，ADR-105 §8），然后清空。
+   * 存对象引用而非下标：trim / drop 会移动下标，indexOf 找不到（已被折掉）就跳过。
+   */
+  const pendingIdentity: Extract<TimelineItem, { kind: 'text' } | { kind: 'reasoning' }>[] = [];
   const flushText = () => {
     if (buf) {
-      group.items.push({
+      const item: Extract<TimelineItem, { kind: 'text' }> = {
         kind: 'text',
         text: buf,
         key: `text-${runId}-${textIndex}`,
@@ -328,7 +353,9 @@ export function createFold(runId: string): RunFold {
         ...(textStartedAt !== undefined ? { startedAt: textStartedAt } : {}),
         ...(textEndedAt !== undefined ? { endedAt: textEndedAt } : {}),
         ...(textAnchor !== undefined ? { anchorSeq: textAnchor } : {}),
-      });
+      };
+      group.items.push(item);
+      pendingIdentity.push(item);
       buf = '';
       textStartedAt = undefined;
       textEndedAt = undefined;
@@ -337,14 +364,16 @@ export function createFold(runId: string): RunFold {
   };
   const flushReasoning = () => {
     if (reasoningBuf) {
-      group.items.push({
+      const item: Extract<TimelineItem, { kind: 'reasoning' }> = {
         kind: 'reasoning',
         text: reasoningBuf,
         key: `reasoning-${runId}-${reasoningIndex++}`,
         ...(reasoningStartedAt !== undefined ? { startedAt: reasoningStartedAt } : {}),
         ...(reasoningEndedAt !== undefined ? { endedAt: reasoningEndedAt } : {}),
         ...(reasoningAnchor !== undefined ? { anchorSeq: reasoningAnchor } : {}),
-      });
+      };
+      group.items.push(item);
+      pendingIdentity.push(item);
       reasoningBuf = '';
       reasoningStartedAt = undefined;
       reasoningEndedAt = undefined;
@@ -675,6 +704,34 @@ export function createFold(runId: string): RunFold {
           // 边界」时只改这里 + 加 fixture，而不是把它误当成 flush 语义的一部分。
           flush();
         }
+        return;
+      }
+      case 'llm.response': {
+        // q-frontend-message-dedup 批 2：seq 归属标身份 —— live 侧拿到稳定 id 的
+        // 唯一接缝。先 flush（尾部 delta 的 seq 落在本 response 区间内，属于它），
+        // 再把写者盖的 message_id 标给「上一条 llm.response 以来 flush 的正文 /
+        // 思考段」：mid-stream 可见事件切出的多段拿同一个 id，装配面身份闸让它们
+        // 一起让位（E1 段序错位从此与身份无关）。旧载荷无 message_id ⇒ 只清账，
+        // 段保持无 id 走 legacy 认领退路；**绝不用 segmentIndex 自造 id**（ADR-105 §8）。
+        const messageId = (ev.data as { message_id?: unknown }).message_id;
+        flush();
+        if (typeof messageId === 'string' && messageId.length > 0) {
+          for (const item of pendingIdentity) {
+            const index = group.items.indexOf(item);
+            // 已被折叠 / 交棒移出（-1）：跳过。盖章**替换对象**不就地改 ——
+            // 已发出的 toGroup 快照共享 item 引用，就地改会穿透快照不可变性。
+            if (index >= 0) group.items[index] = { ...item, messageId };
+          }
+        }
+        pendingIdentity.length = 0;
+        // 保持原 default 分支对已登记类型的行为：一条原始事件行（internal 档，
+        // 聊天时间线由外层可见性过滤；Observe / 运行详情仍读它）。
+        group.items.push({
+          kind: 'event',
+          event: ev,
+          key: `ev-${entry.seq}`,
+          anchorSeq: entry.seq,
+        });
         return;
       }
       default: {
