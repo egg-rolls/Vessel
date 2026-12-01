@@ -59,6 +59,15 @@ export function isValidAgentTarget(target: string): boolean {
   return AGENT_ID_RE.test(target) || FEDERATION_ADDRESS_RE.test(target);
 }
 
+/**
+ * 目标是否本机 agent_id（q-subscription-lifecycle B3 §6.1）：registry-missing 判据
+ * 只对本机目标生效——远端联邦地址在本机 registry 必然无记录，若按 missing 判死
+ * 会误杀全部远端订阅（D7：远端死亡判据候 P3 活动端点，本批不 prune 远端）。
+ */
+export function isLocalAgentTarget(target: string): boolean {
+  return AGENT_ID_RE.test(target);
+}
+
 /** agent 条目的状态键（与文件/health/script 键空间隔离） */
 export function agentSubscriptionKey(target: string): string {
   return `agent:${target}`;

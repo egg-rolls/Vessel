@@ -13,7 +13,10 @@
  */
 
 import type { AgentService } from '../../packages/agent/src/index';
-import type { FriendSpawnEvent } from '../../plugins/context/doc-subscription/src/index';
+import type {
+  AgentRegistryState,
+  FriendSpawnEvent,
+} from '../../plugins/context/doc-subscription/src/index';
 
 type Listener = (event: FriendSpawnEvent) => void;
 
@@ -58,5 +61,26 @@ export const agentEventsPort = {
     if (service === undefined) return undefined;
     const members = await service.list();
     return members.find((member) => member.id === memberId)?.session_id;
+  },
+  /**
+   * 注册态读（q-subscription-lifecycle B3 N2，设计 §6.1；晚绑定同 sessionOf 范式）：
+   * closed/alive/missing；undefined = 未绑定 / 读失败 / private fail-closed（不判死）。
+   *
+   * 走 service.identify（registry 直查，O(1)，记录永不删 ⇒ 无记录 = **确证**缺失）；
+   * 可见性与 list/sessionOf 同闸：private 记录 ⇒ undefined（fail-closed 不动——
+   * 不判死、不外泄 private 状态）。读失败（throw）⇒ undefined（读错误 ≠ 缺失）。
+   * 消费方注意：只对**本机** agent_id 调用（远端联邦地址本机 registry 必然无记录，
+   * 判 missing 会误杀远端订阅——evaluateTargetDeath 已按 isLocalAgentTarget 前置闸）。
+   */
+  async registryStateOf(memberId: string): Promise<AgentRegistryState | undefined> {
+    if (service === undefined) return undefined;
+    try {
+      const status = await service.identify(memberId);
+      if (status === undefined) return 'missing';
+      if (status.visibility === 'private') return undefined;
+      return status.state === 'closed' ? 'closed' : 'alive';
+    } catch {
+      return undefined;
+    }
   },
 };

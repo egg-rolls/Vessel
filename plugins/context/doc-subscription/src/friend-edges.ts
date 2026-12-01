@@ -28,11 +28,28 @@ export interface FriendSpawnEvent {
   ts?: number;
 }
 
+/**
+ * 成员注册态（q-subscription-lifecycle B3 N2，设计 §6.1）：
+ * - 'closed'：注册记录在且 state='closed'（rejoin 双核守卫的「仍 closed」确证）；
+ * - 'alive'：注册记录在且非 closed；
+ * - 'missing'：**确证**注册表无记录（非读失败）⇒ 死亡事实（registry-missing 判据）；
+ * - undefined：读失败 / 超时 / 未绑定 / private fail-closed ⇒ 不判死（宁保留）。
+ */
+export type AgentRegistryState = 'closed' | 'alive' | 'missing';
+
 /** 装配层注入的事件端口（结构化零依赖；subscribe 晚绑定 fan-out，sessionOf 取当前 primary）。 */
 export interface AgentEventsPort {
   subscribe(cb: (event: FriendSpawnEvent) => void): () => void;
   /** 成员当前 primary body 的 session（MemberPointer 收养语义）；未知 ⇒ undefined。 */
   sessionOf(memberId: string): Promise<string | undefined> | string | undefined;
+  /**
+   * 注册态读（B3 N2 additive，晚绑定同 sessionOf 范式）：closed/alive/missing；
+   * undefined = 读失败 / 未绑定 / private fail-closed（不判死）。
+   * 可选 ⇒ 旧装配 / 裸宿主无此判据（零回归）；消费方按 fail-closed 消费。
+   */
+  registryStateOf?(
+    memberId: string,
+  ): Promise<AgentRegistryState | undefined> | AgentRegistryState | undefined;
 }
 
 /** 新建 implicit 条目（系统建好友边；rev='' 首观通知现态，agent 源基线语义）。 */
