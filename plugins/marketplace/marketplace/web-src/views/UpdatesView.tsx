@@ -5,7 +5,15 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InstalledTable } from '../components/InstalledTable';
 import { RegistryBanners } from '../components/RegistryBanners';
 import { RegistryErrorNote } from '../components/RegistrySetup';
-import { Banner, EmptyState, ErrorState, LoadingState } from '../components/States';
+import {
+  Banner,
+  EmptyState,
+  ErrorState,
+  fmtStaleTime,
+  LoadingState,
+  RefreshingHint,
+  StaleNotice,
+} from '../components/States';
 import { SCOPE_MESSAGE_KEY, type Translator } from '../i18n';
 import type { CatalogRow, RegistryMeta, StartJobResult } from '../types';
 
@@ -17,6 +25,9 @@ export function UpdatesView({
   catalogAvailable,
   rows,
   updatesLoading,
+  updatesRefreshing,
+  updatesAvailable,
+  updatesUpdatedAt,
   updatesError,
   registry,
   registryError,
@@ -29,7 +40,14 @@ export function UpdatesView({
   onJob: (label: string, start: () => Promise<StartJobResult>) => Promise<void>;
   catalogAvailable: boolean;
   rows: readonly CatalogRow[];
+  /** 仅首次（无 data）loading（SWR 条款 1）。 */
   updatesLoading: boolean;
+  /** 有 data 的后台刷新中（细微指示，绝不整页 loading）。 */
+  updatesRefreshing: boolean;
+  /** 是否已有 updates 数据（失败保留旧数据时 true）。 */
+  updatesAvailable: boolean;
+  /** 最近成功时间（stale 提示用）。 */
+  updatesUpdatedAt: number | undefined;
   updatesError: string | null;
   registry?: RegistryMeta;
   registryError?: string;
@@ -78,6 +96,7 @@ export function UpdatesView({
   return (
     <div className="flex flex-col gap-3">
       <TableToolbar label={t('updates.toolbar')} className="justify-end">
+        {updatesRefreshing ? <RefreshingHint label={t('state.updating')} /> : null}
         <Button onClick={onRefresh} disabled={updatesLoading}>
           {t('button.check')}
         </Button>
@@ -91,31 +110,47 @@ export function UpdatesView({
         <EmptyState title={t('catalog.unavailable')} detail={t('catalog.unavailableDetail')} />
       ) : updatesLoading ? (
         <LoadingState label={t('state.checking')} />
-      ) : updatesError !== null ? (
+      ) : updatesError !== null && !updatesAvailable ? (
         <ErrorState message={updatesError} retryLabel={t('button.retry')} onRetry={onRefresh} />
-      ) : items.length === 0 ? (
-        <EmptyState
-          title={registryError !== undefined ? t('updates.error') : t('updates.none')}
-          detail={registryError !== undefined ? t('updates.errorDetail') : t('updates.noneDetail')}
-        />
       ) : (
         <>
-          <Banner tone="warn">
-            {t(items.length === 1 ? 'updates.available.one' : 'updates.available.other', {
-              count: items.length,
-            })}
-          </Banner>
-          <InstalledTable
-            items={items}
-            t={t}
-            busy={busy}
-            pendingId={togglingId}
-            onToggle={toggleItem}
-            onUpdate={(item) =>
-              void onJob(`${t('button.update')} ${item.name || item.id}`, () => api.update(item.id))
-            }
-            onRemove={(item) => setPendingRemove(item)}
-          />
+          {/* 刷新失败但旧数据仍在：细微 stale 提示 + 重试，绝不清空（SWR 条款 2）。 */}
+          {updatesError !== null && updatesAvailable ? (
+            <StaleNotice
+              message={t('state.stale', { time: fmtStaleTime(updatesUpdatedAt) })}
+              onRetry={onRefresh}
+              retryLabel={t('button.retry')}
+            />
+          ) : null}
+          {items.length === 0 ? (
+            <EmptyState
+              title={registryError !== undefined ? t('updates.error') : t('updates.none')}
+              detail={
+                registryError !== undefined ? t('updates.errorDetail') : t('updates.noneDetail')
+              }
+            />
+          ) : (
+            <>
+              <Banner tone="warn">
+                {t(items.length === 1 ? 'updates.available.one' : 'updates.available.other', {
+                  count: items.length,
+                })}
+              </Banner>
+              <InstalledTable
+                items={items}
+                t={t}
+                busy={busy}
+                pendingId={togglingId}
+                onToggle={toggleItem}
+                onUpdate={(item) =>
+                  void onJob(`${t('button.update')} ${item.name || item.id}`, () =>
+                    api.update(item.id),
+                  )
+                }
+                onRemove={(item) => setPendingRemove(item)}
+              />
+            </>
+          )}
         </>
       )}
 

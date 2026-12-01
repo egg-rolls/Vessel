@@ -5,10 +5,11 @@ import {
   readHostContext,
   SegmentedTabs,
   type TabOption,
+  useStaleWhileRevalidate,
   watchHostCatalog,
   watchHostContext,
 } from '@vessel-agent/plugin-ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { describeError, MarketplaceApi, MarketplaceUiError } from './api';
 import { mergeCatalogRows } from './catalog';
 import { type JobState, JobStatus } from './components/JobStatus';
@@ -31,10 +32,6 @@ export function App() {
   // CONTRACT-0.47 §2: the gateway pushes the catalog; `null` means it never
   // arrived (old gateway) and the plugin-owned views show an empty state.
   const [catalog, setCatalog] = useState<readonly CatalogItem[] | null>(null);
-  const [updates, setUpdates] = useState<UpdatesResult | null>(null);
-  const [updatesLoading, setUpdatesLoading] = useState(false);
-  const [updatesError, setUpdatesError] = useState<string | null>(null);
-  const updatesRequest = useRef(0);
 
   const api = useMemo(() => new MarketplaceApi(), []);
   const t = useMemo(() => translator(host.lang), [host.lang]);
@@ -66,38 +63,32 @@ export function App() {
 
   // Registry lookup for the catalog ids. The child never scans disk; the
   // installed version lives in the catalog row.
-  const loadUpdates = useCallback(async () => {
-    if (catalog === null) {
-      setUpdates(null);
-      setUpdatesError(null);
-      setUpdatesLoading(false);
-      return;
-    }
-    const request = updatesRequest.current + 1;
-    updatesRequest.current = request;
-    setUpdatesLoading(true);
-    setUpdatesError(null);
-    // Built-ins ship with the host and are never updated by the marketplace.
-    const ids = catalog
-      .filter((item) => item.scope !== 'builtin' && item.kind !== 'builtin')
-      .map((item) => item.id);
-    try {
-      const result: UpdatesResult = ids.length === 0 ? { items: [] } : await api.updates(ids);
-      if (updatesRequest.current !== request) return;
-      setUpdates(result);
-    } catch (caught) {
-      if (updatesRequest.current !== request) return;
-      setUpdatesError(describeError(caught, t));
-      setUpdates(null);
-    } finally {
-      if (updatesRequest.current === request) setUpdatesLoading(false);
-    }
-  }, [api, catalog, t]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `refreshToken` is an explicit host-refresh trigger, not a value the effect reads.
-  useEffect(() => {
-    void loadUpdates();
-  }, [loadUpdates, refreshToken]);
+  // SWR（docs/architecture/data-refresh-swr.md）：catalog ids 签名 = 查询身份
+  // （catalog 推送变化 = 新查询，条款 3）；refreshToken = revalidate（条款 2，
+  // 失败保留旧 updates + StaleNotice，消旧 setUpdates(null) 清空）。
+  // catalog === null（旧 gateway 从未推送）→ enabled=false，降级语义保留。
+  const updatesIds = useMemo(
+    () =>
+      catalog === null
+        ? null
+        : // Built-ins ship with the host and are never updated by the marketplace.
+          catalog
+            .filter((item) => item.scope !== 'builtin' && item.kind !== 'builtin')
+            .map((item) => item.id),
+    [catalog],
+  );
+  const updatesSwr = useStaleWhileRevalidate<UpdatesResult>({
+    load: async () => {
+      const ids = updatesIds ?? [];
+      return ids.length === 0 ? { items: [] } : await api.updates(ids);
+    },
+    queryKey: [updatesIds === null ? null : JSON.stringify(updatesIds)],
+    enabled: catalog !== null,
+    refreshKey: refreshToken,
+  });
+  const updates = updatesSwr.data ?? null;
+  const updatesError =
+    updatesSwr.error !== undefined ? describeError(updatesSwr.error, t) : null;
 
   const rows = useMemo<CatalogRow[]>(
     () => (catalog === null ? [] : mergeCatalogRows(catalog, updates)),
@@ -186,7 +177,10 @@ export function App() {
             onJob={runJob}
             catalogAvailable={catalog !== null}
             rows={rows}
-            updatesLoading={updatesLoading}
+            updatesLoading={updatesSwr.isLoading}
+            updatesRefreshing={updatesSwr.isRefreshing}
+            updatesAvailable={updatesSwr.data !== undefined}
+            updatesUpdatedAt={updatesSwr.updatedAt}
             updatesError={updatesError}
             registry={updates?.registry}
             registryError={updates?.registry_error}

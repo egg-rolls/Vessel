@@ -88,12 +88,18 @@ queryKey 口径。plugin-ui 经源码别名被双方消费（`apps/web/vite.conf
 
 ## 6. 迁移指引（同款反模式清单）
 
-以下视图仍是「refreshKey → 整页 loading 重置」旧模式，按本规范迁移到
-`useStaleWhileRevalidate`（本轮不强制，随各自任务迁移）：
+以下视图原为「refreshKey → 整页 loading 重置」旧模式，按本规范迁移到
+`useStaleWhileRevalidate`。**2026-12-02 q-swr-batch2 已一批迁完**（用户裁 P5：6 视图统一整改；
+原口径「随各自任务迁移」作废）：
 
-- `plugins/context/skills/web-src/SkillsView.tsx`（list/loads/detail 三个 LoadState）
-- `plugins/provider/model-registry/web-src/VendorsView.tsx`、`CredentialsView.tsx`
-- `plugins/marketplace/marketplace/web-src/views/**`（同型 LoadState 自查）
+- ✅ `plugins/context/skills/web-src/SkillsView.tsx`（list/loads/detail 三个独立 hook 实例；
+  过滤/分页/选中 id = queryKey；15s 轮询 + host refreshKey + 聚焦/mutation 内部计数）
+- ✅ `plugins/provider/model-registry/web-src/ModelsView.tsx`（原 VendorsView，名漂移修正）、
+  `CredentialsView.tsx`（无过滤身份；15s 轮询 + 写后 reload）
+- ✅ `plugins/marketplace/marketplace/web-src/views/MarketplaceView.tsx`（applied 过滤 = queryKey；
+  详情面板独立 hook；消失败 `setData(null)` 清空）、`UpdatesView.tsx`（updates 状态在 App.tsx：
+  catalog ids 签名 = queryKey，catalog===null → enabled=false 降级保留；消失败 `setUpdates(null)` 清空）；
+  `InstalledView` 为宿主推送面（无独立 fetch），不动
 
 迁移步骤：① 识别查询身份（range / 过滤 / 选中 id）→ queryKey；② 刷新信号（refreshKey /
 事件）与 interval → revalidate 触发；③ 渲染改 §2 契约（有 data 永远渲染）；④ 分页视图加

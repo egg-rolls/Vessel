@@ -8,8 +8,9 @@ import {
   Section,
   Select,
   TableToolbar,
+  useStaleWhileRevalidate,
 } from '@vessel-agent/plugin-ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { compareVersionStrings } from '../../src/semver.js';
 import {
   describeError,
@@ -22,7 +23,15 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PermissionList } from '../components/Permissions';
 import { RegistryBanners } from '../components/RegistryBanners';
 import { RegistrySetup, RegistryUnreachable } from '../components/RegistrySetup';
-import { Banner, EmptyState, ErrorState, LoadingState } from '../components/States';
+import {
+  Banner,
+  EmptyState,
+  ErrorState,
+  fmtStaleTime,
+  LoadingState,
+  RefreshingHint,
+  StaleNotice,
+} from '../components/States';
 import { SCOPE_MESSAGE_KEY, type Translator } from '../i18n';
 import type {
   CatalogItem,
@@ -32,6 +41,7 @@ import type {
   RegistryPlugin,
   RegistryVersion,
   SearchItem,
+  SearchResult,
   StartJobResult,
 } from '../types';
 
@@ -114,20 +124,10 @@ export function MarketplaceView({
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [applied, setApplied] = useState({ query: '', category: '' });
-  const [data, setData] = useState<Awaited<ReturnType<MarketplaceApi['search']>> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [registryFailure, setRegistryFailure] = useState<RegistryFailure | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<DetailResult | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState<string | null>(null);
-  const [detailNonce, setDetailNonce] = useState(0);
-
   const [pending, setPending] = useState<PendingInstall | null>(null);
-  const requestRef = useRef(0);
 
   // The child no longer scans install dirs; installed state comes from the
   // host catalog push (CONTRACT-0.47 §4).
@@ -136,64 +136,33 @@ export function MarketplaceView({
     [catalog],
   );
 
-  const load = useCallback(async () => {
-    const request = requestRef.current + 1;
-    requestRef.current = request;
-    setLoading(true);
-    setError(null);
-    try {
+  // SWR（docs/architecture/data-refresh-swr.md）：applied 过滤 = 查询身份
+  // （换过滤 = 新查询清 data，条款 3）；refreshToken / 刷新按钮 = revalidate
+  // （条款 2，失败保留旧 data + StaleNotice，消旧 setData(null) 清空）。
+  const searchSwr = useStaleWhileRevalidate<SearchResult>({
+    load: () =>
       // Empty filters are omitted; the RPC treats them as "not provided".
-      const params = {
+      api.search({
         ...(applied.query !== '' ? { query: applied.query } : {}),
         ...(applied.category !== '' ? { category: applied.category } : {}),
-      };
-      const result = await api.search(params);
-      if (requestRef.current !== request) return;
-      setData(result);
-      setRegistryFailure(null);
-      setActionError(null);
-    } catch (caught) {
-      if (requestRef.current !== request) return;
-      setError(describeError(caught, t));
-      setRegistryFailure(
-        registryFailureOf(caught instanceof Error ? caught.message : String(caught)),
-      );
-      setData(null);
-    } finally {
-      if (requestRef.current === request) setLoading(false);
-    }
-  }, [api, applied, t]);
+      }),
+    queryKey: [applied.query, applied.category],
+    refreshKey: refreshToken,
+  });
+  const data = searchSwr.data ?? null;
+  const error = searchSwr.error !== undefined ? describeError(searchSwr.error, t) : null;
+  const registryFailure: RegistryFailure | null =
+    searchSwr.error !== undefined ? registryFailureOf(searchSwr.error.message) : null;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `refreshToken` is an explicit host-refresh trigger, not a value the effect reads.
-  useEffect(() => {
-    void load();
-  }, [load, refreshToken]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `detailNonce` retries and `refreshToken` is the host-refresh trigger; neither is read in the body.
-  useEffect(() => {
-    if (detailId === null) {
-      setDetail(null);
-      setDetailError(null);
-      return;
-    }
-    let cancelled = false;
-    setDetailLoading(true);
-    setDetailError(null);
-    api
-      .detail(detailId)
-      .then((result) => {
-        if (!cancelled) setDetail(result);
-      })
-      .catch((caught: unknown) => {
-        if (!cancelled) setDetailError(describeError(caught, t));
-      })
-      .finally(() => {
-        if (!cancelled) setDetailLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, detailId, detailNonce, refreshToken, t]);
+  // 详情面板独立 SWR 实例：detailId = 查询身份（换插件 = 新查询）；
+  // host refresh = revalidate（保留旧详情，不再整页 loading）。
+  const detailSwr = useStaleWhileRevalidate<DetailResult>({
+    load: () => api.detail(detailId ?? ''),
+    queryKey: [detailId],
+    enabled: detailId !== null,
+    refreshKey: refreshToken,
+  });
+  const detail = detailSwr.data ?? null;
 
   const quickInstall = async (item: SearchItem) => {
     setActionError(null);
@@ -256,44 +225,57 @@ export function MarketplaceView({
             </Select>
           </Field>
           <Button type="submit">{t('search.submit')}</Button>
-          <Button onClick={() => void load()} disabled={loading}>
+          <Button onClick={searchSwr.reload} disabled={searchSwr.isLoading}>
             {t('button.refresh')}
           </Button>
+          {searchSwr.isRefreshing ? <RefreshingHint label={t('state.updating')} /> : null}
         </form>
       </TableToolbar>
 
       <RegistryBanners registry={data?.registry} t={t} />
       {actionError !== null ? <Banner tone="danger">{actionError}</Banner> : null}
 
-      {loading ? (
+      {searchSwr.isLoading ? (
         <LoadingState label={t('state.loading')} />
-      ) : registryFailure === 'missing' ? (
-        <RegistrySetup t={t} onRetry={() => void load()} />
-      ) : registryFailure === 'unreachable' ? (
-        <RegistryUnreachable
-          message={error ?? ''}
-          url={urlInMessage(error ?? '')}
-          t={t}
-          onRetry={() => void load()}
-        />
-      ) : error !== null ? (
-        <ErrorState message={error} retryLabel={t('button.retry')} onRetry={() => void load()} />
-      ) : data !== null && data.items.length === 0 ? (
-        <EmptyState
-          title={
-            applied.query !== '' || applied.category !== ''
-              ? t('state.noMatch')
-              : t('state.registryEmpty')
-          }
-          detail={
-            applied.query !== '' || applied.category !== ''
-              ? t('state.tryDifferent')
-              : t('state.registryEmptyDetail')
-          }
-        />
-      ) : (
+      ) : error !== null && data === null ? (
+        registryFailure === 'missing' ? (
+          <RegistrySetup t={t} onRetry={searchSwr.reload} />
+        ) : registryFailure === 'unreachable' ? (
+          <RegistryUnreachable
+            message={error}
+            url={urlInMessage(error)}
+            t={t}
+            onRetry={searchSwr.reload}
+          />
+        ) : (
+          <ErrorState message={error} retryLabel={t('button.retry')} onRetry={searchSwr.reload} />
+        )
+      ) : data !== null ? (
+        <>
+          {/* 刷新失败但旧数据仍在：细微 stale 提示 + 重试，绝不清空（SWR 条款 2）。 */}
+          {error !== null ? (
+            <StaleNotice
+              message={t('state.stale', { time: fmtStaleTime(searchSwr.updatedAt) })}
+              onRetry={searchSwr.reload}
+              retryLabel={t('button.retry')}
+            />
+          ) : null}
+          {data.items.length === 0 ? (
+            <EmptyState
+              title={
+                applied.query !== '' || applied.category !== ''
+                  ? t('state.noMatch')
+                  : t('state.registryEmpty')
+              }
+              detail={
+                applied.query !== '' || applied.category !== ''
+                  ? t('state.tryDifferent')
+                  : t('state.registryEmptyDetail')
+              }
+            />
+          ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {(data?.items ?? []).map((item) => {
+          {data.items.map((item) => {
             const installed = installedById.get(item.id);
             const installedVersion = installed?.version;
             const updateAvailable =
@@ -338,7 +320,9 @@ export function MarketplaceView({
             );
           })}
         </div>
-      )}
+          )}
+        </>
+      ) : null}
     </div>
   );
 
@@ -361,16 +345,24 @@ export function MarketplaceView({
 
       <RegistryBanners registry={detail?.registry} t={t} />
 
-      {detailLoading ? (
+      {detailSwr.isLoading ? (
         <LoadingState label={t('state.loading')} />
-      ) : detailError !== null ? (
+      ) : detailSwr.error !== undefined && detail === null ? (
         <ErrorState
-          message={detailError}
+          message={describeError(detailSwr.error, t)}
           retryLabel={t('button.retry')}
-          onRetry={() => setDetailNonce((value) => value + 1)}
+          onRetry={detailSwr.reload}
         />
       ) : detail !== null ? (
         <>
+          {/* 详情 revalidate 失败但旧数据仍在：细微 stale 提示，不撤内容（SWR 条款 2）。 */}
+          {detailSwr.error !== undefined ? (
+            <StaleNotice
+              message={t('state.stale', { time: fmtStaleTime(detailSwr.updatedAt) })}
+              onRetry={detailSwr.reload}
+              retryLabel={t('button.retry')}
+            />
+          ) : null}
           <p className="text-md text-muted wrap-anywhere">
             {detail.plugin.description ?? detail.plugin.summary ?? ''}
           </p>
