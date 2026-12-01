@@ -8,7 +8,13 @@
  */
 import { useMemo } from 'react';
 import { useRefreshSignal } from '../../app/refresh';
-import { EmptyState, ErrorState, LoadingState, NotEnabledState } from '../../components/States';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  NotEnabledState,
+  StaleNotice,
+} from '../../components/States';
 import { Badge, Button, DataTable, KeyValueList, Section } from '../../components/ui';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import { useNodes } from '../../gateway/NodeProvider';
@@ -153,7 +159,7 @@ export function DiagnosticsView() {
   return (
     <div className="flex flex-col gap-6">
       {!connected && <p className="text-muted">{t('observe.diagnostics.disconnected')}</p>}
-      {healthError && <ErrorState message={healthError} onRetry={reloadHealth} />}
+      {healthError && !health && <ErrorState message={healthError} onRetry={reloadHealth} />}
       {eventsError && <ErrorState message={eventsError} onRetry={reloadEvents} />}
 
       <DoctorChecksSection
@@ -229,8 +235,14 @@ export function DiagnosticsView() {
           </Button>
         }
       >
-        {!healthState || healthState.status === 'loading' ? (
-          <LoadingState label={t('observe.diagnostics.loading')} rows={2} />
+        {/* G2 判据归一：与 runtime 段同用 resourceData（有无 data），revalidate 不撤表。 */}
+        {health && healthError && <StaleNotice message={healthError} onRetry={reloadHealth} />}
+        {!health ? (
+          healthError ? (
+            <p className="text-muted">{healthError}</p>
+          ) : (
+            <LoadingState label={t('observe.diagnostics.loading')} rows={2} />
+          )
         ) : queue.length === 0 ? (
           <EmptyState title={t('observe.diagnostics.queueEmpty')} />
         ) : (
