@@ -2,7 +2,7 @@
 title: 消息不变量（可见性对等 / 请求 append-only）
 kind: current
 triggers: [message, append-only, prefix, cache, pii, mask, redact, handle, visibility, symmetry, session, transcript, request, prompt, 消息不变量, 可见性对等, 可见性, 前缀缓存, 提示词缓存, 压缩, 追加写, 脱敏, 系统提示词, inbox, notice, 通道单源, 遮蔽, vault]
-paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execution-unit.ts, packages/agent/src/inbox.ts, packages/core/src/pii/rules.ts, packages/core/src/observability/trace-redactor.ts]
+paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-pipeline.ts, packages/agent/src/inbox.ts, packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/notice.ts, packages/core/src/observability/trace-redactor.ts]
 ---
 
 # 消息不变量
@@ -86,10 +86,23 @@ sk- / 行内 Bearer 覆盖更宽，删即削弱；行内 Bearer 已收敛进 cor
   opt-in 回遮）。`maskLowConfidencePhone: true` 可 opt-in 恢复 phone 全遮。
 - **ID / card 维持现态**（校验位判据误报低，用户未明说放宽，候核）。
 
-**失效语义**：句柄失效只靠 TTL（10 分钟滑动）/ 空闲清扫 / 进程重启；
-`vault.endSession` 死代码已清（全仓从未有调用方）。inbox 磁盘副本的句柄在
-TTL 过期 / 重启后不可恢复（reveal 报 expired / invalidated）——真值只活在内存
-vault 是用户已拍硬约束，重新取数据走既有 pii-dead 工作流。
+**失效语义**：句柄失效只靠 TTL（默认 10 分钟滑动，插件 `handleTtlMinutes`
+可配置）/ 空闲清扫 / 容量驱逐 / 进程重启；`vault.endSession` 死代码已清（全仓
+从未有调用方）。**成因分文案**（q-pii-handle-reveal-fix）：空闲清扫（sweep）/
+容量驱逐（evicted）不是进程重启，环境卡按 `vault.invalidationCause` 区分渲染，
+不得误标「broker restarted」；三档失败原因（unknown/expired/invalidated）与
+fail-closed 不变。活跃度协调：任何句柄引用尝试刷新 session 活跃时钟，容量驱逐
+优先无活句柄的最闲 session——活跃会话台账不被误删（真值只活内存硬约束不动）。
+inbox 磁盘副本的句柄在 TTL 过期 / 重启后不可恢复（reveal 报 expired /
+invalidated）——真值只活在内存 vault 是用户已拍硬约束，重新取数据走既有
+pii-dead 工作流。
+
+**工具参数边界（3.5 替换）的唯一窄豁免**（q-pii-handle-reveal-fix）：
+`pii_reveal` 的 `handle` 字段是工具**自身输入引用键**（非发往外部系统的载荷），
+原样进 handler 由其审批后 fail-closed resolve；其余字段与所有其它工具照旧
+全量替换（`tool-pipeline.ts` `substituteArgsForTool`）。reveal 错误文本白名单：
+只许占位符形状，非占位符入参一律渲染 `<invalid-handle>`，绝不回显任意字符串
+（堵真值泄漏进 tool error ⇒ 模型上下文）。
 
 ## 验证口径（用户行为验证，仓库无脚本）
 

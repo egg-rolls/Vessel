@@ -2,7 +2,7 @@
 title: PII 遮蔽与句柄 vault（单源规则 / 通道清单 / 保护优先级政策）
 kind: current
 triggers: [pii, redaction, 遮蔽, 脱敏, 句柄, handle, vault, guardrail-pii, secret, api key, 保护优先级, reveal, 误报]
-paths: [packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/types.ts, packages/core/src/observability/trace-redactor.ts, plugins/security/guardrail-pii/src/rules.ts, plugins/security/guardrail-pii/src/index.ts, packages/agent/src/inbox.ts]
+paths: [packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/types.ts, packages/core/src/pii/reveal.ts, packages/core/src/pii/notice.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/observability/trace-redactor.ts, plugins/security/guardrail-pii/src/rules.ts, plugins/security/guardrail-pii/src/index.ts, packages/agent/src/inbox.ts]
 ---
 
 # PII 遮蔽与句柄 vault
@@ -50,12 +50,31 @@ phone 误报是**信息论限制**（中国手机号段无校验位，11 位 `1[
 
 ## 句柄生命周期
 
-- 同 session 同值 ⇒ **同 handle**（sha256(会话盐+类别+值) 决定性派生）；TTL 10 分钟
-  滑动续期；过期后重取同值仍同 id（reveal 报 expired 而非 unknown）。
-- 失效只靠 TTL / 空闲清扫 / 进程重启（`endSession` 死代码已清，全仓零调用）。
+- 同 session 同值 ⇒ **同 handle**（sha256(会话盐+类别+值) 决定性派生）；TTL 默认
+  10 分钟滑动续期（插件 `handleTtlMinutes` 可配置，1..1440 钳制）；过期后重取
+  同值仍同 id（reveal 报 expired 而非 unknown）。
+- 失效只靠 TTL / 空闲清扫 / 容量驱逐 / 进程重启（`endSession` 死代码已清，全仓
+  零调用）。**成因分文案**（q-pii-handle-reveal-fix）：sweep/evicted 不是 restart，
+  环境卡按 `vault.invalidationCause` 区分（删除成因记录 FIFO 上限 1024，无真值）；
+  三档失败原因与 fail-closed 不变。
+- **活跃度协调**（q-pii-handle-reveal-fix）：任何句柄引用尝试（resolve 成功或
+  失败）刷新 session 活跃时钟；容量驱逐（maxSessions 512 硬上限不动）优先无活
+  句柄的最闲 session——活跃会话台账（含墓碑）不被空闲清扫/驱逐误删。
 - 容量超限（每 session 256）降级直掩码 `«pii:mask:<category>»`，不抛错。
 - 入站伪造同形 token 一律中和 `«pii:neutralized»`（防外部冒充句柄诱导替换）。
 - 跨 session / 跨进程 handle 不同（硬约束 #2）；旧占位符回显被中和是设计行为。
+
+## reveal 入参边界与错误白名单（q-pii-handle-reveal-fix）
+
+- **3.5 窄豁免**：`pii_reveal` 的 `handle` 字段是工具自身输入引用键（非外部
+  载荷），工具参数边界原样放行（`tool-pipeline.ts` `substituteArgsForTool`）；
+  其余字段与所有其它工具照旧全量替换。此前无差别替换把 handle 换成真值 ⇒
+  handler `readHandleId(真值)`=undefined ⇒ unknown_handle（工具吃自己输入，
+  全占位符主形必炸）。豁免后权限卡人批的是占位符（解锁动作），审批链
+  （`checkPermission:'ask'` + `findApprovalId` 配对）与 fail-closed 三档零削弱。
+- **错误文本零真值**：reveal 解不开时错误只许占位符形状（`«pii:<id>»`）；
+  非占位符入参一律渲染 `<invalid-handle>`，绝不回显任意字符串（与
+  `vault.substitute` 错误白名单同口径，堵真值泄漏进 tool error ⇒ 模型上下文）。
 
 ## 误报核对工作流（P2 文档化，零代码）
 
