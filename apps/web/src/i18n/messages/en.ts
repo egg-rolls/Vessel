@@ -877,7 +877,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'team.member.subs.remove': 'Remove',
   'team.member.subs.removeTitle': 'Remove subscription',
   'team.member.subs.removeBody': 'Changes to this target will no longer notify this member.',
-  'team.member.subs.removeFriendHint': 'Entries with a friend edge are muted, not deleted (unfollow ≠ unfriend).',
+  'team.member.subs.removeFriendHint':
+    'Entries with a friend edge are muted, not deleted (unfollow ≠ unfriend).',
   'team.member.subs.removeSuccess': 'Subscription removed',
   'team.member.subs.removeMuted': 'Muted (friend edge kept)',
   'team.member.subs.addTitle': 'Add subscription',
@@ -887,7 +888,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'team.member.subs.add': 'Subscribe',
   'team.member.subs.addSuccess': 'Subscribed to {target}',
   'team.member.subs.poolTitle': 'Subscribable pool',
-  'team.member.subs.pool.implicitHint': 'inbox / bash-job / bus are on by default; manage them in the implicit section above.',
+  'team.member.subs.pool.implicitHint':
+    'inbox / bash-job / bus are on by default; manage them in the implicit section above.',
   'team.member.subs.pool.scripts': 'Scripts (user-config declared)',
   'team.member.subs.pool.nodes': 'Nodes',
   'team.member.subs.pool.agents': 'Members',
@@ -897,7 +899,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'team.member.subs.schedule.request': 'per request',
   'team.member.subs.schedule.interval': 'every {seconds}s',
   'team.member.subs.truncated': 'Catalog exceeded the cap and was truncated.',
-  'team.member.subs.degraded': 'This node does not support the catalog projection (old gateway); free-form targets still work.',
+  'team.member.subs.degraded':
+    'This node does not support the catalog projection (old gateway); free-form targets still work.',
   'team.member.subs.error': 'Subscription operation failed',
   'team.member.sessionNumber': 'Session #',
   'team.member.sessionIndex': 'Session {n}',

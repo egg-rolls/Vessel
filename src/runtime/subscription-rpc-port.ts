@@ -80,10 +80,7 @@ import {
 } from '../../plugins/context/doc-subscription/src/tool';
 import { loadNodeRegistry, synthesizeImplicitNode } from '../gateway/node-registry';
 import { agentEventsPort } from './agent-events-bridge';
-import {
-  attachedSubscriptionControl,
-  attachedSubscriptionStore,
-} from './subscription-mute-bridge';
+import { attachedSubscriptionControl, attachedSubscriptionStore } from './subscription-mute-bridge';
 
 /** catalog 有界上限（L-073 表层；roster 分页先例） */
 const CATALOG_MAX_AGENTS = 200;
@@ -271,7 +268,7 @@ function project(state: SessionSubscriptionState): SubscriptionListResult {
     })),
   ];
   return { session_id: state.session_id, entries, implicit };
-}/** 装配注入 serve 两面（gateway opts / feature collector）的端口实现。 */
+} /** 装配注入 serve 两面（gateway opts / feature collector）的端口实现。 */
 export function createSubscriptionRpcPort(
   catalogContext?: SubscriptionCatalogContext,
 ): SubscriptionPort {
@@ -386,18 +383,24 @@ export function createSubscriptionRpcPort(
         sessionId,
         async (state) => {
           const existing = state.subscriptions[key];
-          const outcome: AddOutcome =
-            source === 'file'
-              ? await prepareEntry(target, effectiveDeps, existing)
-              : source === 'health'
-                ? await prepareHealthEntry(target, effectiveDeps, existing)
-                : source === 'script'
-                  ? prepareScriptEntry(target, liveConfig, existing)
-                  : source === 'agent'
-                    ? await prepareAgentEntry(target, effectiveDeps, existing)
-                    : await prepareTeamLogEntry(target, teamLogPort!, sessionId, existing);
+          let outcome: AddOutcome;
+          if (source === 'file') {
+            outcome = await prepareEntry(target, effectiveDeps, existing);
+          } else if (source === 'health') {
+            outcome = await prepareHealthEntry(target, effectiveDeps, existing);
+          } else if (source === 'script') {
+            outcome = prepareScriptEntry(target, liveConfig, existing);
+          } else if (source === 'agent') {
+            outcome = await prepareAgentEntry(target, effectiveDeps, existing);
+          } else {
+            // 上方已守卫 team-log 端口在位（闭包内再核一次，免非空断言）。
+            if (teamLogPort === undefined) {
+              throw new RpcError('not_supported', 'team-log port is not wired');
+            }
+            outcome = await prepareTeamLogEntry(target, teamLogPort, sessionId, existing);
+          }
           if (outcome.entry === undefined) rejectAdd(source, target, outcome);
-          const entry = outcome.entry!;
+          const entry = outcome.entry;
           // manual add 恒置 'manual'（升级梯顶端，与工具面 file add 同口径）。
           if (source === 'file') entry.origin = 'manual';
           state.subscriptions[key] = entry;
@@ -497,8 +500,7 @@ export function createSubscriptionRpcPort(
       const teamControl = catalogContext.teams();
       const members = agentControl !== undefined ? await agentControl.list({ viewer }) : [];
       const teamList = teamControl !== undefined ? await teamControl.list({ viewer }) : [];
-      const truncated =
-        members.length > CATALOG_MAX_AGENTS || teamList.length > CATALOG_MAX_TEAMS;
+      const truncated = members.length > CATALOG_MAX_AGENTS || teamList.length > CATALOG_MAX_TEAMS;
       const agents = members.slice(0, CATALOG_MAX_AGENTS).map((member) => ({
         id: member.id,
         ...(member.name !== undefined ? { name: member.name } : {}),

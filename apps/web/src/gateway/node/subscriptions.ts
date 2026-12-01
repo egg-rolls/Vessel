@@ -46,11 +46,7 @@ export abstract class SubscriptionsClient extends TeamsClient {
     });
   }
 
-  addSubscription(
-    agentId: string,
-    source: string,
-    target: string,
-  ): Promise<SubscriptionAddResult> {
+  addSubscription(agentId: string, source: string, target: string): Promise<SubscriptionAddResult> {
     return this.rpc<SubscriptionAddResult>('subscription.add', {
       agent_id: agentId,
       source,

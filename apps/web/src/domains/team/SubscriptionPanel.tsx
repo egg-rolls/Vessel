@@ -111,10 +111,7 @@ export function SubscriptionPanel({
 
   usePolledAction(() => void load(), { enabled: hasToken, pollMs: 10_000, deps: [agentId] });
 
-  const explicitEntries = useMemo(
-    () => (list?.entries ?? []).filter(isExplicitEntry),
-    [list],
-  );
+  const explicitEntries = useMemo(() => (list?.entries ?? []).filter(isExplicitEntry), [list]);
 
   const submitAdd = async () => {
     const target = addTarget.trim();
@@ -178,10 +175,7 @@ export function SubscriptionPanel({
   if (!loaded) return <LoadingState rows={3} />;
   if (list === null) {
     return (
-      <ErrorState
-        message={loadError ?? t('team.member.subs.error')}
-        onRetry={() => void load()}
-      />
+      <ErrorState message={loadError ?? t('team.member.subs.error')} onRetry={() => void load()} />
     );
   }
 
@@ -230,7 +224,6 @@ export function SubscriptionPanel({
           </ul>
         )}
       </Section>
-
       {/* 隐式源默认态（开/静音；管理走 mute/unmute） */}
       <Section title={t('team.member.subs.implicitTitle')}>
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -257,7 +250,8 @@ export function SubscriptionPanel({
             );
           })}
         </ul>
-      </Section>      {/* 增订（源选择 + 目标输入；校验在 RPC 单源） */}
+      </Section>{' '}
+      {/* 增订（源选择 + 目标输入；校验在 RPC 单源） */}
       <Section title={t('team.member.subs.addTitle')}>
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1.5">
@@ -306,7 +300,6 @@ export function SubscriptionPanel({
           </p>
         )}
       </Section>
-
       {/* 池目录（发现面；L-073 表层只读元数据） */}
       <Section title={t('team.member.subs.poolTitle')}>
         {catalogDegraded || catalog === null ? (
@@ -387,7 +380,6 @@ export function SubscriptionPanel({
           </div>
         )}
       </Section>
-
       {removeEntry !== null && (
         <ConfirmDialog
           title={t('team.member.subs.removeTitle')}

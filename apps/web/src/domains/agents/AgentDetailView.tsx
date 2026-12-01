@@ -140,80 +140,80 @@ export function AgentDetailView({
           />
         ) : (
           <>
-          <Section title={t('agents.detail.title')}>
-            <KeyValueList
-              items={[
-                {
-                  key: 'node',
-                  label: t('agents.filter.node'),
-                  value: nodeNames.get(nodeKeyOf(node)) ?? '—',
-                },
-                {
-                  key: 'team',
-                  label: t('agents.filter.team'),
-                  value: '—',
-                },
-                {
-                  key: 'role',
-                  label: t('team.role.label'),
-                  value: t(roleLabelKey(roleOf(member))),
-                },
-                {
-                  key: 'state',
-                  label: t('agents.filter.state'),
-                  value: <StatusChip status={member.state} />,
-                },
-                {
-                  key: 'presence',
-                  label: t('agents.filter.presence'),
-                  value: t(`agents.presence.${member.presence}`),
-                },
-                {
-                  key: 'membership',
-                  label: t('agents.detail.membership'),
-                  value: t(`team.membership.${member.membership}`),
-                },
-                {
-                  key: 'visibility',
-                  label: t('agents.detail.visibility'),
-                  value: <span className="font-mono">{member.visibility}</span>,
-                },
-                {
-                  key: 'session',
-                  label: t('agents.detail.session'),
-                  value: member.session_id ? (
-                    <Button variant="link" onClick={onOpenSession} disabled={!node.current}>
-                      {t('team.member.currentSession')}
-                    </Button>
-                  ) : (
-                    '—'
-                  ),
-                },
-              ]}
-            />
-            <details className="mt-3 border-t border-line pt-2">
-              <summary className="cursor-pointer text-sm text-faint">
-                {t('agents.detail.advanced')}
-              </summary>
+            <Section title={t('agents.detail.title')}>
               <KeyValueList
-                className="mt-2"
                 items={[
                   {
-                    key: 'agentId',
-                    label: t('agents.detail.agentId'),
-                    value: <span className="font-mono">{member.agent_id}</span>,
+                    key: 'node',
+                    label: t('agents.filter.node'),
+                    value: nodeNames.get(nodeKeyOf(node)) ?? '—',
+                  },
+                  {
+                    key: 'team',
+                    label: t('agents.filter.team'),
+                    value: '—',
+                  },
+                  {
+                    key: 'role',
+                    label: t('team.role.label'),
+                    value: t(roleLabelKey(roleOf(member))),
+                  },
+                  {
+                    key: 'state',
+                    label: t('agents.filter.state'),
+                    value: <StatusChip status={member.state} />,
+                  },
+                  {
+                    key: 'presence',
+                    label: t('agents.filter.presence'),
+                    value: t(`agents.presence.${member.presence}`),
+                  },
+                  {
+                    key: 'membership',
+                    label: t('agents.detail.membership'),
+                    value: t(`team.membership.${member.membership}`),
+                  },
+                  {
+                    key: 'visibility',
+                    label: t('agents.detail.visibility'),
+                    value: <span className="font-mono">{member.visibility}</span>,
+                  },
+                  {
+                    key: 'session',
+                    label: t('agents.detail.session'),
+                    value: member.session_id ? (
+                      <Button variant="link" onClick={onOpenSession} disabled={!node.current}>
+                        {t('team.member.currentSession')}
+                      </Button>
+                    ) : (
+                      '—'
+                    ),
                   },
                 ]}
               />
-            </details>
-          </Section>
-          {/* 无 team 路径同覆盖（D-12）：订阅是 per-agent 私有状态，与 team 归属无关。 */}
-          <SubscriptionPanel
-            client={teamControl(node)}
-            agentId={member.agent_id}
-            hasToken={hasTokenFor(node)}
-          />
-        </>
+              <details className="mt-3 border-t border-line pt-2">
+                <summary className="cursor-pointer text-sm text-faint">
+                  {t('agents.detail.advanced')}
+                </summary>
+                <KeyValueList
+                  className="mt-2"
+                  items={[
+                    {
+                      key: 'agentId',
+                      label: t('agents.detail.agentId'),
+                      value: <span className="font-mono">{member.agent_id}</span>,
+                    },
+                  ]}
+                />
+              </details>
+            </Section>
+            {/* 无 team 路径同覆盖（D-12）：订阅是 per-agent 私有状态，与 team 归属无关。 */}
+            <SubscriptionPanel
+              client={teamControl(node)}
+              agentId={member.agent_id}
+              hasToken={hasTokenFor(node)}
+            />
+          </>
         )}
       </div>
 

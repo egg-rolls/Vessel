@@ -1435,7 +1435,12 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
           if (seen.has(target)) continue;
           seen.add(target);
           const key = teamLogSubscriptionKey(target);
-          const outcome = await prepareTeamLogEntry(target, port, sessionId, state.subscriptions[key]);
+          const outcome = await prepareTeamLogEntry(
+            target,
+            port,
+            sessionId,
+            state.subscriptions[key],
+          );
           if (outcome.entry === undefined) {
             rejected.push({ input: outcome.input, reason: outcome.reason ?? 'invalid' });
             continue;
