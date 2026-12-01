@@ -12,7 +12,7 @@ import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EventStream } from '../types/event.js';
 import type { RunRecordStore } from '../types/run-record-store.js';
-import type { SessionStore } from '../types/session.js';
+import type { SessionState, SessionStore } from '../types/session.js';
 import { removeLegacySessionTrace } from './session-log-dir.js';
 
 const PAGE_LIMIT = 200;
@@ -85,9 +85,26 @@ export async function deleteSessionData(
 
   const { session, runStore, traceDir, events, eventLog } = options;
 
-  // 0.18：先读一次会话（损坏时抛 SessionCorruptError，不静默删除），
-  // 用于区分「真正存在」与「不存在」——后者 sessions_deleted 必须为 0。
-  const existingSession = await session.load(sessionId);
+  // 统一存在性 / 完整性守卫（q-delete-integrity；ADR-056 决策 3「损坏不删」结论逐字保全，
+  // 机制精化走 errata：双 load → L1 前置 + 单趟 L2 缓存共享，非结论修订）。
+  // 显式完整性模型分层（设计 §2）：L1 头部结构（existsVerified）前置快判存在性 / 归属 /
+  // 头部损坏；L2 整份结构（loadForRead 缓存共享）单趟校验。损坏抛 SessionCorruptError 零删除，
+  // 先于冲突检查与级联 —— 编排层持 L2、存储层 delete 持 L1，职责单源（设计 §3.2）。
+  //   - 缺失 ⇒ present=false、existingSession=null（existed 仍看 hasRuns/hasEventLog，no-op 语义不变）；
+  //   - 头部损坏（C2/C3）⇒ L1 即抛；正文区损坏（C4，messages 占 ~94% 字节、L1 盲区）⇒ L2 抛；
+  //   - 温态（sessions.get 已 loadForRead 同一份壳）缓存命中零额外 parse；冷态整份 parse ≤1 次/会话/戳。
+  // 旧后端（memory/sqlite 无 existsVerified/loadForRead）双回退 load，行为与改造前逐字节相同。
+  const present =
+    session.existsVerified !== undefined
+      ? await session.existsVerified(sessionId)
+      : (await session.load(sessionId)) !== null;
+  let existingSession: SessionState | null = null;
+  if (present) {
+    existingSession =
+      session.loadForRead !== undefined
+        ? await session.loadForRead(sessionId)
+        : await session.load(sessionId);
+  }
 
   // 冲突前置检查：分页遍历该 session 的全部 run，不只看第一页（0.8.1）。
   // 不删除任何东西。
