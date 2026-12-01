@@ -231,7 +231,12 @@ export function MemberDetail({
       />
 
       {tab === 'subscriptions' ? (
-        <SubscriptionPanel client={client} agentId={member.agent_id} hasToken={hasToken} />
+        <SubscriptionPanel
+          client={client}
+          agentId={member.agent_id}
+          hasToken={hasToken}
+          nodeKey={nodeKey}
+        />
       ) : (
         <div className="flex w-full flex-col gap-5">
           {/* 布局：标题左 / 动作右；字段宽屏双列分组，窄屏单列，标签值对齐留白。 */}

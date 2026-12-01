@@ -212,6 +212,7 @@ export function AgentDetailView({
               client={teamControl(node)}
               agentId={member.agent_id}
               hasToken={hasTokenFor(node)}
+              nodeKey={nodeKeyOf(node)}
             />
           </>
         )}

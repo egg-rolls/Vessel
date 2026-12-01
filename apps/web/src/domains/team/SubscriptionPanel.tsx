@@ -13,19 +13,21 @@
  *
  * 诚实降级：旧 gateway 无 catalog（method_not_found / not_supported）⇒ 池区
  * 降级提示，add 仍可自由输入（服务端校验兜底）；远端管理候 P3，不预支。
+ *
+ * SWR §7 G9b：订阅注册表数据层收敛 teamStore subscriptions record（消本地
+ * useState 副本，宪法 15.5 单源）；渲染判据 = 有无 data，tab 切换 remount 不重
+ * loading，失败保留旧 list + StaleNotice。catalog 发现面元数据仍本地（probe §6）。
  */
 import { useCallback, useMemo, useState } from 'react';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ErrorState, LoadingState } from '../../components/States';
+import { ErrorState, LoadingState, StaleNotice } from '../../components/States';
 import { useToast } from '../../components/ToastProvider';
 import { Badge, Button, Section, Select } from '../../components/ui';
 import type { TeamControl } from '../../gateway/team-control';
-import type {
-  SubscriptionCatalogResult,
-  SubscriptionEntry,
-  SubscriptionListResult,
-} from '../../gateway/types';
+import type { SubscriptionCatalogResult, SubscriptionEntry } from '../../gateway/types';
 import { t } from '../../i18n';
+import { resourceData } from '../../state/useResource';
+import { teamSubscriptionsKey, useTeamStore } from '../../stores/teamStore';
 import { usePolledAction } from '../../stores/usePolledAction';
 import { agentErrorText } from '../agents/agent-errors';
 
@@ -49,6 +51,13 @@ function isExplicitEntry(entry: SubscriptionEntry): boolean {
   return (EXPLICIT_SOURCES as readonly string[]).includes(entry.source);
 }
 
+/** store error 态 → 可读文案（稳定 code 优先，复用 agentErrorText 单源映射）。 */
+function subsErrorText(state: { error: string; code?: string }): string {
+  const error = new Error(state.error) as Error & { code?: string };
+  if (state.code !== undefined) error.code = state.code;
+  return agentErrorText(error, 'team.member.subs.error');
+}
+
 /** catalog 候选（按源取 datalist；无 catalog ⇒ 空，自由输入）。 */
 function candidatesFor(
   catalog: SubscriptionCatalogResult | null,
@@ -66,17 +75,25 @@ export function SubscriptionPanel({
   client,
   agentId,
   hasToken,
+  nodeKey = 'local',
 }: {
   client: SubscriptionPanelClient;
   agentId: string;
   hasToken: boolean;
+  /** store key 作用域（同 MemberDetail nodeKey 口径；缺省 local）。 */
+  nodeKey?: string;
 }) {
   const toast = useToast();
-  const [list, setList] = useState<SubscriptionListResult | null>(null);
+  // 订阅注册表归 teamStore 单源（SWR §7 G9b，消本地 useState 副本）：视图渲染
+  // 派生自 resourceData，tab 切换 remount 不再归零 loading（条款 1/2）。
+  const loadSubscriptions = useTeamStore((state) => state.loadSubscriptions);
+  const subsKey = teamSubscriptionsKey(nodeKey, agentId);
+  const subsState = useTeamStore((state) => state.subscriptions[subsKey]);
+  const subsData = resourceData(subsState);
+  // catalog 是发现面元数据（可用源池），非注册表数据，保留组件本地态（probe §6
+  // 收敛范围仅 subscriptions record）；独立降级不阻断已订视图。
   const [catalog, setCatalog] = useState<SubscriptionCatalogResult | null>(null);
   const [catalogDegraded, setCatalogDegraded] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
 
   const [addSource, setAddSource] = useState<ExplicitSource>('file');
   const [addTarget, setAddTarget] = useState('');
@@ -89,15 +106,8 @@ export function SubscriptionPanel({
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    try {
-      const next = await client.listSubscriptions(agentId);
-      setList(next);
-      setLoadError(null);
-    } catch (error) {
-      setLoadError(agentErrorText(error, 'team.member.subs.error'));
-    } finally {
-      setLoaded(true);
-    }
+    // 注册表走 store 单源（generation guard + 失败保留旧 data 在 store-resource）。
+    await loadSubscriptions(nodeKey, agentId, client);
     // catalog 独立降级：旧 gateway 无该方法不影响已订视图。
     try {
       setCatalog(await client.subscriptionCatalog());
@@ -107,11 +117,18 @@ export function SubscriptionPanel({
       setCatalog(null);
       setCatalogDegraded(true);
     }
-  }, [client, agentId]);
+  }, [client, agentId, nodeKey, loadSubscriptions]);
 
-  usePolledAction(() => void load(), { enabled: hasToken, pollMs: 10_000, deps: [agentId] });
+  usePolledAction(() => void load(), {
+    enabled: hasToken,
+    pollMs: 10_000,
+    deps: [agentId, nodeKey],
+  });
 
-  const explicitEntries = useMemo(() => (list?.entries ?? []).filter(isExplicitEntry), [list]);
+  const explicitEntries = useMemo(
+    () => (subsData?.entries ?? []).filter(isExplicitEntry),
+    [subsData],
+  );
 
   const submitAdd = async () => {
     const target = addTarget.trim();
@@ -172,17 +189,22 @@ export function SubscriptionPanel({
   if (!hasToken) {
     return <ErrorState message={t('team.error.noToken')} />;
   }
-  if (!loaded) return <LoadingState rows={3} />;
-  if (list === null) {
-    return (
-      <ErrorState message={loadError ?? t('team.member.subs.error')} onRetry={() => void load()} />
-    );
+  // 渲染判据 = 有无 data（SWR §2 契约）：首屏无 data 才 loading；revalidate 期
+  // store 保留旧 data → 恒渲染；error && data → StaleNotice（消静默失败）。
+  if (subsData === undefined) {
+    if (subsState?.status === 'error') {
+      return <ErrorState message={subsErrorText(subsState)} onRetry={() => void load()} />;
+    }
+    return <LoadingState rows={3} />;
   }
 
   const candidates = candidatesFor(catalog, addSource);
 
   return (
     <div className="flex w-full flex-col gap-5">
+      {subsState?.status === 'error' && (
+        <StaleNotice message={t('team.error.stale')} onRetry={() => void load()} />
+      )}
       {/* 已订显式条目（view + delete） */}
       <Section
         title={t('team.member.subs.title')}
@@ -229,7 +251,7 @@ export function SubscriptionPanel({
       {/* 隐式源默认态（开/静音；管理走 mute/unmute） */}
       <Section title={t('team.member.subs.implicitTitle')}>
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {list.implicit.map((row) => {
+          {subsData.implicit.map((row) => {
             const key = `${row.source}:${row.target}`;
             return (
               <li
