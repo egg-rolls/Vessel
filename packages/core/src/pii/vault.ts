@@ -36,7 +36,8 @@ import {
   piiMaskOf,
 } from './types.js';
 
-/** 句柄 TTL：10 分钟（滑动，命中即续期）。run 结束 / 进程重启都会让它失效。 */
+/** 句柄 TTL：10 分钟（滑动，命中即续期）。失效只靠 TTL / 空闲清扫 / 进程重启
+ * （q-pii-redaction-unify：endSession 死代码已清——全仓从未有 run 结束调用方）。 */
 export const PII_HANDLE_TTL_MS = 10 * 60 * 1000;
 
 /**
@@ -71,7 +72,7 @@ export const PII_NOTICE_MIN_INTERVAL_MS = 60_000;
  *
  * - `unknown_handle`：本 session 认识句柄机制、但这个 id 不是它发出去的
  *   （伪造 / 跨 session 混用 / 拼错）⇒ 重试没用，换数据。
- * - `expired_handle`：这个 id 以前是有效的，TTL 到了或 run 结束了 ⇒ 重新取数据。
+ * - `expired_handle`：这个 id 以前是有效的，TTL 到了 ⇒ 重新取数据。
  * - `invalidated_handle`：**broker 重启**，本进程根本没给这个 session 发过句柄，
  *   整批失效（面）而不是个别句柄 ⇒ 需要一张系统级提示卡（每 session 至多一次）。
  */
@@ -83,6 +84,12 @@ export interface PiiAuditEntry {
   category: PiiCategory;
   count: number;
   first_seen_at: number;
+  /**
+   * 低置信命中计数（q-pii-redaction-unify P1，additive）：phone 纯形状判据且
+   * 关键字窗口无个人数据关键字的命中（统计值误报候选）。**只标注不放行**，
+   * 为候裁的核对手段（pii_preview / opt-in）提供分类依据。
+   */
+  low_confidence?: number;
 }
 
 /** `protect()` 的产出。 */
@@ -130,7 +137,7 @@ interface SessionState {
   lastNoticeAt: number | undefined;
   /** 已过期句柄墓碑：id → 类别（无值） */
   expired: Map<string, PiiCategory>;
-  audit: Map<PiiCategory, { count: number; first_seen_at: number }>;
+  audit: Map<PiiCategory, { count: number; first_seen_at: number; low_confidence?: number }>;
   degraded: number;
   lastActivityAt: number;
 }
@@ -499,11 +506,6 @@ export class PiiVault {
     return this.sessions.get(sessionId)?.expired.get(handleId);
   }
 
-  /** 结束 session：清空真值与句柄（run 结束 / 会话关闭时调）。 */
-  endSession(sessionId: string): void {
-    this.sessions.delete(sessionId);
-  }
-
   /** 清空全部（测试 / 关停用）。 */
   reset(): void {
     this.sessions.clear();
@@ -601,9 +603,16 @@ export class PiiVault {
 
     const current = state.audit.get(hit.category);
     if (current === undefined) {
-      state.audit.set(hit.category, { count: 1, first_seen_at: now });
+      state.audit.set(hit.category, {
+        count: 1,
+        first_seen_at: now,
+        ...(hit.confidence === 'low' ? { low_confidence: 1 } : {}),
+      });
     } else {
       current.count += 1;
+      if (hit.confidence === 'low') {
+        current.low_confidence = (current.low_confidence ?? 0) + 1;
+      }
     }
     const auditEntry = state.audit.get(hit.category)!;
     audit.set(hit.category, {
@@ -611,6 +620,9 @@ export class PiiVault {
       category: hit.category,
       count: auditEntry.count,
       first_seen_at: auditEntry.first_seen_at,
+      ...(auditEntry.low_confidence !== undefined
+        ? { low_confidence: auditEntry.low_confidence }
+        : {}),
     });
     return { text: handle, masked: false };
   }

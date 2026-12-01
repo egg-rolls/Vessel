@@ -18,8 +18,9 @@
  *   （`vault.protect()` 句柄化，超限降级为掩码），本插件登记的 masker 作为**补充**在
  *   同一处被调用（幂等，给第三方 masker 留扩展点）。
  *
- * 判定口径（数字类 PII 必须整串命中 + 校验位）见 `./rules.js`；核心规则集与句柄
- * vault 见 core 的 `pii/`。
+ * 判定口径**委托 core 单源**（q-pii-redaction-unify P1，宪法 15）：规则见 core
+ * `pii/rules.ts`；本插件 `./rules.js` 只保留配置开关 / SSN / 自定义规则扩展点。
+ * 核心规则集与句柄 vault 见 core 的 `pii/`。
  */
 
 import type {
@@ -35,13 +36,7 @@ import { createPiiRevealTool, GuardrailStage, getPiiVault } from '@vessel-agent/
 import { detectPii, maskText, type PiiDetection, type PiiRuleOptions } from './rules.js';
 
 export type { PiiDetection, PiiRuleOptions, PiiType } from './rules.js';
-export {
-  detectPii,
-  isValidCnIdCard,
-  maskText,
-  passesLuhn,
-  scanDigitRuns,
-} from './rules.js';
+export { detectPii, isValidCnIdCard, maskText, passesLuhn } from './rules.js';
 
 /** PII 守卫配置 */
 export interface PIIGuardrailConfig {

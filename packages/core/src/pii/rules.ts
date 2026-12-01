@@ -114,6 +114,11 @@ interface RuleSpec {
 function classifyDigits(run: string): PiiCategory | null {
   if (run.length === 18 && isValidCnIdCard(run)) return 'id_card';
   if (run.length === 11 && /^1[3-9]\d{9}$/.test(run)) return 'phone';
+  // 带国家码的大陆手机（+86 / 86 前缀，整条串 13 位）：原 guardrail-pii 插件副本
+  // 的覆盖面，收敛进 core 单源（q-pii-redaction-unify P1；只增不减）。
+  if (run.length === 13 && run.startsWith('86') && /^1[3-9]\d{9}$/.test(run.slice(2))) {
+    return 'phone';
+  }
   if (run.length >= 15 && run.length <= 19 && passesLuhn(run)) return 'bank_card';
   return null;
 }
@@ -142,7 +147,8 @@ const RULES: RuleSpec[] = [
     category: 'conn_string',
     pattern: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:[^\s@]+@[^\s/]+/gi,
   },
-  { category: 'email', pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g },
+  // local part 含 `%`（合法邮箱字符；原插件副本覆盖面，收敛进 core 单源）
+  { category: 'email', pattern: /[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/g },
   {
     // Authorization / Cookie / X-Api-Key 头值：**只打值**，保留头名（便于模型理解）
     // 与前置换行（不动行结构）。
@@ -188,6 +194,21 @@ const ENTROPY_KEYWORD = /(?:key|token|secret|passw(?:or)?d|pwd|credential|bearer
 export const PII_ENTROPY_MIN_LENGTH = 40;
 export const PII_ENTROPY_MIN_BITS = 4.5;
 export const PII_ENTROPY_KEYWORD_WINDOW = 40;
+
+/**
+ * phone 置信度标注的关键字窗口（q-pii-redaction-unify P1）：复用熵启发的
+ * 「同行前 N 字符关键字」样板。窗口含个人数据关键字 ⇒ high；否则 low。
+ * **只标注不放行**——低置信命中照遮（fail-closed，见 PiiHit.confidence）。
+ */
+const PHONE_KEYWORD =
+  /(?:phone|mobile|tel(?:ephone)?|cell(?:phone)?|contact|手机|电话|联系人|联系方式|微信|wechat)/i;
+const PHONE_KEYWORD_WINDOW = 40;
+
+function phoneConfidence(text: string, start: number): 'high' | 'low' {
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const context = text.slice(Math.max(lineStart, start - PHONE_KEYWORD_WINDOW), start);
+  return PHONE_KEYWORD.test(context) ? 'high' : 'low';
+}
 
 function entropyHits(text: string): PiiHit[] {
   const hits: PiiHit[] = [];
@@ -238,8 +259,17 @@ export function detect(text: string, options: PiiDetectOptions = {}): PiiHit[] {
     start: number,
     match: string,
     source: 'rule' | 'entropy' = 'rule',
+    confidence?: 'high' | 'low',
   ): void => {
-    hits.push({ category, start, end: start + match.length, text: match, source });
+    if (options.excludeCategories?.has(category)) return;
+    hits.push({
+      category,
+      start,
+      end: start + match.length,
+      text: match,
+      source,
+      ...(confidence !== undefined ? { confidence } : {}),
+    });
   };
 
   // 1) 整串数字：身份证（含 X 尾）/ 手机号 / 银行卡（Luhn）
@@ -249,7 +279,17 @@ export function detect(text: string, options: PiiDetectOptions = {}): PiiHit[] {
   }
   for (const m of text.matchAll(DIGIT_RUN)) {
     const category = classifyDigits(m[0]);
-    if (category) push(category, m.index ?? 0, m[0]);
+    if (category) {
+      const start = m.index ?? 0;
+      // phone 纯形状判据 ⇒ 置信度标注（只标注不放行，见 phoneConfidence）。
+      push(
+        category,
+        start,
+        m[0],
+        'rule',
+        category === 'phone' ? phoneConfidence(text, start) : undefined,
+      );
+    }
   }
   for (const m of text.matchAll(CARD_GROUPED)) {
     if (passesLuhn(m[0])) push('bank_card', m.index ?? 0, m[0]);
@@ -272,7 +312,12 @@ export function detect(text: string, options: PiiDetectOptions = {}): PiiHit[] {
   }
 
   // 3) 熵启发（默认关）
-  if (options.entropy) hits.push(...entropyHits(text));
+  if (options.entropy) {
+    for (const hit of entropyHits(text)) {
+      if (options.excludeCategories?.has(hit.category)) continue;
+      hits.push(hit);
+    }
+  }
 
   return resolveOverlaps(hits);
 }

@@ -32,6 +32,15 @@ export interface PiiHit {
   text: string;
   /** 规则命中 vs 熵启发命中（后者默认关） */
   source: 'rule' | 'entropy';
+  /**
+   * 置信度标注（q-pii-redaction-unify P1，additive，**只标注不放行**）：
+   * phone 是纯形状判据（11 位 + `1[3-9]`，中国手机号段无校验位可用，信息论上
+   * 不可纯形状判别）。命中前关键字窗口（同行前 40 字符，复用熵启发样板）含
+   * 个人数据关键字 ⇒ `high`；否则 ⇒ `low`（统计值 / 编号等形状误报候选）。
+   * **低置信照遮**（fail-closed）：统计上下文自动放行 = 开真 PII 漏，opt-in
+   * 放宽是候裁点，本批不做。其余类别有校验位 / 高置信前缀，不写该字段。
+   */
+  confidence?: 'high' | 'low';
 }
 
 /** `detect()` 的选项。 */
@@ -41,6 +50,12 @@ export interface PiiDetectOptions {
    * 也不要把 hash / base64 / diff 全打码（见 `rules.ts` 的说明）。
    */
   entropy?: boolean;
+  /**
+   * 排除类别（q-pii-redaction-unify P1，additive）：命中的类别在集合里 ⇒ 丢弃。
+   * 给委托方（guardrail-pii 插件）保留「按配置关某类检测」的开关语义；
+   * core 自身路径（vault.protect / mask）不传 ⇒ 全规则，缺省零回归。
+   */
+  excludeCategories?: ReadonlySet<PiiCategory>;
 }
 
 /**
@@ -94,7 +109,7 @@ export const PII_NEUTRALIZED = '«pii:neutralized»';
  *
  * - `unknown_handle`：本 session 认识句柄机制、但这个 id 不是它发出去的
  *   （伪造 / 跨 session 混用 / 拼错）⇒ 重试没用，换数据。
- * - `expired_handle`：这个 id 以前有效，TTL 到了或 run 结束了 ⇒ 重新取数据。
+ * - `expired_handle`：这个 id 以前有效，TTL 到了 ⇒ 重新取数据。
  * - `invalidated_handle`：**broker 重启**，本进程没给这个 session 发过句柄，
  *   整批失效（面）而不是个别句柄 ⇒ 除报错外再发一张系统级提示卡（每 session 至多一次）。
  */

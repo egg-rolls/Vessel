@@ -1,14 +1,23 @@
 /**
- * 默认 trace 脱敏（0.5 F2 / DECISION-010 §2.2、E7）
+ * 默认 trace 脱敏（0.5 F2 / DECISION-010 §2.2、E7；q-pii-redaction-unify P1 委托 core）
  *
  * - 键名匹配 api_key|apikey|token|secret|password|authorization|app_secret → `***`
- * - 字符串匹配 `sk-` / `Bearer <token>` / JWT / AWS AccessKey → `***`
+ * - 字符串匹配 `sk-` / `Bearer <token>` / JWT / AWS AccessKey → `***`（整串升级层）
+ * - **其余字符串过 core PII 全规则**（`pii/rules.ts` 单源：手机/证件/银行卡/邮箱/
+ *   私钥/连接串/头值/key 家族），命中段替换为 `«pii:mask:<category>»`。
+ *   此前 trace 只有上面四条弱模式，不认手机/证件 ⇒ 真手机号可经事件日志落盘。
  * - `app_id` 保留前 4 位 + `***`
  * - deep clone，不修改原事件；深度上限 8；WeakSet 防环
+ *
+ * 单源口径（宪法 15）：PII **检测规则**只有一份（core）。SECRET_PATTERNS 保留为
+ * 保守的**整串升级**触发器而非平行检测源：它对短 sk- key（≥4 字符）与行内
+ * Bearer 的覆盖比 core 形状规则更宽，删掉即削弱（只增不减约束）；命中只会把
+ * 整串打成 `***`，绝不放宽任何 core 命中。
  *
  * @module @vessel-agent/core/observability
  */
 
+import { mask as maskPii } from '../pii/rules.js';
 import type { RunEvent } from '../types/event.js';
 import type { TraceRedactor } from '../types/trace.js';
 
@@ -36,7 +45,11 @@ function isAppIdKey(key: string): boolean {
 
 function redactValue(value: unknown, depth: number, seen: WeakSet<object>): unknown {
   if (typeof value === 'string') {
-    return isSecretString(value) ? '***' : value;
+    if (isSecretString(value)) return '***';
+    // core 全规则单源：手机/证件/银行卡/邮箱等命中段打掩码（幂等：掩码形状
+    // 不含任何规则会命中的子串，已遮蔽的事件载荷再过一遍是 no-op）。
+    const masked = maskPii(value);
+    return masked.hits.length > 0 ? masked.text : value;
   }
   if (typeof value !== 'object' || value === null) return value;
   if (depth >= MAX_DEPTH) return '[redacted]';
