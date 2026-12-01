@@ -61,6 +61,48 @@ export function ErrorState({
   );
 }
 
+/** 后台刷新中的细微指示（SWR 规范 §2：不占整页，aria-live=polite）。 */
+export function RefreshingHint({ label }: { label: string }) {
+  return (
+    <span
+      className="ml-auto font-mono text-2xs uppercase tracking-widest text-faint"
+      aria-live="polite"
+    >
+      {label}
+    </span>
+  );
+}
+
+/**
+ * 刷新失败的细微提示（SWR 规范条款 2）：旧数据保留不动，只说明「显示的是何时数据」+ 重试。
+ * 与 ErrorState（无数据可显示时的整块错误态）严格区分。usage 先例同款。
+ */
+export function StaleNotice({
+  message,
+  onRetry,
+  retryLabel,
+}: {
+  message: string;
+  onRetry: () => void;
+  retryLabel: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-warn" role="status">
+      <span>{message}</span>
+      <Button size="small" onClick={onRetry}>
+        {retryLabel}
+      </Button>
+    </div>
+  );
+}
+
+/** stale 提示时间戳（updatedAt ms → ISO；与 usage fmtTimeFull 同口径）。 */
+export function fmtStaleTime(value: number | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : '—';
+}
+
 /** 写后统一提示：saved = 生效文案（契约 §5）；error = RPC 错误原文（含引用清单）。 */
 export type Notice = { kind: 'saved' } | { kind: 'error'; text: string } | null;
 

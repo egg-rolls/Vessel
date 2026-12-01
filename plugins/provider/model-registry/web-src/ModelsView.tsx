@@ -7,17 +7,20 @@ import {
   PageScaffold,
   Section,
   Select,
+  useStaleWhileRevalidate,
 } from '@vessel-agent/plugin-ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ModelForm } from './ModelForm';
 import {
   ConfirmDelete,
   EmptyState,
   ErrorState,
+  fmtStaleTime,
   LoadingState,
-  type LoadState,
   type Notice,
   NoticeLine,
+  RefreshingHint,
+  StaleNotice,
   toError,
   type ViewProps,
 } from './shared';
@@ -28,8 +31,17 @@ import type { ListResult, ModelEntryDto, ModelSetEntry, TestResult } from './typ
  * 行操作 = 编辑 / 测试 / 删除；别称是条目字段（随 model_set 写入，无独立 RPC）。
  * legacy provider.* 合成条目只读显示。test 发真实请求（用户触发，成本提示先给）。
  */
+/** 后台轮询间隔（SWR 规范 §4：usage 同款 15s 基线）。 */
+const MODELS_POLL_MS = 15_000;
+
 export function ModelsView({ client, refreshKey, t }: ViewProps) {
-  const [state, setState] = useState<LoadState<ListResult>>({ status: 'loading' });
+  // SWR（docs/architecture/data-refresh-swr.md）：扁平列表无过滤身份；
+  // refreshKey + 15s 轮询 + 写后 reload = revalidate（保留旧数据，条款 2）。
+  const swr = useStaleWhileRevalidate<ListResult>({
+    load: () => client.call<ListResult>('list'),
+    intervalMs: MODELS_POLL_MS,
+    refreshKey,
+  });
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<{ mode: 'add' } | { mode: 'edit'; entry: ModelEntryDto } | null>(
@@ -40,28 +52,25 @@ export function ModelsView({ client, refreshKey, t }: ViewProps) {
   const [testing, setTesting] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ id: string; result: TestResult } | null>(null);
 
-  const load = useCallback(async (): Promise<void> => {
-    setState({ status: 'loading' });
-    try {
-      const data = await client.call<ListResult>('list');
-      setState({ status: 'ready', data });
-      setDefaultRef(data.default ?? '');
-    } catch (error) {
-      setState({ status: 'error', error: toError(error) });
-    }
-  }, [client]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is an explicit refetch trigger.
+  // 服务端默认模型只在真正变化时同步下拉框：revalidate 不覆盖用户未保存的选择
+  // （旧实现每次 load 重置 defaultRef，轮询化后会打断编辑，故改差量同步）。
+  const prevServerDefault = useRef<string | undefined>(undefined);
   useEffect(() => {
-    void load();
-  }, [load, refreshKey]);
+    if (swr.data === undefined) return;
+    const next = swr.data.default ?? '';
+    if (prevServerDefault.current !== next) {
+      prevServerDefault.current = next;
+      setDefaultRef(next);
+    }
+  }, [swr.data]);
 
   async function runWrite(action: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
     setNotice(null);
     try {
       await action();
-      await load();
+      // 写后 revalidate（保留旧展示，就绪原子替换；SWR 条款 2）。
+      swr.reload();
       setNotice({ kind: 'saved' });
       return true;
     } catch (error) {
@@ -101,27 +110,25 @@ export function ModelsView({ client, refreshKey, t }: ViewProps) {
     }
   }
 
-  if (state.status === 'loading') {
+  const data = swr.data;
+  if (data === undefined) {
+    // 无 data：仅首次 loading 或错误态（SWR 条款 1；整页 loading 只允许出现在这里）。
     return (
       <PageScaffold title={t('models.title')} subtitle={t('models.subtitle')}>
-        <LoadingState label={t('common.loading')} />
-      </PageScaffold>
-    );
-  }
-  if (state.status === 'error') {
-    return (
-      <PageScaffold title={t('models.title')} subtitle={t('models.subtitle')}>
-        <ErrorState
-          error={state.error}
-          onRetry={() => void load()}
-          title={t('common.loadError')}
-          retryLabel={t('common.retry')}
-        />
+        {swr.isLoading ? <LoadingState label={t('common.loading')} /> : null}
+        {swr.error !== undefined ? (
+          <ErrorState
+            error={swr.error}
+            onRetry={swr.reload}
+            title={t('common.loadError')}
+            retryLabel={t('common.retry')}
+          />
+        ) : null}
       </PageScaffold>
     );
   }
 
-  const { entries, credentials, effective, migration } = state.data;
+  const { entries, credentials, effective, migration } = data;
   const refOptions = [
     ...entries.filter((entry) => !entry.legacy).map((entry) => entry.id),
     ...entries.flatMap((entry) => (entry.alias !== undefined ? [entry.alias] : [])),
@@ -228,6 +235,14 @@ export function ModelsView({ client, refreshKey, t }: ViewProps) {
   return (
     <PageScaffold title={t('models.title')} subtitle={t('models.subtitle')}>
       <NoticeLine notice={notice} t={t} />
+      {/* 刷新失败但旧数据仍在：细微 stale 提示 + 重试，绝不撤数据（SWR 条款 2）。 */}
+      {swr.error !== undefined ? (
+        <StaleNotice
+          message={t('common.stale', { time: fmtStaleTime(swr.updatedAt) })}
+          onRetry={swr.reload}
+          retryLabel={t('common.retry')}
+        />
+      ) : null}
 
       {form !== null ? (
         <ModelForm
@@ -339,7 +354,8 @@ export function ModelsView({ client, refreshKey, t }: ViewProps) {
         title={t('models.section')}
         actions={
           <span className="inline-flex items-center gap-1.5">
-            <Button size="small" disabled={busy} onClick={() => void load()}>
+            {swr.isRefreshing ? <RefreshingHint label={t('common.updating')} /> : null}
+            <Button size="small" disabled={busy} onClick={swr.reload}>
               {t('common.refresh')}
             </Button>
             <Button

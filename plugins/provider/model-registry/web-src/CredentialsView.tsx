@@ -7,16 +7,19 @@ import {
   Input,
   PageScaffold,
   Section,
+  useStaleWhileRevalidate,
 } from '@vessel-agent/plugin-ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ConfirmDelete,
   EmptyState,
   ErrorState,
+  fmtStaleTime,
   LoadingState,
-  type LoadState,
   type Notice,
   NoticeLine,
+  RefreshingHint,
+  StaleNotice,
   toError,
   type ViewProps,
 } from './shared';
@@ -36,35 +39,30 @@ interface CredentialForm {
   apiKeyEnv: string;
 }
 
+/** 后台轮询间隔（SWR 规范 §4：usage 同款 15s 基线）。 */
+const CREDENTIALS_POLL_MS = 15_000;
+
 export function CredentialsView({ client, refreshKey, t }: ViewProps) {
-  const [state, setState] = useState<LoadState<CredentialDto[]>>({ status: 'loading' });
+  // SWR（docs/architecture/data-refresh-swr.md）：无过滤身份；
+  // refreshKey + 15s 轮询 + 写后 reload = revalidate（保留旧数据，条款 2）。
+  const swr = useStaleWhileRevalidate<CredentialDto[]>({
+    load: () => client.call<CredentialDto[]>('credentials_list'),
+    intervalMs: CREDENTIALS_POLL_MS,
+    refreshKey,
+  });
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<CredentialForm | null>(null);
   const [value, setValue] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
-  const load = useCallback(async (): Promise<void> => {
-    setState({ status: 'loading' });
-    try {
-      const data = await client.call<CredentialDto[]>('credentials_list');
-      setState({ status: 'ready', data });
-    } catch (error) {
-      setState({ status: 'error', error: toError(error) });
-    }
-  }, [client]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is an explicit refetch trigger.
-  useEffect(() => {
-    void load();
-  }, [load, refreshKey]);
-
   async function runWrite(action: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
     setNotice(null);
     try {
       await action();
-      await load();
+      // 写后 revalidate（保留旧展示，就绪原子替换；SWR 条款 2）。
+      swr.reload();
       setNotice({ kind: 'saved' });
       return true;
     } catch (error) {
@@ -126,22 +124,20 @@ export function CredentialsView({ client, refreshKey, t }: ViewProps) {
     setNotice(null);
   }
 
-  if (state.status === 'loading') {
+  const data = swr.data;
+  if (data === undefined) {
+    // 无 data：仅首次 loading 或错误态（SWR 条款 1；整页 loading 只允许出现在这里）。
     return (
       <PageScaffold title={t('credentials.title')} subtitle={t('credentials.subtitle')}>
-        <LoadingState label={t('common.loading')} />
-      </PageScaffold>
-    );
-  }
-  if (state.status === 'error') {
-    return (
-      <PageScaffold title={t('credentials.title')} subtitle={t('credentials.subtitle')}>
-        <ErrorState
-          error={state.error}
-          onRetry={() => void load()}
-          title={t('common.loadError')}
-          retryLabel={t('common.retry')}
-        />
+        {swr.isLoading ? <LoadingState label={t('common.loading')} /> : null}
+        {swr.error !== undefined ? (
+          <ErrorState
+            error={swr.error}
+            onRetry={swr.reload}
+            title={t('common.loadError')}
+            retryLabel={t('common.retry')}
+          />
+        ) : null}
       </PageScaffold>
     );
   }
@@ -222,6 +218,14 @@ export function CredentialsView({ client, refreshKey, t }: ViewProps) {
   return (
     <PageScaffold title={t('credentials.title')} subtitle={t('credentials.subtitle')}>
       <NoticeLine notice={notice} t={t} />
+      {/* 刷新失败但旧数据仍在：细微 stale 提示 + 重试，绝不撤数据（SWR 条款 2）。 */}
+      {swr.error !== undefined ? (
+        <StaleNotice
+          message={t('common.stale', { time: fmtStaleTime(swr.updatedAt) })}
+          onRetry={swr.reload}
+          retryLabel={t('common.retry')}
+        />
+      ) : null}
 
       {form !== null ? (
         <Section
@@ -327,7 +331,8 @@ export function CredentialsView({ client, refreshKey, t }: ViewProps) {
         title={t('credentials.title')}
         actions={
           <span className="inline-flex items-center gap-1.5">
-            <Button size="small" disabled={busy} onClick={() => void load()}>
+            {swr.isRefreshing ? <RefreshingHint label={t('common.updating')} /> : null}
+            <Button size="small" disabled={busy} onClick={swr.reload}>
               {t('common.refresh')}
             </Button>
             <Button size="small" variant="primary" disabled={busy} onClick={() => openForm(null)}>
@@ -336,14 +341,14 @@ export function CredentialsView({ client, refreshKey, t }: ViewProps) {
           </span>
         }
       >
-        {state.data.length === 0 ? (
+        {data.length === 0 ? (
           <EmptyState
             title={t('credentials.empty.title')}
             description={t('credentials.empty.description')}
           />
         ) : (
           <div className="overflow-hidden rounded-md">
-            <DataTable columns={columns} rows={state.data} rowKey={(row) => row.id} />
+            <DataTable columns={columns} rows={data} rowKey={(row) => row.id} />
           </div>
         )}
       </Section>
