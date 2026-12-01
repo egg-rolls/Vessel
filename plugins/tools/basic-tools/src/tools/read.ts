@@ -110,7 +110,8 @@ export function createReadTool(boundary: PathBoundary, config: BasicToolsConfig)
       'Read a text file and return its content with line numbers (1-based, `<line>\\t<content>`). ' +
       `Use offset/limit to page through large files (limit defaults to ${DEFAULT_READ_LIMIT} lines). ` +
       'Prefer this tool over bash commands such as cat/sed/head/tail/awk for reading file contents. ' +
-      'The line ranges you read are auto-subscribed for change notices; subscribe:false opts out.',
+      'Reading does NOT auto-subscribe by default; subscribe:true opts in to change notices ' +
+      'for the line ranges you read.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -123,8 +124,9 @@ export function createReadTool(boundary: PathBoundary, config: BasicToolsConfig)
         subscribe: {
           type: 'boolean',
           description:
-            'Auto-subscribe the line ranges you read for change notices (default true). Set false ' +
-            'for a one-off look to save tokens; you will not be notified if others change those lines.',
+            'Opt in to change notices for the line ranges you read (default off: a one-off read ' +
+            'does not subscribe). true = explicit opt-in subscription; false = no subscription. ' +
+            'Opt-in read subscriptions expire when the read references leave the context window.',
         },
       },
       required: ['path'],

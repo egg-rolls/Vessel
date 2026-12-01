@@ -437,7 +437,8 @@ export function createWriteTool(boundary: PathBoundary, config: BasicToolsConfig
       'automatically. Max content 4 MiB per call. Returns line/byte counts. ' +
       'Good design saves retries: pass expected_content (the exact current content you last read) ' +
       'with mode=overwrite so a concurrent change is caught before you clobber it. ' +
-      'edit/write auto-subscribe the touched file for change notices; subscribe:false opts out.',
+      'edit/write auto-subscribe the touched file for change notices (unless config autoSubscribe=off); ' +
+      'subscribe:false opts out. Auto subscriptions are dropped on rotate and re-attach on the next edit/write.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -463,8 +464,9 @@ export function createWriteTool(boundary: PathBoundary, config: BasicToolsConfig
         subscribe: {
           type: 'boolean',
           description:
-            'Auto-subscribe this file for change notices (default true). Set false when confident ' +
-            'the write is final and you want to save tokens.',
+            'Auto-subscribe this file for change notices (default on unless config autoSubscribe=off). ' +
+            'Set false when confident the write is final and you want to save tokens. Auto (edit-origin) ' +
+            'subscriptions are dropped on rotate and re-attach on your next edit/write of the file.',
         },
       },
       required: ['path', 'content'],

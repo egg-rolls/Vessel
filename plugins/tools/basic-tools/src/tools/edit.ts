@@ -130,8 +130,9 @@ export function createEditTool(boundary: PathBoundary, config: BasicToolsConfig)
         subscribe: {
           type: 'boolean',
           description:
-            'Auto-subscribe this file for change notices (default true). Set false when confident ' +
-            'the edit is final and you want to save tokens; you will not be notified if others change it.',
+            'Auto-subscribe this file for change notices (default on unless config autoSubscribe=off). ' +
+            'Set false when confident the edit is final and you want to save tokens. Auto (edit-origin) ' +
+            'subscriptions are dropped on rotate and re-attach on your next edit/write of the file.',
         },
       },
       required: ['path', 'old_string', 'new_string'],
