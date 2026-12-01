@@ -12,7 +12,7 @@ import {
   permissionFromEvent,
 } from './interactions';
 import { afterConnectionHello, createReconnectDetector } from './link-status';
-import { classifyCloseCode, probeThenConnect } from './reconnect';
+import { classifyCloseCode, classifyProbeError, probeThenConnect } from './reconnect';
 import { beginRpcEpoch } from './session-invalid';
 import type { SubscriptionController } from './subscription';
 import { gapWireFrame } from './timeline-protocol';
@@ -74,6 +74,14 @@ export interface ConnectionHandlerDeps {
   setGatewayError: Dispatch<SetStateAction<string | null>>;
   setLastError: Dispatch<SetStateAction<string | null>>;
   setEpoch: Dispatch<SetStateAction<number>>;
+  /**
+   * 启动宽限暂存槽（q-webui-connection-grace D4）：connection 类错误的延迟落盘暂存，
+   * 唯一写者仍是 ConnectionProvider 系（这里只代写同一 ref，非第二份状态副本）。
+   * hello 清槽；surface 闸门在 Provider（startupGrace.visible 到点一次性落 lastError）。
+   */
+  deferredErrorRef: Current<unknown | null>;
+  /** 启动窗是否有效（hello===null 期间）：决定 retryable 失败走暂存还是立即报。 */
+  startupGraceActive: () => boolean;
 }
 
 /** 事件自报的会话归属：顶层或 `data.session_id`；缺失返回 undefined。 */
@@ -106,6 +114,8 @@ export function createConnectionHandlers(deps: ConnectionHandlerDeps): () => voi
     setGatewayError,
     setLastError,
     setEpoch,
+    deferredErrorRef,
+    startupGraceActive,
   } = deps;
 
   let disposed = false;
@@ -259,6 +269,9 @@ export function createConnectionHandlers(deps: ConnectionHandlerDeps): () => voi
     setTokenError(null);
     setGatewayError(null);
     setLastError(null);
+    // D5：就绪即消——宽限暂存的 connection 类错误随 hello 清空（含已 surface 的：
+    // lastError 上面已清，暂存槽同步清，下一次失败重新按闸门口径走）。
+    deferredErrorRef.current = null;
     if (helloKind === 'subscribe') return;
     attempt = 0;
     setReconnectAttempt(0);
@@ -279,6 +292,60 @@ export function createConnectionHandlers(deps: ConnectionHandlerDeps): () => voi
     if (!disposed) setConnectionState(state);
   });
 
+  /**
+   * 退避排程（S1d offClose 与首连 probe 失败共用**同一条循环、同一个计数器**，
+   * q-webui-connection-grace D2）：0.5s 起指数退避，上限 8s，带 jitter（抖动抑制，
+   * 断线/未就绪期间不刷屏）。宽限耗尽后仍继续低频重试（用户裁②=无限），就绪 hello 即消。
+   * `reconnect` 是到期动作：offClose 沿用直连（S1d 逐字保留）；首连失败走 probeThenConnect。
+   */
+  const scheduleRetry = (reconnect: () => void) => {
+    const delay = nextReconnectDelay(attempt);
+    attempt += 1;
+    setReconnectAttempt(attempt);
+    setConnectionState('reconnecting');
+    retryTimer = window.setTimeout(() => {
+      if (disposed) return;
+      reconnect();
+    }, delay);
+  };
+
+  /**
+   * probe / connect 失败的分类出口（D2/D4，G1/G3）：
+   * - terminal（鉴权/Origin/协议/未知）⇒ 立即 reportConnectError（fail loud，绕过宽限）；
+   * - retryable 且启动窗有效（hello===null）⇒ 只暂存 deferredErrorRef + 排程重试，
+   *   不置 'error'、不落 lastError（surface 闸门在 Provider，宽限到点一次性落）；
+   * - retryable 且启动窗已结束（hello 后断线）⇒ 不即时报（G3：offClose 已排程，
+   *   错误条不能压掉「正在重连」轻提示），state 保持 reconnecting。
+   */
+  const handleConnectFailure = (error: unknown) => {
+    if (disposed) return;
+    // WS 关码是 connect 失败的权威信号：终态关码立即报；非终态关码 offClose 已排程
+    // 退避（单循环），这里只走暂存/静默分支，绝不二次排程。
+    const closeCode = client.closedWithCode;
+    if (closeCode !== null) {
+      if (classifyCloseCode(closeCode).kind === 'terminal') {
+        reportConnectError(error);
+        return;
+      }
+      if (startupGraceActive()) deferredErrorRef.current = error;
+      return;
+    }
+    if (classifyProbeError(error).kind === 'retryable') {
+      if (startupGraceActive()) deferredErrorRef.current = error;
+      // 首连 probe 失败（WS 从未创建 ⇒ 无 close 事件）：并入同一条退避循环（G1）。
+      scheduleRetry(() => {
+        probeThenConnect(
+          client,
+          token,
+          () => ({ since: NO_CONNECTION_REPLAY }),
+          handleConnectFailure,
+        );
+      });
+      return;
+    }
+    reportConnectError(error);
+  };
+
   const offClose = client.onClose((code) => {
     if (disposed) return;
     subscription.onDisconnect();
@@ -288,24 +355,19 @@ export function createConnectionHandlers(deps: ConnectionHandlerDeps): () => voi
       if (close.lastError !== undefined) setLastError(close.lastError);
       return;
     }
-    // 0.5s 起指数退避，上限 8s，带 jitter（S1d：抖动抑制，断线期间不刷屏）。
-    const delay = nextReconnectDelay(attempt);
-    attempt += 1;
-    setReconnectAttempt(attempt);
-    setConnectionState('reconnecting');
-    retryTimer = window.setTimeout(() => {
-      if (disposed) return;
+    scheduleRetry(() => {
       // 重连的 `since` 是 **hub seq** 空间的入参，而 `currentSeq` 是时间线游标 ——
       // 两者不可比（ADR-105 §9 R7）。把它交给连接级回放会让服务端从 hub 的尾部再回放
       // 一遍，客户端还会把这段 hub seq 写进时间线游标。路由订阅随后会按自己的游标收敛：
       // chat 走时间线回填，team / runs 从本地游标增量续订。所以重连也不请求连接级回放，
       // 真正需要的增量由订阅层负责。
-      void client.connect(token, NO_CONNECTION_REPLAY).catch(reportConnectError);
-    }, delay);
+      void client.connect(token, NO_CONNECTION_REPLAY).catch(handleConnectFailure);
+    });
   });
 
   // 先探 /health：Origin 403 / TLS / 网络错误在 WS 之前给出可诊断提示。
-  probeThenConnect(client, token, () => ({ since: NO_CONNECTION_REPLAY }), reportConnectError);
+  // 失败分类驱动（D2）：retryable 进同一条退避循环，terminal 立即报。
+  probeThenConnect(client, token, () => ({ since: NO_CONNECTION_REPLAY }), handleConnectFailure);
 
   return () => {
     disposed = true;

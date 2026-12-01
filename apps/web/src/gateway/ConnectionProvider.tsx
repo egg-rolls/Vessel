@@ -13,6 +13,7 @@ import { t } from '../i18n';
 import { EventStore, type EventStoreSnapshot } from '../state/event-store';
 import { useInteractionStore } from '../stores/interactionStore';
 import { useSessionStore } from '../stores/sessionStore';
+import { nextReconnectDelay } from './backoff';
 import { bootstrapPlatform } from './bootstrap';
 import {
   ConnectionContext,
@@ -25,6 +26,7 @@ import { computeInitialConnection, LEGACY_TOKEN_KEY } from './connection-initial
 import { readExpiredRequestIds } from './expired-interactions';
 import { PENDING_FETCH_UNKNOWN, type PendingFetchState } from './interaction-hydration';
 import { SubmitGuard } from './interactions';
+import { STARTUP_GRACE_MS } from './link-status';
 import { type ConnectionState, GatewayClient } from './node';
 import {
   type NodeSelectionFallback,
@@ -32,7 +34,8 @@ import {
   writeSelectedNodeId,
 } from './node-selection';
 import { nodeTokenIdentity, removeNodeToken, storeNodeToken } from './nodes';
-import { PlatformClient, type PlatformRpcError } from './platform';
+import { PlatformClient, PlatformRpcError } from './platform';
+import { connectErrorText } from './reconnect';
 import { invalidateRouteSnapshots } from './snapshot-invalidation';
 import { SubscriptionController } from './subscription';
 import type { HelloInfo } from './types';
@@ -42,7 +45,7 @@ import { useConnectionControls } from './use-connection-controls';
 import { useInteractionHydration } from './use-interaction-hydration';
 import { useInteractionResponses } from './use-interaction-responses';
 import { useLinkStatus } from './use-link-status';
-import { useReportConnectError } from './use-report-connect-error';
+import { type ConnectErrorGate, useReportConnectError } from './use-report-connect-error';
 import { useSessionInvalid } from './use-session-invalid';
 
 export type { PermissionRequest, PermissionScope } from './types';
@@ -72,6 +75,22 @@ function platformErrorMessage(error: PlatformRpcError): string {
     return t('gateway.connection.originRejected', { detail: error.message });
   }
   return error.message;
+}
+
+/**
+ * bootstrap 失败分类（q-webui-connection-grace D3）：
+ * - retryable = 服务未就绪类（network 平台未起 / no_nodes 注册竞态 / node_timeout /
+ *   node_unreachable）→ 不置 platformError/error，退避重引导（bootstrapSeq 既有触发器）；
+ * - terminal = 登录/配置类（session_required / csrf_failed / 401 / 403）→ 立即报（现状保留）。
+ * 未知错误 fail loud 归 terminal。判据与 platformErrorMessage 的文案分支同族。
+ */
+function isRetryableBootstrapError(error: PlatformRpcError): boolean {
+  if (error.code === 'session_required' || error.code === 'csrf_failed') return false;
+  if (error.status === 401 || error.code === 'platform_unauthorized' || error.status === 403) {
+    return false;
+  }
+  if (error.code === 'network' || error.code === 'no_nodes') return true;
+  return error.code === 'node_timeout' || error.code === 'node_unreachable';
 }
 
 interface NodeIdentity {
@@ -158,6 +177,20 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const requirePreferredUpRef = useRef(true);
   /** 上一次 registry 的 node_id 集合：用于清理已消失节点的 token 槽。 */
   const platformNodeIdsRef = useRef<Set<string>>(new Set());
+  /**
+   * 启动宽限暂存槽（q-webui-connection-grace D4）：connection 类错误窗内只暂存于此，
+   * 宽限到点一次性落 lastError；hello 清（D5）。同一所有者的延迟落盘，非第二份副本（L-030）。
+   */
+  const deferredErrorRef = useRef<unknown | null>(null);
+  /** 一次性 surface 闸：宽限耗尽已落过错误后，新失败按现口径即时更新，不再延迟。 */
+  const startupSurfacedRef = useRef(false);
+  /** bootstrap 退避计数器（D3）：成功 / terminal / 无连接意图时归零。 */
+  const bootstrapAttemptRef = useRef(0);
+  /** hello 镜像：闸门谓词经 ref 读，保持 gate 引用稳定（不触发 WS effect 重建）。 */
+  const helloRef = useRef(hello);
+  helloRef.current = hello;
+  /** startupGrace.visible 镜像（同上，渲染期同步）。 */
+  const startupVisibleRef = useRef(false);
 
   const client = useMemo(
     () => new GatewayClient(nodeUrl ?? '', proxyMode ? { proxy: true } : {}),
@@ -209,6 +242,16 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       return;
     }
     let cancelled = false;
+    // D3：retryable bootstrap 失败的退避重引导定时器（cleanup 清；与 WS 层 retryTimer
+    // 各自独立——bootstrap 与 probe 是两条路径，但退避数学单源 nextReconnectDelay）。
+    let bootstrapRetryTimer: number | undefined;
+    const scheduleBootstrapRetry = () => {
+      const delay = nextReconnectDelay(bootstrapAttemptRef.current);
+      bootstrapAttemptRef.current += 1;
+      bootstrapRetryTimer = window.setTimeout(() => {
+        if (!cancelled) setBootstrapSeq((value) => value + 1);
+      }, delay);
+    };
     setConnectionState('connecting');
     setPlatformError(null);
     const platformClient = new PlatformClient(platformUrl, platformToken);
@@ -220,6 +263,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       .then((result) => {
         if (cancelled) return;
         if (result.kind === 'legacy') {
+          bootstrapAttemptRef.current = 0;
           // 旧 token 流程：显式输入的平台 token 在 legacy 页面等价于 node token。
           const explicit = platformToken.trim();
           const legacyToken = explicit !== '' ? explicit : legacyTokenRef.current;
@@ -239,6 +283,14 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (result.kind === 'error') {
+          // D3（G2）：retryable → 保持 connecting，暂存错误（宽限到点 surface 既有文案），
+          // 退避重引导；terminal → 立即 platformError + error（现状逐字保留）。
+          if (isRetryableBootstrapError(result.error)) {
+            deferredErrorRef.current = result.error;
+            scheduleBootstrapRetry();
+            return;
+          }
+          bootstrapAttemptRef.current = 0;
           setMode('platform');
           setPlatformNodes([]);
           setSelectedNodeId(null);
@@ -248,6 +300,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           return;
         }
 
+        bootstrapAttemptRef.current = 0;
         const { connection } = result;
         const identity: NodeIdentity = {
           nodeId: connection.node.node_id,
@@ -326,6 +379,13 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       })
       .catch((error: unknown) => {
         if (cancelled) return;
+        // D3：bootstrap 异常同样分类——retryable 退避重引导，其余立即报（现状保留）。
+        if (error instanceof PlatformRpcError && isRetryableBootstrapError(error)) {
+          deferredErrorRef.current = error;
+          scheduleBootstrapRetry();
+          return;
+        }
+        bootstrapAttemptRef.current = 0;
         setMode('platform');
         setPlatformNodes([]);
         setSelectedNodeId(null);
@@ -335,6 +395,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       });
     return () => {
       cancelled = true;
+      window.clearTimeout(bootstrapRetryTimer);
     };
   }, [platformUrl, platformToken, bootstrapSeq, urlInvalid, selectionSeq]);
 
@@ -376,11 +437,29 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     onFetchState: setPendingFetch,
   });
 
+  // D4：宽限闸门谓词——全经 ref 读，gate 引用稳定（reportConnectError 不随宽限状态
+  // 重建，WS effect 不被牵连）。canConnect=false（无连接意图）不 surface（Q8）；
+  // hello 后启动窗使命结束；一次性 surface 之后新失败按现口径即时更新。
+  const connectErrorGate = useMemo<ConnectErrorGate>(
+    () => ({
+      shouldDefer: () =>
+        canConnectRef.current &&
+        helloRef.current === null &&
+        !startupSurfacedRef.current &&
+        !startupVisibleRef.current,
+      defer: (error) => {
+        deferredErrorRef.current = error;
+      },
+    }),
+    [],
+  );
+
   const reportConnectError = useReportConnectError(
     client,
     setConnectionState,
     setTokenError,
     setLastError,
+    connectErrorGate,
   );
 
   /**
@@ -427,6 +506,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       settledRef.current.clear();
       hydrationGenerationRef.current += 1;
       setReconnectAttempt(0);
+      // Q8：无连接意图 ⇒ 宽限暂存与一次性 surface 闸随上下文清空，不泄漏到下一次连接。
+      deferredErrorRef.current = null;
+      startupSurfacedRef.current = false;
+      bootstrapAttemptRef.current = 0;
       return;
     }
 
@@ -447,6 +530,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       setGatewayError,
       setLastError,
       setEpoch,
+      deferredErrorRef,
+      startupGraceActive: () => helloRef.current === null,
     });
   }, [
     client,
@@ -502,6 +587,41 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   // S1d：断线 < 2s 当作没发生（平台层重启的不可用窗口约 0.6s），超过 2s 才给轻提示。
   // 状态机在 gateway/link-status.ts（纯逻辑），这里只接 React 的定时器。
   const linkStatus = useLinkStatus(connectionState);
+
+  // D1：启动窗第二实例（同工厂不同参，30s vs 2s，不合并——窗长/生命周期不同）。
+  // 只在 hello===null（本连接上下文从未连上）期间有效；hello 到达快照回 connected，
+  // 使命结束。上面的断线窗实例（S1d）逐字不动。
+  const startupGrace = useLinkStatus(connectionState, { graceMs: STARTUP_GRACE_MS });
+  startupVisibleRef.current = startupGrace.visible;
+
+  // D4：宽限到点 ⇒ 把暂存错误**一次性**落 lastError + 置 'error'（此后新失败按现口径
+  // 即时更新，startupSurfacedRef 闸）。terminal 不经此门（reportConnectError 立即报）。
+  // canConnect=false（无连接意图，Q8）/ hello 已达（启动窗使命结束）⇒ 不 surface。
+  // 暂存槽可能来自 probe/connect（GatewayHttpError）或 bootstrap（PlatformRpcError），
+  // 文案各走既有单源（connectErrorText / platformErrorMessage），不新造文案。
+  useEffect(() => {
+    if (!startupGrace.visible || hello !== null || !canConnect) return;
+    if (startupSurfacedRef.current) return;
+    startupSurfacedRef.current = true;
+    const deferred = deferredErrorRef.current;
+    deferredErrorRef.current = null;
+    if (deferred === null) return;
+    setLastError(
+      deferred instanceof PlatformRpcError
+        ? platformErrorMessage(deferred)
+        : connectErrorText(deferred),
+    );
+    setConnectionState('error');
+  }, [startupGrace.visible, hello, canConnect]);
+
+  // D5：hello ⇒ 启动窗使命结束；一次性闸 / 暂存槽 / bootstrap 计数器复位，
+  // 下一个连接上下文（换 node / 显式断开后重连）重新获得完整宽限窗。
+  useEffect(() => {
+    if (hello === null) return;
+    startupSurfacedRef.current = false;
+    deferredErrorRef.current = null;
+    bootstrapAttemptRef.current = 0;
+  }, [hello]);
 
   const value = useMemo<ConnectionContextValue>(
     () => ({
