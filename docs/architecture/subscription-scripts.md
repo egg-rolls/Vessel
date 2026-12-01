@@ -64,7 +64,9 @@ camelCase/snake_case 双拼写；非法值回落默认；重名首条生效。ca
   run 结束才完成 ⇒ 下个 run 边界可见。结果队列内存 bounded（pending 持久化未做，重启丢一次
   可接受——检测会重跑）。
 - **disarm 四路**：工具 remove / 插件 dispose / allowlist 删名或调度变更 / 本词 cadence off
-  （hook 检查点 + tick live 自校验双保险，idle 热改也即时停）。
+  （hook 检查点 + tick live 自校验双保险，idle 热改也即时停）。**allowlist 除名 ⇒ 条目静默
+  prune**（q-subscription-lifecycle B1 层①：目标已不存在且不可再订，config 除名是用户自己的
+  动作无需通知；除名 ≠ cadence off——off 只是静默，条目保留）。
 - **live getter**：cadence / channel / scripts / budgets / cwd / stateDir 每次 hook run /
   工具调用 / **自动订阅入口**（edit/write/read AfterTool）经 `deps.liveConfig()` 重新解析
   （装配 `buildPluginConfigMap` 注入，消费点同源；q-doc-subscription-hot-gate 收口残留：
@@ -95,7 +97,12 @@ unifiedDiff（空 diff 只刷新观察值；超限全文兜底）；**首次全�
 last_exit / last_duration_ms / last_error；schedule/output 不落快照，每次 kickoff live 重读）。
 `list` 展示执行事实（running/failed/exit N）；`inspect` 返回最近成功 stdout 全文 + XML 信封
 （推进 seen_rev）；`remove` 清条目 + disarm。rotate 收养 / 成员指针 / per-session 串行链复用
-store 既有机器。
+store 既有机器。**生命周期 B1（q-subscription-lifecycle）**：`prune` action 一键清本 session
+死目标（deleted 文件 / closed agent / 除名 script；死亡判据 `evaluateTargetDeath` 单源，
+fail-closed 快照缺失/stat 非 ENOENT 失败不判死）；`remove` 无单目标 ⇒ bulk 过滤
+（source/tier/prefix/dead_only），裸全清缺省预览、`confirm:true` 才执行；死目标 remove 真删
+（S3，含 friend 块），活 agent friend/implicit 仍 mute（D-4 逐字不动）。RPC 面
+`subscription.prune` / `subscription.remove` 过滤同形状（write→ask）。
 
 ## 检测脚本（scripts/，信息性非 gate）
 

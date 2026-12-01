@@ -50,6 +50,13 @@ paths: [packages/agent/src/registry.ts, packages/agent/src/team-service.ts, plug
   channel 缺省 model+ui，ui-only 走事件广播。
 - muted（store additive 字段）：观察照常推进游标，不出卡——mute 是「不想看」，
   不是「推迟」（解静音后不补发旧通知）。
+- **死目标生命周期（q-subscription-lifecycle B1，S1/S3）**：D-4「取关≠删好友」语义域是
+  **活目标**——活 agent friend/implicit remove=mute 逐字不动；目标已死（文件 deleted /
+  agent 快照 closed / script 除名）⇒ remove 真删（死亡超越保留，含 friend 块）。层①观察
+  prune：auto/implicit 死条目通知一次后退场（已通知过直接删，存量脱痂）；manual 死目标
+  通知一次+保留（显式意图神圣，S3 真删是逃生口）；静音账本（inbox/bash-job/bus）永不 prune；
+  health down ≠ 死不 prune。死亡判据单源 `evaluateTargetDeath`（fail-closed：快照缺失/
+  stat 非 ENOENT 失败不判死）；private fail-closed 无快照 ⇒ 不观察不 prune（权限零变化）。
 - 线格式：裸 `agent: N subscribed agents changed`（★D5），无方括号前缀
   （方括号 legacy 只属固定推送 [inbox]/[runtime]，P2/P4）。
 

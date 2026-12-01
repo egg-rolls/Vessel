@@ -59,6 +59,12 @@ health 源与 files **独立 gate**（files=off 时 health 仍观察，反之亦
 （script / doc-lag / code-heaviness 各词独立 off / request / run，互不拖累；某词 off ⇒ 该词下订阅不 kickoff / drain / 出卡 + disarm timer）。`doc-subscription` 旧通道
 `vessel:subscription` 历史消息按未登记 `vessel:*` kind 兜底渲染（可读不崩）。
 
+**死目标退场（q-subscription-lifecycle B1 层①）**：观察循环检测到目标死亡（file rev='deleted' /
+agent 快照 state='closed' / script allowlist 除名）时，auto/implicit 条目通知一次后删条目
+（已通知过 ⇒ 直接删，存量脱痂；死亡判据置于 notified_rev 短路之前，签名不变的存量死条目仍可达）；
+manual 死目标通知一次+保留（S1）；script 除名静默删；health down ≠ 死不 prune；静音账本永不 prune。
+**线格式逐字不变**（deleted/closed 卡即现态通知行），删条目在通知行入 lines 后同一 dirty/save 链原子。
+
 去重口径（三条通道同族）：记住「模型现在相信的值」，注入一次就推进到当前值；下一轮 diff 为空就不再
 注入。同一变更只报一次，回滚（A→B→A）与「相信的值」不同、照样会报。
 
