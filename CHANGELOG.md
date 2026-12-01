@@ -10,6 +10,38 @@
 > 版本 = 代码契约身份，不绑发版节奏。major=2（单一真相源架构 breaking）。
 > 管理规则见 [`docs/DOC-MANAGEMENT.md`](docs/DOC-MANAGEMENT.md)。
 
+## [2.3.0-beta.2] - 2026-12-01
+
+> 自 beta.1 以来 141 提交（feat 51 / fix 39 / other 51，breaking 0），冻结点 298dab1f：九批治本（连接宽限 / rotate-follow / 消息 dedup / select 复用 / lifecycle B1-B3 / SWR 批 1-2）+ P0 PII 保护修复全入。
+
+### Added
+- **订阅控制面**：subscription.* RPC（add/remove/catalog/prune/bulk）+ MemberDetail 两标签订阅面板 + tier 徽章（auto/persistent）+ autoSubscribe config enum（off/write-only/read+write）。
+- **thinking_level 参数面**：agent create/hire/update thinking_level 参数（agent-level 单源，sessionLevels volatile map 退役）+ wire/DTO 只读暴露。
+- **composer draft model**：MemberModelSwitch draft mode + startInNewAgent model passthrough + ChatView draft model pill。
+- **宿主原生引用原子卡**：quote/session 接入原子卡管线（发送内联对等）+ QuoteSummary 视觉单源。
+- **inbox 元数据缝**：侧车投影 / 三档水位（none/meta/full）/ 写侧单源维护——list/warm/reconcile 走 meta 视图（list-metadata-only 不变量回归正路）。
+- **gateway.nodes.respawn 平台 RPC**：supervisor.respawn 薄包装 + gateway.remoteRespawn 独立 opt-in 旗标（缺省 false）+ CLI already_running 分支区分 node up/down。
+- **rotate-follow 机件**：agent.retired rotation 档 new_session_id + web 候选馈送链 / 纯叶状态机 + AppShell 绑定 + MessageBar 倒计时条。
+- **启动宽限机件**：STARTUP_GRACE_MS 30s + useLinkStatus options + 冷启动首连静默退避重试（宽限闸门延迟报错）。
+- **orphan tmp sweep**：core 原子写 tmp 有界启动清扫机制 + platform 前台启动接线。
+- **battery-check 电量订阅检测脚本**（scripts/）。
+
+### Fixed
+- **P0 PII 保护**：inbox 落盘遮蔽（真值禁写盘）+ 通道统一单源（notice 豁免收窄生产者白名单）+ reveal handle 豁免工具参数边界 + 错误文本零真值；用户安全政策校准（secret 强保护只增不减，2026-12-01）。
+- **basic-tools async 终态单源**（F1/F3/F4）+ startup exit-code fallback（快命令终态化）+ probe-loop .exit 短路。
+- **消息 dedup 治本**：core assistant 确定性 message_id + web live 段 seq 归属身份 + 装配单 dedup gate + 认领收窄 legacy。
+- **SWR 批 1/2**：G9a 报障根因（roster team 级部分失败保留上轮 entry+stale）+ G1 AgentsView 面板刷新订阅 + G2 diagnostics queue 段判据归一 + 六视图（marketplace/model-registry/skills 等）迁共享 useStaleWhileRevalidate。
+- **lifecycle B1-B3**：死目标 prune（S3 remove 真删 + 层①观察 prune）+ auto-sub read config mode 闸 + rotate 退场 + 死主退场 close listener（指针 O(1)）+ registry-missing 判据（fail-closed）+ N2 注册态读端口。
+- **N1 残留收敛**：isLiveOwnedRecord 判活身份核纯叶单源——CLI/gateway/core 判活点全派生（doctor-fleet/fleet ps/node status/adopt/hub 闸等）。
+- **select 复用**：subscription add-source 消费共享 styled Select + label htmlFor a11y（noLabelWithoutControl）。
+- **proxy 白名单单源派生**替手动 Set + subscription 命名空间补（L-075 同型缺口）+ DENIED 补 node.restore。
+- **角色转换保留 parentId 创建链**（D-5 语义统一）+ peer 创建链持久化（memberDepths 单源）。
+- **deleteSessionData 统一完整性守卫**（L1 existsVerified 前置）+ FileRunRecordStore.list / reconcileAsyncJobs 有界并发（V4/V5）。
+- **quote 顶替插锚 effect 竞态守卫** + mcp engine 初始 configure 后台化（建连回包再注册）+ parseHeaderScalars null 标量放行 + fleet inventory probe 派生 token + agent 幂等拒绝与缺占位区分（F2）。
+
+### Changed
+- 版本线 2.3.0-beta.1 → 2.3.0-beta.2（31 manifest 统一 + 4 插件 vessel.version 同步；plugin-sdk 独立线 1.0.0 不动）。
+
 ## [2.3.0-beta.1] - 2026-11-30
 
 > 首个公开 beta：对外发布路径全闭（npm 31 包发布管线 + 插件市场上线 + 双语用户文档）+ 五域 UX 修复（canary 20/20 PASS）+ 蜂群 10 域单源治理（19/19 PASS）。自 2.2.10 以来 315 提交 / 50 merge。
