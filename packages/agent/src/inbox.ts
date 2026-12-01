@@ -526,9 +526,14 @@ export interface AgentInboxPort {
    * 按 job_id **原位更新**异步作业占位（q-async-bash-viz，kind 无关）：
    * running→done/failed，填结果正文（重算 summary）+ 合并 kind 专属 payload + ended_at。
    * 本方法只改占位这一条；结果投递由 service.completeAsyncJob 另落独立条目，并在投递
-   * 成功后把占位 markConsumed 退场（q-bash-job-dup-notify，单路单卡）。找不到对应占位
-   * （未起过 / 已被裁）返回 false（调用方据此退回旧投递路径，不丢结果）。更新后条目
-   * 离开 running 排除集，发 `updated` 变更帧。`payload` 浅合并进既有 payload（机制层不解释）。
+   * 成功后把占位 markConsumed 退场（q-bash-job-dup-notify，单路单卡）。
+   * 返回三态（q-bash-async-duplicate-fix F2，区分「无占位」与「幂等拒绝」）：
+   * - 'updated'：原位更新成功；
+   * - 'already_final'：占位存在但已终态（done/failed/已消费）——幂等拒绝，结果已投递过，
+   *   调用方不得据此退回旧投递路径（否则第二源事件穿透成重复投递）；
+   * - 'absent'：找不到对应占位（未起过 / 已被裁 / 无 inbox）——调用方退回旧路径，不丢结果。
+   * 更新后条目离开 running 排除集，发 `updated` 变更帧。`payload` 浅合并进既有 payload
+   * （机制层不解释）。
    */
   updateAsyncJob(
     agentId: string,
@@ -539,7 +544,7 @@ export interface AgentInboxPort {
       payload?: Record<string, unknown>;
       ended_at?: number;
     },
-  ): boolean;
+  ): 'updated' | 'already_final' | 'absent';
   /** 不做 status / hold 过滤、不改状态（0.32-D 打断按 id 定位）。 */
   findByIds(agentId: string, ids: readonly string[]): StoredInboxMessage[];
   /**
@@ -1237,13 +1242,14 @@ export class AgentInboxStore implements AgentInboxPort {
       payload?: Record<string, unknown>;
       ended_at?: number;
     },
-  ): boolean {
+  ): 'updated' | 'already_final' | 'absent' {
     const state = this.stateFor(agentId);
-    if (!state.available) return false;
+    if (!state.available) return 'absent';
     const message = state.messages.find((entry) => entry.async_job?.job_id === jobId);
-    // 只更新仍在跑的占位：已收口（done/failed）/ 已消费 / 不存在都不重复更新（幂等）。
-    if (message === undefined || message.async_job === undefined) return false;
-    if (message.async_job.status !== 'running') return false;
+    // 只更新仍在跑的占位（幂等）。三态区分（F2）：「无占位」与「已终态幂等拒绝」语义不同 ——
+    // 前者调用方退回旧投递路径，后者结果已投递过，绝不重投。
+    if (message === undefined || message.async_job === undefined) return 'absent';
+    if (message.async_job.status !== 'running') return 'already_final';
     message.async_job = {
       ...message.async_job,
       status: patch.status,
@@ -1265,7 +1271,7 @@ export class AgentInboxStore implements AgentInboxPort {
       messageIds: [message.id],
       ...(message.session_id !== undefined ? { sessionId: message.session_id } : {}),
     });
-    return true;
+    return 'updated';
   }
 
   findByIds(agentId: string, ids: readonly string[]): StoredInboxMessage[] {

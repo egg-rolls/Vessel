@@ -320,7 +320,9 @@ export interface AgentService {
   /**
    * q-inbox-admit-restore：异步作业完成 —— 按 jobId 原位更新占位（running→done/failed，
    * 卡片视觉），结果另落独立正常条目走 dispatchInbox 投递（idle 直投正文 run / busy 留队列
-   * 补投；kind 无关）。返回是否更新成功（无占位 = false ⇒ 退回 admit）。
+   * 补投；kind 无关）。返回三态（q-bash-async-duplicate-fix F2）：true = 更新成功；
+   * 'already_final' = 占位已终态的幂等拒绝（视为已投递，不得退回 admit 重投）；
+   * false = 无占位 ⇒ 退回 admit。
    */
   completeAsyncJob(meta: {
     jobId: string;
@@ -331,7 +333,7 @@ export interface AgentService {
     payload?: Record<string, unknown>;
     /** 静音留档（q-sub-unify-p2 M3d，D10）：true ⇒ 只更新占位卡，不 wake 不 dispatch。 */
     quiet?: boolean;
-  }): Promise<boolean>;
+  }): Promise<boolean | 'already_final'>;
   /**
    * q-async-job-reconcile：启动对账 —— 异步作业注册表是**进程内存**（basic-tools 的
    * asyncJobs），占位卡却随 inbox 落盘：进程退出时子进程被 exit sweep 停掉，running

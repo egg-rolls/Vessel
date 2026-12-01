@@ -3121,7 +3121,9 @@ export class AgentServiceImpl implements AgentService {
    * 一张 AsyncJobCard + 一条普通消息），即用户实证的重复通知。静音（quiet=true）与
    * inbox 满（append 被拒）两档不投结果条目，占位仍是唯一记录，保持可读、不退场。
    *
-   * 返回是否更新成功（无占位 = false ⇒ 调用方退回 admit 旧路径）。
+   * 返回三态（q-bash-async-duplicate-fix F2）：true = 更新成功（结果已落 inbox）；
+   * 'already_final' = 占位已终态的幂等拒绝（结果已投递过，调用方视为已投递，**不得**退回
+   * admit 重投）；false = 无占位（未起过 / 已被裁 / 无 inbox）⇒ 调用方退回 admit 旧路径。
    */
   async completeAsyncJob(meta: {
     jobId: string;
@@ -3136,7 +3138,7 @@ export class AgentServiceImpl implements AgentService {
      * （结果只留日志文件）。缺省 false ⇒ 现态逐字节。
      */
     quiet?: boolean;
-  }): Promise<boolean> {
+  }): Promise<boolean | 'already_final'> {
     await this.ready;
     const inbox = this.inbox;
     if (inbox === undefined) return false;
@@ -3148,7 +3150,9 @@ export class AgentServiceImpl implements AgentService {
       ...(meta.payload !== undefined ? { payload: meta.payload } : {}),
       ...(meta.endedAt !== undefined ? { ended_at: meta.endedAt } : {}),
     });
-    if (!updated) return false;
+    // 幂等拒绝透传（F2）：占位已终态 ⇒ 结果已投递过，与「无占位」严格区分。
+    if (updated === 'already_final') return 'already_final';
+    if (updated === 'absent') return false;
     // q-sub-unify-p2 M3d（D10）：静音留档——占位卡已原位更新（视觉照旧），
     // 不插结果条目、不 wake、不 dispatch（结果只留日志文件）。缺省 false 走现态全链。
     if (meta.quiet === true) return true;
@@ -3270,7 +3274,7 @@ export class AgentServiceImpl implements AgentService {
             ended_at: this.now(),
             payload: { swept_by: 'exit', outcome: 'lost', reconciled_at: this.now() },
           });
-          if (!updated) continue;
+          if (updated !== 'updated') continue;
           result.reconciled += 1;
           this.logger.info('agent.async_job.reconciled', {
             agent_id: record.id,

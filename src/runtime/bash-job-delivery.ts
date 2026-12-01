@@ -58,7 +58,8 @@ export type BashJobDeliveryDeps = {
  * - **完成**：`completeAsyncJob` 按 jobId **原位更新占位**（running→done/failed，卡片视觉），
  *   并把结果**另落一条正常可消费条目**走 dispatchInbox 收口链 —— idle → 队头直投成正文
  *   run；busy → 留队列 + noticeDirty，settleHandle 补投。占位卡自此只管视觉（quiet 留档）。
- *   无占位（未起过 / 已被裁 / 无 inbox）时退回既有 admit 投递（结果不丢）。
+ *   无占位（未起过 / 已被裁 / 无 inbox）时退回既有 admit 投递（结果不丢）；
+ *   占位已终态（'already_final' 幂等拒绝）视为已投递，不退回 admit（F2，防重复投递）。
  */
 export function registerBashJobDelivery(deps: BashJobDeliveryDeps): () => void {
   // q-sub-unify-p2 M3d（D10）：bash-job:* 静音闸——与投递同生命周期注册/注销。
@@ -176,6 +177,17 @@ export function registerBashJobDelivery(deps: BashJobDeliveryDeps): () => void {
           // kind 专属 payload：bash 填退出码（机制层不解释，原位合并进占位 payload）。
           payload: { exit_code: completion.exitCode },
         });
+        if (filled === 'already_final') {
+          // 幂等拒绝（q-bash-async-duplicate-fix F2）：占位已终态（done/failed/已消费）
+          // ⇒ 该作业结果已投递过。视为已投递（标 announced），绝不退回 admit 再插一条
+          // UUID 消息 / 起新 run —— 此前 false 的语义歧义（「无占位」vs「已完成」）让
+          // 第二源事件穿透成重复投递。「无占位→admit」兜底语义保留（下方 false 分支）。
+          deps.logger?.debug('agent.bash_job.already_final', {
+            job_id: completion.jobId,
+            session_id: completion.sessionId,
+          });
+          return true;
+        }
         if (filled) {
           deps.logger?.debug('agent.bash_job.placeholder_filled', {
             job_id: completion.jobId,
