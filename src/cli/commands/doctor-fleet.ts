@@ -29,7 +29,7 @@ import { expandHome } from '../../data/data-paths';
 import {
   collectGatewayState,
   type GatewayStateKind,
-  isProcessAlive,
+  isLiveOwnedRecord,
   readGatewayPidRecord,
 } from '../../gateway/pid';
 import { resolveGatewayToken } from '../../gateway/transport-factory';
@@ -359,7 +359,9 @@ async function nodeHealthCheck(input: FleetChecksInput): Promise<FleetCheck> {
       message: 'no local node/platform pid record (start with: vessel gateway start)',
     };
   }
-  if (!isProcessAlive(record.pid)) {
+  // N1 残留收敛（q-pid-residual-converge）：doctor 判活=读面派生身份核单源——
+  // pre-boot stale record（断电 PID 复用）按 stale 报告，不再误报「alive but unresponsive」。
+  if (!isLiveOwnedRecord(record)) {
     return {
       name: 'node_health',
       status: 'warn',
