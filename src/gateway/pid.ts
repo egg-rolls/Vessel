@@ -401,6 +401,22 @@ export interface GatewayRecordIdentity {
   pid: number;
   started_at: string | number;
 }
+/**
+ * N1 判活/身份判定单源（q-live-identity-c1）：pid 存活 + started_at 非本次 boot 前。
+ *
+ * collectGatewayState/classifyGatewayRecord 身份核的纯叶精华（dead/pre-boot 两道闸，
+ * 不做网络探测）：断电/重启后 PID 被无关进程复用时，stale record（started_at 早于
+ * bootTime）不得判活。adopt 方向消费方（supervisor claim/external/carried、
+ * respawnDownNodes、nodes remove、beginHub）一律派生本叶，勿再手写裸 isProcessAlive
+ * 判据（「判据只收紧不放松」lifecycle.md）。杀方向 recordOwnsPid 的三元归属复核是
+ * 另一 concern（更严），不经本叶。
+ */
+export function isLiveOwnedRecord(
+  record: GatewayRecordIdentity,
+  options: { bootTime?: number; toleranceMs?: number } = {},
+): boolean {
+  return isProcessAlive(record.pid) && !isBeforeBoot(record.started_at, options);
+}
 export async function deleteRecordIfOwned(
   filePath: string,
   expected: GatewayRecordIdentity,
