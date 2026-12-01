@@ -82,6 +82,13 @@ export interface ComposerDraft {
    * 与草稿同生命周期（发送成功清空 / 刷新恢复）。
    */
   readonly quote?: ComposerQuote;
+  /**
+   * 草稿态模型 pending（q-agent-model-selector B1）：新会话草稿选定的模型 pin，
+   * 首次发送随 `agents.create` 透传落 agent 级单源（`PersistedAgentRecord.model`）。
+   * 缺省 = 跟随节点默认（不物化，L-004）；只在草稿槽（`chat:new`）有创建语义，
+   * 已有会话的模型切换走 `agents.update`（MemberModelSwitch agent 模式），不经此槽。
+   */
+  readonly model?: string;
 }
 
 export const EMPTY_CHIPS: readonly ComposerChip[] = Object.freeze([]);
@@ -132,6 +139,8 @@ interface PersistedSlot {
   sessionRefs?: ComposerSessionRef[];
   /** 待发送消息引用（q-message-quote）；没有时不写该键。v2 内的 additive 字段。 */
   quote?: ComposerQuote;
+  /** 草稿态模型 pending（B1）；没有时不写该键。v2 内的 additive 字段，旧副本缺失按缺省。 */
+  model?: string;
 }
 
 /** 落盘形状：数组顺序 = 由旧到新（淘汰直接切头部）。 */
@@ -201,6 +210,7 @@ function collectSlots(): PersistedSlot[] {
         ? { sessionRefs: draft.sessionRefs.map((ref) => ({ ...ref })) }
         : {}),
       ...(draft.quote !== undefined ? { quote: { ...draft.quote } } : {}),
+      ...(draft.model !== undefined ? { model: draft.model } : {}),
     });
   }
   slots.sort((a, b) => (recency.get(a.key) ?? 0) - (recency.get(b.key) ?? 0));
@@ -323,6 +333,7 @@ function parseDrafts(raw: string | null): Record<string, ComposerDraft> | null {
       refs: parseRefs(slot.refs),
       sessionRefs: parseSessionRefs(slot.sessionRefs),
       quote: parseQuote(slot.quote),
+      ...(typeof slot.model === 'string' && slot.model !== '' ? { model: slot.model } : {}),
     };
     if (isEmpty(draft)) continue;
     drafts[key] = draft;
@@ -439,6 +450,11 @@ interface ComposerDraftState {
    * 单槽一条：引用是「回复哪一句」的指向，新引用直接顶替旧的。
    */
   setQuote: (key: string, quote: ComposerQuote | undefined) => void;
+  /**
+   * 写草稿态模型 pending（B1；整值替换，`undefined` = 清除 = 跟随节点默认）。
+   * 只存显式选择，不物化默认（L-004）；首次发送随 createAgent 透传后由调用方清除。
+   */
+  setModel: (key: string, model: string | undefined) => void;
   /** 发送成功后清空该 key（正文、chips 与引用一起）。 */
   clear: (key: string) => void;
 }
@@ -449,7 +465,8 @@ function isEmpty(draft: ComposerDraft): boolean {
     draft.chips.length === 0 &&
     draft.refs.length === 0 &&
     draft.sessionRefs.length === 0 &&
-    draft.quote === undefined
+    draft.quote === undefined &&
+    draft.model === undefined
   );
 }
 
@@ -481,6 +498,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
       refs: current.refs,
       sessionRefs: current.sessionRefs,
       quote: current.quote,
+      model: current.model,
     });
     set({ drafts });
     if (drafts[key] === undefined) forget(key);
@@ -497,6 +515,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
       refs: current.refs,
       sessionRefs: current.sessionRefs,
       quote: current.quote,
+      model: current.model,
     });
     set({ drafts });
     if (drafts[key] === undefined) forget(key);
@@ -514,6 +533,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
       refs: capped,
       sessionRefs: current.sessionRefs,
       quote: current.quote,
+      model: current.model,
     });
     set({ drafts });
     if (drafts[key] === undefined) forget(key);
@@ -531,6 +551,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
       refs: [...current.refs, ref],
       sessionRefs: current.sessionRefs,
       quote: current.quote,
+      model: current.model,
     });
     set({ drafts });
     markTouched(key);
@@ -550,6 +571,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
       refs,
       sessionRefs: current.sessionRefs,
       quote: current.quote,
+      model: current.model,
     });
     set({ drafts });
     if (drafts[key] === undefined) forget(key);
@@ -576,6 +598,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
       refs,
       sessionRefs: current.sessionRefs,
       quote: current.quote,
+      model: current.model,
     });
     set({ drafts });
     markTouched(key);
@@ -593,6 +616,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
       refs: current.refs,
       sessionRefs: capped,
       quote: current.quote,
+      model: current.model,
     });
     set({ drafts });
     if (drafts[key] === undefined) forget(key);
@@ -611,6 +635,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
       refs: current.refs,
       sessionRefs: [...current.sessionRefs, ref],
       quote: current.quote,
+      model: current.model,
     });
     set({ drafts });
     markTouched(key);
@@ -630,6 +655,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
       refs: current.refs,
       sessionRefs,
       quote: current.quote,
+      model: current.model,
     });
     set({ drafts });
     if (drafts[key] === undefined) forget(key);
@@ -657,6 +683,26 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
       refs: current.refs,
       sessionRefs: current.sessionRefs,
       quote,
+      model: current.model,
+    });
+    set({ drafts });
+    if (drafts[key] === undefined) forget(key);
+    else markTouched(key);
+    schedulePersist();
+  },
+
+  setModel: (key, model) => {
+    ensureHydrated();
+    const current = get().drafts[key] ?? EMPTY_DRAFT;
+    // 同值写入不写 state（与 setText / setQuote 同一口径）。
+    if (current.model === model) return;
+    const drafts = withDraft(get().drafts, key, {
+      text: current.text,
+      chips: current.chips,
+      refs: current.refs,
+      sessionRefs: current.sessionRefs,
+      quote: current.quote,
+      model,
     });
     set({ drafts });
     if (drafts[key] === undefined) forget(key);
@@ -718,6 +764,12 @@ export function useComposerQuote(key: string): ComposerQuote | undefined {
   return useComposerDraftStore((state) => state.drafts[key]?.quote);
 }
 
+/** 读 key 的草稿态模型 pending（B1）；未命中回退 undefined = 跟随节点默认。 */
+export function useComposerDraftModel(key: string): string | undefined {
+  ensureHydrated();
+  return useComposerDraftStore((state) => state.drafts[key]?.model);
+}
+
 /**
  * 把草稿态（`chat:new`）的正文继承给目标会话槽。
  *
@@ -753,5 +805,8 @@ export function adoptNewChatDraft(sessionId: string): void {
   if (quote !== undefined && drafts[targetKey]?.quote === undefined) {
     useComposerDraftStore.getState().setQuote(targetKey, quote);
   }
+  // 模型 pending（B1）**不搬**：它只有「随 createAgent 创建新 agent」的语义，
+  // 目标会话已有归属 agent（自己的 pin 单源），搬过去会造成第二份模型事实。
+  // 源槽 clear 时一并清除（用户回到新建会话重选即可）。
   clear(NEW_CHAT_DRAFT_KEY);
 }
