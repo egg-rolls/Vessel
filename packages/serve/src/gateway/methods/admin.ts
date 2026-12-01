@@ -189,6 +189,14 @@ export function parseReloadScopes(value: unknown): ReloadScope[] {
   return scopes;
 }
 
+/**
+ * 本模块方法名的静态命名空间投影（q-rpc-namespace-single-source，L-075 structural）。
+ * 必须与下方 createAdminMethods 返回的方法名首段一致；平台代理白名单经
+ * `gateway/methods/rpc-namespaces.ts` 从这里派生——新增命名空间只改这一处。
+ * 进程生死方法（node.restart.self 等）另受 proxy-config DENIED_RPC_METHODS 手动闸约束。
+ */
+export const ADMIN_RPC_NAMESPACES = ['drain', 'gateway', 'node'] as const;
+
 export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[] {
   return [
     {

@@ -627,6 +627,13 @@ async function visibleAgents(
   return agents;
 }
 
+/**
+ * 本模块方法名的静态命名空间投影（q-rpc-namespace-single-source，L-075 structural）。
+ * 必须与下方 createAgentMethods 返回的方法名首段一致；平台代理白名单经
+ * `gateway/methods/rpc-namespaces.ts` 从这里派生——新增命名空间只改这一处。
+ */
+export const AGENTS_RPC_NAMESPACES = ['agents'] as const;
+
 export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[] {
   // P3 收紧（两面重构 §11.1）：model 参数未注册 ref 校验（注入面；缺省不校验，零回归）。
   // q-error-e2（§3.6）：结构化透传 ref/candidates（details），不再拼 string。

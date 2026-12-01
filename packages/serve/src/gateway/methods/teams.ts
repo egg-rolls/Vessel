@@ -185,6 +185,13 @@ function mapTeamError(error: unknown): never {
   throw new RpcError('invalid_params', message, { team_code: code });
 }
 
+/**
+ * 本模块方法名的静态命名空间投影（q-rpc-namespace-single-source，L-075 structural）。
+ * 必须与下方 createTeamMethods 返回的方法名首段一致；平台代理白名单经
+ * `gateway/methods/rpc-namespaces.ts` 从这里派生——新增命名空间只改这一处。
+ */
+export const TEAMS_RPC_NAMESPACES = ['teams'] as const;
+
 export function createTeamMethods(deps: TeamMethodsDeps): RpcMethodDefinition[] {
   const { teams } = deps;
 

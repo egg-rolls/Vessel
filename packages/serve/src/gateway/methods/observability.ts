@@ -102,6 +102,14 @@ function toRunEvent(record: TimelineWireEvent): RunEvent {
 }
 
 /** events.list */
+/**
+ * 本模块方法名的静态命名空间投影（q-rpc-namespace-single-source，L-075 structural）。
+ * 必须与下方 createEventsMethods / createMetricsMethods / createTraceMethods 返回的
+ * 方法名首段一致；平台代理白名单经 `gateway/methods/rpc-namespaces.ts` 从这里派生——
+ * 新增命名空间只改这一处。gateway.ts 内联的 events.subscribe 同属 events 命名空间。
+ */
+export const OBSERVABILITY_RPC_NAMESPACES = ['events', 'metrics', 'trace'] as const;
+
 export function createEventsMethods(deps: ObservabilityMethodsDeps): RpcMethodDefinition[] {
   const { timelineRunEvents, redactor } = deps;
   return [

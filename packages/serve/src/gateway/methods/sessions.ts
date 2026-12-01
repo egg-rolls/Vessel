@@ -1534,6 +1534,13 @@ export function toSessionView(state: SessionState, latestRaw: unknown): Record<s
   };
 }
 
+/**
+ * 本模块方法名的静态命名空间投影（q-rpc-namespace-single-source，L-075 structural）。
+ * 必须与下方 createSessionMethods 返回的方法名首段一致；平台代理白名单经
+ * `gateway/methods/rpc-namespaces.ts` 从这里派生——新增命名空间只改这一处。
+ */
+export const SESSIONS_RPC_NAMESPACES = ['sessions'] as const;
+
 export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinition[] {
   const { sessionFor, runStoreFor, sessionData, compactRuntime, agent } = deps;
 

@@ -77,6 +77,13 @@ function wireJob(job: JobSnapshotLike): Record<string, unknown> {
   };
 }
 
+/**
+ * 本模块方法名的静态命名空间投影（q-rpc-namespace-single-source，L-075 structural）。
+ * 必须与下方 createJobMethods 返回的方法名首段一致；平台代理白名单经
+ * `gateway/methods/rpc-namespaces.ts` 从这里派生——新增命名空间只改这一处。
+ */
+export const JOBS_RPC_NAMESPACES = ['jobs'] as const;
+
 export function createJobMethods(deps: JobMethodsDeps): RpcMethodDefinition[] {
   const requireJobs = (): JobsPort => {
     if (deps.jobs === undefined) {

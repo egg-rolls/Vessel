@@ -13,6 +13,13 @@ export interface McpMethodsDeps {
   mcp?: McpGatewayOptions;
 }
 
+/**
+ * 本模块方法名的静态命名空间投影（q-rpc-namespace-single-source，L-075 structural）。
+ * 必须与下方 createMcpMethods 返回的方法名首段一致；平台代理白名单经
+ * `gateway/methods/rpc-namespaces.ts` 从这里派生——新增命名空间只改这一处。
+ */
+export const MCP_RPC_NAMESPACES = ['mcp'] as const;
+
 export function createMcpMethods(deps: McpMethodsDeps): RpcMethodDefinition[] {
   const { mcp } = deps;
   return [

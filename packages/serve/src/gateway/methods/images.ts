@@ -117,6 +117,13 @@ function missing(sha256: string): ImageBlobResult {
   return { sha256, found: false, reason: 'blob_missing' };
 }
 
+/**
+ * 本模块方法名的静态命名空间投影（q-rpc-namespace-single-source，L-075 structural）。
+ * 必须与下方 createImageMethods 返回的方法名首段一致；平台代理白名单经
+ * `gateway/methods/rpc-namespaces.ts` 从这里派生——新增命名空间只改这一处。
+ */
+export const IMAGES_RPC_NAMESPACES = ['images'] as const;
+
 export function createImageMethods(deps: ImageMethodsDeps = {}): RpcMethodDefinition[] {
   const read = deps.read ?? ((sha256: string) => readImageBlob(sha256));
   return [

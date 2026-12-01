@@ -265,6 +265,14 @@ export interface ConfigMethodsDeps {
 }
 
 /** health.get / capabilities.list / config.get / config.sources */
+/**
+ * 本模块方法名的静态命名空间投影（q-rpc-namespace-single-source，L-075 structural）。
+ * 必须与下方 createConfigMethods / createToolMethods / createPluginsMethods 返回的
+ * 方法名首段一致；平台代理白名单经 `gateway/methods/rpc-namespaces.ts` 从这里派生——
+ * 新增命名空间只改这一处。
+ */
+export const CONFIG_RPC_NAMESPACES = ['capabilities', 'config', 'health', 'plugins', 'tools'] as const;
+
 export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinition[] {
   const {
     version,
