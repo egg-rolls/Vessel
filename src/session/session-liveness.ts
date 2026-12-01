@@ -114,7 +114,10 @@ export async function reconcileSession(
   const opts = inspectOptions(ctx);
 
   try {
-    const initial = await ctx.session.load(sessionId);
+    // q-read-metadata-a V3：首步只为判 status（+ run 锁探针用的 last_run_id），二者都是
+    // 壳头部标量。走 loadForRead（0.57 (path,size,mtime) 快照缓存，命中免整份 parse）；
+    // 没实现的后端退回 load。仅 status=running 才进下面的锁内整壳重读（那是真需，保留）。
+    const initial = await (ctx.session.loadForRead?.(sessionId) ?? ctx.session.load(sessionId));
     if (initial === null || initial.status !== 'running') return 'ok';
 
     // 1) 只读探针：session 写锁活着 → 跳过。
@@ -337,6 +340,16 @@ export function withLivenessRepair(
     async load(sessionId: string): Promise<SessionState | null> {
       await reconcileSession(sessionId, ctx);
       return backend.load(sessionId);
+    },
+    // q-read-metadata-a V2：转发 0.56/0.57 的可选元数据读面，别在 serve RPC 层被绕过。
+    // loadForRead 保留读时修复语义（先 reconcile 再走 backend 快照缓存）；reconcile 用的是
+    // ctx.session=裸 backend，不会递归回本包装。exists 只判存在性，无需修复（透传 backend）。
+    async loadForRead(sessionId: string): Promise<SessionState | null> {
+      await reconcileSession(sessionId, ctx);
+      return backend.loadForRead?.(sessionId) ?? backend.load(sessionId);
+    },
+    async exists(sessionId: string): Promise<boolean> {
+      return backend.exists?.(sessionId) ?? ((await backend.load(sessionId)) !== null);
     },
     save(state: SessionState): Promise<void> {
       return backend.save(state);
