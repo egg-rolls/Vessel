@@ -79,6 +79,7 @@ export function ComposerSlot({
   quote,
   onRemoveQuote,
   onJumpQuote,
+  quoteSignal,
 }: {
   pendingItem: PendingQueueItem | null;
   pendingItems: readonly PendingQueueItem[];
@@ -131,6 +132,8 @@ export function ComposerSlot({
   onRemoveQuote?: () => void;
   /** 引用预览条点击跳转原消息；透传给 Composer。 */
   onJumpQuote?: (messageId: string) => void;
+  /** 引用插卡信号（q-reference-card-unify）；透传给 Composer 触发正文插锚。 */
+  quoteSignal?: number;
 }) {
   // 提示条在**三种槽位之上**：权限卡 / ask 卡 / 输入框。拉不到 pending 时正是这三种
   // 都可能「什么都没有」的时刻，提示必须跟着槽位一起在。
@@ -195,6 +198,7 @@ export function ComposerSlot({
         quote={quote}
         onRemoveQuote={onRemoveQuote}
         onJumpQuote={onJumpQuote}
+        quoteSignal={quoteSignal}
       />
     );
 

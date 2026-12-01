@@ -174,6 +174,9 @@ export function ChatView({
   const quoteJumpRef = useRef<((messageId: string) => void) | undefined>(undefined);
   const compact = useViewportWidth() <= RAIL_MAX_WIDTH;
   const [composerFocus, setComposerFocus] = useState(0);
+  // 引用插卡信号（q-reference-card-unify）：每次「引用」动作自增，Composer 据此把
+  // quote 锚 token 插进正文（单槽顶替删旧锚）。与 composerFocus 同族的 nonce 通道。
+  const [quoteSignal, setQuoteSignal] = useState(0);
   const [createTarget, setCreateTarget] = useState<CreateTarget | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -420,6 +423,7 @@ export function ChatView({
     (message: Message) => {
       submitApi.quoteMessage(message);
       setComposerFocus((value) => value + 1);
+      setQuoteSignal((value) => value + 1);
     },
     [submitApi.quoteMessage],
   );
@@ -786,6 +790,7 @@ export function ChatView({
             quote={submitApi.quote}
             onRemoveQuote={submitApi.removeQuote}
             onJumpQuote={(messageId) => quoteJumpRef.current?.(messageId)}
+            quoteSignal={quoteSignal}
             currentScope={composerScope}
             sessionId={selectedId ?? undefined}
           />

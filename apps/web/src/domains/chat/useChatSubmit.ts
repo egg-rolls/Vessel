@@ -24,6 +24,7 @@ import { type StartInNewAgentResult, startInNewAgent } from './new-session';
 import { pendingSends } from './pending-sends';
 import { composeQuoteText, type QuotableMessage, quoteOfMessage } from './quote-ref';
 import { refsErrorText } from './refs-error';
+import { stripReferenceTokens } from './reference-cards';
 import { composeSessionRefText, type SessionRefChip } from './session-ref';
 
 /** 两组引用是否同序同内容（只有 `path` / `kind` 参与比较，展示值不参与）。 */
@@ -151,13 +152,18 @@ export function useChatSubmit({
     sessionRefsOverride?: readonly SessionRefChip[],
     quoteOverride?: ComposerQuote,
   ): Promise<boolean> => {
-    const trimmed = raw.trim();
+    // q-reference-card-unify：正文里的 vessel-quote/vessel-session 锚 token 只是草稿态
+    // 投影，**不随消息发送**——发送前剥掉（stripReferenceTokens，分段核心零第二解析器），
+    // 再走既有信封 compose ⇒ wire 逐字节不变（区别于 vessel-ref token 留 body 的裁定）。
+    // rawTrimmed 保留含锚原文，供下方草稿清空守卫比较（草稿槽里仍是含锚文本）。
+    const rawTrimmed = raw.trim();
+    const trimmed = stripReferenceTokens(raw).trim();
     if (!trimmed || submitting || !connected) return false;
     // 引用在 await 之前快照：发送期间用户可能又加了一条，那一条不该被这次发送带走。
     const submittedRefs = refsOverride ?? [];
     const submitRefs = submittedRefs.length > 0 ? submittedRefs : undefined;
     // 会话引用同样快照；发送文本 = 可读引用块 + 正文（接收 agent 直接读全量基础链）。
-    // 引用块不是用户草稿的一部分：下方草稿清空守卫仍比较 trimmed（原文）。
+    // 引用块不是用户草稿的一部分：下方草稿清空守卫仍比较 rawTrimmed（含锚原文）。
     const submittedSessionRefs = sessionRefsOverride ?? [];
     // 消息引用（q-message-quote）：信封在最外层（先「回复哪一句」，再会话引用块）。
     // AI 侧读到的结构化引用块 = 信封（id + ≤120 字摘要），轻量、不重复全文。
@@ -238,7 +244,7 @@ export function useChatSubmit({
       // 新会话可能尚未落盘：标记后 detail 404 可容忍（会话出现在列表即失效）。
       if (!targetSessionId) pendingNewSessions.current.add(nextSessionId);
       // 只在源草稿仍是被提交的文本时清空：重试不应吞掉用户新写的草稿。
-      writeDraft(sourceKey, (current) => (current.trim() === trimmed ? '' : current));
+      writeDraft(sourceKey, (current) => (current.trim() === rawTrimmed ? '' : current));
       // 引用：只有「发送期间没被改动」才清空（发送成功后清，契约 §2.4）。
       // 用户在等待期间新加的那条不能被这次发送顺手抹掉；正文同理，所以只动 refs。
       if (submittedRefs.length > 0) {
@@ -285,7 +291,7 @@ export function useChatSubmit({
       //
       // 清空仍然只清「还是被提交的那段字」的槽（与成功路径同一条守卫）：等待期间新写的
       // 草稿不是这条失败消息的一部分，不能顺手抹掉。
-      writeDraft(sourceKey, (current) => (current.trim() === trimmed ? '' : current));
+      writeDraft(sourceKey, (current) => (current.trim() === rawTrimmed ? '' : current));
       pendingSends.markFailed(pendingKey, refsRejection ?? errorMessage(error));
       return false;
     } finally {

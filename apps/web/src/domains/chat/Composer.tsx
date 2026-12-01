@@ -1,5 +1,5 @@
 import type { ComposerAttachment } from '@vessel-agent/plugin-ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tooltip } from '../../components/Tooltip';
 import { Button, parseSegments, RichComposer, type RichComposerHandle } from '../../components/ui';
 import type { MessageRef } from '../../gateway/types';
@@ -18,6 +18,16 @@ import {
 } from './ComposerChrome';
 import { MemberModelSwitch, type MemberModelSwitchProps } from './MemberModelSwitch';
 import { ComposerQuoteBar } from './QuoteBlock';
+import {
+  HOST_REFERENCE_SCHEMES,
+  QUOTE_SCHEME,
+  ReferenceCardsProvider,
+  type ReferenceCardsContextValue,
+  replaceQuoteToken,
+  SESSION_SCHEME,
+  sessionTokenOf,
+  stripReferenceTokens,
+} from './reference-cards';
 import {
   parseSessionRefPayload,
   SESSION_REF_MIME,
@@ -66,6 +76,7 @@ export function Composer({
   quote,
   onRemoveQuote,
   onJumpQuote,
+  quoteSignal = 0,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -135,6 +146,12 @@ export function Composer({
   onRemoveQuote?: () => void;
   /** 引用预览条点击跳转原消息；缺省条身纯展示。 */
   onJumpQuote?: (messageId: string) => void;
+  /**
+   * 引用插卡信号（q-reference-card-unify）：每次「引用」动作自增。Composer 据此把
+   * quote 锚 token 插进正文（单槽顶替先删旧锚）；缺省 0 = 无动作（旧草稿/编辑回填
+   * 只写字段不插锚 ⇒ 回落上方行）。与 focusSignal 同族的 nonce 入口。
+   */
+  quoteSignal?: number;
 }) {
   const inputRef = useRef<RichComposerHandle | null>(null);
   const mountedRef = useRef(true);
@@ -142,10 +159,16 @@ export function Composer({
   const compositionEndRef = useRef(0);
   /** 会话卡 / OS 文件拖拽悬停在卡片上（drop 目标高亮）。 */
   const [dropActive, setDropActive] = useState(false);
-  const canSend = hasToken && connected && !disabled && !submitting && value.trim().length > 0;
+  // canSend 按**剥引用锚 token 后**的正文判（q-reference-card-unify 裁点①）：
+  // quote-only / session-only 草稿不因 token 文本算正文而变可发送（保住「必须有正文」现语义）。
+  const canSend =
+    hasToken && connected && !disabled && !submitting && stripReferenceTokens(value).trim().length > 0;
 
   // composer 内嵌扩展（插件贡献的原子卡片 scheme / OS 文件处理器）+ 编辑端口。
   const { atomicSchemes, dropHandlers } = useComposerExtensions();
+  // 宿主原生引用 scheme（vessel-quote/vessel-session）concat 进插件 scheme —— 同一
+  // atomicSchemes 管线，不经插件桥（blocks.md「宿主原生动作」档）。host 在前，身份稳定。
+  const allSchemes = useMemo(() => [...HOST_REFERENCE_SCHEMES, ...atomicSchemes], [atomicSchemes]);
   const port = useComposerEditorPort({
     editorRef: inputRef,
     refs: refs ?? [],
@@ -154,6 +177,62 @@ export function Composer({
     onUpdateRef,
     listClient: client,
   });
+
+  // live ref：插卡 / 守卫 effect 永远读最新值（不随每敲一个字重建 effect 身份）。
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const quoteRef = useRef(quote);
+  quoteRef.current = quote;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const sessionRefsRef = useRef(sessionRefs);
+  sessionRefsRef.current = sessionRefs;
+  const lastQuoteSignalRef = useRef(quoteSignal);
+
+  // quote 插卡（入口③）：信号自增 ⇒ 单槽顶替插锚（replaceQuoteToken 先剥旧 vessel-quote
+  // token 再在校正光标处插新锚，一次 onChange 避免删/插两步 DOM 竞态）。无 messageId 的
+  // quote 只剥旧锚不插新（回落上方行）。信号不变时早退（敲字 / 字段刷新不触发）。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: quoteSignal 是 nonce 触发器，其余经 live ref 读现值
+  useEffect(() => {
+    if (quoteSignal === lastQuoteSignalRef.current) return;
+    lastQuoteSignalRef.current = quoteSignal;
+    if (quoteSignal === 0) return;
+    const current = valueRef.current;
+    const activeQuote = quoteRef.current;
+    const caret = inputRef.current?.getCaretOffset() ?? current.length;
+    const next =
+      activeQuote === undefined
+        ? current
+        : replaceQuoteToken(current, activeQuote, caret);
+    if (next !== current) onChangeRef.current(next);
+  }, [quoteSignal]);
+
+  // hydration / 一致性守卫（fail-safe）：正文里的引用锚 token 必须有对应权威字段，
+  // 否则剥除（不画死卡）。quote 单槽 ⇒ target 必须 === quote.messageId；session 按
+  // sessionId 命中。只剥孤儿锚，不动 vessel-ref / 文本（与 refs 双视图去重同口径）。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: allSchemes 身份稳定，值经 live ref 读现值
+  useEffect(() => {
+    const current = valueRef.current;
+    const activeQuote = quoteRef.current;
+    const activeSessionRefs = sessionRefsRef.current ?? [];
+    let cleaned = '';
+    let changed = false;
+    for (const segment of parseSegments(current, allSchemes)) {
+      if (segment.type === 'text') {
+        cleaned += segment.text;
+        continue;
+      }
+      const orphan =
+        segment.scheme === QUOTE_SCHEME
+          ? activeQuote?.messageId !== segment.target
+          : segment.scheme === SESSION_SCHEME
+            ? !activeSessionRefs.some((chip) => chip.sessionId === segment.target)
+            : false;
+      if (orphan) changed = true;
+      else cleaned += segment.token;
+    }
+    if (changed) onChangeRef.current(cleaned);
+  }, [value, quote, sessionRefs, allSchemes]);
 
   /** OS 文件（drop / 截图粘贴）→ 插件 drop 处理器（上传暂存 + 指针位置插卡）。 */
   const dispatchFiles = (files: File[], offset: number | null) => {
@@ -199,23 +278,44 @@ export function Composer({
   // 引用区唯一实现：MessageRef[] → 通用 chip 行（id 用 path），删除按 path 回写下标。
   // 正文里已有原子卡片 token 的引用**不进 chip 行**（卡片即其输入框内视图，
   // 删卡片 = 删 token，引用回落 chip 行；两条视图同一份 refs，不重复渲染）。
-  // 会话引用 chip 并进同一行（id 用 `session-ref:<sessionId>`，与团队页 mention chip
-  // 同一套「前缀分流」做法）：label = 会话名，徽章 = agent / 跨队 team / 跨节点 node。
-  const sessionRefItems: ComposerAttachment[] = (sessionRefs ?? []).map((chip) => ({
-    id: `session-ref:${chip.sessionId}`,
-    label: chip.title,
-    kind: 'ref',
-    note: t('chat.sessionRef.note'),
-    description: sessionRefDescription(chip),
-    badges: sessionRefBadges(chip, currentScope),
-  }));
+  // q-reference-card-unify：quote/session 同口径——正文有锚 token ⇒ 行内卡（不进上方
+  // 回落行）；无 token（旧草稿/编辑回填）⇒ 回落上方行。上方行由此降格为同一双视图机制
+  // 的回落视图，非第二套 placement（与 file-ref chip 行完全同构）。
   const inlineCounts = new Map<string, number>();
-  for (const segment of parseSegments(value, atomicSchemes)) {
-    if (segment.type === 'atomic') {
-      inlineCounts.set(segment.target, (inlineCounts.get(segment.target) ?? 0) + 1);
-    }
+  const quoteTargets = new Set<string>();
+  const sessionTargets = new Set<string>();
+  for (const segment of parseSegments(value, allSchemes)) {
+    if (segment.type !== 'atomic') continue;
+    inlineCounts.set(segment.target, (inlineCounts.get(segment.target) ?? 0) + 1);
+    if (segment.scheme === QUOTE_SCHEME) quoteTargets.add(segment.target);
+    else if (segment.scheme === SESSION_SCHEME) sessionTargets.add(segment.target);
   }
+  // 会话引用回落 chip：跳过正文已有锚 token 的会话（按 sessionId），与 refs 去重同口径。
+  const sessionRefItems: ComposerAttachment[] = (sessionRefs ?? [])
+    .filter((chip) => !sessionTargets.has(chip.sessionId))
+    .map((chip) => ({
+      id: `session-ref:${chip.sessionId}`,
+      label: chip.title,
+      kind: 'ref',
+      note: t('chat.sessionRef.note'),
+      description: sessionRefDescription(chip),
+      badges: sessionRefBadges(chip, currentScope),
+    }));
   const refItems = [...refsToAttachmentsFiltered(refs ?? [], inlineCounts), ...sessionRefItems];
+  // quote 回落预览条：仅当权威 quote 无正文锚 token 时渲染（有锚 ⇒ 行内卡已表达）。
+  const quoteInline = quote?.messageId !== undefined && quoteTargets.has(quote.messageId);
+  // 行内卡数据面（经 portal 保留 React 树上下文）：权威字段 + 跳转/删除回调。
+  const referenceCardsValue = useMemo<ReferenceCardsContextValue>(
+    () => ({
+      quote,
+      sessionRefs: sessionRefs ?? [],
+      currentScope,
+      onJumpQuote,
+      onRemoveQuote,
+      onRemoveSessionRef,
+    }),
+    [quote, sessionRefs, currentScope, onJumpQuote, onRemoveQuote, onRemoveSessionRef],
+  );
   const removeRef = (id: string) => {
     if (id.startsWith('session-ref:')) {
       const sessionId = id.slice('session-ref:'.length);
@@ -281,7 +381,15 @@ export function Composer({
           event.preventDefault();
           const chip = parseSessionRefPayload(raw);
           if (chip === null) return;
-          onAddSessionRef(chip);
+          // 入口③：drop 指针位置插行内卡（与 OS 文件 drop 同款 caretOffsetFromPoint）。
+          // 去重/上限仍由 store 判（addSessionRef）；只有真加进字段才插锚，避免重复卡。
+          const offset =
+            inputRef.current?.caretOffsetFromPoint(event.clientX, event.clientY) ?? null;
+          const added = onAddSessionRef(chip);
+          if (added) {
+            const token = sessionTokenOf(chip);
+            if (token !== null) inputRef.current?.insertAtomic(token, offset ?? undefined);
+          }
           inputRef.current?.focus();
         }}
       >
@@ -306,9 +414,9 @@ export function Composer({
             </span>
           </span>
         </div>
-        {/* 引用预览条（q-message-quote）：在引用 chip 行之上 —— 先「回复哪一句」，
-            再「带了什么」。× 取消只清引用；条身可点跳转原消息。 */}
-        {quote !== undefined && onRemoveQuote !== undefined && (
+        {/* 引用预览条（回落视图）：仅当 quote 无正文锚 token 时出现（旧草稿/编辑回填/
+            无 messageId）。有锚 ⇒ 行内原子卡已表达，上方不再重复（q-reference-card-unify）。 */}
+        {quote !== undefined && onRemoveQuote !== undefined && !quoteInline && (
           <ComposerQuoteBar quote={quote} onRemove={onRemoveQuote} onJump={onJumpQuote} />
         )}
         <ComposerRefsArea
@@ -323,6 +431,7 @@ export function Composer({
               : t('composer.refs.remove', { name: item.label })
           }
         />
+        <ReferenceCardsProvider value={referenceCardsValue}>
         <ComposerField
           contextUsage={contextUsage}
           sessionId={sessionId}
@@ -371,10 +480,11 @@ export function Composer({
             spellCheck={false}
             aria-label={t('chat.composer.input')}
             enterKeyHint="send"
-            atomicSchemes={atomicSchemes}
+            atomicSchemes={allSchemes}
             atomicPort={port}
           />
         </ComposerField>
+        </ReferenceCardsProvider>
       </div>
     </ChatDock>
   );
