@@ -14,9 +14,9 @@ const EN = {
   'common.retry': 'Retry',
   'common.refresh': 'Refresh',
   'common.apply': 'Apply',
-  'common.loadMore': 'Load more',
+  'common.prev': 'Previous',
+  'common.next': 'Next',
   'common.loadError': 'Could not load this view',
-  'common.loadMoreError': 'Could not load more logs',
   'common.status.ok': 'ok',
   'common.status.failed': 'failed',
 
@@ -97,10 +97,11 @@ const EN = {
   'logs.empty.description': 'Logs are read from each session\u2019s timeline (wal.log).',
   'logs.state.range': 'Range: {range}',
   'logs.state.custom': 'Range: {from} to {to}',
-  'logs.state.loaded': '{n} loaded',
+  'logs.state.page': 'Page {page}, {n} rows',
   'logs.state.more': 'more available',
   'logs.state.end': 'no more rows',
   'logs.state.conditions': 'Filters: {conditions}',
+  'logs.pagination': 'Log pages',
   'logs.truncated.files':
     'Read cap reached: only {files} of {total} session timelines in this range were counted. Sessions in the same range that were not read are missing, so this is a partial count, not the total.',
   'logs.truncated.partial':
@@ -129,9 +130,9 @@ const ZH: Record<MessageKey, string> = {
   'common.retry': '重试',
   'common.refresh': '刷新',
   'common.apply': '应用',
-  'common.loadMore': '加载更多',
+  'common.prev': '上一页',
+  'common.next': '下一页',
   'common.loadError': '无法加载此视图',
-  'common.loadMoreError': '无法加载更多日志',
   'common.status.ok': '成功',
   'common.status.failed': '失败',
 
@@ -212,10 +213,11 @@ const ZH: Record<MessageKey, string> = {
   'logs.empty.description': '日志来自每个会话的时间线（wal.log）。',
   'logs.state.range': '范围：{range}',
   'logs.state.custom': '范围：{from} 至 {to}',
-  'logs.state.loaded': '已加载 {n} 条',
+  'logs.state.page': '第 {page} 页，本页 {n} 条',
   'logs.state.more': '还有更多',
   'logs.state.end': '已到底',
   'logs.state.conditions': '筛选：{conditions}',
+  'logs.pagination': '日志分页',
   'logs.truncated.files':
     '已触及读取上限：该范围内只统计了 {files}/{total} 个会话时间线，同一范围内未读取的会话没有计入 —— 这是真实截断后的部分合计，不是总量。',
   'logs.truncated.partial':

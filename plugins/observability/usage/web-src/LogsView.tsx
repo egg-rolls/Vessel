@@ -4,13 +4,14 @@ import {
   DataTable,
   type DataTableColumn,
   Field,
+  Pager,
   PageScaffold,
   SearchInput,
   Select,
   TableToolbar,
   useStaleWhileRevalidate,
 } from '@vessel-agent/plugin-ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { LogItem, LogsResult } from '../src/aggregate.js';
 import { fmtCost, fmtDuration, fmtInt, fmtTime, fmtTimeFull, MISSING } from './format';
 import type { Translator } from './i18n';
@@ -25,11 +26,18 @@ import {
   rangeParams,
   StaleNotice,
   TableFrame,
-  toError,
   type ViewProps,
 } from './shared';
 
 const LOG_LIMIT = 50;
+
+/** 一页的起点（后端 logs RPC 现成的 before_ts/before_id 游标；首页无游标）。 */
+type Cursor = NonNullable<LogsResult['next_cursor']>;
+
+/** 游标 → queryKey 可序列化身份（原始值，SWR queryKey 契约）。 */
+function cursorKey(cursor: Cursor | null): string {
+  return cursor !== null ? `${cursor.before_ts}:${cursor.before_id}` : '';
+}
 
 type StatusFilter = '' | 'ok' | 'failed';
 
@@ -163,13 +171,15 @@ function DateTimeInput({
  */
 function StateLine({
   applied,
+  pageNumber,
   loaded,
-  cursor,
+  hasMore,
   t,
 }: {
   applied: Filters;
+  pageNumber: number;
   loaded: number;
-  cursor: LogsResult['next_cursor'];
+  hasMore: boolean;
   t: Translator;
 }) {
   const range =
@@ -191,8 +201,8 @@ function StateLine({
       }`,
     );
   }
-  const count = `${t('logs.state.loaded', { n: loaded })} · ${
-    cursor === null ? t('logs.state.end') : t('logs.state.more')
+  const count = `${t('logs.state.page', { page: pageNumber, n: loaded })} · ${
+    hasMore ? t('logs.state.more') : t('logs.state.end')
   }`;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
@@ -255,45 +265,54 @@ const LOGS_POLL_MS = 15_000;
 export function LogsView({ client, refreshKey, t }: ViewProps) {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
-  /** 用户 loadMore 追加的深层页；null = 只在首页。首页数据 swap 时清空。 */
-  const [extra, setExtra] = useState<{
-    items: LogItem[];
-    cursor: LogsResult['next_cursor'];
-  } | null>(null);
-  const [moreLoading, setMoreLoading] = useState(false);
-  const [moreError, setMoreError] = useState<Error | null>(null);
+  /**
+   * 离散页导航（q-pagination-rework 用户裁定）：前端 cursor 栈记各页起点，零后端改。
+   * stack[i] = 第 i+2 页的起点游标；当前页起点 = 栈顶（空栈 = 首页）。
+   * Next push 当前页 next_cursor；Prev pop；换过滤同批重置回首页。
+   */
+  const [cursorStack, setCursorStack] = useState<Cursor[]>([]);
   /** The typed interval cannot be sent (empty or inverted); nothing was applied. */
   const [rangeInvalid, setRangeInvalid] = useState(false);
+  const cursor = cursorStack.at(-1) ?? null;
 
-  // SWR（docs/architecture/data-refresh-swr.md）：applied 过滤是查询身份（换过滤 =
-  // 新查询，首次 loading）；refreshKey / 15s 轮询是 revalidate（保留旧数据无缝替换）。
-  // 分页条款：用户已 loadMore（extra !== null）时暂停后台 revalidate——interval 置 0
-  // 且冻结 refreshKey——避免后台 swap 抽走用户正在浏览的深层页；手动刷新 / 换过滤恢复。
-  const paged = extra !== null;
+  // SWR（docs/architecture/data-refresh-swr.md）：applied 过滤 + 当前页起点游标 =
+  // 查询身份（翻页 / 换过滤 = 新查询，首次 loading，条款 3）；refreshKey / 15s 轮询 =
+  // revalidate（保留旧数据无缝替换，条款 2）。§5 分页条款：深层页（cursor !== null）
+  // 暂停后台 revalidate——interval 置 0 且冻结 refreshKey，避免后台 swap 抽走正在
+  // 浏览的页；手动刷新（swr.reload）仍作用当前页，换过滤重置回首页。
+  const paged = cursor !== null;
   const frozenRefreshKey = useRef(refreshKey);
   if (!paged) frozenRefreshKey.current = refreshKey;
   const swr = useStaleWhileRevalidate<LogsResult>({
-    load: () => client.call<LogsResult>('logs', logsParams(applied)),
-    queryKey: [JSON.stringify(applied)],
+    load: () =>
+      client.call<LogsResult>('logs', {
+        ...logsParams(applied),
+        ...(cursor !== null ? { before_ts: cursor.before_ts, before_id: cursor.before_id } : {}),
+      }),
+    queryKey: [JSON.stringify(applied), cursorKey(cursor)],
     intervalMs: paged ? 0 : LOGS_POLL_MS,
     refreshKey: paged ? frozenRefreshKey.current : refreshKey,
   });
-  const firstPage = swr.data;
-  const firstPageRef = useRef(firstPage);
-  firstPageRef.current = firstPage;
-
-  // 首页数据身份变化（新首页落地 / 换查询）：深层页与 loadMore 错误一并作废。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: firstPage 是故意的身份变化触发器（effect 不读它，只在 swap 时重跑）。
-  useEffect(() => {
-    setExtra(null);
-    setMoreError(null);
-  }, [firstPage]);
-
-  const items: LogItem[] =
-    firstPage !== undefined ? [...firstPage.items, ...(extra?.items ?? [])] : [];
-  const cursor = extra !== null ? extra.cursor : (firstPage?.next_cursor ?? null);
+  const page = swr.data;
+  const items: LogItem[] = page?.items ?? [];
+  const nextCursor = page?.next_cursor ?? null;
   /** Which run files the backend actually read; null until the first page lands. */
-  const source = firstPage?.source ?? null;
+  const source = page?.source ?? null;
+
+  /** 换过滤统一入口：applied 与 cursor 栈同批重置（避免旧页起点配新过滤的瞬态查询）。 */
+  const applyFilters = useCallback((next: Filters) => {
+    setCursorStack([]);
+    setApplied(next);
+  }, []);
+
+  const goNext = useCallback(() => {
+    if (nextCursor === null) return;
+    setCursorStack((stack) => [...stack, nextCursor]);
+  }, [nextCursor]);
+
+  const goPrev = useCallback(() => {
+    setCursorStack((stack) => stack.slice(0, -1));
+  }, []);
 
   /**
    * Session / model / status take effect on Apply; the range does not wait for
@@ -303,14 +322,17 @@ export function LogsView({ client, refreshKey, t }: ViewProps) {
     const customIsBad = draft.custom !== null && customInvalid(draft.custom);
     setRangeInvalid(customIsBad);
     // A half-typed interval must not be sent: keep the previously applied one.
-    setApplied({ ...draft, custom: customIsBad ? applied.custom : draft.custom });
-  }, [applied.custom, draft]);
+    applyFilters({ ...draft, custom: customIsBad ? applied.custom : draft.custom });
+  }, [applied.custom, applyFilters, draft]);
 
-  const applyRange = useCallback((next: RangeValue) => {
-    setRangeInvalid(false);
-    setDraft((value) => ({ ...value, range: next, custom: null }));
-    setApplied((value) => ({ ...value, range: next, custom: null }));
-  }, []);
+  const applyRange = useCallback(
+    (next: RangeValue) => {
+      setRangeInvalid(false);
+      setDraft((value) => ({ ...value, range: next, custom: null }));
+      applyFilters({ ...applied, range: next, custom: null });
+    },
+    [applied, applyFilters],
+  );
 
   const editCustom = useCallback((patch: Partial<CustomRange>) => {
     setRangeInvalid(false);
@@ -326,43 +348,14 @@ export function LogsView({ client, refreshKey, t }: ViewProps) {
     setRangeInvalid(false);
     const next: Filters = { ...draft, custom };
     setDraft(next);
-    setApplied(next);
-  }, [draft]);
+    applyFilters(next);
+  }, [applyFilters, draft]);
 
   const clearCustom = useCallback(() => {
     setRangeInvalid(false);
     setDraft((value) => ({ ...value, custom: null }));
-    setApplied((value) => ({ ...value, custom: null }));
-  }, []);
-
-  const loadMore = useCallback(() => {
-    if (firstPage === undefined || moreLoading) return;
-    const cursorNow = extra !== null ? extra.cursor : firstPage.next_cursor;
-    if (cursorNow === null) return;
-    setMoreLoading(true);
-    setMoreError(null);
-    const params = {
-      ...logsParams(applied),
-      before_ts: cursorNow.before_ts,
-      before_id: cursorNow.before_id,
-    };
-    void client.call<LogsResult>('logs', params).then(
-      (data) => {
-        setMoreLoading(false);
-        // 首页已 swap（手动刷新 / 换查询）：旧首页的追加页作废，不覆盖新数据。
-        if (firstPageRef.current !== firstPage) return;
-        setExtra((previous) => ({
-          items: [...(previous?.items ?? []), ...data.items],
-          cursor: data.next_cursor,
-        }));
-      },
-      (reason: unknown) => {
-        setMoreLoading(false);
-        if (firstPageRef.current !== firstPage) return;
-        setMoreError(toError(reason));
-      },
-    );
-  }, [applied, client, extra, firstPage, moreLoading]);
+    applyFilters({ ...applied, custom: null });
+  }, [applied, applyFilters]);
 
   // The default range is not a "filter": an empty first load should say "no logs
   // yet", not "no matching requests".
@@ -451,12 +444,18 @@ export function LogsView({ client, refreshKey, t }: ViewProps) {
         </div>
       </details>
 
-      <StateLine applied={applied} loaded={items.length} cursor={cursor} t={t} />
+      <StateLine
+        applied={applied}
+        pageNumber={cursorStack.length + 1}
+        loaded={items.length}
+        hasMore={nextCursor !== null}
+        t={t}
+      />
 
       <CoverageNotice source={source} t={t} />
 
       {swr.isLoading ? <LoadingState label={t('common.loading')} /> : null}
-      {swr.error !== undefined && firstPage === undefined ? (
+      {swr.error !== undefined && page === undefined ? (
         <ErrorState
           error={swr.error}
           onRetry={swr.reload}
@@ -465,7 +464,7 @@ export function LogsView({ client, refreshKey, t }: ViewProps) {
         />
       ) : null}
       {/* 刷新失败但旧数据仍在：细微 stale 提示 + 重试，绝不撤掉数据（SWR 条款 2）。 */}
-      {swr.error !== undefined && firstPage !== undefined ? (
+      {swr.error !== undefined && page !== undefined ? (
         <StaleNotice
           message={t('common.stale', { time: fmtTimeFull(swr.updatedAt) })}
           onRetry={swr.reload}
@@ -481,23 +480,31 @@ export function LogsView({ client, refreshKey, t }: ViewProps) {
 
       {items.length > 0 ? (
         <>
+          {/* 页内滚动（用户裁定）：表格在限高容器内滚动 + 粘性表头（DataTable 注释
+            明言自带滚动容器时才传 stickyHeader）；底部导航不随整页滚走。 */}
           <TableFrame>
-            <DataTable columns={logColumns(t)} rows={items} rowKey={(row) => row.id} />
-          </TableFrame>
-          {moreError !== null ? (
-            <ErrorState
-              error={moreError}
-              onRetry={loadMore}
-              title={t('common.loadMoreError')}
-              retryLabel={t('common.retry')}
-            />
-          ) : cursor !== null ? (
-            <div>
-              <Button variant="primary" onClick={loadMore} disabled={moreLoading}>
-                {moreLoading ? t('common.loading') : t('common.loadMore')}
-              </Button>
+            <div className="max-h-[65dvh] overflow-y-auto overscroll-contain">
+              <DataTable
+                columns={logColumns(t)}
+                rows={items}
+                rowKey={(row) => row.id}
+                stickyHeader
+              />
             </div>
-          ) : null}
+          </TableFrame>
+          {/* 离散页导航：复用共享 Pager 置底居中（禁造第二套）；边界由真实
+            cursor 栈 / 当前页 next_cursor 推导，组件不算页码。 */}
+          <Pager
+            className="justify-center"
+            label={t('logs.pagination')}
+            rangeLabel={t('logs.state.page', { page: cursorStack.length + 1, n: items.length })}
+            prevLabel={t('common.prev')}
+            nextLabel={t('common.next')}
+            canPrev={cursorStack.length > 0}
+            canNext={nextCursor !== null}
+            onPrev={goPrev}
+            onNext={goNext}
+          />
         </>
       ) : null}
     </PageScaffold>
