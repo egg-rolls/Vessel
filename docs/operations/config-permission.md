@@ -2,7 +2,7 @@
 title: 权限配置与持久化
 kind: current
 triggers: [permission, auto_approve, never_auto_approve, 权限, 自动放行, 审批, interactions, pending, orphaned, permission_timeout, permission_mode, always, 权限持久化]
-paths: [src/gateway/interactions-dir.ts, src/data/permission-store.ts, src/config/permission-defaults.ts]
+paths: [src/gateway/interactions-dir.ts, src/data/permission-store.ts, src/config/permission-defaults.ts, packages/core/src/runtime/permission-policy.ts]
 ---
 
 # 权限配置与持久化
@@ -14,15 +14,22 @@ paths: [src/gateway/interactions-dir.ts, src/data/permission-store.ts, src/confi
 
 ```yaml
 permission:
-  auto_approve: [bash, edit]         # 工具名精确匹配；缺省空（交互逐个询问）
-  never_auto_approve: [agent.close]  # 自动放行的例外键（工具名或 tool.action）
+  auto_approve: [bash, edit, agent.close]  # 工具名或 tool.action scoped 键；缺省空（交互逐个询问）
+  never_auto_approve: [agent.close]        # 自动放行的例外键（工具名或 tool.action）
 ```
 
-- `permission.auto_approve`（TS `autoApprove`）：`string[]`，按工具名精确匹配；TUI 权限弹窗选
-  `always` 时写回用户 YAML（经 `config.yaml` 写锁，见 [config-files](config-files.md)）。
-  `ask` 由装配层始终放行；历史旧工具名 `ask_user` 归一化成 `ask`，不失效。
-- `permission.never_auto_approve`（TS `neverAutoApprove`）：命中时只把来自 `autoApprove` / 默认
-  放行的 allow 降级为 ask；工具 `checkPermission` 的显式 allow/ask/deny 不受影响。
+- `permission.auto_approve`（TS `autoApprove`）：`string[]`，两种键形（perm-F2 对称读）：
+  **exact 工具名**把 ask 升级为 allow；**scoped `tool.action`**（如 `agent.close`）只把
+  **auto 来源**的 ask 升级为 allow（工具 `checkPermission` 的显式 ask 保持，与 scoped
+  never 不降级显式 allow 对称）。同键同时配 scoped auto 与 scoped never 时 **never 赢**。
+  TUI 权限弹窗选 `always` 时写回用户 YAML（经 `config.yaml` 写锁，见 [config-files](config-files.md)）。
+  `ask` / `notify` 由装配层始终放行（`NON_BLOCKING_TOOLS` 单一真源，core
+  `permission-policy.ts`：E7 强制并入 autoApprove + 运行期 never-exact 豁免 +
+  写入面 `applyToolPolicy` 拒设 never，三处同源）；历史旧工具名 `ask_user` 归一化成 `ask`，不失效。
+- `permission.never_auto_approve`（TS `neverAutoApprove`）：**exact 工具名**把任何 allow
+  降级为 ask；**scoped `tool.action`** 只降级 auto 来源的 allow（工具 `checkPermission`
+  的显式 allow/ask/deny 不受影响）。`ask` / `notify` 豁免 exact 降级（E7 不变量，
+  perm-F3：设 never 会在写入面被 fail-loud 拒绝）。
   **未配置时有效值 = `DEFAULT_NEVER_AUTO_APPROVE` = `['agent.close', 'pii_reveal']`**
   （`src/config/permission-defaults.ts` 单一真源：关闭成员不可逆、PII 真值解锁永远人批）；
   显式配置（**含空数组**）整体替换默认，不合并。headless 无审批通道时仍 fail closed。
