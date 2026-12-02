@@ -595,6 +595,11 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
    * 才有）。在函数级声明，return 处透传给 CLI 的 applyFederation。
    */
   let federationApply: ((next: FederationRuntimeOptions) => void) | undefined;
+  /**
+   * B1（q-fed-watch-secrets-live）：装配层 secrets 活容器，return 处透传给 CLI
+   * 的 applyFederation（fresh 加载后原子替换 .current，watcher 持同一 ref 拾新）。
+   */
+  let federationSecretsRef: { current: Record<string, string> } | undefined;
   // ── 自重启 Option A / gateway.restart 预约面（P1 批5 迁 node-restart.ts）──
   // 纯闭包工厂（构造期零副作用）；updateResumeMarker 供启动恢复段共用，
   // 先于 agent 装配创建（原为提升函数声明，时序语义不变）。
@@ -658,6 +663,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     nodeHealthWatch = assembly.nodeHealthWatch;
     agentActivityWatch = assembly.agentActivityWatch;
     federationApply = assembly.federationApply;
+    federationSecretsRef = assembly.federationSecretsRef;
     feishuTeamId = assembly.feishuTeamId;
     feishuAgentService = assembly.feishuAgentService;
     noticeAgentService = assembly.noticeAgentService;
@@ -990,6 +996,8 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     sessionControl,
     // S7 热应用：出站端口存在时透传其原地更新入口（入站面由 cli 的 controlPlane 持有）。
     ...(federationApply !== undefined ? { federationApply } : {}),
+    // B1：secrets 活容器透传（cli applyFederation 原子替换 .current，watcher 拾新）。
+    ...(federationSecretsRef !== undefined ? { federationSecretsRef } : {}),
     // auto-gc P1 热应用：调度器活配置引用的原地更新入口（cli 的 applyAutoPrune 用）。
     ...(applyAutoPruneConfig !== undefined ? { applyAutoPruneConfig } : {}),
     // P2 收集器（ADR-107）：result 透传字段统一展开（本批：kanbanDeps——与

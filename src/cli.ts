@@ -1557,6 +1557,15 @@ async function runWithConfig(result: BootstrapResult) {
           federation: next.federation,
           logger,
         });
+        // B1（q-fed-watch-secrets-live）：同一次 fresh 加载原子替换装配层 secrets
+        // 活容器——watcher 持同一 ref 每 tick re-resolve，热应用新增/轮换的
+        // tokenSecret peer 下一拍即拾新（免冷重启）。**整体替换 .current，绝不
+        // Object.assign 清空重填**：中间态空 map 会被并发 tick 的 watcher 读到。
+        // 先于入站/出站刷新写回：即使入站控制面缺席（下方 early return），
+        // watcher 也拿到新 secrets（15.5 三面单源）。
+        if (result.federationSecretsRef !== undefined) {
+          result.federationSecretsRef.current = secrets;
+        }
         const resolved = resolveFederationOptions({
           ...(next.federation !== undefined ? { federation: next.federation } : {}),
           nodeId: result.nodeId,

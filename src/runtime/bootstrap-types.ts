@@ -222,6 +222,12 @@ export interface BootstrapResult {
    */
   federationApply?: (next: FederationRuntimeOptions) => void;
   /**
+   * B1（q-fed-watch-secrets-live）：装配层单一可变 secrets 容器（watcher 持同一
+   * ref）。cli 热应用 fresh loadFederationPeerSecrets 后原子替换 `.current` ⇒
+   * watcher 每 tick re-resolve 拾新，免冷重启。agent 装配存在时必有。
+   */
+  federationSecretsRef?: { current: Record<string, string> };
+  /**
    * auto-gc P1 热应用：把重载配置喂进调度器持有的活配置引用（live resolver 闭包
    * 每趟求值，下一趟即按新 enabled / interval / olderThan / dryRun 执行）。
    * connectMode / 无本地调度器时缺省（cli 的 applyAutoPrune 据此如实报 requires restart）。

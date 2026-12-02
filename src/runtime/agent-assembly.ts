@@ -113,6 +113,12 @@ export interface AgentWiringAssembly {
   nodeHealthWatch: NodeHealthWatch | undefined;
   agentActivityWatch: AgentActivityWatch | undefined;
   federationApply: ((next: FederationRuntimeOptions) => void) | undefined;
+  /**
+   * B1（q-fed-watch-secrets-live）：装配层单一可变 secrets 容器。cli 热应用
+   * fresh 加载后原子替换 `.current`（同一对象写回，勿清空重填）；watcher 持
+   * 同一 ref 每 tick re-resolve ⇒ 热应用新增/轮换 tokenSecret peer 免冷重启。
+   */
+  federationSecretsRef: { current: Record<string, string> };
   feishuTeamId: string | undefined;
   feishuAgentService: AgentService | undefined;
   noticeAgentService: AgentService | undefined;
@@ -188,11 +194,18 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
   // 语义不只是「跨节点所以关掉就没」：本机人类投递也挂在这个端口上，关掉 federation
   // 等于连「agent 找本机人类」一起关掉。见下方 localHuman 的构造。
   // q-fed-simple：`tokenSecret` peer 的 token 先从 SecretStore 预加载进内存。
-  const federationSecrets = await loadFederationPeerSecrets({
-    dataDir,
-    federation: config.federation,
-    logger,
-  });
+  // B1（q-fed-watch-secrets-live）：装配层持单一可变 secrets 容器（{current} ref，
+  // 与 liveConfigRef 同族）。cli 热应用 fresh 加载后原子替换 ref.current（绝不
+  // Object.assign 清空重填——中间态空 map 会被 watcher 读到）；watcher 每 tick
+  // re-resolve 读同一 ref ⇒ 热应用新增/轮换的 tokenSecret peer 下一拍即拾新，
+  // 与 getConfig 一起两输入全 live（15.5：inbound/send port/watcher 三面单源）。
+  const federationSecretsRef: { current: Record<string, string> } = {
+    current: await loadFederationPeerSecrets({
+      dataDir,
+      federation: config.federation,
+      logger,
+    }),
+  };
   // q-health-subscription：node 健康订阅 watcher（doc-subscription health 源的宿主侧）。
   // 需求驱动：扫到 health 订阅才探测；快照落插件 stateDir，插件 run 边界读快照发通知
   //（与文件订阅同一投递路径）。federation 关掉也建：本机 node 订阅不依赖 federation。
@@ -200,7 +213,8 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     getConfig: () => liveConfigRef.current,
     dataDir,
     nodeId,
-    secrets: federationSecrets,
+    // B1：传活容器本体（非值快照）——watcher 每 tick 读 ref.current 拾热应用新值。
+    secrets: federationSecretsRef,
     logger,
   });
   nodeHealthWatch.start();
@@ -209,7 +223,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
       ? createFederationSendPort({
           federation: config.federation ?? {},
           nodeId,
-          secrets: federationSecrets,
+          // 构造期解析用当前值；运行期热应用经 federationApply(resolved.options)
+          // 原地刷新（cli 同一次 fresh 加载也原子替换 federationSecretsRef.current）。
+          secrets: federationSecretsRef.current,
           // 展示名只用于把指向本机的 `to` 归一化，不参与向外的 from。
           nodeName,
           localHuman: () => localHuman,
@@ -476,6 +492,7 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     nodeHealthWatch,
     agentActivityWatch,
     federationApply,
+    federationSecretsRef,
     feishuTeamId,
     feishuAgentService,
     noticeAgentService,

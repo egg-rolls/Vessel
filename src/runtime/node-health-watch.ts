@@ -29,6 +29,13 @@
  * node RPC token —— 此时 RPC 401 落回匿名可达性探测，远程订阅只有 reachable 翻转信号；
  * version / started_at（重启）需要 peer 凭据本身是 node 级 token（token_env 配 node token）。
  *
+ * secrets live 契约（B1，q-fed-watch-secrets-live）：options.secrets 是装配层持有的
+ * 单一可变容器（{current} ref），不是装配期值快照——cli 热应用 fresh
+ * loadFederationPeerSecrets 后**原子替换** ref.current（勿清空重填，中间态空 map
+ * 会被探测读到）；本 watcher 两条探测路径每 tick re-resolve 读同一 ref ⇒ 热应用
+ * 新增/轮换的 tokenSecret peer 下一拍即拾新，免冷重启（getConfig 与 secrets 两输入
+ * 全 live；15.5：inbound/send port/watcher 三面同一份 secrets 真相单源）。
+ *
  * 快照 checked_at 每 tick 刷新，但**不进插件的变化签名**（签名 = reachable/version/
  * started_at/node_id），不会造成每 run 误报。
  *
@@ -82,8 +89,11 @@ export interface NodeHealthWatchOptions {
   nodeId: string;
   /** 环境变量（token_env 解析）；缺省 process.env。 */
   env?: Record<string, string | undefined>;
-  /** 预加载的联邦 peer SecretStore token（key `<nodeId>:<teamId>`）。 */
-  secrets?: Record<string, string | undefined>;
+  /**
+   * 联邦 peer SecretStore token 活容器（key `<nodeId>:<teamId>`）。B1：装配层持
+   * 单一 {current} ref，热应用原子替换 `.current`；探测每 tick 读当前值（非快照）。
+   */
+  secrets?: { current: Record<string, string | undefined> };
   logger?: Logger;
   intervalMs?: number;
   probeTimeoutMs?: number;
@@ -318,7 +328,8 @@ async function probeFederationTarget(
     ...(config.federation !== undefined ? { federation: config.federation } : {}),
     nodeId: options.nodeId,
     env,
-    ...(options.secrets !== undefined ? { secrets: options.secrets } : {}),
+    // B1：读活容器当前值——热应用原子替换后下一 tick re-resolve 即拾新。
+    ...(options.secrets !== undefined ? { secrets: options.secrets.current } : {}),
   });
   const at = target.lastIndexOf('@');
   const nodeAndTeam = target.slice(at + 1);
@@ -422,7 +433,8 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
       ...(config.federation !== undefined ? { federation: config.federation } : {}),
       nodeId: options.nodeId,
       env: options.env ?? process.env,
-      ...(options.secrets !== undefined ? { secrets: options.secrets } : {}),
+      // B1：读活容器当前值——热应用原子替换后下一 tick re-resolve 即拾新。
+    ...(options.secrets !== undefined ? { secrets: options.secrets.current } : {}),
     });
     if (!federation.peers.some((peer) => peer.nodeId === target)) return local;
     // probeFederationTarget 的地址解析对 bare id 天然容忍（at=-1 ⇒ nodeId=整串、
