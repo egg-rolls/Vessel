@@ -17,7 +17,7 @@ paths: [package.json, .github/workflows/**, .github/actions/quality/action.yml, 
 ## 1. CI：已移除，本地检查是唯一权威
 
 - `.github/workflows/ci.yml` 已删除（2026-11：agent 直接提交范式下失败噪声远大于收益，真正拦住问题的是本地门禁；追溯从 git 历史取：`git log --all -- .github/workflows/ci.yml`）。`.github/actions/quality` **保留**——`release.yml` 的发布前校验仍在用它。
-- 现存三个 workflow：`release.yml`（tag → CD，§2）、`version-check.yml`（main push → `bun run scripts/version.ts --check`，manifest 一致性 + CHANGELOG 门禁）、`sync-labels.yml`（PR 标签同步）。
+- 现存四个 workflow：`release.yml`（tag → CD，§2）、`version-check.yml`（main push → `bun run scripts/version.ts --check`，manifest 一致性 + CHANGELOG 门禁）、`sync-labels.yml`（PR 标签同步）、`desktop.yml`（`desktop-v*` tag / 手动 → 桌面壳三平台打包 + Release，独立管线，见 [desktop-shell.md](../architecture/desktop-shell.md)）。
 - **发布链路不依赖 CI**：`release.yml` 在 tag 时自己跑一遍 `quality`，「发布前一定验过」这条保证没有丢。
 
 ### 1.1 本地检查
