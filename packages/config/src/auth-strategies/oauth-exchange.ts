@@ -198,8 +198,14 @@ function readField(payload: unknown, key: string): unknown {
  * 会被 TLS 指纹拦截超时；把 env 里的代理显式传给 bun fetch 的 `proxy` 选项，
  * 由代理重发 TLS 即通。只包缺省路径——注入的 `fetchImpl`（验收桩）原样保留。
  * 无代理 env 时行为与裸 fetch 逐字一致。
+ *
+ * 共享 seam（q-oauth-refresh-leg-proxy）：serve 的 refresh 腿（auth/oauth.ts）与
+ * avatar 代取（auth/avatar.ts）缺省路径同接此单源，勿另造第二套。
  */
-function fetchWithEnvProxy(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+export function fetchWithEnvProxy(
+  input: string | URL | Request,
+  init?: RequestInit,
+): Promise<Response> {
   const proxy = outboundProxyFor(input);
   return proxy === undefined ? fetch(input, init) : fetch(input, { ...init, proxy });
 }

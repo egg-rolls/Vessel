@@ -12,6 +12,7 @@ export { MICROSOFT_STRATEGY, microsoftAvatarOf, normalizeMicrosoftUser } from '.
 export {
   authorizeUrlWith,
   exchangeCodeForIdentity,
+  fetchWithEnvProxy,
   type OAuthProfileSource,
 } from './oauth-exchange.js';
 export { PASSWORD_STRATEGY } from './password.js';

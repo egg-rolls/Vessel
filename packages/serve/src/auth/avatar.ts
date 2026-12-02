@@ -20,7 +20,7 @@
  * @module @vessel-agent/serve/auth/avatar
  */
 
-import type { AuthAvatarRef, OAuthCredentials } from '@vessel-agent/config';
+import { type AuthAvatarRef, fetchWithEnvProxy, type OAuthCredentials } from '@vessel-agent/config';
 import { startDeadline } from '@vessel-agent/core';
 
 /** 取头像失败的原因；调用方一律当「没有头像」处理（404 + 前端兜底）。 */
@@ -125,7 +125,12 @@ function hostOf(raw: string): string {
 export class AvatarService {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly credentials = new Map<string, AvatarCredentialSource>();
-  private readonly fetchImpl: typeof fetch;
+  // 只调用不访问 bun fetch 的静态面（preconnect）：收窄为调用签名，
+  // 让注入桩（typeof fetch）与共享 seam fetchWithEnvProxy 均可赋入。
+  private readonly fetchImpl: (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => Promise<Response>;
   private readonly log: (message: string) => void;
   private readonly now: () => number;
   private readonly ttlMs: number;
@@ -136,7 +141,9 @@ export class AvatarService {
   private readonly graphBase: string;
 
   constructor(options: AvatarServiceOptions = {}) {
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    // 缺省走 config 共享 seam fetchWithEnvProxy（q-oauth-refresh-leg-proxy）：
+    // 公开 CDN 代取与 Graph 取图两条路径同接 env 出站代理；注入桩原样保留。
+    this.fetchImpl = options.fetchImpl ?? fetchWithEnvProxy;
     this.log = options.log ?? (() => {});
     this.now = options.now ?? (() => Date.now());
     this.ttlMs = options.ttlMs ?? DEFAULTS.ttlMs;

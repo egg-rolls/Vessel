@@ -32,6 +32,7 @@ export {
   avatarRefFrom,
   DEFAULT_AUTH_BACKEND_KIND,
   describeRegisteredAuthKinds,
+  fetchWithEnvProxy,
   GITEE_STRATEGY,
   GITHUB_STRATEGY,
   getAuthStrategy,

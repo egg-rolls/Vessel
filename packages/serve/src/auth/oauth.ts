@@ -24,6 +24,7 @@ import {
   type AuthStrategyEndpoints,
   type AuthStrategyFailure,
   type AuthStrategyIdentity,
+  fetchWithEnvProxy,
   GITHUB_STRATEGY,
   isAllowlisted as isIdentityAllowlisted,
   type OAuthCredentials,
@@ -345,7 +346,9 @@ export async function refreshOAuthToken(input: {
     const deadline = startDeadline(input.timeoutMs ?? 3000);
     let response: Response;
     try {
-      response = await (input.fetchImpl ?? fetch)(input.tokenEndpoint, {
+      // 缺省走 config 共享 seam fetchWithEnvProxy（q-oauth-refresh-leg-proxy）：
+      // GFW 下 refresh 腿与授权码换 token 同机制接 env 出站代理；注入桩原样保留。
+      response = await (input.fetchImpl ?? fetchWithEnvProxy)(input.tokenEndpoint, {
         method: 'POST',
         headers: {
           accept: 'application/json',
