@@ -232,7 +232,7 @@ function NodeRow({
   // node WS 事件（P-B 桥缺口）、跨 node 无事件源（E9），20s 基线照旧兜底。
   const teamsTick = useEventRefreshTick(
     eventStore,
-    (entry) => node.current && isRosterInvalidationEvent(entry.event),
+    (candidate) => node.current && isRosterInvalidationEvent(candidate.event),
     `${epoch}:${key}`,
   );
   usePolledAction(
