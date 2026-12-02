@@ -280,9 +280,18 @@ export function buildLocalRpcSurface(input: LocalRpcSurfaceInput): LocalRpcDispa
         }
       : {}),
     // q-mcp-config-write-surface：mcp.set-server 写面恒注入（不依赖运行中 MCP 插件——
-    // 写 config 即可，新增首个 server 时插件尚未装配）；listServers 仍按 mcpControl 有无。
+    // 写 config 即可，新增首个 server 时插件尚未装配）；listServers/reconnect 按 mcpControl 有无。
+    // dep reconnect 注入（main 裁扩批微步）：此前零注入点 ⇒ mcp.reconnect 恒 not_supported；
+    // 复用 McpControl.reconnect（reconnect-byname 批修后的 live wrapper 单源，rebase 后即 live 版）。
     mcp: {
-      ...(mcpControl ? { listServers: () => mcpControl.list() } : {}),
+      ...(mcpControl
+        ? {
+            listServers: () => mcpControl.list(),
+            reconnect: async (name: string) => {
+              await mcpControl.reconnect(name);
+            },
+          }
+        : {}),
       setServer: createGatewayMcpSetServer({ logger }),
     },
     ...(feishuChannel ? { feishu: { status: () => feishuChannel.status() } } : {}),

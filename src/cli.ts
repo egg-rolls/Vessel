@@ -1877,9 +1877,18 @@ async function runWithConfig(result: BootstrapResult) {
           }
         : {}),
       // q-mcp-config-write-surface：mcp.set-server 写面恒注入（不依赖运行中 MCP 插件）；
-      // listServers 仍按 result.mcp 有无。与本地面 local-rpc-surface 同一 asm 写函数。
+      // listServers/reconnect 按 result.mcp 有无。与本地面 local-rpc-surface 同一 asm 写函数。
+      // dep reconnect 注入（main 裁扩批微步）：此前零注入点 ⇒ mcp.reconnect 恒 not_supported；
+      // 复用 McpControl.reconnect（reconnect-byname 批修后的 live wrapper 单源，rebase 后即 live 版）。
       mcp: {
-        ...(result.mcp ? { listServers: () => result.mcp?.list() ?? [] } : {}),
+        ...(result.mcp
+          ? {
+              listServers: () => result.mcp?.list() ?? [],
+              reconnect: async (name: string) => {
+                await result.mcp?.reconnect(name);
+              },
+            }
+          : {}),
         setServer: createGatewayMcpSetServer({ logger }),
       },
       // 0.27：default tenant 的 `runs.*` 控制面（AgentService.admit + tenant
