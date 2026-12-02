@@ -174,7 +174,11 @@ export function useRunsPage(route: RunsRoute, navigate: (route: Route) => void) 
   const knownLive = route.runId ? live.find((run) => run.run_id === route.runId) : undefined;
   const knownDurable = route.runId ? durable.find((run) => run.run_id === route.runId) : undefined;
 
-  // 活动 run 的 2s 轮询由 useResource 管理（页面隐藏时暂停）；终态自动停止。
+  // 活动 run 详情：run.* 事件触发刷新（下方 500ms 合并 effect 已含 detail reload）+
+  // 10s 低频基线兜底（q-sse-shared-pa ④，原 2s）。live runs.get 只回
+  // status/queue_position/started_at，变化均有 run.* 事件覆盖；usage/iteration 来自
+  // durable checkpoint（run.checkpoint 安全点事件同触发列表重拉）。基线由 useResource
+  // 管理（页面隐藏时暂停）；终态自动停止（勿动）。
   const [detailPolling, setDetailPolling] = useState(false);
   const detailResource = useResource({
     load: async () => {
@@ -188,7 +192,7 @@ export function useRunsPage(route: RunsRoute, navigate: (route: Route) => void) 
       }
     },
     enabled: hasToken && Boolean(route.runId),
-    ...(connected && detailPolling ? { pollMs: 2000 } : {}),
+    ...(connected && detailPolling ? { pollMs: 10_000 } : {}),
     deps: [route.runId, route.tab, epoch],
   });
   // useResource 刷新时会保留旧数据；路由切到另一个 run 时必须丢弃旧 id 的响应。
