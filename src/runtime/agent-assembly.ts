@@ -41,6 +41,7 @@ import {
 import { registerRefsNoticeHook, registerRuntimeNoticeHook } from '../config/hot-apply-assembly';
 import { visionSurfaceOf } from '../config/vision-settings';
 import { createConfigAttachmentIngest } from '../data/attachment-ingest';
+import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import type { FederationRuntimeOptions } from '../federation/federation-config';
 import { loadFederationPeerSecrets } from '../federation/federation-secrets';
@@ -50,7 +51,7 @@ import { resumeInterruptedRuns } from '../node/node-auto-resume';
 import { createNodeResumer } from '../node/node-resume';
 import { scanResumeMeta } from '../node/resume-scan';
 import { markStartup } from '../observability/startup-timing';
-import { declarativePluginEntries, pluginConfigFor } from '../plugin/plugin-config';
+import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin-config';
 import type { DurableRunHandleLike } from '../run/durable-wiring';
 import { callbackRoute } from '../tools-engine/wiring';
 import { type AgentActivityWatch, createAgentActivityWatch } from './agent-activity-watch';
@@ -371,8 +372,16 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
       const session = members.find((member) => member.id === viewerId)?.session_id;
       if (session === undefined) return new Set<string>();
       const live = liveConfigRef.current;
+      // A1 单源口径：走 buildPluginConfigMap 生效视图（与插件 install / watcher 同链，
+      // data_dir 注入逐字同口径），缺省 stateDir fleet-aware <dataDir>/subscriptions。
       const stateDir = parseDocSubscriptionConfig(
-        pluginConfigFor('doc-subscription', live.plugins, declarativePluginEntries(live)),
+        buildPluginConfigMap(
+          live.plugins,
+          declarativePluginEntries(live),
+          resolveAgentCwd(live),
+          resolveDataDir(live),
+          live.envInjection,
+        )['doc-subscription'],
       ).stateDir;
       const state = await new SubscriptionStore(stateDir).load(session);
       const ids = new Set<string>();

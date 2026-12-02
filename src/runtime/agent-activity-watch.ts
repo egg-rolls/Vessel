@@ -26,7 +26,9 @@ import type { AgentEvent, AgentService, MemberStatus } from '../../packages/agen
 import type { VesselConfig } from '../../packages/config/src/index';
 import { atomicWrite, type EventStream, type Logger } from '../../packages/core/src/index';
 import { parseDocSubscriptionConfig } from '../../plugins/context/doc-subscription/src/index';
-import { declarativePluginEntries, pluginConfigFor } from '../plugin/plugin-config';
+import { resolveDataDir } from '../data/data-paths';
+import { resolveAgentCwd } from '../data/path-resolution';
+import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin-config';
 
 /** 缺省基线节拍（与 health 同节拍；事件驱动即时写，tick 只补权威基线）。 */
 export const DEFAULT_AGENT_WATCH_INTERVAL_MS = 20_000;
@@ -116,13 +118,20 @@ function optionalString(record: Record<string, unknown>, key: string): string | 
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-/** doc-subscription 的 stateDir（与插件 install / node-health-watch 同一份解析）。 */
+/**
+ * doc-subscription 的 stateDir（A1 单源口径契约，与 node-health-watch / 插件 install 同链）：
+ * 走 buildPluginConfigMap 生效视图（data_dir 注入逐字同口径），缺省 <dataDir>/subscriptions
+ * fleet-aware（单源 resolveDefaultStateDir）。旧原始视图 pluginConfigFor 无 data_dir 注入会
+ * 漂移，收敛消漂移（宪法 15.5）。详见 node-health-watch.resolveStateDir 契约注释。
+ */
 function resolveStateDir(config: VesselConfig): string {
-  const pluginConfig = pluginConfigFor(
-    'doc-subscription',
+  const pluginConfig = buildPluginConfigMap(
     config.plugins,
     declarativePluginEntries(config),
-  );
+    resolveAgentCwd(config),
+    resolveDataDir(config),
+    config.envInjection,
+  )['doc-subscription'];
   return parseDocSubscriptionConfig(pluginConfig).stateDir;
 }
 

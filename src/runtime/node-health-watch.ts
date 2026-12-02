@@ -36,6 +36,16 @@
  * 新增/轮换的 tokenSecret peer 下一拍即拾新，免冷重启（getConfig 与 secrets 两输入
  * 全 live；15.5：inbound/send port/watcher 三面同一份 secrets 真相单源）。
  *
+ * stateDir fleet 隔离契约（A1，q-sub-statedir-fleet-collision）：快照落 `<stateDir>/health/`，
+ * stateDir 缺省 = `<dataDir>/subscriptions`（fleet-aware，单源 resolveDefaultStateDir）。
+ * **多写者碰撞警示**：旧缺省 homedir 域（~/.vessel/subscriptions）fleet-blind——同用户
+ * production + canary 双 watcher 共写同一快照文件，last-writer-wins；canary 视目标为自身
+ * node 恒 peer_not_found + 相位落后 ⇒ ~85% 采样见 false（「稳定 false + 瞬时 true」是双写
+ * 采样错觉非状态翻转）。dataDir 域缺省使目录归属天然 fleet 隔离，每舰队独写己目录，碰撞
+ * 根因消除（不需写者命名空间 / 归属过滤 / 写者锁，宪法 10；A2 否决）。scanHealthTargets
+ * 仍无 node/session 归属过滤——隔离由目录归属保证，非过滤（勿增实体）。显式 state_dir
+ * 配置优先（A0 canary override 保留）；存量订阅一次性迁移见 migrateDocSubscriptionStateDir。
+ *
  * 快照 checked_at 每 tick 刷新，但**不进插件的变化签名**（签名 = reachable/version/
  * started_at/node_id），不会造成每 run 误报。
  *
@@ -51,6 +61,8 @@ import {
 } from '../../packages/config/src/index';
 import { atomicWrite, type Logger, withDeadline } from '../../packages/core/src/index';
 import { parseDocSubscriptionConfig } from '../../plugins/context/doc-subscription/src/index';
+import { resolveDataDir } from '../data/data-paths';
+import { resolveAgentCwd } from '../data/path-resolution';
 import { resolveFederationOptions } from '../federation/federation-config';
 import { nodeListenFromConfig, preferLiveNodeListen } from '../gateway/node-listen';
 import {
@@ -58,7 +70,7 @@ import {
   type NodeRegistryEntry,
   synthesizeImplicitNode,
 } from '../gateway/node-registry';
-import { declarativePluginEntries, pluginConfigFor } from '../plugin/plugin-config';
+import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin-config';
 import { createHttpRpcClient } from '../rpc/http-client';
 
 /** 缺省探测节拍：只在有 health 订阅时才产生探测（需求驱动）。 */
@@ -128,15 +140,22 @@ function optionalNumber(record: Record<string, unknown>, key: string): number | 
 }
 
 /**
- * doc-subscription 的 stateDir（与插件 install 同一份解析，不复制第二套）：
- * 显式 plugins[doc-subscription].config.state_dir/stateDir > 插件默认。
+ * doc-subscription 的 stateDir（A1 单源口径契约，q-sub-statedir-fleet-collision）：
+ * 走 buildPluginConfigMap——pluginConfigs 的唯一产地（与插件 install / liveConfig getter
+ * 同链），data_dir 注入与插件 install **逐字同口径** ⇒ parseDocSubscriptionConfig 的
+ * fleet-aware 缺省（<dataDir>/subscriptions）两侧一致。旧原始视图 pluginConfigFor 无
+ * data_dir 注入，缺省改 dataDir 域后两侧 dataDir 输入会漂移（watcher 回落 env / install
+ * 用装配解析值）；收敛到生效视图消漂移（宪法 15.5：一处解析两处消费，单源缺省解析函数
+ * resolveDefaultStateDir）。显式 state_dir 优先不变（A0 canary override 保留）。
  */
 function resolveStateDir(config: VesselConfig): string {
-  const pluginConfig = pluginConfigFor(
-    'doc-subscription',
+  const pluginConfig = buildPluginConfigMap(
     config.plugins,
     declarativePluginEntries(config),
-  );
+    resolveAgentCwd(config),
+    resolveDataDir(config),
+    config.envInjection,
+  )['doc-subscription'];
   return parseDocSubscriptionConfig(pluginConfig).stateDir;
 }
 
