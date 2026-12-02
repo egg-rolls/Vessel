@@ -1,7 +1,13 @@
 import { type ReactNode, useCallback, useMemo, useRef } from 'react';
 import { CopyButton } from '../../components/CopyButton';
 import { Markdown } from '../../components/Markdown';
-import { EmptyState, ErrorState, LoadingState, NotEnabledState } from '../../components/States';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  NotEnabledState,
+  StaleNotice,
+} from '../../components/States';
 import { Button, EntityHeader } from '../../components/ui';
 import { formatClock, localDayKey, localDayLabel } from '../../format';
 import type { Message, SessionDetail } from '../../gateway/types';
@@ -128,7 +134,9 @@ export function BodyTranscript({
 }) {
   const resource = useResource({
     load: () => client.getSession(bodyId),
-    enabled: hasToken,
+    // G9c②（SWR 批3 最小修）：不设 enabled:hasToken —— enabled=false 会把 state 重置
+    // idle 丢旧数据（useResource.ts:172-176），凭据翻转后 loading 重现；视图层下方
+    // !hasToken 早退守卫已是显示闸，hook 层不必重复闸（共享 useResource 语义不动）。
     deps: [bodyId, epoch],
     ...(initialSession !== undefined ? { initialData: initialSession } : {}),
   });
@@ -188,6 +196,8 @@ export function BodyTranscript({
             />
           ) : (
             <>
+              {/* G9c③（§2 契约）：revalidate 失败保留旧数据 + 轻提示（照 MemberDetail:219 先例）。 */}
+              {error && <StaleNotice message={t('team.error.stale')} onRetry={resource.reload} />}
               {/* Detail 槽：会话名（超长截断），右侧复制按钮复制的是**会话 ID**（bodyId）。 */}
               <div className="mx-auto flex w-full max-w-180 min-w-0 items-center gap-2 text-2xs text-faint">
                 <span className="min-w-0 flex-1 truncate" title={sessionTitle}>
