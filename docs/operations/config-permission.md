@@ -30,9 +30,13 @@ permission:
   降级为 ask；**scoped `tool.action`** 只降级 auto 来源的 allow（工具 `checkPermission`
   的显式 allow/ask/deny 不受影响）。`ask` / `notify` 豁免 exact 降级（E7 不变量，
   perm-F3：设 never 会在写入面被 fail-loud 拒绝）。
-  **未配置时有效值 = `DEFAULT_NEVER_AUTO_APPROVE` = `['agent.close', 'pii_reveal', 'vessel.mcp.set-server']`**
-  （`src/config/permission-defaults.ts` 单一真源：关闭成员不可逆、PII 真值解锁永远人批、
-  mcp 配置写面 = 任意 executable spawn 永远人批）；显式配置（**含空数组**）整体替换默认，不合并。
+  **安全地板（q-never-safety-floor）：有效值 = 显式列表 ∪ `DEFAULT_NEVER_AUTO_APPROVE` = `['agent.close', 'pii_reveal', 'vessel.mcp.set-server']`**
+  （`src/config/permission-defaults.ts` 单一真源 `mergeNeverAutoApprove`：关闭成员不可逆、PII 真值解锁永远人批、
+  mcp 配置写面 = 任意 executable spawn 永远人批）；显式配置（**含空数组**）**只增不删**——
+  DEFAULT 安全键恒在 never 集（union 去重保序），不能被显式列表移除；键缺失时兜底即 DEFAULT 全集。
+  写入面 `applyToolPolicy` 拒把地板键设 `auto`（`permission_store_safety_floor_auto`，perm-F3 同形状，
+  exact + scoped 两形同拒）；持久化用 **raw 基底**（显式列表原样，键缺失 ⇒ `[]`），DEFAULT 不物化进
+  YAML（L-004）；`setToolPolicy` 返回 raw，有效矩阵经 `permissions.show`（effective）刷新。
   headless 无审批通道时仍 fail closed。
   - scoped 键 `${tool}.${action}`：`agent.close` 取 `args.action`；**vessel 单控制面工具**取
     `op=rpc` 的 `args.method`（如 `vessel.mcp.set-server`，q-mcp-config-write-surface）——
