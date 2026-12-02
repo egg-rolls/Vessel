@@ -16,6 +16,13 @@ paths: [packages/plugin-ui/src/useStaleWhileRevalidate.ts, apps/web/src/state/us
 ## 1. 语义条款（六条，实现必须全部满足）
 
 1. **首次加载**（无 data）：`isLoading`，视图显示 loading 态；失败 → 错误态（无 data）+ 重试。
+   **G6 注记（SWR 批3，用户显式裁 P2 + architect 会签）**：F5 / 浏览器级刷新属「首次加载」
+   定义域的**受控扩面**——只读展示数据（roster / sessions 列表 / team lists）经 sessionStorage
+   缓存（`vessel.swr.<domain>`，同 tab 关即清，composerDraftStore 同隐私口径）在启动时 hydrate
+   作 store 初值（`succeed(cached)` 形状）+ 立即背景 revalidate ⇒ F5 后旧展示立现、静默换新。
+   缓存是同一 store 的初值来源**非第二所有权**（L-030），服务端真相恒以 revalidate 结果为准；
+   敏感正文（会话 detail.messages / 凭据）不入缓存；无缓存 / 损坏缓存回落本条原语义（loading 首屏）。
+   实现单源：`stores/store-resource.ts` hydrate/persist 助手。
 2. **revalidate**（interval tick / 外部刷新信号 / 手动刷新 / 回可见）：data 保持旧值，
    `isRefreshing` 细微标志；成功 → **原子 swap** + `updatedAt`；失败 → **保留旧数据** + error
    （视图给细微 stale 提示，可重试）。**任何 revalidate 都不整页 loading、不清空已有内容。**

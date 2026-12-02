@@ -16,9 +16,12 @@ import {
 import { type ResourceState, resourceData } from '../state/useResource';
 import {
   beginStoreLoad,
+  clearSwrCache,
+  hydrateSwrCache,
   invalidateGeneration,
   isCurrentGeneration,
   nextGeneration,
+  persistSwrCache,
   storeFailure,
   storeSuccess,
 } from './store-resource';
@@ -36,9 +39,29 @@ interface AgentStoreState {
 }
 
 const ROSTER_KEY = 'agent:roster';
+/** G6 hydration 缓存域（vessel.swr.roster）；只读展示数据，NodeView 不含 token。 */
+const ROSTER_CACHE_DOMAIN = 'roster';
+
+/** 缓存形状闸：损坏 / 异形状缓存回落 idle，不阻塞首屏。 */
+function isNodeRosterArray(data: unknown): boolean {
+  return (
+    Array.isArray(data) &&
+    data.every(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'node' in entry &&
+        'teams' in entry &&
+        'rosters' in entry,
+    )
+  );
+}
 
 export const useAgentStore = create<AgentStoreState>()((set, get) => ({
-  roster: { status: 'idle' },
+  // G6：F5 后旧展示立现（hydrate 初值）+ loadRoster 立即背景 revalidate 静默换新。
+  roster:
+    hydrateSwrCache<readonly NodeRoster[]>(ROSTER_CACHE_DOMAIN, isNodeRosterArray) ??
+    ({ status: 'idle' } as ResourceState<readonly NodeRoster[]>),
   currentAgentId: null,
 
   loadRoster: async (nodes, teamControl) => {
@@ -54,7 +77,12 @@ export const useAgentStore = create<AgentStoreState>()((set, get) => ({
       const next = await Promise.all(nodes.map((node) => fetchNodeRoster(node, teamControl(node))));
       if (!isCurrentGeneration(ROSTER_KEY, generation)) return;
       // Single-node failure keeps its previous successful roster (no empty flicker).
-      set({ roster: storeSuccess(mergeNodeRosters(previousRosters, next)) });
+      const merged = storeSuccess(mergeNodeRosters(previousRosters, next));
+      set({ roster: merged });
+      // G6：成功响应写展示缓存（updatedAt 与 store 同一时间戳）。
+      if (merged.status === 'success') {
+        persistSwrCache(ROSTER_CACHE_DOMAIN, merged.data, merged.updatedAt);
+      }
     } catch (error) {
       if (!isCurrentGeneration(ROSTER_KEY, generation)) return;
       set({ roster: storeFailure(previous, error) });
@@ -65,6 +93,7 @@ export const useAgentStore = create<AgentStoreState>()((set, get) => ({
 
   reset: () => {
     invalidateGeneration(ROSTER_KEY);
+    clearSwrCache(ROSTER_CACHE_DOMAIN);
     set({ roster: { status: 'idle' }, currentAgentId: null });
   },
 }));

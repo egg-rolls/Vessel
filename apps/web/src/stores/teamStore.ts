@@ -24,8 +24,11 @@ import type {
 import { type ResourceState, resourceData } from '../state/useResource';
 import {
   beginStoreLoad,
+  clearSwrCache,
+  hydrateSwrCache,
   isCurrentGeneration,
   nextGeneration,
+  persistSwrCache,
   storeFailure,
   storeSuccess,
 } from './store-resource';
@@ -112,8 +115,24 @@ function subscriptionsGenerationKey(key: string): string {
   return `team:subs:${key}`;
 }
 
+/** G6 hydration 缓存域（vessel.swr.teamLists）：只缓存列表级 NodeTeams 展示数据；
+ * details（成员/消息正文）与 subscriptions 不入缓存。形状闸损坏缓存回落空 record。 */
+const TEAM_LISTS_CACHE_DOMAIN = 'teamLists';
+
+function isTeamListsRecord(data: unknown): boolean {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return false;
+  return Object.values(data).every(
+    (entry) => typeof entry === 'object' && entry !== null && 'status' in entry,
+  );
+}
+
 export const useTeamStore = create<TeamStoreState>()((set, get) => ({
-  lists: {},
+  // G6：F5 后旧团队列表立现 + loadList 立即背景 revalidate 静默换新。
+  lists:
+    hydrateSwrCache<Record<string, ResourceState<NodeTeams>>>(
+      TEAM_LISTS_CACHE_DOMAIN,
+      isTeamListsRecord,
+    )?.data ?? {},
   details: {},
   subscriptions: {},
 
@@ -125,7 +144,12 @@ export const useTeamStore = create<TeamStoreState>()((set, get) => ({
     try {
       const result = await fetchNodeTeams(node, control);
       if (!isCurrentGeneration(listGenerationKey(key), generation)) return;
-      set((state) => ({ lists: { ...state.lists, [key]: storeSuccess(result) } }));
+      const next = storeSuccess(result);
+      set((state) => ({ lists: { ...state.lists, [key]: next } }));
+      // G6：成功响应写列表展示缓存（整 record，updatedAt 取本次成功时间戳）。
+      if (next.status === 'success') {
+        persistSwrCache(TEAM_LISTS_CACHE_DOMAIN, get().lists, next.updatedAt);
+      }
     } catch (error) {
       if (!isCurrentGeneration(listGenerationKey(key), generation)) return;
       set((state) => ({ lists: { ...state.lists, [key]: storeFailure(previous, error) } }));
@@ -177,6 +201,7 @@ export const useTeamStore = create<TeamStoreState>()((set, get) => ({
   setSpawnFrozen: (control, teamId, frozen) => control.setSpawnFrozen(teamId, frozen),
 
   reset: () => {
+    clearSwrCache(TEAM_LISTS_CACHE_DOMAIN);
     set({ lists: {}, details: {}, subscriptions: {} });
   },
 }));

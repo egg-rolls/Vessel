@@ -16,7 +16,14 @@ import type { GatewayClient } from '../gateway/client';
 import { isHistoryChangedError } from '../gateway/errors';
 import type { SessionDetail, SessionInfo } from '../gateway/types';
 import { removeSessionFromList, renameSessionInList } from '../state/sessions';
-import { invalidateGeneration, isCurrentGeneration, nextGeneration } from './store-resource';
+import {
+  clearSwrCache,
+  hydrateSwrCache,
+  invalidateGeneration,
+  isCurrentGeneration,
+  nextGeneration,
+  persistSwrCache,
+} from './store-resource';
 
 /** Sentinel error so ChatView can distinguish a deleted session from a real failure. */
 export const SESSION_NOT_FOUND_MESSAGE = 'chat.notFound';
@@ -305,14 +312,35 @@ function resetModuleState(): void {
   detailCache.clear();
 }
 
+/** G6 hydration 缓存域（vessel.swr.sessions）：只缓存列表级 SessionInfo 摘要；
+ * 会话正文 detail.messages / 凭据不入缓存（隐私口径）。形状闸损坏缓存回落空列表。 */
+const SESSIONS_CACHE_DOMAIN = 'sessions';
+
+function isSessionInfoArray(data: unknown): boolean {
+  return (
+    Array.isArray(data) &&
+    data.every(
+      (entry) =>
+        typeof entry === 'object' && entry !== null && 'session_id' in entry && 'title' in entry,
+    )
+  );
+}
+
+const hydratedSessions = hydrateSwrCache<readonly SessionInfo[]>(
+  SESSIONS_CACHE_DOMAIN,
+  isSessionInfoArray,
+)?.data;
+
 const initialState = {
-  sessions: [] as readonly SessionInfo[],
+  // G6：F5 后旧列表立现 + loadSessions 立即背景 revalidate 静默换新；
+  // loaded=true 仅表示「有可展示列表数据」（缓存初值同口径），真相恒以 revalidate 为准。
+  sessions: hydratedSessions ?? ([] as readonly SessionInfo[]),
   selectedId: null as string | null,
   detail: null as SessionDetail | null,
   detailWindow: null as SessionDetailWindow | null,
   loading: false,
   error: null as string | null,
-  loaded: false,
+  loaded: hydratedSessions !== undefined,
   detailLoading: false,
   detailError: null as string | null,
   earlierLoading: false,
@@ -338,6 +366,8 @@ export const useSessionStore = create<SessionStoreState>()((set, get) => ({
         if (!isCurrentGeneration(LIST_GENERATION, generation)) return;
         listLoadedFor = key;
         set({ sessions: data, loading: false, error: null, loaded: true });
+        // G6：成功响应写列表展示缓存（正文 detail 不入缓存）。
+        persistSwrCache(SESSIONS_CACHE_DOMAIN, data, Date.now());
       } catch (error) {
         if (!isCurrentGeneration(LIST_GENERATION, generation)) return;
         // Stale sessions stay visible; only `error` changes.
@@ -550,6 +580,8 @@ export const useSessionStore = create<SessionStoreState>()((set, get) => ({
 
   reset: () => {
     resetModuleState();
-    set({ ...initialState });
+    clearSwrCache(SESSIONS_CACHE_DOMAIN);
+    // initialState.sessions 是启动 hydrate 值；reset 必须回真空列表（租户切换不串缓存）。
+    set({ ...initialState, sessions: [], loaded: false });
   },
 }));
