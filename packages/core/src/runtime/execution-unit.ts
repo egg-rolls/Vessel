@@ -5429,6 +5429,13 @@ export class ExecutionUnit {
       category: 'tool',
       details: { tool_name: opts.toolName, ...opts.details },
     });
+    // q-pii-plug G1：事件载荷用**遮蔽后**字节（与 store/append 闸同源 vault.protect）。
+    // 泄漏面三处：① errorMessage（deref 后工具错误可回显真值）；② arguments——管道路
+    // 传的是 result.input（3.5 替换**后**的真实参数）；③ envelope（错误文本的结构化
+    // 副本）。返回给模型的文本不变（写回上下文时经 addContext → maskForAppend 同闸）。
+    const vault = this.piiVault();
+    const sid = execution.sessionId;
+    const maskedEnvelope = vault.protectDeep(envelope, sid);
     this.publishEvent({
       type: 'tool.call.failed',
       run_id: execution.runId,
@@ -5437,14 +5444,16 @@ export class ExecutionUnit {
         session_id: execution.sessionId,
         tool_call_id: opts.toolCallId,
         tool_name: opts.toolName,
-        ...(opts.arguments !== undefined ? { arguments: opts.arguments } : {}),
-        error: opts.errorMessage,
+        ...(opts.arguments !== undefined
+          ? { arguments: vault.protectDeep(opts.arguments, sid) }
+          : {}),
+        error: vault.protect(opts.errorMessage, sid).text,
         duration_ms: Date.now() - opts.startTime,
         // O4 additive：缺省不写 = 旧事件逐字节不变。
         ...(opts.transport !== undefined ? { transport: opts.transport } : {}),
         ...(opts.viaBridge === true ? { via_bridge: true } : {}),
-        ...envelope,
-        error_envelope: envelope,
+        ...maskedEnvelope,
+        error_envelope: maskedEnvelope,
       },
       ts: Date.now(),
     });
@@ -5548,6 +5557,10 @@ export class ExecutionUnit {
       }
 
       // 发布工具调用完成事件
+      // q-pii-plug G1：载荷用**遮蔽后**字节（与 store/请求/UI 同一份，可见性对等；
+      // context.changed 同模式先例）。deref 后工具输出可能带真值（bash echo 密钥 /
+      // read 凭据文件），原样 publish 会经时间线 WAL 落盘真值。arguments 是 deref 前
+      // 的模型入参（句柄形态），不在此路泄漏面。历史 WAL append-only 不追溯清理。
       this.publishEvent({
         type: 'tool.call.completed',
         run_id: runId,
@@ -5557,7 +5570,7 @@ export class ExecutionUnit {
           tool_call_id: toolCall.id,
           tool_name: toolName,
           arguments: entry.args,
-          result: result.content,
+          result: this.piiVault().protect(result.content, sessionId).text,
           duration_ms: Date.now() - entry.startedAt,
           // O4 additive：缺省不写 = 旧事件逐字节不变。
           ...(result.transport !== undefined ? { transport: result.transport } : {}),
