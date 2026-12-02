@@ -616,6 +616,8 @@ export class HubSession {
       this.patch({
         directory,
         status: directory.nodes.length === 0 ? 'empty' : 'connected',
+        // G5：retry 保留的旧目录在此原子 swap，reconnecting 指示随新目录收口。
+        reconnecting: false,
       });
     } catch (error) {
       if (epoch !== this.epoch || this.stopped) return;
@@ -672,7 +674,10 @@ export class HubSession {
     });
   }
 
-  async connect(input?: HubConnectInput): Promise<HubConnectResult> {
+  async connect(
+    input?: HubConnectInput,
+    opts?: { retry?: boolean },
+  ): Promise<HubConnectResult> {
     const stored = this.deps.storage.read();
     // 0.50：无已存 URL + 回环页面 → 隐式连接同机默认 Hub（空 token）。
     const implicitUrl = input === undefined && stored.url === '' ? implicitHubUrl() : null;
@@ -693,15 +698,19 @@ export class HubSession {
     const epoch = this.epoch;
     this.stopEvents();
     this.clearPointerTimer();
+    // G5（SWR 条款 2，architect 裁：retry=连接世代 deps 语义非新查询条款 3）：
+    // retry 且已有目录 ⇒ 保留旧目录 + 原 status + reconnecting 细微指示，不清空；
+    // 成功取目录原子 swap（loadDirectory / onDirectory）。新连接（表单/隐式）照旧清。
+    const keepDirectory = opts?.retry === true && this.state.directory !== null;
     this.patch({
-      status: 'loading',
+      status: keepDirectory ? this.state.status : 'loading',
       url: baseUrl,
       hasToken: token !== '',
-      directory: null,
+      directory: keepDirectory ? this.state.directory : null,
       pointer: null,
       live: false,
-      reconnecting: false,
-      connecting: true,
+      reconnecting: keepDirectory,
+      connecting: !keepDirectory,
       connectError: null,
     });
 
@@ -734,7 +743,7 @@ export class HubSession {
   }
 
   async retry(): Promise<HubConnectResult> {
-    return this.connect();
+    return this.connect(undefined, { retry: true });
   }
 
   /** 用户主动断开：清 URL + token，停 WS / 重连。 */
