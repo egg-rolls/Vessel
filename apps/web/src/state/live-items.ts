@@ -796,9 +796,7 @@ export class LiveItemStore implements ItemSink {
     const condensedDelta = this.stats.condensed - condensedBefore;
     const unaccountedLoss = itemsBefore - this.totalItems() - condensedDelta;
     if (unaccountedLoss > 0) {
-      throw new Error(
-        `LiveItemStore: unaccounted item loss in flush (I4/I9): ${unaccountedLoss}`,
-      );
+      throw new Error(`LiveItemStore: unaccounted item loss in flush (I4/I9): ${unaccountedLoss}`);
     }
     this.publish();
   }
