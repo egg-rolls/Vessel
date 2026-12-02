@@ -1,7 +1,8 @@
 /**
- * RPC / REST 传输：canonical `/v1/rpc`、REST 兜底与回退判定。
+ * RPC / REST 传输：canonical `/v1/rpc` 与 REST 读面（durable 等现行方法）。
+ * q-manifest-first P2①：错误驱动回退判定已删（闭兼容窗口，混版 fail-loud）。
  *
- * 从 `client.ts` 拆出（S1）；行为与原单文件一致。
+ * 从 `client.ts` 拆出（S1）。
  */
 
 import { t } from '../../i18n';
@@ -112,21 +113,9 @@ export function isNotFoundError(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith('not_found:');
 }
 
-/** 旧 gateway 没有 /v1/rpc 或 runs.* 时回退到 WS legacy 方法；业务错误不回退。
- * q-error-e1（D4）：只认方法级信号（method_not_found/method_not_allowed/404/405）。 */
-export function canFallbackToLegacyRuns(error: unknown): boolean {
-  if (!(error instanceof GatewayHttpError)) return false;
-  if (error.status === 404 || error.status === 405) return true;
-  return error.code === 'method_not_allowed' || error.code === 'method_not_found';
-}
-
-/** 旧 gateway 没有 canonical RPC 时回退到既有 REST 读接口。
- * q-error-e1（D4）：资源 not_found 不再触发回退空结果——只认方法级信号。 */
-export function canFallbackToRest(error: unknown): boolean {
-  if (!(error instanceof GatewayHttpError)) return false;
-  if (error.status === 404 || error.status === 405) return true;
-  return error.code === 'method_not_allowed' || error.code === 'method_not_found';
-}
+// q-manifest-first P2①（main endorse 裁①闭兼容窗口）：canFallbackToLegacyRuns /
+// canFallbackToRest 两 helper 已删——A 类 12 点错误驱动传输回退整体删除，
+// canonical RPC 失败 fail-loud（E1「混版应当显式报错」）。服务端 legacy 面冻结保留。
 
 /** 服务端返回的 messages 可能是旧数据/空值；统一成前端可渲染的形状 */
 export function normalizeMessages(raw: unknown): Message[] {
