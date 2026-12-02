@@ -5762,6 +5762,19 @@ export class AgentServiceImpl implements AgentService {
     // 附件引用与直接投递（runs.start / admit）同口径：形状归一后随投递带上 ——
     // wake 落 inbox 副本、input 进 core Message.refs，两条路都不丢附件。
     const refs = normalizeRefs(input.refs);
+    // E2 §3.7：内部装配字段（非 wire），形状归一后透传：input 进 admit → run.started；
+    // wake 随 inbox 条目落盘，队头直投 / 重启恢复原样带回（q-wakedelivery-triggered-by）。
+    const trigger = input.triggered_by;
+    const triggeredBy =
+      isRecord(trigger) &&
+      typeof trigger.request_id === 'string' &&
+      typeof trigger.rpc_method === 'string'
+        ? {
+            request_id: trigger.request_id,
+            rpc_method: trigger.rpc_method,
+            ...(typeof trigger.agent_id === 'string' ? { agent_id: trigger.agent_id } : {}),
+          }
+        : undefined;
     if (wakes) {
       const outcome = await this.wakeDelivery(target, {
         from,
@@ -5770,6 +5783,7 @@ export class AgentServiceImpl implements AgentService {
         ...(originSessionId !== undefined ? { originSessionId } : {}),
         ...(batchKey !== undefined ? { batchKey } : {}),
         ...(refs.length > 0 ? { refs } : {}),
+        ...(triggeredBy !== undefined ? { triggeredBy } : {}),
       });
       return {
         queued: false,
@@ -5791,18 +5805,6 @@ export class AgentServiceImpl implements AgentService {
       });
     }
     const sessionId = this.registry.getBySession(to)?.id === target.id ? to : undefined;
-    // E2 §3.7：内部装配字段（非 wire），形状归一后透传进 admit → run.started。
-    const trigger = input.triggered_by;
-    const triggeredBy =
-      isRecord(trigger) &&
-      typeof trigger.request_id === 'string' &&
-      typeof trigger.rpc_method === 'string'
-        ? {
-            request_id: trigger.request_id,
-            rpc_method: trigger.rpc_method,
-            ...(typeof trigger.agent_id === 'string' ? { agent_id: trigger.agent_id } : {}),
-          }
-        : undefined;
     const result = await this.admit({
       content,
       agent_id: target.id,
@@ -6227,6 +6229,8 @@ export class AgentServiceImpl implements AgentService {
       batchKey?: string;
       /** 附件引用（已归一）：随条目落盘，队头直投 / 模型 read 都带得上。 */
       refs?: MessageRef[];
+      /** RPC correlation（内部装配，非 wire）：随 wake 条目落盘，队头直投 / 重启恢复原样带回。 */
+      triggered_by?: RunTrigger;
     },
   ): Promise<{
     message_id: string;
@@ -6279,6 +6283,9 @@ export class AgentServiceImpl implements AgentService {
         // 附件引用随 wake 条目落盘：notify 投递的带图消息与 input 投递同口径 ——
         // 队头直投（dispatchInbox 读 head.refs）与模型 read 都靠这份副本带上附件。
         ...(input.refs !== undefined && input.refs.length > 0 ? { refs: input.refs } : {}),
+        // RPC correlation 随 wake 条目落盘（与 trackInbox 同口径）：队头直投 /
+        // 重启恢复原样带回，wake 投递的 correlation 跨重启不丢。
+        ...(input.triggered_by !== undefined ? { triggered_by: input.triggered_by } : {}),
       },
       { delivery: 'wake' },
     );
@@ -6561,6 +6568,9 @@ export class AgentServiceImpl implements AgentService {
           ...(originTeamId !== undefined ? { originTeamId } : {}),
           ...(batchKey !== undefined ? { batchKey } : {}),
           ...(refs.length > 0 ? { refs } : {}),
+          // RPC correlation 与 input 分支同口径透传（q-wakedelivery-triggered-by）：
+          // wake 条目落盘带上，队头直投 / 重启恢复原样带回 run.started。
+          ...(input.triggered_by !== undefined ? { triggered_by: input.triggered_by } : {}),
         });
         return {
           status: 'notified',

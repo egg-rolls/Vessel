@@ -28,7 +28,9 @@ export interface SendInput {
   notify?: boolean;
   /**
    * q-error-e2 §3.7（仅内部装配，不暴露为 wire 参数）：RPC 触发的 run correlation。
-   * 只普通 send（非 interrupt/notify）有意义；透传进 admit → run.started。
+   * 普通 send 透传进 admit → run.started；notify（wake）随 inbox 条目落盘，
+   * 队头直投 / 重启恢复原样带回（q-wakedelivery-triggered-by）。interrupt 不带
+   * （重投既有消息时由条目自带的 correlation 带回）。
    */
   triggered_by?: RunTrigger;
 }
@@ -86,7 +88,8 @@ export interface DispatchInput {
   /**
    * q-error-e3 §3.7（仅内部装配，不暴露为 RPC 参数）：RPC 触发的 run correlation。
    * 由 agents.dispatch handler / TeamService.post 从 ctx.request_id + ctx.method 构建；
-   * 透传进 admit → run.started.triggered_by（E2 同款 additive，缺省逐字节不变）。
+   * input 透传进 admit → run.started.triggered_by；wake（notify）随 inbox 条目落盘，
+   * 队头直投 / 重启恢复原样带回（q-wakedelivery-triggered-by；E2 同款 additive，缺省逐字节不变）。
    */
   triggered_by?: RunTrigger;
 }
