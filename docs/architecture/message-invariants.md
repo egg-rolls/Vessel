@@ -2,7 +2,7 @@
 title: 消息不变量（可见性对等 / 请求 append-only）
 kind: current
 triggers: [message, append-only, prefix, cache, pii, mask, redact, handle, visibility, symmetry, session, transcript, request, prompt, 消息不变量, 可见性对等, 可见性, 前缀缓存, 提示词缓存, 压缩, 追加写, 脱敏, 系统提示词, inbox, notice, 通道单源, 遮蔽, vault]
-paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/session/message-identity.ts, packages/agent/src/inbox.ts, packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/notice.ts, packages/core/src/observability/trace-redactor.ts]
+paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/runtime/tool-result-gate.ts, packages/core/src/runtime/permission-policy.ts, packages/core/src/session/message-identity.ts, packages/agent/src/inbox.ts, packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/notice.ts, packages/core/src/observability/trace-redactor.ts]
 ---
 
 # 消息不变量
@@ -53,7 +53,7 @@ paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execu
 
 | 事项 | 允许的做法 | 禁止的做法 |
 |---|---|---|
-| PII / 密钥脱敏 | 在**消息 append 的那一刻**落成占位符；真值留内存句柄仓库；**inbox 落盘同过闸**（存储副本即占位符，见下节） | 请求构造时改历史；把真值写盘（含 inbox / 事件载荷 / trace） |
+| PII / 密钥脱敏 | 在**消息 append 的那一刻**落成占位符；真值留内存句柄仓库；**inbox 落盘同过闸**（存储副本即占位符，见下节）；tool-output spill / 事件载荷 / 权限 journal 副本同单源遮蔽（见下节） | 请求构造时改历史；把真值写盘（含 inbox / 事件载荷 / trace / tool-output spill / 权限 journal 副本） |
 | 真值获取 | 审批解锁（人批 + 一次性 + 审计） | 模型默认可见真值 |
 | 引用失效 | 追加一条环境信息消息（去重、讲状态） | 回改旧消息 / 逐调用发卡片 |
 | token 预算 / 上下文压缩 | **追加**摘要消息或新 run 的裁剪视图 | 改写既有消息内容 |
@@ -70,7 +70,10 @@ fail-closed 单源的缺口总在「哪些入口过闸」的清单不完整，�
 | BeforeLlm hook 注入（bash-async 完成通知 / runtime-notice bus / doc-subscription / refs / inbox 计数） | 同一条 `appendInjectedMessages → addContext → maskForAppend` | **不另造通道**；hook 直推 `ctx.messages` 的消息由消费点统一过闸 |
 | `vessel:notice` 豁免 | **生产者白名单**：只有构造处盖 `notice_producer: CORE_NOTICE_PRODUCER` 的 core/装配层纯状态卡（model / trim / pii-dead / 身份变更）豁免 | 豁免判定是落盘字节的纯函数（重灌/重建前缀不分叉）；外部内容承载卡一律过闸。豁免理由：纯状态卡要原样列出已解不开的占位符 id，过入站中和反而抹成 `«pii:neutralized»` |
 | inbox 存储层 | `AgentInboxStore.append`（I1）与 `updateAsyncJob` 原位回写落盘前过同一进程级 vault；作用域 = 条目归属会话（`session_id` / `conversation_id` / `async_job.session_id`，调用方可显式 `piiScope`） | 真值禁写盘；无作用域降级直掩码（fail-closed）。跨会话消费（rotate 后直投 / 新 body read）经 `rescopeInboxText` 从存储作用域解出真值（仅内存）交消费会话 append 闸重新句柄化——跨 session 不共享句柄（硬约束 #2）保持 |
+| `tool.call.completed/failed` 事件载荷（q-pii-plug G1） | 发射点 `vault.protect` / `protectDeep`（`execution-unit.ts` completed publish + `recordToolFailure`，`context.changed` 同模式） | 与 store/请求/UI 同字节；failed 路遮 error/arguments/envelope（arguments = 3.5 替换后真实参数）；recall/compaction 读遮蔽后字节 = 与 store 一致；历史 WAL append-only 不追溯清理（另批） |
+| tool-output spill（超预算全文落盘，q-pii-plug G2） | `writeToolOutput` 写盘前 `protectDeep`（`tool-result-gate.ts`，loop 与 basic-tools 共用同一份） | 真值全文 → **句柄全文**（用户已裁批准的 spill 语义变更，与 inbox 同口径）；无 sessionId 降级直掩码（fail-closed）；截断副本/回读仍过 append 闸，行为不变 |
 | 事件载荷 | `context.changed` / `message.injected` / `user.message` / `run.started.input` / 无 active run 快照路 / ui-only notice 事实 | 一律用**遮蔽后**字节（可见性对等：store = 请求 = UI = 事件）；trace redactor 是兜底第二层，不是手机/证件类的唯一防线 |
+| `tool.permission.request` journal 副本（q-pii-plug G3=b） | 发射点 `persistData` 分离（`permission-policy.ts` → `run-journal.ts` `dispatchToTimeline`，`llm.request` 先例） | **活卡保留真值**（人批真实参数，3.5 替换刻意在权限判定前）；仅落盘副本 `input` 遮蔽，requestId/tool_call_id 配对字段原样（`findApprovalId` 读活事件，审批链零削弱）；审计回放看不到真值参数（用户已裁接受） |
 
 **规则单源（宪法 15）**：检测规则唯一真相源 = `packages/core/src/pii/rules.ts`。
 guardrail-pii 插件委托 core（保留配置开关 / SSN / customPatterns 扩展点）；
