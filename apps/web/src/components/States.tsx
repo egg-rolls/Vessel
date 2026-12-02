@@ -41,13 +41,49 @@ function VelaArt({
   semantic?: boolean;
   className?: string;
 }) {
-  const a11y = semantic
-    ? { role: 'img', 'aria-label': t('mascot.velaAlt'), alt: '' }
-    : { 'aria-hidden': true, alt: '' };
+  // 属性显式书写（不 spread）：biome useAltText 静态可见 alt/aria-label。
+  // 语义图 = 外层 span role="img"+已翻译 aria-label（img 元素自带 role 冗余，
+  // biome noRedundantRoles）；内层 light/dark 双 img 装饰态 aria-hidden+alt=""。
+  if (semantic) {
+    return (
+      <span role="img" aria-label={t('mascot.velaAlt')} className={cn('inline-flex', className)}>
+        <img
+          src={light}
+          className="vela-art vela-light"
+          width={128}
+          height={128}
+          aria-hidden="true"
+          alt=""
+        />
+        <img
+          src={dark}
+          className="vela-art vela-dark"
+          width={128}
+          height={128}
+          aria-hidden="true"
+          alt=""
+        />
+      </span>
+    );
+  }
   return (
     <>
-      <img src={light} className={cn('vela-art vela-light', className)} width={128} height={128} {...a11y} />
-      <img src={dark} className={cn('vela-art vela-dark', className)} width={128} height={128} {...a11y} />
+      <img
+        src={light}
+        className={cn('vela-art vela-light', className)}
+        width={128}
+        height={128}
+        aria-hidden="true"
+        alt=""
+      />
+      <img
+        src={dark}
+        className={cn('vela-art vela-dark', className)}
+        width={128}
+        height={128}
+        aria-hidden="true"
+        alt=""
+      />
     </>
   );
 }
