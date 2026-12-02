@@ -84,7 +84,7 @@ import { ownerSelfCard } from '../agent/self-card';
 import type { FeishuChannelLike, MetricsControlLike } from '../cli/control-plane-types';
 import { emptyResponsePolicyOf } from '../config/empty-response-settings';
 import { normalizeLegacyToolName } from '../config/legacy-tool-names';
-import { DEFAULT_NEVER_AUTO_APPROVE } from '../config/permission-defaults';
+import { mergeNeverAutoApprove } from '../config/permission-defaults';
 import { visionSettingsOf } from '../config/vision-settings';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
@@ -663,10 +663,11 @@ export function resolveRuntimePermission(
         ...NON_BLOCKING_TOOLS,
       ]),
     ],
-    // 0.27：配置级保险；用户显式配置时以其值为准（与 autoApprove 语义一致，不合并默认）。
-    // perm-F1：缺省名单单一真源 `DEFAULT_NEVER_AUTO_APPROVE`（含 pii_reveal）——
-    // 热应用（replaceRules 整体替换）从这里取缺省，必须与成员 wiring 同源。
-    neverAutoApprove: (config.permission?.neverAutoApprove ?? [...DEFAULT_NEVER_AUTO_APPROVE]).map(
+    // 0.27 配置级保险 + q-never-safety-floor 安全地板：显式配置只增不删——
+    // mergeNeverAutoApprove 恒并入 DEFAULT_NEVER_AUTO_APPROVE（perm-F1 单源，含 pii_reveal），
+    // 显式列表（含空数组）不再能移除安全键；热应用（replaceRules 整体替换）从这里取
+    // union 后集合，必须与成员 wiring 同源。
+    neverAutoApprove: mergeNeverAutoApprove(config.permission?.neverAutoApprove).map(
       normalizeLegacyToolName,
     ),
   };
