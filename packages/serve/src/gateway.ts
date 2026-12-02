@@ -1363,8 +1363,15 @@ export function startGateway(opts: GatewayOptions): Gateway {
       throw new Error('durable.resume must be a function.');
     }
   }
-  if (opts.mcp !== undefined && typeof opts.mcp.listServers !== 'function') {
-    throw new Error('mcp.listServers must be a function.');
+  if (opts.mcp !== undefined) {
+    // q-mcp-config-write-surface：listServers 改可选（setServer 写面不依赖运行中 MCP 插件）；
+    // 各 dep 存在时仍校验类型。
+    if (opts.mcp.listServers !== undefined && typeof opts.mcp.listServers !== 'function') {
+      throw new Error('mcp.listServers must be a function.');
+    }
+    if (opts.mcp.setServer !== undefined && typeof opts.mcp.setServer !== 'function') {
+      throw new Error('mcp.setServer must be a function.');
+    }
   }
   if (opts.metrics !== undefined && typeof opts.metrics !== 'function') {
     throw new Error('metrics must be a function.');
@@ -1409,7 +1416,7 @@ export function startGateway(opts: GatewayOptions): Gateway {
 
   const features = [...BASE_FEATURES];
   if (opts.durable?.store && opts.durable.resume) features.push('durable-resume');
-  if (opts.mcp) features.push('mcp-status');
+  if (opts.mcp?.listServers) features.push('mcp-status');
   if (tlsMaterial) features.push('tls');
   if (opts.evals) features.push('evals');
   // 能力位表达单执行面的真实可用性，而不是「resolver 存在」。
