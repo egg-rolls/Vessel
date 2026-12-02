@@ -2,25 +2,20 @@
  * RPC 辅助：错误识别、展示格式化与输出脱敏
  * @module @vessel-agent/tui
  *
- * TUI 只依赖 RpcClientLike 的结构（repl-context.ts），不 import asm / core 的实现。
+ * TUI 只依赖 RpcClientLike 的结构（repl-context.ts），不 import asm 的实现；
+ * 冻结错误码从 core 单源派生（类型/常量，非实现）。
  * - 方法级错误在 HTTP 上是 200 + ok:false（A-3 §10.2），client 统一抛 {code, message}；
  * - details 从不进入展示文本，避免把参数 / 密钥带出来。
  */
 
+import { FROZEN_RPC_ERROR_CODES } from '@vessel-agent/core';
 import { classifyError, formatClassifiedError } from './error-classifier.js';
 import type { RpcErrorCodeLike, RpcErrorLike } from './repl-context.js';
 
-/** 冻结错误码（DECISION-010 §2.3） */
-export const RPC_ERROR_CODES: readonly RpcErrorCodeLike[] = [
-  'unauthorized',
-  'forbidden',
-  'not_found',
-  'invalid_params',
-  'data_locked',
-  'quota_exceeded',
-  'conflict',
-  'internal',
-];
+/** 冻结错误码（DECISION-010 §2.3）：core FROZEN_RPC_ERROR_CODES 单源派生，
+ * 不允许手抄第二份（q-manifest-first P0，消第四处手抄——旧 8 码副本漏
+ * method_not_found/not_supported，合法错误落通用分类器）。 */
+export const RPC_ERROR_CODES: readonly RpcErrorCodeLike[] = FROZEN_RPC_ERROR_CODES;
 
 const RPC_ERROR_CODE_SET = new Set<string>(RPC_ERROR_CODES);
 

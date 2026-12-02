@@ -14,6 +14,7 @@
 import type { VesselConfig } from '@vessel-agent/config';
 import type {
   EventStream,
+  FrozenRpcCode,
   PluginHost,
   RunnableAgent,
   SessionStore,
@@ -186,16 +187,10 @@ export interface EventLogReadPort {
 
 // ── 0.5 F3：统一 RPC 入口与 tenant（tui 定义结构，asm 注入实现） ──
 
-/** 冻结错误码集合（DECISION-010 §2.3 / Addendum A-3 §10.2） */
-export type RpcErrorCodeLike =
-  | 'unauthorized'
-  | 'forbidden'
-  | 'not_found'
-  | 'invalid_params'
-  | 'data_locked'
-  | 'quota_exceeded'
-  | 'conflict'
-  | 'internal';
+/** 冻结错误码集合（DECISION-010 §2.3 / Addendum A-3 §10.2）。
+ * q-manifest-first P0：从 core 单源 FROZEN_RPC_ERROR_CODES 派生（FrozenRpcCode），
+ * 不再手抄联合——手抄副本曾漏 method_not_found/not_supported 等 E1 新码。 */
+export type RpcErrorCodeLike = FrozenRpcCode;
 
 /** RPC 失败对象形状（asm 的 RpcClientError 结构兼容） */
 export interface RpcErrorLike {
