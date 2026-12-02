@@ -214,9 +214,7 @@ export function isMissingSummaryError(error: unknown): boolean {
   if (
     code === 'method_not_found' ||
     code === 'method_not_allowed' ||
-    code === 'not_supported' ||
-    // 旧码（pre-E1 build）：main 已 endorse 随裁①闭兼容窗口删除，P2③ 微步执行。
-    code === 'unsupported_method'
+    code === 'not_supported'
   ) {
     return true;
   }
