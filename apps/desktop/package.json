@@ -1,0 +1,25 @@
+{
+  "name": "@vessel-agent/desktop",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Vessel 桌面壳（Electron，架构 A：顶层窗口加载 gateway 托管 webui）——版本单源 = 根 package.json，构建时注入（scripts/package.ts），本字段 0.0.0 只是占位不是第二版本源",
+  "type": "commonjs",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "build": "bun run scripts/build.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "icons": "bun run scripts/generate-icons.ts",
+    "package": "bun run scripts/package.ts",
+    "package:win": "bun run scripts/package.ts --win",
+    "package:mac": "bun run scripts/package.ts --mac",
+    "package:linux": "bun run scripts/package.ts --linux"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^24.10.1",
+    "electron": "^45.6.0",
+    "electron-builder": "^26.0.12",
+    "typescript": "^5.9.3",
+    "yaml": "^2.9.0"
+  }
+}

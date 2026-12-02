@@ -1,0 +1,57 @@
+# Vessel 桌面壳（apps/desktop）
+
+Electron 壳，**架构 A**：顶层窗口加载 gateway 托管的 webui（`loadURL(gateway origin)`），
+壳只增量原生面（窗口记忆/菜单/tray pending 计数/OS 通知/连接设置/auto-update）。
+`apps/web` 与 `packages/serve` **零改动**——0.58 代理同源整链/CSP/cookie/插件 iframe 原样。
+
+架构事实家叶：`Vessel/docs/architecture/desktop-shell.md`（安全基线/token 存储分平台/
+更新机制分平台降级/打包分发全口径）。本 README 只放开发与安装入口。
+
+## 开发
+
+```bash
+cd apps/desktop
+npm install          # 独立包（不在 root workspaces，同 apps/web 先例）
+npm run build        # tsc → dist/ + 拷贝连接页 HTML
+npm run icons        # 品牌单源 assets/Vessel.svg → resources/icon.png
+npm run package      # 当前平台打包（版本 = 根 package.json 注入）
+```
+
+本地起壳（dev）：`npx electron .`（需先 build；连接设置页引导配置 gateway origin）。
+
+## 安装（未签名分发的 UX 降级 —— 必读）
+
+当前为**未签名**分发（签名预算候裁）。各平台首次打开的系统拦截与绕过方式：
+
+### Windows（SmartScreen）
+
+1. 运行 `desktop-<版本>-win-x64.exe`（Squirrel.Windows 安装器，per-user 安装）。
+2. SmartScreen 提示「Windows 已保护你的电脑」⇒ 点「**更多信息**」→「**仍要运行**」。
+3. 安装后自动更新可用（Squirrel.Windows 未签名可工作；feed = update.electronjs.org）。
+
+### macOS（Gatekeeper）
+
+1. 打开 `desktop-<版本>-mac-<arch>.dmg`，把 Vessel 拖入 Applications。
+2. 首次启动会提示「**已损坏，无法打开**」或「无法验证开发者」——这是未签名应用的
+   Gatekeeper 拦截，**不是文件真的损坏**。
+3. 绕过：**右键（Control+点击）Vessel.app → 打开 → 再点「打开」**；
+   或「系统设置 → 隐私与安全性」里点「仍要打开」。
+4. 若仍被拦：终端执行 `xattr -cr /Applications/Vessel.app` 清除隔离属性。
+5. **未签名版不记住凭据**：平台 token 每次启动重输入（session-only，禁明文落盘）。
+6. 自动更新不可用（Squirrel.Mac 硬要求签名）⇒ 壳内「检查更新」引导手动下载新 dmg。
+
+### Linux（AppImage）
+
+1. `chmod +x desktop-<版本>-linux-x86_64.AppImage` 后直接运行。
+2. 无内置自动更新 ⇒ 壳内「检查更新」引导手动下载新 AppImage 替换。
+3. tray 依赖桌面环境 StatusNotifier/AppIndicator；无托盘环境下关窗即退出。
+
+## 凭据存储口径
+
+| 平台 | 存储 | 持久 |
+|---|---|---|
+| Windows | safeStorage（DPAPI）加密落 userData | ✅ 不依赖签名 |
+| Linux | safeStorage（libsecret/kwallet）加密落 userData | ✅（无 secret service 时降级内存） |
+| macOS 未签名 | 内存（session-only） | ❌ 每次启动重输入 |
+
+签名裁毕 additive 恢复 mac 持久 + Squirrel.Mac 自动更新（代码路径已在位）。

@@ -1,0 +1,61 @@
+# Vessel 桌面壳打包配置（electron-builder）。
+#
+# 三平台 target（brief 验收项）：
+# - Win：squirrel.windows（未签名可工作；配 Electron 内置 autoUpdater，
+#   feed = update.electronjs.org，见 src/main/updater.ts 诚实口径）
+# - mac：dmg（arm64 + x64；未签名 identity:null，Squirrel.Mac 硬不可行 ⇒
+#   检查新版降级，见 updater.ts）
+# - Linux：AppImage（无内置 auto-update ⇒ 检查新版降级）
+#
+# 资产命名空间 desktop-*（禁撞 npm release 的 latest.json feed）。
+# 版本单源 = 根 package.json version，scripts/package.ts 构建时经
+# extraMetadata.version 注入（本文件不写死版本，apps/desktop/package.json
+# 的 0.0.0 只是占位）。
+appId: top.egg-rolls.vessel.desktop
+productName: Vessel
+directories:
+  output: out
+  buildResources: resources
+files:
+  - dist/**
+  - resources/**
+  - package.json
+artifactName: desktop-${version}-${os}-${arch}.${ext}
+npmRebuild: false
+publish: null
+
+win:
+  target:
+    - target: squirrel.windows
+      arch:
+        - x64
+  icon: resources/icon.png
+
+squirrelWindows:
+  # Squirrel.Windows 安装态应用名（%LocalAppData%\<name>）；与 feed 资产命名一致。
+  name: vessel-desktop
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  category: public.app-category.developer-tools
+  icon: resources/icon.png
+  # 未签名分发（签名预算候用户裁；签名裁毕 additive 恢复 identity + 公证 +
+  # Squirrel.Mac 自动更新 + safeStorage 持久）。
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+  category: Development
+  icon: resources/icon.png
+  desktop:
+    Name: Vessel
+    Comment: Vessel desktop shell — loads the gateway-hosted web console

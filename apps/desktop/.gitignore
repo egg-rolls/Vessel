@@ -1,0 +1,2 @@
+# 构建产物（dist/ out/ node_modules/ 已由根 .gitignore 覆盖）
+resources/icon.png
