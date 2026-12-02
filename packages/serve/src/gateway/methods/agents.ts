@@ -73,8 +73,9 @@ export interface AgentMethodsDeps {
  * 管理面 viewer：与 `MemberRegistry` 的 ADMIN_VIEWER 同值（serve 不依赖
  * `@vessel-agent/agent`，因此在此本地定义）。
  * 0.28 起它不再放行任何 private 记录（`single` 已删），只表达「管理面口径」。
+ * q-lifecycle-gaps G2：导出供 `sessions.ts` 归属反查复用（viewer 口径单源，勿另立副本）。
  */
-const ADMIN_VIEWER = '*';
+export const ADMIN_VIEWER = '*';
 
 /** `agents.recall` 一次最多撤回的条数（条带一次撤一条；批量只是便利，不放开成无界写）。 */
 const RECALL_MAX_IDS = 20;
@@ -85,8 +86,9 @@ const CLAIM_MAX_IDS = 20;
 /**
  * 人类管理面 principal：静态 gateway token / admin token。合成 owner 传输带
  * `agent_id`，属于 agent 身份，不算人类管理面。
+ * q-lifecycle-gaps G2：导出供 `sessions.ts` 归属反查复用（与 ADMIN_VIEWER 同批）。
  */
-function isHumanAdmin(ctx: RpcMethodContext): boolean {
+export function isHumanAdmin(ctx: RpcMethodContext): boolean {
   return ctx.principal.role === 'admin' && ctx.principal.agent_id === undefined;
 }
 

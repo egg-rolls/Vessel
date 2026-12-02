@@ -54,6 +54,7 @@ import {
   type TimelineReadPort,
   type TimelineWireEvent,
 } from '../timeline-protocol.js';
+import { ADMIN_VIEWER, isHumanAdmin } from './agents.js';
 import { runInProgressReason, stringParam } from './common.js';
 import {
   runStateSchema,
@@ -1778,13 +1779,19 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
    * 一次 `agent.list()` 换一张表：现役 body（`session_id`）+ 已退役 body（`body_history[]`）。
    * **任何失败都退化成空映射**：这个字段是 enhance，不是前置条件 —— 宁可卡片少一行，
    * 也不能让 `sessions.list` 因为拿不到成员列表而整体报错。
+   *
+   * q-lifecycle-gaps G2：`viewer` 透传给 `agent.list`（镜像 `visibleAgents` 口径）——
+   * 不带 viewer 时 registry fail-closed 滤掉全部 private 成员，其会话在此拿不到绑定。
+   * `viewer === undefined` ⇒ 不传该键，旧 gateway / 无适配器行为逐字节不变。
+   * 注意：这里只治**归属标注**的 viewer 口径；`sessions.list` 本体不做可见性过滤
+   * （ADR-091 冻结噪声接受，lead D2 裁定维持）。
    */
-  async function sessionAgentBindings(): Promise<Map<string, SessionAgentBinding>> {
+  async function sessionAgentBindings(viewer?: string): Promise<Map<string, SessionAgentBinding>> {
     const bindings = new Map<string, SessionAgentBinding>();
     if (!agent) return bindings;
     let members: Awaited<ReturnType<NonNullable<typeof agent>['list']>>;
     try {
-      members = await agent.list();
+      members = await agent.list(viewer === undefined ? {} : { viewer });
     } catch {
       return bindings;
     }
@@ -1823,12 +1830,25 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
     return bindings;
   }
 
-  async function listSessions(): Promise<{ sessions: unknown[] }> {
+  /**
+   * 归属反查的 viewer（q-lifecycle-gaps G2，镜像 `visibleAgents` 口径）：
+   * 合成 owner principal → 自身 agent_id（雇佣者看得到自己的 private contractor）；
+   * 人类管理面 → ADMIN_VIEWER（0.28 裁定：admin 也不旁路 private，WebUI 政策面零变化）；
+   * 其它（team-scoped token 等）→ undefined（fail-closed 现态）。
+   */
+  function bindingViewerOf(ctx: RpcMethodContext): string | undefined {
+    return ctx.principal.agent_id ?? (isHumanAdmin(ctx) ? ADMIN_VIEWER : undefined);
+  }
+
+  async function listSessions(viewer?: string): Promise<{ sessions: unknown[] }> {
     const backend = sessionFor();
     if (!backend) {
       throw new MethodError('no_session', 'No session backend configured');
     }
-    const [sessions, bindings] = await Promise.all([backend.listRich(), sessionAgentBindings()]);
+    const [sessions, bindings] = await Promise.all([
+      backend.listRich(),
+      sessionAgentBindings(viewer),
+    ]);
     if (bindings.size === 0) return { sessions };
     return {
       sessions: sessions.map((session) => {
@@ -1850,7 +1870,7 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
           sessions: { type: 'array', items: sessionInfoSchema },
         },
       },
-      handler: () => listSessions(),
+      handler: (_params, ctx) => listSessions(bindingViewerOf(ctx)),
     },
     {
       name: 'sessions.get',
@@ -1875,7 +1895,7 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
           agent: sessionInfoSchema.properties.agent,
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const backend = requireSession();
         const sessionId = stringParam(params, 'session_id');
         const state = await loadSessionForRead(backend, sessionId);
@@ -1961,7 +1981,7 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
             systemContextOf(state.session_id),
             needsImageFacts ? imageDeliveryOf(state.session_id) : undefined,
             eventCursorOf(state.session_id),
-            sessionAgentBindings(),
+            sessionAgentBindings(bindingViewerOf(ctx)),
             latestLoading,
           ]);
         const owner = bindings.get(state.session_id);
