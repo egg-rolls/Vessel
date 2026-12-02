@@ -115,7 +115,11 @@ pii-dead 工作流。
 （`__vessel_pii_env`）由 handler 注入 spawn env 通道（spawnBash extraEnv+WSLENV /
 WMI 脚本 export 行），bash 参数展开不重扫元字符 ⇒ 注入消除；转发路随 args 同覆盖。
 **单引号配套约定**：句柄置双引号 / 无引号上下文；单引号内引用不展开（fail-visible），
-handler 检测告警。全工具 `substituteDeep` 不动。详见
+handler 检测告警。全工具 `substituteDeep` 不动。**sidecar 落盘派生副本**
+（q-g4-sidecar-journal-mask-hole）：sidecar 值是失锚裸值段，`protectDeep` 键感知
+（键 === `BASH_PII_ENV_ARG`）改走 `protectByValue` 按已注册值回查 ⇒ 原句柄 / 形状
+兜底 / fail-closed 直掩码三档，G3/G7/G1 failed 三通道单源零字面；活卡真值与执行面
+env 注入不动。详见
 [pii-redaction](pii-redaction.md)「bash env 注入边界」节。
 
 ## 验证口径（用户行为验证，仓库无脚本）

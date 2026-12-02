@@ -118,6 +118,21 @@ bash 对参数展开的结果**不再重扫元字符** ⇒ 真值含 `$()` / 反
 `protectInboxText` 同口径）。审批证据配对（`reveal.ts` `findApprovalId`）读**活
 事件**且只认 tool_call_id/requestId——persistData 分离不触活数据，配对零削弱。
 
+**G4 sidecar 键感知（q-g4-sidecar-journal-mask-hole）**：sidecar（`__vessel_pii_env`）
+里的值是剥掉检测锚点（行首头名 / Bearer 前缀 / 同行关键字）的裸值段，纯形状扫描
+不命中（auth_header 族失锚留字面）。`protectDeep` 对象分支对键 === `BASH_PII_ENV_ARG`
+的子树改走 `vault.protectByValue`（env map 字符串子值），其余键照旧递归——非
+sidecar 路径零影响；一处单源覆盖 G3 journal persistData / G7 persistedCopy / G1
+failed arguments 三通道。`protectByValue` 三档 fail-closed 递进：① 线性回查
+`state.byValue`（≤256 条）命中未过期注册值 ⇒ 刷新 lastSeenAt/expiresAt（与
+`handleFor` 复用路同语义）⇒ 返回**原句柄**（与活卡同 id，配对/可读性保留，只复用
+不新建）；② miss ⇒ 形状兜底（protectDeep 字符串分支现行为，自形状值族照旧）；
+③ 仍 miss / 无 sessionId / 台账不在 ⇒ **直掩码 `«pii:mask:secret»`**（通用 secret
+不猜类别；TTL 过期后 G7 快照重写双 miss 场景必需，不可省）。`BASH_PII_ENV_ARG`
+定义自 runtime/tool-pipeline.ts 迁 `core/pii/types.ts` 中性常量（vault 键感知消费，
+避免 pii → runtime 反向依赖；tool-pipeline / runtime / core 根导出面原样 re-export，
+消费方零改动）。活卡真值（G3=b 人批）/ 执行面 env 注入 / 审批配对零触碰。
+
 ## 句柄生命周期
 
 - 同 session 同值 ⇒ **同 handle**（sha256(会话盐+类别+值) 决定性派生）；TTL 默认
