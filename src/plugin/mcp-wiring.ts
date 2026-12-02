@@ -37,6 +37,12 @@ export interface McpPluginLike extends Plugin {
   listServers?(): McpServerSummary[];
   getServer?(name: string): McpServerSummary | undefined;
   reconnect?(name: string): Promise<unknown>;
+  /**
+   * q-mcp-reconnect-byname-stale：live config 单源查询（engine shell = state，configure
+   * 全量对账更新，与 shell.reconnect/listServers 同源）。缺省（library 插件）时 control
+   * 回退装配期列表——library 路径无热应用，行为逐字保留。
+   */
+  listServerConfigs?(): Array<{ name: string } & McpServerConfig>;
 }
 
 /** ext 模块的结构形状 */
@@ -125,12 +131,16 @@ export function createMcpControl(
   plugin: McpPluginLike,
   servers: Array<{ name: string } & McpServerConfig>,
 ): McpControl {
-  const byName = new Map(servers.map((server) => [server.name, server]));
+  // q-mcp-reconnect-byname-stale：byName 装配期捕获改 live 查——优先插件 live config 单源
+  // （engine shell state，热应用 configure 更新），新增/热启用 server 手动 reconnect 不再
+  // 误抛 not_found/disabled；无 live 查询面（library）回退装配期列表，行为逐字保留。
+  const liveServers = (): Array<{ name: string } & McpServerConfig> =>
+    typeof plugin.listServerConfigs === 'function' ? plugin.listServerConfigs() : servers;
 
   const snapshot = (): McpServerSummary[] => {
     if (typeof plugin.listServers === 'function') return plugin.listServers();
     // 理论上不会发生（Addendum B 冻结了 listServers）；保守回退不猜状态。
-    return servers.map((server) => ({
+    return liveServers().map((server) => ({
       name: server.name,
       status: server.enabled === false ? ('disabled' as const) : ('failed' as const),
       tools: [],
@@ -145,7 +155,7 @@ export function createMcpControl(
     },
 
     async reconnect(name: string) {
-      const server = byName.get(name);
+      const server = liveServers().find((item) => item.name === name);
       if (!server) {
         throw mcpError('mcp_server_not_found', `MCP server "${name}" is not configured`);
       }
@@ -172,7 +182,8 @@ export function createMcpControl(
     },
 
     toolSource(toolName: string) {
-      for (const server of servers) {
+      const current = liveServers();
+      for (const server of current) {
         const prefix = `mcp__${server.name.replace(/[^A-Za-z0-9_]/g, '_')}__`;
         if (toolName.startsWith(prefix)) {
           return { server: server.name, tool: toolName.slice(prefix.length) };
@@ -180,7 +191,10 @@ export function createMcpControl(
       }
       // toolPrefix=false：只能从状态快照反查（同名工具冲突由 ext 跳过并告警）
       for (const summary of snapshot()) {
-        if (summary.tools.includes(toolName) && byName.get(summary.name)?.toolPrefix === false) {
+        if (
+          summary.tools.includes(toolName) &&
+          current.find((item) => item.name === summary.name)?.toolPrefix === false
+        ) {
           return { server: summary.name, tool: toolName };
         }
       }

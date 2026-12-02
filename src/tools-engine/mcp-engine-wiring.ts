@@ -6,7 +6,8 @@
  * - wireTool 就地换转发 handler（exec=worker，def 身份不变；换连接不换定义——工具集不变
  *   时 def 原样保留，worker 侧映射已更新）；
  * - 控制面代理（listServers/getServer = engine health.mcp 缓存 + host 已注册名；
- *   reconnect 经 engine.mcp.control）——createMcpControl 单实现不变，cli applier/toggle 零改动。
+ *   reconnect 经 engine.mcp.control；listServerConfigs = state live config 单源，
+ *   createMcpControl byName live 解析用）——createMcpControl 单实现不变，cli applier/toggle 零改动。
  *
  * library 模式（无 engineClient）走 mcp-wiring.installMcp，一字不改。
  * 密钥纪律：config 经 stdio 出进程 = PII 同信任边界（修正案 r2 已批）；host 日志不记 config 值。
@@ -228,6 +229,15 @@ export function createMcpEngineShell(options: McpEngineShellOptions): McpEngineS
 
     getServer(name: string): McpServerSummary | undefined {
       return listServers().find((server) => server.name === name);
+    },
+
+    // q-mcp-reconnect-byname-stale：live config 单源查询（state = shell.reconnect/listServers
+    // 同源，configure 全量对账更新）——createMcpControl byName 解析经此 live 查，勿另造捕获。
+    // 按名排序与 resolveMcpServers 一致（前缀碰撞时确定性优先级不变）。
+    listServerConfigs(): McpServerConfig[] {
+      return [...state.values()]
+        .map((st) => st.config)
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     },
 
     async reconnect(name: string): Promise<void> {
