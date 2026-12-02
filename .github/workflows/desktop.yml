@@ -124,8 +124,9 @@ jobs:
           name: desktop-${{ matrix.os }}
           path: |
             apps/desktop/out/desktop-*
-            apps/desktop/out/RELEASES
-            apps/desktop/out/*.nupkg
+            apps/desktop/out/squirrel-windows/desktop-*
+            apps/desktop/out/squirrel-windows/RELEASES
+            apps/desktop/out/squirrel-windows/*.nupkg
           if-no-files-found: error
           retention-days: 14
 

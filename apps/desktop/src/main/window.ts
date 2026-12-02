@@ -77,13 +77,17 @@ export function createMainWindow(): BrowserWindow {
     saveSettings({ windowBounds: bounds });
   });
 
-  // —— 导航守卫：只允许留在已配置 gateway origin 内 ——
-  win.webContents.on('will-navigate', (event, url) => {
+  // —— 导航守卫：主框架只允许留在已配置 gateway origin 内 ——
+  // 子框架（插件 iframe 的 node origin 等）不在此闸：其边界由 gateway 下发的
+  // CSP frame-src 原样管（壳不注入不修改，probe §2.4）。
+  win.webContents.on('will-navigate', (details) => {
+    if (!details.isMainFrame) return;
+    const url = details.url;
     const current = loadSettings().gatewayUrl;
     // 连接设置页（file://）自身与 about:blank 初始态放行。
     if (url.startsWith('file://') || url === 'about:blank') return;
     if (current !== '' && isSameGatewayOrigin(url, current)) return;
-    event.preventDefault();
+    details.preventDefault();
     if (url.startsWith('http://') || url.startsWith('https://')) {
       void shell.openExternal(url);
     }

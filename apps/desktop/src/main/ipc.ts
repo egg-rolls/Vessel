@@ -85,13 +85,6 @@ export function registerIpcHandlers(gateway: ShellGateway, getWindow: WindowGett
     },
   );
 
-  ipcMain.handle('desktop:open-connection-page', (event): void => {
-    // 只读导航请求也闸在壳页面/可信上下文：远程页不需要它（P1 无消费方）。
-    if (!isShellConnectionPage(event)) return;
-    const win = getWindow();
-    if (win !== undefined) void win.loadFile(connectionPagePath());
-  });
-
   // 连接状态推送：主进程 → 所有页面（只读，无敏感字段）。
   gateway.on('state', (state) => {
     const win = getWindow();
