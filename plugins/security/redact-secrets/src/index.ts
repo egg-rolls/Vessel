@@ -5,6 +5,7 @@
  * 自动检测并脱敏 API Key、Token、密码等敏感信息。
  * - ToolResult 阶段（脱敏工具返回结果）
  * - Output 阶段（脱敏 LLM 输出）
+ * - ToolCall 阶段（config 文件写面 fail-closed 拒遮蔽占位符，见 config-write-guard.ts）
  * Tier 1。
  */
 
@@ -16,6 +17,7 @@ import type {
   PluginHost,
 } from '@vessel-agent/core';
 import { GuardrailStage } from '@vessel-agent/core';
+import { createConfigWriteGuard } from './config-write-guard.js';
 import { BUILTIN_RULES, type RedactRule, type RedactSecretsConfig, redactText } from './rules.js';
 
 export { createTraceRedactor } from './redactor.js';
@@ -135,6 +137,11 @@ export function createRedactSecretsPlugin(config?: RedactSecretsConfig): Plugin 
 
       // 注册 Output 阶段脱敏（LLM 输出中的密钥）
       host.registerGuardrail(createRedactGuardrail(rules, GuardrailStage.Output));
+
+      // 注册 ToolCall 阶段 config 写面 fail-closed（q-config-mask-write-guard）：
+      // 本插件产出的不可逆字面 mask 经 write/edit 写回 config 会腐蚀凭据，
+      // 产出方自守 round-trip 写面（复用同一份 rules 单源，零新规则副本）。
+      host.registerGuardrail(createConfigWriteGuard(rules));
     },
   };
 }

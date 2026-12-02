@@ -23,6 +23,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@vessel-agent/config": "workspace:*",
     "@vessel-agent/core": "workspace:*"
   },
   "devDependencies": {
