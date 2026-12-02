@@ -414,6 +414,37 @@ export class PiiVault {
   }
 
   /**
+   * 深遮蔽：任意 JSON 值里的真值 → 占位符（`protect` 的深形式，与 `substituteDeep`
+   * 同构）。落盘派生副本专用（q-pii-plug-g1g2g3：tool.call.completed/failed 事件载荷 /
+   * 权限 journal 副本 / tool-output spill）——活事件 / 活卡真值不经此路。
+   *
+   * 作用域缺失降级直掩码（fail-closed，与 inbox `protectInboxText` 同口径）：
+   * `sessionId` 缺省时用 core 规则直接掩码（`«pii:mask:<category>»`，无句柄）——
+   * 宁可不可恢复，也不把真值写盘。层开关关闭时直通（与 `protect` 同语义）。
+   */
+  protectDeep<T>(value: T, sessionId: string | undefined): T {
+    if (!this.enabled) return value;
+    if (typeof value === 'string') {
+      const out =
+        sessionId !== undefined && sessionId !== ''
+          ? this.protect(value, sessionId).text
+          : maskText(value).text;
+      return out as unknown as T;
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => this.protectDeep(item, sessionId)) as unknown as T;
+    }
+    if (value !== null && typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+        out[key] = this.protectDeep(item, sessionId);
+      }
+      return out as unknown as T;
+    }
+    return value;
+  }
+
+  /**
    * 一次性解锁（**必须**先经过人工审批，见 `reveal.ts`）。
    *
    * 与 `resolve` 的区别只在语义：调用方负责确认审批发生过，并落审批审计。
