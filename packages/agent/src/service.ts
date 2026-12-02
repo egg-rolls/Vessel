@@ -6090,6 +6090,12 @@ export class AgentServiceImpl implements AgentService {
             ...(activeConversationId !== undefined
               ? { conversation_id: activeConversationId }
               : { conversation_id: conversationId }),
+            // 入队时存下的显示名随重建带回：丢了它条带 / 卡头只能退短 id。
+            ...(stored.from_name !== undefined ? { from_name: stored.from_name } : {}),
+            // team 关联同理带回：urgent 重投不该把「编辑 / 删除 team 消息」的定位弄丢。
+            ...(stored.team_message_id !== undefined
+              ? { team_message_id: stored.team_message_id }
+              : {}),
             // 附件引用随重建带回（q-restore-consumed-distress-refs）：丢了 refs 等于把
             // 带图消息降级成纯文本（与 trackInbox / restoreConsumedUnread 同口径）。
             ...(stored.refs !== undefined && stored.refs.length > 0 ? { refs: stored.refs } : {}),
