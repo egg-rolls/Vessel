@@ -83,6 +83,7 @@ export {
   TOOL_NAME_RULE,
 } from './tool-name.js';
 export {
+  BASH_PII_ENV_ARG,
   createToolPipeline,
   createToolPipelineFor,
   type ToolPipeline,

@@ -64,8 +64,23 @@ export interface ToolPipelineDeps {
 /** 工具参数边界的句柄替换口。 */
 export interface PiiHandleBoundary {
   substitute: (args: unknown, sessionId: string) => unknown;
+  /**
+   * bash 专用 env 边界（q-pii-security-g4g6g7 G4）：句柄 → `${VESSEL_PII_n}` 引用 +
+   * 真值 env map。提供时 bash 的 command 走此路（注入消除）；缺省回退全量 substitute
+   * （旧行为）。其余工具一律仍走 substitute（全工具 deref 单源不动）。
+   */
+  substituteEnv?: (text: string, sessionId: string) => { text: string; env: Record<string, string> };
   onHandleFailure?: (error: unknown, sessionId: string) => void;
 }
+
+/**
+ * bash 入参里的 PII env sidecar 键（G4）：3.5 bash 分支把真值 env map 挂在这里，
+ * handler 取出后经 spawn env 通道注入子进程，**不进命令文本**。随 args 原样过
+ * tools-engine 转发信封 ⇒ worker 同一份 handler 同覆盖（零协议改动）。
+ * 管道注入前先剥掉调用方自带的同名键（防伪造）；handler 侧只认 `VESSEL_PII_<digits>`
+ * 键 + 字符串值（防借 sidecar 注入任意 env）。
+ */
+export const BASH_PII_ENV_ARG = '__vessel_pii_env';
 
 /** 可选阶段开关；默认全开。调用方已在外层处理的阶段可关闭，避免重复。 */
 export interface ToolPipelineStages {
@@ -157,6 +172,7 @@ function errorText(error: unknown): string {
  */
 const DEFAULT_PII_BOUNDARY: PiiHandleBoundary = {
   substitute: (args, sessionId) => getPiiVault().substituteDeep(args, sessionId),
+  substituteEnv: (text, sessionId) => getPiiVault().substituteEnv(text, sessionId),
 };
 
 /**
@@ -189,6 +205,27 @@ function substituteArgsForTool(
       const substitutedRest = boundary.substitute(rest, sessionId) as Record<string, unknown>;
       return { ...substitutedRest, handle };
     }
+  }
+  // G4 bash 专用 boundary（q-pii-security-g4g6g7，用户终裁修法 B）：command 里的句柄
+  // 换 `${VESSEL_PII_n}` env 引用，真值挂 sidecar 由 handler 经 spawn env 通道注入 ——
+  // bash 参数展开不重扫元字符 ⇒ 文本级 deref 注入消除。其余字段照旧全量 substitute；
+  // 权限卡看到的 command 是 env 引用形（真值在 sidecar，人可见，与旧 deref 展示同级）。
+  // boundary 未提供 substituteEnv 时回退旧全量替换（不静默丢替换）。
+  if (toolName === 'bash' && args !== null && typeof args === 'object' && !Array.isArray(args)) {
+    const record = { ...(args as Record<string, unknown>) };
+    // 防伪造：调用方自带的 sidecar 一律剥掉，只认管道本次注入的。
+    delete record[BASH_PII_ENV_ARG];
+    if (typeof record.command === 'string' && boundary.substituteEnv !== undefined) {
+      const { command, ...others } = record;
+      const deref = boundary.substituteEnv(command, sessionId);
+      const substitutedOthers = boundary.substitute(others, sessionId) as Record<string, unknown>;
+      return {
+        ...substitutedOthers,
+        command: deref.text,
+        ...(Object.keys(deref.env).length > 0 ? { [BASH_PII_ENV_ARG]: deref.env } : {}),
+      };
+    }
+    return boundary.substitute(record, sessionId);
   }
   return boundary.substitute(args, sessionId);
 }

@@ -1156,6 +1156,8 @@ export class ExecutionUnit {
       // onHandleFailure 只负责「整批失效」这一档的系统级提示卡（每 session 至多一张）。
       pii: {
         substitute: (args, sessionId) => this.piiVault().substituteDeep(args, sessionId),
+        // G4 bash 专用 env 边界（与 substitute 同一 broker；其余工具不受影响）。
+        substituteEnv: (text, sessionId) => this.piiVault().substituteEnv(text, sessionId),
         onHandleFailure: (error, sessionId) => this.onPiiHandleFailure(error, sessionId),
       },
     });

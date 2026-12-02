@@ -268,6 +268,7 @@ export {
   attachToolBlocks,
   attachToolImages,
   auditToolNames,
+  BASH_PII_ENV_ARG,
   type BoundedToolResult,
   boundToolResult,
   CONTEXT_PRESSURE_WARN_RATIO,
