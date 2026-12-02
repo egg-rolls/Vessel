@@ -15,7 +15,7 @@ const stateShell = 'flex flex-col gap-2 rounded-md bg-sunken px-5 py-7';
 /**
  * 居中空态（用户裁定）：图标 + 主文案 + 副文案 + 行动全部水平居中，
  * 与待批页「没有待批的提问」同一口径。错误 / 重试 / 空态卡统一走此样式；
- * LoadingState（骨架行需撑满宽度）与 StaleNotice（行内横条）除外。
+ * LoadingState（骨架行需撑满宽度，仅 mascot+label 居中）与 StaleNotice（行内横条）除外。
  */
 const stateCentered = 'items-center text-center';
 const stateIcon = 'flex-none text-lg leading-none text-muted';
@@ -125,7 +125,9 @@ export function LoadingState({ label, rows = 3 }: { label?: string; rows?: numbe
         style={{ backgroundImage: `url(${velaLoadingDark})` }}
         aria-hidden="true"
       />
-      <p className={stateDesc}>{label ?? t('common.loading')}</p>
+      {/* label 与 mascot 中轴对齐：self-center 收缩盒居中 + text-center 断行居中；
+          骨架行容器不加居中，保持撑满宽度（stateCentered 排除原因不变）。 */}
+      <p className={cn(stateDesc, 'self-center text-center')}>{label ?? t('common.loading')}</p>
       <div className="mt-1.5 flex flex-col gap-2" aria-hidden="true">
         {Array.from({ length: Math.max(1, rows) }, (_, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 固定数量的占位行
