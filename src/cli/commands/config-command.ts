@@ -13,6 +13,7 @@ import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { stringify as stringifyYaml } from 'yaml';
 import {
+  backupConfigFile,
   buildConfigSnapshot,
   type ConfigKeyExplanation,
   DATA_DIR_CLI_MARKER_ENV,
@@ -196,6 +197,20 @@ export async function configInitCommand(
       exitCode: 1,
       stdout: '',
       stderr: t('config.init.exists', { path: target }),
+    };
+  }
+
+  // S3 覆盖前快照（q-config-backup-protection）：init 直写不经 S1 writer 单源，
+  // --force 覆盖既有文件前单独接线（守卫通过后、写盘前）。新建无旧可备
+  // （ENOENT → undefined）；备份失败 fail-loud 拒写（③-a）：exit 1 +
+  // config_backup_failed，不落新字节。
+  try {
+    await backupConfigFile(target, 'init');
+  } catch (error) {
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: error instanceof Error ? error.message : String(error),
     };
   }
 
