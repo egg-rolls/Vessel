@@ -30,7 +30,9 @@ import {
   toolOutputRoot,
 } from '@vessel-agent/core';
 // q-restart-pa B'：WMI 干净父系 spawn 原样复用（句柄防护 / ShowWindow=0 不绕不新造）。
-import { spawnDetachedClean } from '../../../../../src/gateway/clean-spawn';
+// q-clean-spawn-publish-import：单源已下沉 @vessel-agent/core（发布 tarball 可达，
+// 消除指向 monorepo 根 src/gateway 的越界相对 import，宪法 15/15.5）。
+import { spawnDetachedClean } from '@vessel-agent/core/clean-spawn';
 import {
   type BackgroundJobRecord,
   backgroundJobsDataDir,
