@@ -66,8 +66,15 @@ node_id = 目标自身、peers 仅含 production ⇒ `probeFederationTarget` pee
 
 **A0 即时缓解（运维零代码，已执）**：canary-config.yaml doc-subscription config 加
 `state_dir: <canary-data>/subscriptions` 显式 override，热应用生效（watcher stateDir 每
-tick live 解析）⇒ canary 迁出共享目录。A1 后缺省即 dataDir 域，override 与新缺省同值
-（保留作显式优先锚点）。**自指 fed 地址回落不补**（user 裁④）：A1 后 canary 自指场景
+tick live 解析）⇒ canary **watcher** 迁出共享目录（health/agents 快照停写共享面）。
+**⚠️ watcher 与 store 热应用语义不同（legacy-write probe 6b72f557 定谳）**：watcher
+stateDir 每 tick live 解析（热应用即拾 override），但 **store stateDir 是 install 快照**
+（index.ts:226/228 构造期定值；热应用 cli.ts:1318-1349 重建 owner host，:1394-1397 成员
+refreshTools **不重建 store**）⇒ pre-A0 启动的 canary node（install 无 override，homedir
+缺省）store **续写 legacy homedir session/member** 直到 restart 重 install。故 A0 热应用
+只缓解 watcher 快照碰撞，store session 写须 restart canary（换码 A1+install 读 override）
+才迁出——**非 production A1 写路径 bug**（production 冷重启写 dataDir 正确）。A1 后缺省即
+dataDir 域，override 与新缺省同值（保留作显式优先锚点）。**自指 fed 地址回落不补**（user 裁④）：A1 后 canary 自指场景
 自然消失（各回各家目录），真自指罕见 edge，勿增实体。
 
 ## 节拍与快照契约
@@ -104,8 +111,10 @@ bootstrap localWrites 闸接线，早于插件 install 与 watcher 起步）：�
   指针，订阅迁移元数据）迁往新目录。**快照 = 派生缓存不迁移**：`health/` `agents/` watcher
   重探重建（user 裁②）。
 - **触发条件（fail-closed）**：仅缺省 stateDir（原始配置无显式 state_dir/stateDir）触发；
-  显式 override 舰队从未用 homedir 缺省，不迁移（A0 canary override 保留）。旧目录 != 新
-  目录且旧目录存在。**幂等**：目的地已有同名文件跳过不覆盖，重复 restart 安全。跨卷
+  显式 override 舰队当前配置非 homedir 缺省，不迁移（A0 canary override 保留）。**注意
+  pre-A0 启动 node 的 store install 快照可能仍 homedir（热应用不重建 store，见上 A0 节），
+  其 legacy orphan session 可能被本缺省舰队迁移 fleet-blind move（benign，落己目录无碰撞）；
+  须 restart 重 install 才迁出（legacy-write probe 6b72f557）**。旧目录 != 新目录且旧目录存在。**幂等**：目的地已有同名文件跳过不覆盖，重复 restart 安全。跨卷
   EXDEV 回落 copy+unlink。
 - **残留清理（user 裁③，谨慎判别不盲清）**：sessions/members **全部迁移成功后**
   （failed===0）才删旧目录 `health/` `agents/` 派生快照子目录（canary 旧写 + production

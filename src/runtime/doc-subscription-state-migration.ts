@@ -126,7 +126,10 @@ export async function migrateDocSubscriptionStateDir(
     resolveDataDir(config),
     config.envInjection,
   )['doc-subscription'];
-  // 显式 state_dir 优先：有 ⇒ 不迁移（A0 canary override 保留；显式舰队从未用 homedir 缺省）。
+  // 显式 state_dir 优先：有 ⇒ 不迁移（A0 canary override 保留；显式舰队当前配置非 homedir 缺省）。
+  // 注意：store stateDir 是 install 快照（热应用不重建成员 store），pre-A0 启动的 node 可能仍写
+  // legacy homedir 直到 restart 重 install（legacy-write probe 6b72f557）；其 legacy orphan session
+  // 可能被本缺省舰队迁移 fleet-blind move（benign 污染，落己目录无碰撞，非 production 写路径 bug）。
   if (isRecord(raw) && (raw.stateDir !== undefined || raw.state_dir !== undefined)) {
     logger?.debug('doc_subscription.state_migration.skipped_explicit', { data_dir: dataDir });
     return;
