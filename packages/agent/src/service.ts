@@ -5929,6 +5929,9 @@ export class AgentServiceImpl implements AgentService {
             ...(stored.team_message_id !== undefined
               ? { team_message_id: stored.team_message_id }
               : {}),
+            // 附件引用同理带回（q-inbox-interrupt-refs）：丢了 refs 等于把带图消息
+            // 降级成纯文本（与 trackInbox / restoreConsumedUnread / urgent 重投同口径）。
+            ...(stored.refs !== undefined && stored.refs.length > 0 ? { refs: stored.refs } : {}),
             // 求救标记同理带回（q-distress-message）：interrupt 重投的求救不丢防循环位。
             ...(stored.distress === true ? { distress: true as const } : {}),
             // RPC correlation 同理带回：interrupt 重投的 run 仍带 run.started.triggered_by。
