@@ -367,6 +367,7 @@ export const messages = {
   'common.retry': '重试',
   'common.refresh': '刷新',
   'common.loadFailed': '加载失败',
+  'mascot.velaAlt': '吉祥物 Vela：背着螺旋壳的小鹦鹉螺',
 
   // 权限 / 提问 / 思考流（0.11.1）
   'permission.busy': '提交中…',

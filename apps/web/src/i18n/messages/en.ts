@@ -376,6 +376,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'common.retry': 'Retry',
   'common.refresh': 'Refresh',
   'common.loadFailed': 'Failed to load',
+  'mascot.velaAlt': 'Vela the mascot: a tiny nautilus carrying a spiral shell',
 
   // Permission / ask / reasoning stream (0.11.1)
   'permission.busy': 'Submitting…',

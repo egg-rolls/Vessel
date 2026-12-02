@@ -1,4 +1,12 @@
 import type { ReactNode } from 'react';
+import velaMain from '../assets/mascot/vela-64.png';
+import velaMainDark from '../assets/mascot/vela-dark-64.png';
+import velaLoading from '../assets/mascot/vela-loading-128x64.png';
+import velaLoadingDark from '../assets/mascot/vela-loading-dark-128x64.png';
+import velaSad from '../assets/mascot/vela-sad-64.png';
+import velaSadDark from '../assets/mascot/vela-sad-dark-64.png';
+import velaWave from '../assets/mascot/vela-wave-64.png';
+import velaWaveDark from '../assets/mascot/vela-wave-dark-64.png';
 import { t } from '../i18n';
 import { Button, cn } from './ui';
 
@@ -15,7 +23,36 @@ const stateTitle = 'font-serif text-lg leading-snug text-ink';
 const stateDesc = 'max-w-prose text-md leading-relaxed text-muted wrap-anywhere';
 const stateAction = 'mt-1 flex flex-wrap gap-2';
 
-/** 空态：居中图标 + 一句解释 + 一个主行动。 */
+/**
+ * 吉祥物插图槽（设计稿 nautilus-mascot-design §4）：Vela 像素资产是五态组件的
+ * **槽位内容**，不是新组件、不改 props 契约。light/dark 双 img 由 CSS 按主题档
+ * 切换（styles/components/feedback.css）；64px 原生资产整数倍（2×=128px）放大 +
+ * image-rendering: pixelated 保像素锐利。装饰图 aria-hidden + alt=""；承载语义
+ * 时 role="img" + 已翻译 aria-label（i18n 宿主 messages）。
+ */
+function VelaArt({
+  light,
+  dark,
+  semantic = false,
+  className,
+}: {
+  light: string;
+  dark: string;
+  semantic?: boolean;
+  className?: string;
+}) {
+  const a11y = semantic
+    ? { role: 'img', 'aria-label': t('mascot.velaAlt'), alt: '' }
+    : { 'aria-hidden': true, alt: '' };
+  return (
+    <>
+      <img src={light} className={cn('vela-art vela-light', className)} width={128} height={128} {...a11y} />
+      <img src={dark} className={cn('vela-art vela-dark', className)} width={128} height={128} {...a11y} />
+    </>
+  );
+}
+
+/** 空态：居中吉祥物挥手插图 + 一句解释 + 一个主行动。 */
 export function EmptyState({
   title,
   description,
@@ -27,9 +64,8 @@ export function EmptyState({
 }) {
   return (
     <div className={cn('state-empty', stateShell, stateCentered)}>
-      <span className={stateIcon} aria-hidden="true">
-        ○
-      </span>
+      {/* 挥手欢迎（§4.3）：情绪软化不承载信息；mx-1+mb-4 补足插图四周留白 ≥24px */}
+      <VelaArt light={velaWave} dark={velaWaveDark} className="mx-1 mb-4" />
       <p className={stateTitle}>{title}</p>
       {description && <p className={stateDesc}>{description}</p>}
       {action && <div className={stateAction}>{action}</div>}
@@ -41,6 +77,18 @@ export function EmptyState({
 export function LoadingState({ label, rows = 3 }: { label?: string; rows?: number }) {
   return (
     <div className={cn('state-loading', stateShell)} aria-busy="true" aria-live="polite">
+      {/* 页面级 loading 吉祥物（§4.2）：2 帧 sprite steps(2) 循环，reduced-motion 静态帧 0；
+          行内小尺寸 loading 不用吉祥物（spinner 沿用）。装饰图 aria-hidden。 */}
+      <div
+        className="vela-loading vela-light self-center"
+        style={{ backgroundImage: `url(${velaLoading})` }}
+        aria-hidden="true"
+      />
+      <div
+        className="vela-loading vela-dark self-center"
+        style={{ backgroundImage: `url(${velaLoadingDark})` }}
+        aria-hidden="true"
+      />
       <p className={stateDesc}>{label ?? t('common.loading')}</p>
       <div className="mt-1.5 flex flex-col gap-2" aria-hidden="true">
         {Array.from({ length: Math.max(1, rows) }, (_, index) => (
@@ -52,7 +100,7 @@ export function LoadingState({ label, rows = 3 }: { label?: string; rows?: numbe
   );
 }
 
-/** 错误：居中图标 + 摘要 + Retry；role=alert 但不抢焦点。title 缺省是通用加载失败文案。 */
+/** 错误：居中难过态插图 + 摘要 + Retry；role=alert 但不抢焦点。title 缺省是通用加载失败文案。 */
 export function ErrorState({
   message,
   onRetry,
@@ -71,9 +119,8 @@ export function ErrorState({
       className={cn('state-error', stateShell, stateCentered, 'bg-danger-soft text-danger')}
       role="alert"
     >
-      <span className={cn(stateIcon, 'text-danger')} aria-hidden="true">
-        !
-      </span>
+      {/* 难过态（§4.4）：同情不恐吓；吉祥物保持青族本色，错误语义由文案+tone 承担 */}
+      <VelaArt light={velaSad} dark={velaSadDark} className="mx-1 mb-4" />
       <p className={cn(stateTitle, 'text-danger')}>{title ?? t('common.loadFailed')}</p>
       <p className={cn(stateDesc, 'font-mono text-sm text-danger')}>{message}</p>
       {(onRetry || action) && (
@@ -88,7 +135,7 @@ export function ErrorState({
 
 /**
  * 能力未启用/无权限：原因 + 如何启用，不提供「重试」。内容同样水平居中。
- * `variant="page"` 用于整页能力页：额外垂直居中、问号放大，不改变文字颜色。
+ * `variant="page"` 用于整页能力页：额外垂直居中、主形象插图（语义图），不改变文字颜色。
  */
 export function NotEnabledState({
   title,
@@ -113,9 +160,14 @@ export function NotEnabledState({
         page && 'min-h-60 justify-center px-6 py-12',
       )}
     >
-      <span className={cn(stateIcon, page && 'text-3xl')} aria-hidden="true">
-        ?
-      </span>
+      {/* 整页能力页：主形象承载语义（role=img+已翻译 aria-label）；行内态保留 ? 图标 */}
+      {page ? (
+        <VelaArt light={velaMain} dark={velaMainDark} semantic className="mx-1 mb-4" />
+      ) : (
+        <span className={stateIcon} aria-hidden="true">
+          ?
+        </span>
+      )}
       <p className={cn(stateTitle, page && 'text-xl')}>{title}</p>
       {reason && <p className={stateDesc}>{reason}</p>}
       {hint && <p className="font-mono text-sm text-faint">{hint}</p>}
