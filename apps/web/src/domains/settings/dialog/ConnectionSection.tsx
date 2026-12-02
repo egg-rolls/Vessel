@@ -63,11 +63,17 @@ function InstallSubsection() {
   const installed = isStandalone() || accepted;
 
   const install = (): void => {
-    void promptInstall().then((outcome) => {
-      if (outcome === 'accepted') setAccepted(true);
-      // dismissed / unavailable ⇒ promptAvailable 已翻 false（或本就不可用），
-      // 渲染自动落手动步骤文案（诚实兜底链）。
-    });
+    void promptInstall()
+      .then((outcome) => {
+        if (outcome === 'accepted') setAccepted(true);
+        // dismissed / unavailable ⇒ promptAvailable 已翻 false（或本就不可用），
+        // 渲染自动落手动步骤文案（诚实兜底链）。
+      })
+      .catch((error: unknown) => {
+        // benign: 原生弹窗调用失败（事件已被浏览器消费等竞态）⇒ 保持未安装态，
+        // 手动步骤文案仍在，用户有等价路径；只记可诊断日志。
+        console.warn('[vessel] install prompt failed', error);
+      });
   };
 
   return (

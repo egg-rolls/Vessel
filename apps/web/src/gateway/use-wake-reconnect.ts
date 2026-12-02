@@ -16,9 +16,9 @@
  * - 可见状态零新增：探测中 / 失败提示全走既有 shell-stale chip 与 more-meta。
  */
 import { useEffect, useRef } from 'react';
+import type { ConnectionState } from './client';
 import { classifyCloseCode } from './reconnect';
 import type { GatewayRpcBlock } from './session-invalid';
-import type { ConnectionState } from './client';
 
 /** 同一唤醒窗内至多一次探测（online + visibilitychange 解锁瞬间可能同时到达）。 */
 const WAKE_DEBOUNCE_MS = 2000;
