@@ -8,7 +8,7 @@ import type { NavItemModel } from './nav-model';
 import type { Route } from './router';
 
 const ITEM_CLASS =
-  'flex min-h-control w-full items-center rounded-sm bg-transparent text-left text-md text-muted transition-colors duration-150 hover:bg-hover hover:text-ink';
+  'flex min-h-control w-full items-center rounded-sm bg-transparent text-left text-md text-muted transition-colors duration-150 pointer-coarse:min-h-touch hover:bg-hover hover:text-ink';
 const ACTIVE_CLASS = 'bg-accent-soft text-accent-ink hover:bg-accent-soft hover:text-accent-ink';
 
 export function NavItem({

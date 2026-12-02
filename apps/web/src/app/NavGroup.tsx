@@ -52,7 +52,7 @@ export function NavGroup({
       {!collapsed && (
         <button
           type="button"
-          className="flex w-full items-center gap-2 overflow-hidden rounded-sm bg-transparent px-3 pt-1 pb-0.5 text-left font-mono text-2xs tracking-[var(--tracking-wide)] text-faint uppercase transition-colors hover:bg-transparent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+          className="flex w-full items-center gap-2 overflow-hidden rounded-sm bg-transparent px-3 pt-1 pb-0.5 text-left font-mono text-2xs tracking-[var(--tracking-wide)] text-faint uppercase transition-colors pointer-coarse:min-h-touch hover:bg-transparent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           aria-expanded={expanded}
           aria-label={headerLabel}
           onClick={onToggle}

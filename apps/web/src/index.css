@@ -196,9 +196,12 @@
     calc(var(--space-4) + env(safe-area-inset-left));
 
   /* 与 --breakpoint-compact (680px) 对齐；utility 内的 @variant 是 min-width，
-     这里需要 max-width 语义，所以直接写媒体查询。 */
+     这里需要 max-width 语义，所以直接写媒体查询。
+     q-mobile-ux-p1：小屏分支保留左右 safe-area 内衬——横屏刘海机（如 667px 宽
+      landscape）左右 inset 非零，裸 space-3 会把内容顶进圆角/刘海区。 */
   @media (width < 680px) {
-    padding: var(--space-3);
+    padding: var(--space-3) calc(var(--space-3) + env(safe-area-inset-right)) var(--space-3)
+      calc(var(--space-3) + env(safe-area-inset-left));
   }
 }
 
