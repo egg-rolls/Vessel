@@ -138,6 +138,13 @@ read→allow（RPC 层已脱敏）/ write→ask / admin→deny / 未知方法→
 `permission.respond` / `ask.respond` / `permissions.setToolPolicy`（自审批/自改策略禁止，ADR-077/079/091）。
 方法清单经 `op=rpc, method=capabilities.list` 发现。判定对**最终 args** 生效（BeforeTool 改写 op 也逃不过对应门）。
 
+**方法级永远人批（q-mcp-config-write-surface）**：`mcp.set-server`（mcp 配置写面 = 任意
+executable spawn）声明 write→ask，且 `DEFAULT_NEVER_AUTO_APPROVE` 含 scoped 键
+`vessel.mcp.set-server`——`hitsNeverScoped` 对 vessel `op=rpc` 取 `args.method` 派生 scoped 键
+（与 `agent.close` 取 `args.action` 同机制），即便 vessel 被 auto_approve/remember 仍强制 ask。
+审批卡显示 full command+args+env key，env secret 值遮蔽（`<set>`）。caller 归属（session_id
+桥侧补注 / agent_id 自 RPC principal）+ ts + 校验结果进 provenance journal（L-064）。
+
 **gateway.restart 身份补注（q-restart-tool）**：`op=rpc, method=gateway.restart` 时 handler 把
 ToolContext 的 `session_id` / `run_id` 补进缺省参数（显式传入优先；与 bash 工具注入
 VESSEL_SESSION_ID / VESSEL_RUN_ID 同口径）——RPC handler 拿不到 ToolContext，触发者身份由桥侧
