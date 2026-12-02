@@ -15,7 +15,10 @@ import { stringify as stringifyYaml } from 'yaml';
 import {
   buildConfigSnapshot,
   type ConfigKeyExplanation,
+  DATA_DIR_CLI_MARKER_ENV,
+  DEFAULT_DATA_DIR,
   explainConfigKey,
+  getUserConfigDir,
   getUserConfigPath,
   loadConfig,
   PINNED_REQUEST_SCOPES,
@@ -36,7 +39,7 @@ import {
   LOG_ENUM_VALUES,
   setUserConfigValue,
 } from '../../config/ui-settings';
-import { resolveDataDir } from '../../data/data-paths';
+import { expandHome, resolveDataDir, resolveIsolatedConfigRoot } from '../../data/data-paths';
 import { t } from '../../i18n';
 import { ui } from '../output';
 
@@ -153,7 +156,40 @@ export async function configPathCommand(
 export async function configInitCommand(
   options: ConfigInitOptions = {},
 ): Promise<ConfigCommandResult> {
-  const target = options.userConfigPath ?? getUserConfigPath();
+  // q-config-isolation-chain ②：init 写侧默认随 data dir（仅写命令，读链不动）。
+  // 无显式 userConfigPath/env 时，经派生单源 resolveIsolatedConfigRoot（data-paths，
+  // compose index 微步同消费）：VESSEL_DATA_DIR 指向缺省用户配置目录树之外
+  // （isWithinDir 判据与 tool-output-env 同源；树外即隔离，不要求 CLI 标记伴生）
+  // ⇒ 默认 target = <dataDir>/config.yaml，隔离 init 落隔离根绝不触生产；
+  // 生产 dataDir 在 ~/.vessel 树内，零回归。读链不把 <dataDir>/config.yaml 加进
+  // loadConfig 缺省发现链——消费它仍须显式 --user-config（防第二发现面语义分叉）。
+  const explicit =
+    options.userConfigPath !== undefined || (process.env.VESSEL_USER_CONFIG ?? '').trim() !== '';
+  let target = options.userConfigPath ?? getUserConfigPath();
+  if (!explicit) {
+    const root = resolveIsolatedConfigRoot(process.env);
+    target = path.join(root, 'config.yaml');
+    const dataDirRaw = (process.env.VESSEL_DATA_DIR ?? '').trim();
+    if (
+      root === getUserConfigDir() &&
+      dataDirRaw !== '' &&
+      process.env[DATA_DIR_CLI_MARKER_ENV] === '1' &&
+      path.resolve(expandHome(dataDirRaw)) !== path.resolve(expandHome(DEFAULT_DATA_DIR))
+    ) {
+      // 生产路径 fail-loud 写守卫（cli.ts 显式守卫同风格）：派生判据被绕过
+      // （dataDir 在 ~/.vessel 树内的自定义子目录）且进程带隔离标记 ⇒
+      // 拒写生产缺省，要求显式 --user-config（拒假绿，不静默回落）。
+      return {
+        exitCode: 2,
+        stdout: '',
+        stderr:
+          `refusing to write the production user config (${target}) from an isolated process:\n` +
+          `VESSEL_DATA_DIR=${dataDirRaw} has isolation marker ${DATA_DIR_CLI_MARKER_ENV}=1\n` +
+          'but is not the default data dir, and no explicit user config was given.\n' +
+          'Pass --user-config <path> (or VESSEL_USER_CONFIG) to choose the write target.',
+      };
+    }
+  }
 
   if (existsSync(target) && options.force !== true) {
     return {

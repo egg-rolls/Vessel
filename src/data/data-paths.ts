@@ -13,12 +13,17 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { DEFAULT_DATA_DIR, type VesselConfig } from '../../packages/config/src/index';
+import {
+  DEFAULT_DATA_DIR,
+  getUserConfigDir,
+  type VesselConfig,
+} from '../../packages/config/src/index';
 import {
   assertTenantId,
   resolveSingleTenantPaths as resolveCoreSingleTenantPaths,
   type TenantPaths,
 } from '../../packages/core/src/index';
+import { isWithinDir } from '../runtime/tool-output-env';
 
 /** 展开开头的 `~`（支持 `~`、`~/x`、`~\x`） */
 export function expandHome(input: string): string {
@@ -44,6 +49,34 @@ export function resolveDataDir(
 ): string {
   const configured = nonEmpty(config.dataDir) ?? nonEmpty(env.VESSEL_DATA_DIR);
   return path.resolve(expandHome(configured ?? DEFAULT_DATA_DIR));
+}
+
+/**
+ * 隔离用户配置根目录（q-config-isolation-chain ② + compose index 微步共享单源；
+ * 派生判据只此一份，消费方勿造第二套）。
+ *
+ * 派生序：
+ * 1. `VESSEL_USER_CONFIG` 显式 → 该路径的 dirname（config 根 = 配置文件所在目录，
+ *    getUserConfigPath 同口径 resolve，不 expandHome）；
+ * 2. 否则 `VESSEL_DATA_DIR` 指向缺省用户配置目录树之外（isWithinDir 判据与
+ *    tool-output-env 同源；**树外即隔离**，不要求 CLI 标记伴生）→ dataDir 本身；
+ * 3. 否则生产机器根 `getUserConfigDir()`（`~/.vessel`，零回归）。
+ *
+ * 消费方：config init 写侧 target 派生（config-command.ts，仅无显式配置时）/
+ * compose fleets.json 索引路径（fleet-index.ts fleetIndexPath，读写同路）。
+ * **读链不动**：loadConfig 缺省发现链不消费本函数（无第二发现面）。
+ */
+export function resolveIsolatedConfigRoot(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const userConfig = (env.VESSEL_USER_CONFIG ?? '').trim();
+  if (userConfig !== '') return path.dirname(path.resolve(userConfig));
+  const dataDirRaw = (env.VESSEL_DATA_DIR ?? '').trim();
+  if (dataDirRaw !== '') {
+    const dataDir = path.resolve(expandHome(dataDirRaw));
+    if (!isWithinDir(getUserConfigDir(), dataDir)) return dataDir;
+  }
+  return getUserConfigDir();
 }
 
 /** 根布局的单 id 数据文件（`<dataDir>/tenant.json`）。 */

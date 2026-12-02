@@ -2,7 +2,7 @@
 title: 配置模型
 kind: current
 triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef]
-paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts]
+paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts, src/cli/commands/config-command.ts, src/data/data-paths.ts]
 ---
 
 # 配置模型
@@ -25,6 +25,17 @@ paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages
 **CLI > 显式 user config.data_dir > env > project > default**；非显式保持旧链。
 `VESSEL_DATA_DIR_CLI=1` 是内部 env 契约（`--data-dir` 镜像 / supervisor 注入伴生），带标记按 CLI 层应用。
 没有 tenant overlay / `tenant` 块；旧 `tenant:` / `serve.tokens[*].tenantId` / `adminToken` fail-fast 给逐项 Fix。
+
+**init 写侧默认随 data dir（q-config-isolation-chain ②；仅写命令，读链不动）**：`vessel config init`
+无显式 `--user-config` / `VESSEL_USER_CONFIG` 时，经派生单源 `resolveIsolatedConfigRoot`（data-paths；
+compose fleets.json 索引路同消费，见 [gateway-lifecycle](gateway-lifecycle.md)）：若 `VESSEL_DATA_DIR`
+指向缺省用户配置目录树之外
+（`isWithinDir(getUserConfigDir(), dataDir)=false`，判据与 tool-output-env 同源；树外即隔离，不要求
+CLI 标记伴生），默认 target = `<dataDir>/config.yaml`（隔离 init 落隔离根，绝不触生产）；否则维持
+`~/.vessel/config.yaml`（生产 dataDir 在 `~/.vessel` 树内，零回归）。**读链不把 `<dataDir>/config.yaml`
+加进 `loadConfig` 缺省发现链**——消费它仍须显式 `--user-config`（防第二发现面语义分叉）。
+fail-loud 写守卫：target 为生产缺省且进程带隔离标记（`VESSEL_DATA_DIR_CLI=1` 且 dataDir ≠ 缺省）时
+拒写报错，要求显式 `--user-config`（与 cli.ts 显式守卫同风格，拒假绿）。
 
 所有层只在 `loadConfig()` 合并一次；CLI 层由 `ConfigLoadOptions.cliOverrides` 传入（`Partial<VesselConfig>`，
 `source=cli`），`cli-overrides.ts` 只把**显式** flag 组装成该层；`resolveServeOptions(config)` 不接收 argv。
