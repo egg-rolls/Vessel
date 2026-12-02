@@ -674,10 +674,7 @@ export class HubSession {
     });
   }
 
-  async connect(
-    input?: HubConnectInput,
-    opts?: { retry?: boolean },
-  ): Promise<HubConnectResult> {
+  async connect(input?: HubConnectInput, opts?: { retry?: boolean }): Promise<HubConnectResult> {
     const stored = this.deps.storage.read();
     // 0.50：无已存 URL + 回环页面 → 隐式连接同机默认 Hub（空 token）。
     const implicitUrl = input === undefined && stored.url === '' ? implicitHubUrl() : null;

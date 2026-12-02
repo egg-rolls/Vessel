@@ -1129,7 +1129,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'team.form.browse.hidden': 'Show hidden entries',
   'team.form.browse.roots': 'Allowed roots on the node (paths are resolved there)',
   'team.form.browse.empty': 'No subdirectories in this folder',
-  'team.form.browse.truncated': 'Showing the first {limit} entries; open a narrower folder for more',
+  'team.form.browse.truncated':
+    'Showing the first {limit} entries; open a narrower folder for more',
   'team.form.browse.select': 'Select',
   'team.form.browse.crumbs': 'Directory path',
   'team.form.browse.unavailable':
@@ -1284,8 +1285,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'team.form.policyAcceptPrincipal': 'principal (one member)',
   'team.form.policyAcceptLog': 'log (log only)',
   'team.form.policyAllowAutoCreate': 'Allow auto-create',
-  'team.form.policyAllowAutoCreateHint':
-    'Checked writes the key; unchecked leaves it unset.',
+  'team.form.policyAllowAutoCreateHint': 'Checked writes the key; unchecked leaves it unset.',
   'team.form.policyAllowAutoCreateHintDefault':
     'Checked writes the key; unchecked leaves it unset (default {value}).',
   'teams.edit.back': 'Back to Team',

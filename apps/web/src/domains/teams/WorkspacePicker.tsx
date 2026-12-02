@@ -13,10 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui';
 import { type NodeView, useNodes } from '../../gateway/NodeProvider';
-import {
-  ATTACHMENT_LIST_LIMIT,
-  type AttachmentListResult,
-} from '../../gateway/node/attachments';
+import { ATTACHMENT_LIST_LIMIT, type AttachmentListResult } from '../../gateway/node/attachments';
 import { nodeKeyOf } from '../../gateway/nodes';
 import { t } from '../../i18n';
 
@@ -144,7 +141,9 @@ export function WorkspacePicker({ node, onSelect }: WorkspacePickerProps) {
 
   // 能力探测降级：旧 gateway ⇒ 按钮隐藏 + 一句降级提示（手动输入恒可用）。
   if (unavailable) {
-    return <p className="col-span-full m-0 text-xs text-faint">{t('team.form.browse.unavailable')}</p>;
+    return (
+      <p className="col-span-full m-0 text-xs text-faint">{t('team.form.browse.unavailable')}</p>
+    );
   }
 
   const currentDir = listing?.dir;
@@ -205,7 +204,10 @@ export function WorkspacePicker({ node, onSelect }: WorkspacePickerProps) {
           </div>
 
           {trail.length > 0 ? (
-            <nav className="flex flex-wrap items-center gap-1 text-xs" aria-label={t('team.form.browse.crumbs')}>
+            <nav
+              className="flex flex-wrap items-center gap-1 text-xs"
+              aria-label={t('team.form.browse.crumbs')}
+            >
               {trail.map((crumb, index) => (
                 <span key={crumb.path} className="flex items-center gap-1">
                   {index > 0 ? (
@@ -259,7 +261,10 @@ export function WorkspacePicker({ node, onSelect }: WorkspacePickerProps) {
             </div>
           ) : null}
 
-          {currentDir !== undefined && dirs.length === 0 && listing?.reason === undefined && !loading ? (
+          {currentDir !== undefined &&
+          dirs.length === 0 &&
+          listing?.reason === undefined &&
+          !loading ? (
             <p className="m-0 text-xs text-faint">{t('team.form.browse.empty')}</p>
           ) : null}
 

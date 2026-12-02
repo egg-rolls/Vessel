@@ -165,9 +165,7 @@ export function reconcileTransitions(
     const status = statusById.get(runId);
     const settled =
       status === undefined ||
-      (kind === 'resume'
-        ? RESUME_SETTLED_STATUSES.has(status)
-        : TERMINAL_RUN_STATUSES.has(status));
+      (kind === 'resume' ? RESUME_SETTLED_STATUSES.has(status) : TERMINAL_RUN_STATUSES.has(status));
     if (settled) {
       changed = true;
       continue;

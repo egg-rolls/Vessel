@@ -15,7 +15,6 @@ import { t, useLocale } from '../../i18n';
 import { useNodeNames } from '../nodes/useNodeNames';
 import { TeamPolicyFields } from './TeamPolicyFields';
 import { trimmedOrUndefined } from './team-form';
-import { WorkspacePicker } from './WorkspacePicker';
 import {
   buildPolicy,
   emptyPolicyForm,
@@ -23,6 +22,7 @@ import {
   type PolicyErrors,
   type PolicyFormState,
 } from './team-policy-form';
+import { WorkspacePicker } from './WorkspacePicker';
 
 export interface TeamFormDialogProps {
   nodes: readonly NodeView[];

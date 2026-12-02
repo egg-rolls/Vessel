@@ -11,7 +11,7 @@ import type { NodeView } from '../gateway/NodeProvider';
 import { nodeKeyOf } from '../gateway/nodes';
 import type { DurableRunSummary, HealthResponse, RunEvent, RunStatus } from '../gateway/types';
 import { DIAGNOSTIC_EVENT_TYPES } from '../state/diagnostics';
-import { reconcileTransitions, type RunPendingMap } from '../state/runs';
+import { type RunPendingMap, reconcileTransitions } from '../state/runs';
 import type { ResourceState } from '../state/useResource';
 import {
   beginStoreLoad,
