@@ -19,6 +19,10 @@
  * 1. GET /v1/health（匿名，短超时）→ node_id / name / pid / started_at（重启检测主键）；
  * 2. 失败且目标 node 配置有 token ⇒ Bearer 重试 /v1/health；
  * 3. 仍失败 ⇒ GET /health（始终开放）→ 只判可达性（role=platform 不算 node）。
+ * 分路契约 = **形状优先 + 本地 miss peer 回落**：含 '@' ⇒ 联邦地址；bare node_id 先走
+ * 本机阶梯，仅当本地知识域 miss（error=node_not_found）且该 id 是已解析 federation peer
+ * 时回落联邦探测（bare id 可产 via:'federation'，仅诊断不进签名）——cross-fleet node 的
+ * bare 订阅不再被误判 down；真死 local node（无码 false）与未知 id 不触发回落。
  * 联邦地址（<principal>@<node_id>:<team_id>）：peer 凭据可得 ⇒ 尝试 health.get RPC（+
  * capabilities.list 取 version）；否则匿名 /health 只判可达性。网络失败 ⇒ reachable=false。
  * 诚实声明：配对共享 secret 只在 federation 入站路径有效（独立 peer bearer），不是
@@ -406,9 +410,25 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
 
   const probe = async (target: string): Promise<HealthProbeFacts> => {
     if (options.probeTarget !== undefined) return options.probeTarget(target);
-    // 含 '@' ⇒ 联邦地址（三段语法在插件 add 时已校验；这里只按形状分路）。
+    // 形状优先：含 '@' ⇒ 联邦地址（三段语法在插件 add 时已校验）。
     if (target.includes('@')) return probeFederationTarget(target, options, timeoutMs);
-    return probeLocalNode(target, options, timeoutMs);
+    const local = await probeLocalNode(target, options, timeoutMs);
+    // 本地 miss peer 回落：bare id 的合法语义域覆盖 cross-fleet node（local 知识域必 miss）。
+    // 仅 error==='node_not_found' 触发——真死 local node（entry 在、无码 false）原样返回，
+    // 不被误回落成联邦探测；未知 id（非 local 非 peer）保持 node_not_found 语义。
+    if (local.error !== 'node_not_found') return local;
+    const config = options.getConfig();
+    const { options: federation } = resolveFederationOptions({
+      ...(config.federation !== undefined ? { federation: config.federation } : {}),
+      nodeId: options.nodeId,
+      env: options.env ?? process.env,
+      ...(options.secrets !== undefined ? { secrets: options.secrets } : {}),
+    });
+    if (!federation.peers.some((peer) => peer.nodeId === target)) return local;
+    // probeFederationTarget 的地址解析对 bare id 天然容忍（at=-1 ⇒ nodeId=整串、
+    // teamId=undefined ⇒ 任意 team 首匹配）；fail-closed：token 不可解析的 peer 已被
+    // resolveFederationOptions 丢弃 ⇒ 回落不触发，仍 node_not_found（诚实的知识域 miss）。
+    return probeFederationTarget(target, options, timeoutMs);
   };
 
   const tick = async (): Promise<void> => {
