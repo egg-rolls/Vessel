@@ -157,8 +157,8 @@ compose index 微步）：`VESSEL_USER_CONFIG` 显式 → 其 dirname；否则 `
 
 - **命名边界（K3）**：`platform.fleet.*` 是 **node canonical 表**方法（`POST /v1/rpc`，
   vessel op=rpc 可达，permission read→allow），**不是** Platform Gateway `POST /platform/rpc`
-  的方法——平台入口 7 方法 allowlist（5 只读 + `gateway.shutdown` / `gateway.nodes.respawn`
-  两写项，均经批准 additive；新增平台入口方法仍须改 ADR，见
+  的方法——平台入口 8 方法 allowlist（5 只读 + `gateway.shutdown` / `gateway.nodes.respawn`
+  两写项 + 只读 `capabilities.list`（q-manifest-first P2②），均经批准 additive；新增平台入口方法仍须改 ADR，见
   [gateway-capabilities](gateway-capabilities.md) C 组）。
 - **`platform.fleet.list`（read）**：`params: {}` → `{ as_of, index_path, index_present,
   fleets: [{ data_dir, kind: 'platform'|'node', instance, node_id?, host, port, pid,
