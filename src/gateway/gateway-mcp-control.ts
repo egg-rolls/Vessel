@@ -77,9 +77,7 @@ function resolveCommandAbsolutePath(command: string): string {
   if (hasSeparator) return resolve(command);
 
   const win32 = process.platform === 'win32';
-  const dirs = (process.env.PATH ?? '')
-    .split(win32 ? ';' : ':')
-    .filter((dir) => dir !== '');
+  const dirs = (process.env.PATH ?? '').split(win32 ? ';' : ':').filter((dir) => dir !== '');
   if (win32) {
     const exts = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD')
       .split(';')
