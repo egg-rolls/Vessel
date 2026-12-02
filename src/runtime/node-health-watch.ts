@@ -533,8 +533,14 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
             message: error instanceof Error ? error.message : String(error),
           });
         }
-        // D1：瞬态失败（非知识域 miss）⇒ 2s 后原路 retry 一次；成功即本 tick 内消解（零通知）。
-        if (!facts.reachable && !isKnowledgeDomainMiss(facts)) {
+        // D1：瞬态失败（非知识域 miss）且未 declare down ⇒ 2s 后原路 retry 一次；
+        // 成功即本 tick 内消解（零通知）。已 down（streak≥阈值）不 retry——恢复语义
+        // 保持既有「单次成功即 up」，不为已确认的 down 每 tick 白等 2s+探测链。
+        if (
+          !facts.reachable &&
+          !isKnowledgeDomainMiss(facts) &&
+          (failureStreak.get(target) ?? 0) < HEALTH_FAILURE_THRESHOLD
+        ) {
           const firstError = facts.error;
           await delay(HEALTH_PROBE_RETRY_DELAY_MS);
           if (stopped) return;
