@@ -21,7 +21,7 @@ import { useRefPreview } from './use-ref-preview';
 export function InlineRefChip({ card, titleMeta }: { card: FileTokenCard; titleMeta?: string }) {
   const { ref, inView } = useInView<HTMLSpanElement>();
   const preview = useRefPreview(card, inView);
-  const { kind, name, url, loading, expired, staging, deliveryText, onClick } = preview;
+  const { kind, name, url, loading, expired, staging, deliveryText, isPdf, onClick } = preview;
   const title =
     titleMeta !== undefined && titleMeta !== '' ? `${card.path}\n${titleMeta}` : card.path;
 
@@ -39,7 +39,9 @@ export function InlineRefChip({ card, titleMeta }: { card: FileTokenCard; titleM
         aria-label={
           url !== undefined
             ? t('chat.toolImage.previewNamed', { name })
-            : `${name} — ${t('chat.refCard.copyPath')}`
+            : isPdf && !expired
+              ? t('chat.pdf.previewNamed', { name })
+              : `${name} — ${t('chat.refCard.copyPath')}`
         }
         onClick={onClick}
       >
