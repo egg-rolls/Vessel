@@ -201,25 +201,27 @@ function errorStatus(error: unknown): number | null {
 }
 
 /**
- * 「接口还没上线」的判定：404 / 405 / 方法未注册。
+ * 「接口还没上线」的判定：只认方法级信号（404 / 405 / method_not_found /
+ * method_not_allowed / not_supported）。
  *
+ * q-manifest-first P0（E1 D4 口径）：资源 not_found 与 message 子串匹配不再
+ * 触发「不支持」——网络/鉴权/资源错误归 unreachable，不冒充「还没上线」。
  * 这类失败是**预期内**的（本单先做 UI、接口随后），调用方按降级处理，
  * 既不 toast 也不写红色 console。
  */
 export function isMissingSummaryError(error: unknown): boolean {
   const code = errorCode(error);
   if (
-    code === 'not_found' ||
     code === 'method_not_found' ||
     code === 'method_not_allowed' ||
+    code === 'not_supported' ||
+    // 旧码（pre-E1 build）：main 已 endorse 随裁①闭兼容窗口删除，P2③ 微步执行。
     code === 'unsupported_method'
   ) {
     return true;
   }
   const status = errorStatus(error);
-  if (status === 404 || status === 405) return true;
-  const message = error instanceof Error ? error.message.toLowerCase() : '';
-  return message.startsWith('not_found') || message.includes('method not found');
+  return status === 404 || status === 405;
 }
 
 /**
