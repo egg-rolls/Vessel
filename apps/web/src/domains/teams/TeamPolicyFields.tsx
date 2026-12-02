@@ -2,6 +2,9 @@
 
 import { Field, Input, Select } from '../../components/ui';
 import { t } from '../../i18n';
+import { schemaDefaultOf } from '../../state/capabilities';
+import { resourceData } from '../../state/useResource';
+import { useConfigStoreApi } from '../../stores/useConfigStoreApi';
 import type {
   PolicyError,
   PolicyErrorField,
@@ -37,6 +40,31 @@ function fieldError(errors: PolicyErrors, field: PolicyErrorField): string | und
 export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolicyFieldsProps) {
   const id = (name: string) => `${idPrefix}-policy-${name}`;
 
+  // q-create-form-defaults B2：静态默认经 capabilities.list params_schema default 注解
+  // 单源派生作 placeholder / 空项提示（L-004 只灰显不预填，提交路径零改动）。
+  // manifest 取当前连接节点（policy 静态默认是代码常量，跨节点同值——设计 §2.2 推荐口径）；
+  // 旧 gateway 无注解 ⇒ undefined ⇒ 回落现态空白，不阻塞渲染。
+  const { capabilities } = useConfigStoreApi({ config: false, capabilities: true });
+  const manifest = resourceData(capabilities);
+  const schemaDefault = (path: readonly string[]) =>
+    schemaDefaultOf(manifest, 'teams.create', path);
+  const unattendedDefault = schemaDefault(['policy', 'permission', 'unattended']);
+  const warningThresholdDefault = schemaDefault(['policy', 'budget', 'warningThreshold']);
+  const cycleMaxRepeatsDefault = schemaDefault(['policy', 'budget', 'cycle', 'maxRepeats']);
+  const cycleCooldownSecondsDefault = schemaDefault([
+    'policy',
+    'budget',
+    'cycle',
+    'cooldownSeconds',
+  ]);
+  const federationAcceptDefault = schemaDefault(['policy', 'federation', 'accept']);
+  const allowAutoCreateDefault = schemaDefault(['policy', 'allowAutoCreate']);
+  const placeholderOf = (value: unknown) => (value === undefined ? undefined : String(value));
+  const unsetLabel = (value: unknown) =>
+    value === undefined
+      ? t('team.form.policyUnset')
+      : t('team.form.policyUnsetDefault', { value: String(value) });
+
   return (
     <div className="col-span-full flex flex-col gap-2">
       <div>
@@ -59,7 +87,7 @@ export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolic
                 onChange({ unattended: event.target.value as PolicyFormState['unattended'] })
               }
             >
-              <option value="">{t('team.form.policyUnset')}</option>
+              <option value="">{unsetLabel(unattendedDefault)}</option>
               <option value="hold">{t('team.form.policyHold')}</option>
               <option value="deny-after">{t('team.form.policyDenyAfter')}</option>
             </Select>
@@ -99,6 +127,7 @@ export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolic
               type="number"
               min={1}
               step={1}
+              placeholder={t('team.form.policyUnlimited')}
               value={form.maxHops}
               onChange={(event) => onChange({ maxHops: event.target.value })}
             />
@@ -113,6 +142,7 @@ export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolic
               type="number"
               min={1}
               step={1}
+              placeholder={t('team.form.policyUnlimited')}
               value={form.maxTurns}
               onChange={(event) => onChange({ maxTurns: event.target.value })}
             />
@@ -127,6 +157,7 @@ export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolic
               type="number"
               min={1}
               step={1}
+              placeholder={t('team.form.policyUnlimited')}
               value={form.maxTokens}
               onChange={(event) => onChange({ maxTokens: event.target.value })}
             />
@@ -141,6 +172,7 @@ export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolic
               type="number"
               min={1}
               step={1}
+              placeholder={t('team.form.policyUnlimited')}
               value={form.maxWallClockSeconds}
               onChange={(event) => onChange({ maxWallClockSeconds: event.target.value })}
             />
@@ -157,6 +189,7 @@ export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolic
               min={0}
               max={1}
               step={0.01}
+              placeholder={placeholderOf(warningThresholdDefault)}
               value={form.warningThreshold}
               onChange={(event) => onChange({ warningThreshold: event.target.value })}
             />
@@ -179,6 +212,7 @@ export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolic
               type="number"
               min={1}
               step={1}
+              placeholder={placeholderOf(cycleMaxRepeatsDefault)}
               value={form.cycleMaxRepeats}
               onChange={(event) => onChange({ cycleMaxRepeats: event.target.value })}
             />
@@ -193,6 +227,7 @@ export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolic
               type="number"
               min={1}
               step={1}
+              placeholder={placeholderOf(cycleCooldownSecondsDefault)}
               value={form.cycleCooldownSeconds}
               onChange={(event) => onChange({ cycleCooldownSeconds: event.target.value })}
             />
@@ -215,7 +250,7 @@ export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolic
                 })
               }
             >
-              <option value="">{t('team.form.policyUnset')}</option>
+              <option value="">{unsetLabel(federationAcceptDefault)}</option>
               <option value="principal">{t('team.form.policyAcceptPrincipal')}</option>
               <option value="log">{t('team.form.policyAcceptLog')}</option>
             </Select>
@@ -226,7 +261,13 @@ export function TeamPolicyFields({ idPrefix, form, errors, onChange }: TeamPolic
       <Field
         label={t('team.form.policyAllowAutoCreate')}
         htmlFor={id('allow-auto-create')}
-        hint={t('team.form.policyAllowAutoCreateHint')}
+        hint={
+          allowAutoCreateDefault === undefined
+            ? t('team.form.policyAllowAutoCreateHint')
+            : t('team.form.policyAllowAutoCreateHintDefault', {
+                value: String(allowAutoCreateDefault),
+              })
+        }
       >
         <input
           id={id('allow-auto-create')}

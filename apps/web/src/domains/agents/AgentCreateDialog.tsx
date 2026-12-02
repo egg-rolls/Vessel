@@ -163,6 +163,7 @@ export function AgentCreateDialog({
               id="agent-create-name"
               value={draft.name}
               onChange={(event) => set('name')(event.target.value)}
+              placeholder={t('agents.form.namePlaceholder')}
               spellCheck={false}
               autoComplete="off"
             />
@@ -186,7 +187,7 @@ export function AgentCreateDialog({
             className="col-span-full"
             label={t('agents.form.systemPrompt')}
             htmlFor="agent-create-system-prompt"
-            hint={t('agents.form.systemPromptHint')}
+            hint={t('agents.form.systemPromptCreateHint')}
           >
             <Textarea
               id="agent-create-system-prompt"

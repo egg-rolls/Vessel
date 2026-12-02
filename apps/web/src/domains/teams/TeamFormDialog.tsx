@@ -152,6 +152,7 @@ export function TeamFormDialog({ nodes, initialNodeKey, onClose, onSaved }: Team
               id="team-create-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
+              placeholder={t('team.form.namePlaceholder')}
               spellCheck={false}
               autoComplete="off"
             />

@@ -167,3 +167,28 @@ export function capabilityTabLabel(tab: CapabilityTab, counts: CapabilityCounts)
     total: counts.plugins,
   });
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * q-create-form-defaults B2：读 manifest 中某方法 params_schema 沿 path 的 `default` 注解。
+ * 注解是后端运行时单源常量的投影（15.5）；旧 gateway 无注解 / manifest 未加载 ⇒
+ * undefined ⇒ 调用方回落现态（空白 / 格式提示），不阻塞表单渲染。
+ * 只读 configStore.capabilities 同一 resource，不造第二份 manifest 缓存（L-030）。
+ */
+export function schemaDefaultOf(
+  manifest: CapabilityManifest | undefined,
+  method: string,
+  path: readonly string[],
+): unknown {
+  if (manifest === undefined) return undefined;
+  const entry = manifest.methods.find((item) => item.name === method);
+  let node: unknown = entry?.params_schema;
+  for (const key of path) {
+    if (!isRecord(node) || !isRecord(node.properties)) return undefined;
+    node = node.properties[key];
+  }
+  return isRecord(node) && 'default' in node ? node.default : undefined;
+}
