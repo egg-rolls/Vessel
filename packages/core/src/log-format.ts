@@ -27,7 +27,8 @@
 
 import type { LogLevel } from './types/logging.js';
 
-/** 长文本（`reason` / `error` / `path`）在单行里的上限，超了截断并加省略号。 */
+/** 长文本（`reason` 等）在单行里的上限，超了截断并加省略号。
+ * `error` 缺省走路径类（见 inferKind）；`path` 类见 PATH_MAX。 */
 const TEXT_MAX = 60;
 
 /** 路径字段（`log` / `dir`）的上限：够放下 Windows 长 tmp 路径，又不至于把一行撑爆。 */
@@ -589,6 +590,10 @@ function inferKind(key: string): EventFieldKind {
   if (key.endsWith('_bytes')) return 'bytes';
   if (key.endsWith('_id')) return 'id';
   if (key.endsWith('_at')) return 'time';
+  // error 正文常带完整诊断目标路径（如 spawn ENOENT 的 uv_spawn '<path>'）：
+  // TEXT_MAX=60 会把路径切掉一半，诊断只能靠 events 逃生阀取回（q-mcp-hot-apply-stale-config C）。
+  // 默认走路径类 200 上限；EVENT_FIELDS 显式钉 kind:'text' 的事件不受影响。
+  if (key === 'error') return 'path';
   return 'text';
 }
 
