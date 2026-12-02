@@ -7,6 +7,7 @@ import App from './App';
 import { registerServiceWorker } from './app/service-worker';
 import { getLocale, hydrateLocaleFromConfig } from './i18n';
 import './index.css';
+import { captureInstallPrompt } from './pwa-install';
 import { applyDepthColorTokens } from './state/depth-color';
 import { readDisplayValue } from './state/display-settings';
 import { applyTheme, readStoredTheme } from './state/theme';
@@ -45,6 +46,9 @@ useConfigStore.subscribe((state) => {
   lastLocaleConfig = state.config;
   hydrateLocaleFromConfig(readDisplayValue(resourceData(state.config), 'ui.language'));
 });
+
+// PWA（q-mobile-ux-p1）：安装 prompt 捕获须早于 React 挂载（事件可能早期到达）。
+captureInstallPrompt();
 
 const container = document.getElementById('root');
 if (!container) throw new Error('#root not found');

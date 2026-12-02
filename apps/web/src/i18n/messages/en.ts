@@ -54,6 +54,21 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'webBuild.stale': 'Front-end update failed. Restart to retry',
   'webBuild.autobuildOff': 'Front-end auto-rebuild is off (nothing will rebuild it)',
   'webBuild.reload': 'Reload',
+  // q-mobile-ux-p1: PWA install guidance (one-shot chip + ConnectionSection section)
+  'pwa.installChip': 'Install Vessel on your home screen: opens like an app, steadier connection',
+  'pwa.installChip.how': 'How to install',
+  'pwa.installChip.never': 'Don’t remind me',
+  'pwa.install.title': 'Install on home screen',
+  'pwa.install.installed': 'Installed',
+  'pwa.install.button': 'Install',
+  'pwa.install.benefit':
+    'After installing: opens in its own window, home-screen icon, connection and preferences last longer (iOS clears storage after 7 days without interaction when not installed).',
+  'pwa.install.accepted': 'Added to your home screen — open Vessel from the home-screen icon.',
+  'pwa.install.ios.step1': 'Tap the Safari Share button',
+  'pwa.install.ios.step2': 'Choose “Add to Home Screen”',
+  'pwa.install.ios.step3': 'Tap “Add” to confirm',
+  'pwa.install.manual':
+    'One-tap install is not available in this browser: look for “Install Vessel” or “Add to Home Screen” in the browser menu or address bar.',
   // q-rotate-auto-follow: visible countdown bar (cancel reuses common.cancel)
   'rotateFollow.countdown': 'Switching to the new session of {name} in {seconds}s',
   'rotateFollow.ready': 'New session ready ({name})',

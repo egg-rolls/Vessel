@@ -44,6 +44,7 @@ import { shellNoticeItems } from './shellNoticeItems';
 import { isPaletteShortcut, isSettingsShortcut, isSlashPaletteShortcut } from './shortcuts';
 import { useDrawerA11y } from './useDrawerA11y';
 import { useHashRoute } from './useHashRoute';
+import { useInstallChip } from './useInstallChip';
 import { probeHubNavStatus } from './useNavStatus';
 import { useOutdatedBuild } from './useOutdatedBuild';
 import { paneCssVars, type SidePaneKey, usePaneResize } from './usePaneResize';
@@ -308,11 +309,20 @@ export function AppShell() {
     };
   })();
 
+  // D3（q-mobile-ux-p1）：安装引导一次性 chip——第 2 次访问 + 连接 open 才出，
+  // 「查看方法」深链设置弹窗连接分类安装小节；频控事实单源 src/pwa-install.ts。
+  const installChip = useInstallChip({
+    connectionOpen: connectionState === 'open' && hasToken,
+    onOpenInstall: () =>
+      navigate({ domain: 'settings', category: 'connection', focusKey: 'view.connection' }),
+  });
+
   const messageItems: MessageBarItem[] = [
     ...shellItems,
     ...(pendingItem ? [pendingItem] : []),
     ...(buildItem ? [buildItem] : []),
     ...(rotateFollowItem ? [rotateFollowItem] : []),
+    ...(installChip ? [installChip] : []),
     ...toastFeed.items.map((item) => ({
       id: `toast-${item.id}`,
       tone: item.kind,

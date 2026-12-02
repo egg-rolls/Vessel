@@ -54,6 +54,20 @@ export const messages = {
   'webBuild.stale': '前端更新失败 若要重试请重启',
   'webBuild.autobuildOff': '前端更新已关闭（不会自动重建）',
   'webBuild.reload': '刷新',
+  // q-mobile-ux-p1：PWA 安装引导（一次性 chip + ConnectionSection 常驻小节）
+  'pwa.installChip': '把 Vessel 装到主屏幕：像 app 一样打开，连接更稳',
+  'pwa.installChip.how': '查看方法',
+  'pwa.installChip.never': '不再提示',
+  'pwa.install.title': '安装到主屏幕',
+  'pwa.install.installed': '已安装',
+  'pwa.install.button': '安装',
+  'pwa.install.benefit':
+    '安装后：独立窗口打开、主屏幕图标、连接与偏好更持久（iOS 未安装态 7 天无交互会清理存储）。',
+  'pwa.install.accepted': '已添加到主屏幕——从主屏幕图标打开 Vessel。',
+  'pwa.install.ios.step1': '点 Safari 的分享按钮',
+  'pwa.install.ios.step2': '选「添加到主屏幕」',
+  'pwa.install.ios.step3': '点「添加」确认',
+  'pwa.install.manual': '当前浏览器不支持一键安装：在浏览器菜单或地址栏找「安装 Vessel」或「添加到主屏幕」。',
   // q-rotate-auto-follow：可见倒计时条（取消复用 common.cancel）
   'rotateFollow.countdown': '{name} 将在 {seconds}s 后切换到新会话',
   'rotateFollow.ready': '新会话已就绪（{name}）',

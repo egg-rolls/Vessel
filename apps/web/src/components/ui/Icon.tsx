@@ -17,6 +17,7 @@ export type IconName =
   | 'attach'
   | 'check'
   | 'archive'
+  | 'share'
   | 'github'
   | 'microsoft'
   | 'gitee';
@@ -119,6 +120,14 @@ const PATHS: Record<IconName, ReactNode> = {
       <rect x="2" y="2.75" width="12" height="3" rx="0.75" />
       <path d="M3.25 5.75v6.25a1.25 1.25 0 0 0 1.25 1.25h7a1.25 1.25 0 0 0 1.25-1.25V5.75" />
       <path d="M6.5 8.75h3" />
+    </>
+  ),
+  /** iOS 分享按钮（方框 + 上箭头）：安装指引手动步骤的内联图标（q-mobile-ux-p1）。 */
+  share: (
+    <>
+      <path d="M8 2.25v8" />
+      <path d="M5.5 4.75 8 2.25l2.5 2.5" />
+      <path d="M5.75 6.25h-1.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h7.5a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1.5" />
     </>
   ),
   /**
