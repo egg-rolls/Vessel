@@ -19,6 +19,7 @@
  */
 
 import { PII_REVEAL_TOOL_NAME } from '../pii/reveal.js';
+import { BASH_PII_ENV_ARG } from '../pii/types.js';
 import { getPiiVault } from '../pii/vault.js';
 import type { EventStream, RunEvent } from '../types/event.js';
 import { GuardrailStage } from '../types/guardrail.js';
@@ -77,13 +78,12 @@ export interface PiiHandleBoundary {
 }
 
 /**
- * bash 入参里的 PII env sidecar 键（G4）：3.5 bash 分支把真值 env map 挂在这里，
- * handler 取出后经 spawn env 通道注入子进程，**不进命令文本**。随 args 原样过
- * tools-engine 转发信封 ⇒ worker 同一份 handler 同覆盖（零协议改动）。
- * 管道注入前先剥掉调用方自带的同名键（防伪造）；handler 侧只认 `VESSEL_PII_<digits>`
- * 键 + 字符串值（防借 sidecar 注入任意 env）。
+ * bash 入参里的 PII env sidecar 键（G4）——定义已迁 core/pii 中性常量
+ * （q-g4-sidecar-journal-mask-hole：vault.protectDeep 键感知消费，避免 pii → runtime
+ * 反向依赖）；此处原样 re-export，runtime / core 根导出面与消费方零改动。
+ * 语义见 `pii/types.ts` BASH_PII_ENV_ARG 注释。
  */
-export const BASH_PII_ENV_ARG = '__vessel_pii_env';
+export { BASH_PII_ENV_ARG } from '../pii/types.js';
 
 /** 可选阶段开关；默认全开。调用方已在外层处理的阶段可关闭，避免重复。 */
 export interface ToolPipelineStages {

@@ -28,8 +28,10 @@ import {
   piiHandleOf,
 } from './rules.js';
 import {
+  BASH_PII_ENV_ARG,
   PII_HANDLE_ALPHABET,
   PII_HANDLE_ID_LENGTH,
+  PII_MASK_SECRET,
   type PiiCategory,
   type PiiHandleFailureReason,
   type PiiHit,
@@ -471,6 +473,12 @@ export class PiiVault {
    * 作用域缺失降级直掩码（fail-closed，与 inbox `protectInboxText` 同口径）：
    * `sessionId` 缺省时用 core 规则直接掩码（`«pii:mask:<category>»`，无句柄）——
    * 宁可不可恢复，也不把真值写盘。层开关关闭时直通（与 `protect` 同语义）。
+   *
+   * G4 sidecar 键感知（q-g4-sidecar-journal-mask-hole）：对象分支里键 ===
+   * `BASH_PII_ENV_ARG` 的子值改走 `protectByValue`（env map 字符串子值按已注册值
+   * 回查）——sidecar 值是剥掉上下文锚点的裸值段，纯形状扫描不命中（auth_header 族
+   * 失锚留字面）。其余键照旧递归，非 sidecar 路径零影响。一处单源覆盖 G3 权限
+   * journal persistData / G7 interactions persistedCopy / G1 failed arguments 三通道。
    */
   protectDeep<T>(value: T, sessionId: string | undefined): T {
     if (!this.enabled) return value;
@@ -487,11 +495,77 @@ export class PiiVault {
     if (value !== null && typeof value === 'object') {
       const out: Record<string, unknown> = {};
       for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-        out[key] = this.protectDeep(item, sessionId);
+        out[key] =
+          key === BASH_PII_ENV_ARG
+            ? this.protectPiiEnvSidecar(item, sessionId)
+            : this.protectDeep(item, sessionId);
       }
       return out as unknown as T;
     }
     return value;
+  }
+
+  /**
+   * G4 sidecar（`__vessel_pii_env`）子树遮蔽：env map 的字符串子值走 `protectByValue`
+   * （按已注册值回查，失锚值段的正解）；非字符串子值与非对象 sidecar 退回
+   * `protectDeep` 现行为（形状扫描 + 降级，fail-closed 口径不变）。
+   */
+  private protectPiiEnvSidecar(item: unknown, sessionId: string | undefined): unknown {
+    if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
+      const out: Record<string, unknown> = {};
+      for (const [name, entry] of Object.entries(item as Record<string, unknown>)) {
+        out[name] =
+          typeof entry === 'string'
+            ? this.protectByValue(entry, sessionId)
+            : this.protectDeep(entry, sessionId);
+      }
+      return out;
+    }
+    return this.protectDeep(item, sessionId);
+  }
+
+  /**
+   * 按已注册值回查遮蔽（q-g4-sidecar-journal-mask-hole，sidecar 落盘副本专用）。
+   *
+   * sidecar 值按构造**必然**是 vault 已注册值（`substituteEnv` 只从
+   * `resolveOccurrences` 成功项取值），但它是剥掉检测锚点（行首头名 / Bearer 前缀 /
+   * 同行关键字）的裸值段——形状扫描一条路不够。三档（fail-closed 递进）：
+   *
+   * 1. **命中原句柄**：sessionId 有效且会话台账在，线性回查 `state.byValue`
+   *    （≤ {@link PII_MAX_HANDLES_PER_SESSION} 条）找 `entry.value === value` 且未过期
+   *    ⇒ 刷新 lastSeenAt/expiresAt（与 `handleFor` 复用路同语义）⇒ 返回原句柄
+   *    （与活卡同 id，审计可读性 / 审批配对保留）。只复用不新建，容量零压力。
+   * 2. **miss → 形状兜底**：退回 `protectDeep` 字符串分支现行为（有 sessionId 走
+   *    `protect` 形状扫描，缺省走 core `maskText`）——自形状值族（sk-/PEM/JWT…）照旧。
+   * 3. **仍 miss → fail-closed 直掩码**（{@link PII_MASK_SECRET}，通用 secret 不猜类别）：
+   *    TTL 过期后 G7 快照重写（persistNow 每次重扫活内存真值）byValue 与形状双 miss，
+   *    没有这档就会重新留字面——**不可省**。无 sessionId / 台账不在 ⇒ 直接走本档。
+   *
+   * 层开关关闭时直通（与 `protectDeep` 同语义）；空串直通（无可遮内容）。
+   * 纯内存操作，不落盘、不新建句柄、不触活事件 / 活卡真值。
+   */
+  protectByValue(value: string, sessionId: string | undefined): string {
+    if (!this.enabled || value.length === 0) return value;
+    if (sessionId !== undefined && sessionId !== '') {
+      const state = this.sessions.get(sessionId);
+      if (state !== undefined) {
+        const now = this.now();
+        // 活跃度协调（与 resolve 同口径）：任何值引用尝试 = 会话活跃。
+        state.lastActivityAt = now;
+        for (const entry of state.byValue.values()) {
+          if (entry.value === value && entry.expiresAt > now) {
+            entry.lastSeenAt = now;
+            entry.expiresAt = now + this.ttlMs;
+            return entry.handle;
+          }
+        }
+        // 档 2：形状兜底（与 protectDeep 字符串分支同行为）。
+        const shaped = this.protect(value, sessionId).text;
+        if (shaped !== value) return shaped;
+      }
+    }
+    // 档 3：fail-closed 直掩码（无会话 / 双 miss；类别不猜）。
+    return PII_MASK_SECRET;
   }
 
   /**

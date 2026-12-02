@@ -198,6 +198,7 @@ export {
 } from './observability/index.js';
 // Runtime（0.52）：PII / 密钥脱敏 + 内存句柄 vault + 审批解锁
 export {
+  BASH_PII_ENV_ARG,
   createPiiRevealTool,
   detect as detectPiiHits,
   findApprovalId,
@@ -217,6 +218,7 @@ export {
   PII_HANDLE_ID_LENGTH,
   PII_HANDLE_PATTERN_SOURCE,
   PII_HANDLE_TTL_MS,
+  PII_MASK_SECRET,
   PII_MAX_DROPPED_SESSIONS,
   PII_MAX_HANDLES_PER_SESSION,
   PII_MAX_NOTIFIED_BATCHES,
@@ -272,7 +274,6 @@ export {
   attachToolBlocks,
   attachToolImages,
   auditToolNames,
-  BASH_PII_ENV_ARG,
   type BoundedToolResult,
   boundToolResult,
   CONTEXT_PRESSURE_WARN_RATIO,

@@ -54,10 +54,12 @@ export {
   substitute,
 } from './rules.js';
 export {
+  BASH_PII_ENV_ARG,
   PII_HANDLE_ALPHABET,
   PII_HANDLE_ERROR_CODES,
   PII_HANDLE_ID_LENGTH,
   PII_HANDLE_PATTERN_SOURCE,
+  PII_MASK_SECRET,
   PII_NEUTRALIZED,
   type PiiCategory,
   type PiiDetectOptions,

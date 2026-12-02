@@ -122,6 +122,30 @@ export function piiMaskOf(category: PiiCategory): string {
 export const PII_NEUTRALIZED = '«pii:neutralized»';
 
 /**
+ * fail-closed 直掩码（通用 secret，**不猜类别**）的形状：`«pii:mask:secret»`。
+ *
+ * 用在 sidecar 落盘副本按值回查 + 形状扫描双 miss 的兜底（`vault.protectByValue`，
+ * q-g4-sidecar-journal-mask-hole）：值按构造是已注册真值但台账已不可查（TTL 过期 /
+ * 会话不在）时，宁可不可恢复也不把真值写盘。类别不猜——与错误白名单「绝不猜」
+ * 同口径；属 mask 族扩展（小写关键字，不与句柄形状重叠，反复过规则幂等），
+ * **不是**新 PiiCategory（审计/规则类别集不动）。
+ */
+export const PII_MASK_SECRET = '«pii:mask:secret»';
+
+/**
+ * bash 入参里的 PII env sidecar 键（G4）：3.5 bash 分支把真值 env map 挂在这里，
+ * handler 取出后经 spawn env 通道注入子进程，**不进命令文本**。随 args 原样过
+ * tools-engine 转发信封 ⇒ worker 同一份 handler 同覆盖（零协议改动）。
+ * 管道注入前先剥掉调用方自带的同名键（防伪造）；handler 侧只认 `VESSEL_PII_<digits>`
+ * 键 + 字符串值（防借 sidecar 注入任意 env）。
+ *
+ * 落点 core/pii 中性常量（q-g4-sidecar-journal-mask-hole 自 runtime/tool-pipeline.ts
+ * 迁入）：vault.protectDeep 键感知消费它，避免 pii → runtime 反向依赖；
+ * tool-pipeline / runtime / core 根导出面原样 re-export，消费方零改动。
+ */
+export const BASH_PII_ENV_ARG = '__vessel_pii_env';
+
+/**
  * 句柄解不开的三种原因（三档渲染，见 `vault.ts` 与 `runtime/error-envelope.ts`）。
  *
  * - `unknown_handle`：本 session 认识句柄机制、但这个 id 不是它发出去的
