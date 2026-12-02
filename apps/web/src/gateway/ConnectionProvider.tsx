@@ -45,6 +45,7 @@ import { checkGatewayUrl } from './url';
 import { useConnectionControls } from './use-connection-controls';
 import { useInteractionHydration } from './use-interaction-hydration';
 import { useInteractionResponses } from './use-interaction-responses';
+import { useLifecycleStatus } from './use-lifecycle-status';
 import { useLinkStatus } from './use-link-status';
 import { type ConnectErrorGate, useReportConnectError } from './use-report-connect-error';
 import { useSessionInvalid } from './use-session-invalid';
@@ -217,6 +218,17 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   // canConnect 判据同步进 ref：hydration 闸门全对齐（ISSUE-CR22-1，含匿名回环 / 代理 cookie）。
   const canConnectRef = useRef(canConnect);
   canConnectRef.current = canConnect;
+
+  // q-restart-notice-design §3：生命周期 overlay（意图层，与传输态正交）。
+  // 纯模块 lifecycle-status + React 绑定 use-lifecycle-status；hello 清除经 epoch
+  // （只有连接级 hello 递增）。后端发射面未落地前恒 none（dormant，零行为变化）。
+  const lifecycle = useLifecycleStatus({
+    client,
+    nodeUrl: nodeUrl ?? '',
+    currentNodeId: hello?.node.node_id ?? selectedNodeId,
+    active: canConnect,
+    epoch,
+  });
 
   /**
    * 平台引导（契约 §5.2）：whoami → nodes.list → credentials → node 直连。
@@ -675,6 +687,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         tokenError === null &&
         lastError === null &&
         gatewayError === null,
+      // q-restart-notice-design §3.3：生命周期 overlay 快照 + error dismiss（additive）。
+      lifecycle: lifecycle.snapshot,
+      dismissLifecycle: lifecycle.dismiss,
       closeCode: client.closedWithCode,
       permissions,
       asks,
@@ -705,6 +720,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       // 2s 宽限期到点时只有这个布尔会变（connectionState/hello 都不动），必须进 deps，
       // 否则 context value 不会重建 → 轻提示永远不会出现。
       linkStatus.visible,
+      lifecycle.snapshot,
+      lifecycle.dismiss,
       platformUrl,
       nodeUrl,
       platformToken,

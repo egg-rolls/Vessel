@@ -2,6 +2,7 @@ import { createContext } from 'react';
 import type { RotateFollowCandidate } from '../app/rotate-follow';
 import type { EventStore } from '../state/event-store';
 import type { PendingFetchState } from './interaction-hydration';
+import type { LifecycleSnapshot } from './lifecycle-status';
 import type { ConnectionState, GatewayClient } from './node';
 import type { NodeSelectionFallback } from './node-selection';
 import type { GatewayRpcBlock } from './session-invalid';
@@ -72,6 +73,14 @@ export interface ConnectionContextValue {
   /** 每次成功 hello 递增；资源用它作为刷新依赖。 */
   epoch: number;
   stale: boolean;
+  /**
+   * q-restart-notice-design §3：gateway 生命周期 overlay（意图层，与传输态正交）。
+   * none = 无生命周期通知（后端发射面未落地前恒 none，dormant）；restarting/stopping/
+   * error 时 shellNoticeItems 压掉网络类提示（鉴权类永不被压）。
+   */
+  lifecycle: LifecycleSnapshot;
+  /** error chip 用户 dismiss（§3.5；关后网络类提示恢复既有口径）。 */
+  dismissLifecycle: () => void;
   /** 最近一次 WS close code（诊断用；重连开始时清空）。 */
   closeCode: number | null;
   permissions: readonly PermissionRequest[];
