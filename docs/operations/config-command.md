@@ -21,6 +21,9 @@ vessel config explain <key> [--json]        # 配置溯源：逐层值 + 谁赢�
 ```
 
 - `config init` 模板只写 `api_key_env`，不写真实密钥。
+- `config init --force` 覆盖既有文件前自动落写前快照（`<configDir>/config-backups/`，S3 seam，
+  q-config-backup-protection）；新建无旧可备。备份失败 **exit 1 拒写**（`config_backup_failed`，
+  fail-loud），不落新字节。机制全量见 [architecture/config.md](../architecture/config.md)「写前快照」节。
 - `config show` **有校验错误时 exit 1**；密钥永不输出解析后的值，只输出 `"<set>"` / `"<unset>"`。
 - `config explain`（`explain.ts:explainConfigKey`）：每层「该层实际贡献的键值」（`_env` 已解析），
   不是合并结果；未设置的键不出现。`env_file` 不是独立层（注入环境变量，体现在 env 层），溯源结合
