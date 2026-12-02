@@ -30,9 +30,14 @@ permission:
   降级为 ask；**scoped `tool.action`** 只降级 auto 来源的 allow（工具 `checkPermission`
   的显式 allow/ask/deny 不受影响）。`ask` / `notify` 豁免 exact 降级（E7 不变量，
   perm-F3：设 never 会在写入面被 fail-loud 拒绝）。
-  **未配置时有效值 = `DEFAULT_NEVER_AUTO_APPROVE` = `['agent.close', 'pii_reveal']`**
-  （`src/config/permission-defaults.ts` 单一真源：关闭成员不可逆、PII 真值解锁永远人批）；
-  显式配置（**含空数组**）整体替换默认，不合并。headless 无审批通道时仍 fail closed。
+  **未配置时有效值 = `DEFAULT_NEVER_AUTO_APPROVE` = `['agent.close', 'pii_reveal', 'vessel.mcp.set-server']`**
+  （`src/config/permission-defaults.ts` 单一真源：关闭成员不可逆、PII 真值解锁永远人批、
+  mcp 配置写面 = 任意 executable spawn 永远人批）；显式配置（**含空数组**）整体替换默认，不合并。
+  headless 无审批通道时仍 fail closed。
+  - scoped 键 `${tool}.${action}`：`agent.close` 取 `args.action`；**vessel 单控制面工具**取
+    `op=rpc` 的 `args.method`（如 `vessel.mcp.set-server`，q-mcp-config-write-surface）——
+    即便 `vessel` 被 `auto_approve`/remember，该方法仍强制 ask（`permission-policy.ts`
+    `hitsNeverScoped` 同一单源派生，零新鉴权逻辑）。
 - 规则存储（`permission-store.ts`）：list/add/remove/set/setPolicy 均 async，写走 `withConfigLock`
   （与 `config.set` 同一把跨进程单写锁，读改写整体在锁内）；读侧不加锁（原子 rename，读到的
   永远是旧/新完整文件之一）。

@@ -59,14 +59,14 @@ fail-fast `non_root_layout`（不移动不删除）。`durable.path` 缺省 `<da
 | `trace.*` | 缺省 true / `full` / 30 天 / 1000 runs / 1 GiB；`max_bytes: 0` = 不限；见 [TRACE](../operations/TRACE.md) |
 | `session.backend` / `durable.*` / `update.*` | session `file`（默认）/ `sqlite` / `memory`；durable 默认 true，`checkpoint_every: iteration`；update 后台检查默认 true、latest/beta、自定义清单源 |
 | `agent.*` | 成员配置键（含 `team_member_limit` 默认 100）见 [config-agent](../operations/config-agent.md)；`agent.cwd` 优先级：参数 > agent.cwd > 成员 cwd（Team 基础路径）> process.cwd() |
-| `mcp_servers.<name>.*` | `transport`（stdio/http）、`command`/`args`/`env`、`url`/`headers`、`enabled`、`connect_timeout_ms`、`tool_timeout_ms`、`tool_prefix`、`auto_approve_tools` |
+| `mcp_servers.<name>.*` | `transport`（stdio/http）、`command`/`args`/`env`、`url`/`headers`、`enabled`、`connect_timeout_ms`、`tool_timeout_ms`、`tool_prefix`、`auto_approve_tools`。**stdio 单 server 写面 = 专用 RPC `mcp.set-server`**（q-mcp-config-write-surface，write→ask 永远人批；command 解析绝对路径 + 存在性/shim 预检 + env 占位符 fail-closed 拒 + 写路承锁/S1 备份/provenance；不入通用 `config.set` 白名单） |
 | `node.hostname` / `port` / `allow_remote` / `tls.*` / `allowed_origins` | Node API 监听；legacy 单监听默认 `127.0.0.1:8642`，拆分模式 Node API 用 `8644`；非回环必须 `allow_remote: true` + token 非空 + TLS cert/key 成对；allowed_origins 绝对 http(s)，禁 `*`/path/query，非回环必须 https，HTTP 与 WS 共用 |
 | `node.token` / `token_env` / `tokens` | node token：`tokens` 为 token → `{ role }`；单 token 是 legacy 回退；admin 用 `{ role: admin }`。派生与解析见 [config-secrets](../operations/config-secrets.md) |
 | `connect.*` / `transport.*` | `--connect` 客户端 token 优先级 CLI > env（`VESSEL_CONNECT_TOKEN`，缺失回退 `VESSEL_GATEWAY_TOKEN`）> config；transport 只剩 `in-process`，`transport.token` 是 gateway token 末位回退 |
 | `gateway.*` | token / port（缺省 8642）/ supervise / proxy_nodes / remote_shutdown / web_dist / engine_pool 见 [config-gateway](../operations/config-gateway.md) 与 [config-runtime](../operations/config-runtime.md) |
 | `evals.*` / `feishu.*` / `observability.event_history` / `metrics` | evals 默认 true / `./evals` / `~/.vessel/evals` / allow_network false；feishu 默认 false，secret 优先序 env > `app_secret_env` > `app_secret`，`agent_id` 已删（见 [FEISHU](../../plugins/im/feishu/FEISHU.md)）；event_history 缺省 1000（显式 0 = 不限）；observability 块缺省不注入 metrics，块存在时 metrics 默认 true |
 | `observability.log.*` | level/modules/color/format/time；env 优先级 `VESSEL_DEBUG` > `VESSEL_LOG_LEVEL` > `VESSEL_RUN_TIMING=1`（仅 run.timing/run.llm.gap）> config；`VESSEL_LOG_JSON=1` ≡ json；见 [LOGS](../operations/LOGS.md) |
-| `permission.*` / `plugins[]` | auto_approve / never_auto_approve（缺省 `['agent.close','pii_reveal']`，单源 `permission-defaults.ts`）见 [config-permission](../operations/config-permission.md)；覆盖层语义见 [agents/plugins](../agents/plugins.md) |
+| `permission.*` / `plugins[]` | auto_approve / never_auto_approve（缺省 `['agent.close','pii_reveal','vessel.mcp.set-server']`，单源 `permission-defaults.ts`）见 [config-permission](../operations/config-permission.md)；覆盖层语义见 [agents/plugins](../agents/plugins.md) |
 | `ui.*` / `env_injection` / `limits` / `termination` / `pricing` | 见 [config-ui](../operations/config-ui.md) / [env-info-append-only](env-info-append-only.md#cadence) / [config-limits](../operations/config-limits.md) |
 | `vision.*` / `empty_response` / `kanban` / `auto_prune` / `context.*` | 见 [config-runtime](../operations/config-runtime.md) / [config-data](../operations/config-data.md) / [config-limits](../operations/config-limits.md) |
 | `models.*` | 凭证面 + 模型面（下节）；校验 / 磁盘 / CLI 见 [config-models](../operations/config-models.md) |
@@ -142,6 +142,13 @@ secret 字段读面有**两种不可逆遮蔽态**，写回时均不得落盘：
 `getUserConfigPath()`（含 VESSEL_USER_CONFIG 覆盖）+ `.vessel/config.yaml` 形态 +
 项目层 `vessel.yaml`。可逆性差异与通道细节见 [pii-redaction](pii-redaction.md)
 「mask vs handle 可逆性差异」节；归因链见 docs/dev/reports/q-config-secret-mask-roundtrip-probe.md。
+
+**RPC 结构化写面同检测单源**（q-mcp-config-write-surface）：`mcp.set-server` 收结构化
+`env`（非文件文本），ToolCall guardrail 不直接适用 ⇒ RPC 写逻辑（`gateway-mcp-control.ts`）
+内复用同一检测单源（`maskPlaceholders` 派生自 rules.ts replacement + `secretMarker`
+`<set>`/`<unset>`）拒占位符入 env。`mcpServers.env` 全值视为 secret（`secrets.ts`
+`isMcpSecretValue` 单源），故查全键（非仅 `isSensitiveKey` 名）——占位符落盘腐蚀凭据，
+fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/env key 全显供人批。
 
 ## 写前快照（config-backups，q-config-backup-protection）
 
