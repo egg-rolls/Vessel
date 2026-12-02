@@ -23,6 +23,12 @@ npm run package      # 当前平台打包（版本 = 根 package.json 注入）
 
 本地起壳（dev）：`npx electron .`（需先 build；连接设置页引导配置 gateway origin）。
 
+本地打包网络注记（中国大陆网络实证）：Electron 二进制与 electron-builder 工具集
+从 github 直连会挂起，需设镜像环境变量：
+`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`、
+`ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。
+CI（GitHub runners）走默认源，desktop.yml 不设镜像。
+
 ## 安装（未签名分发的 UX 降级 —— 必读）
 
 当前为**未签名**分发（签名预算候裁）。各平台首次打开的系统拦截与绕过方式：
