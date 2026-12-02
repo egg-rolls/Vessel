@@ -470,6 +470,7 @@ export function createHttpRpcClient(options: HttpRpcClientOptions): HttpRpcClien
       const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
 
       let response: Response;
+      let body: unknown;
       try {
         const init: RequestInit & { tls?: { ca: string } } = {
           method: 'POST',
@@ -483,6 +484,9 @@ export function createHttpRpcClient(options: HttpRpcClientOptions): HttpRpcClien
         };
         if (options.ca !== undefined) init.tls = { ca: options.ca };
         response = await fetchImpl(rpcUrl, init as RequestInit);
+        // G2（q-fed-health-retry）：body 读纳入同一超时预算——原 readJson 在 finally
+        // 清定时器之后，响应头到达即无界；body 阶段 abort 同走下方 timeout 分类。
+        body = await readJson(response);
       } catch (error) {
         if (controller.signal.aborted) {
           // SD-4：传输失败分类 —— 超时不是「监听已闭」，不得作 quiesce 阳性证据。
@@ -505,8 +509,6 @@ export function createHttpRpcClient(options: HttpRpcClientOptions): HttpRpcClien
       } finally {
         clearTimeout(timer);
       }
-
-      const body = await readJson(response);
 
       if (response.status !== 200) {
         const extracted = extractErrorBody(body);
