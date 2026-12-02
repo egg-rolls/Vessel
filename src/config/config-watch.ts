@@ -31,6 +31,13 @@
  * 成功应用的指纹一致 ⇒ 跳过 apply 与 notice。叠加序：稳定闸 → 捕获 raw → validate
  * → 指纹去重 → apply → 双基准（指纹 / raw）同步推进 → 写后验证。
  *
+ * ## S2：写前快照兜底层（q-config-backup-protection，与 O6/O7 正交叠加）
+ *
+ * 外部直写（编辑器/脚本/绕过 writer 的 init）不经 S1 writer 单源，watch 侧兜底：
+ * 启动落基线快照（护重启后第一笔外部写）+ 每趟 apply 成功 / 回声消费推进 lastRaw
+ * 前落内存前版。**watcher 读到的已是写后字节**，备份的是 lastRaw 前版与启动基线；
+ * 同 sha8 去重（O6 指纹同精神）。落盘单源 = packages/config config-backup helper。
+ *
  * 本模块不 import 具体 applier：`apply` 由装配层注入 `gateway.reload` 的调用方，
  * 保证「唯一热应用入口」不被绕过。
  *
@@ -40,6 +47,7 @@
 import { type FSWatcher, watch } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { backupConfigBytes } from '../../packages/config/src/index';
 import type { Logger } from '../../packages/core/src/index';
 import type { RuntimeNotice } from '../runtime/runtime-notice';
 
@@ -227,6 +235,26 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
   };
 
   /**
+   * S2 兜底备份出口（q-config-backup-protection）：watcher 读到的已是写后字节，
+   * 这里落的是**内存前版**（lastRaw）或启动基线，护外部直写（编辑器/脚本/绕过
+   * writer 的 init）。同 sha8 去重由 helper 承担（O6 指纹同精神）。
+   *
+   * fail-loud 口径（③-a 在 watch 侧的等价形）：外部写已发生、apply 已成事实，
+   * 无从「拒写」——备份失败 = logger.error + 失败 notice 响亮可观测，绝不静默
+   * 吞掉（DECISION-020 同精神）；不阻断热应用管线（有界降级：保护缺口被广播，
+   * 不是被隐藏）。
+   */
+  const backupRaw = async (bytes: string, note: string): Promise<void> => {
+    try {
+      await backupConfigBytes(target, bytes, 'watch', { note });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      options.logger?.error('config.watch.backup_failed', { path: target, note, error: detail });
+      options.notify({ scope, summary: `config backup failed: ${detail}`, ok: false });
+    }
+  };
+
+  /**
    * O7① 重读至内容稳定：连续两次原始内容一致 = 写盘完成，才进 validate/apply。
    * 治「fs 事件先于写盘完成」：写还在进行就继续等；超上限用最后读到的值兜底
    * （残余竞态由②的写后强制重读收口）。
@@ -319,6 +347,9 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
       if (outcome.fingerprint !== undefined && outcome.fingerprint === lastAppliedFingerprint) {
         // 回声趟也推进原始内容基准：解析同构的原始差异（注释 / 空白）视为已消费，
         // 否则写后验证会因 raw ≠ lastRaw 反复触发同一回声（每秒一趟的死循环）。
+        // S2：推进前落内存前版——解析同构但字节不同（注释/空白级外部编辑）时
+        // 旧字节仍被快照保护；同 sha8 去重保证常规回声零落盘。
+        if (lastRaw !== undefined && lastRaw !== raw) await backupRaw(lastRaw, 'pre-echo');
         lastRaw = raw;
         options.logger?.debug('config.watch.unchanged', { path: target });
         return;
@@ -334,6 +365,9 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
         return;
       }
       if (closed) return;
+      // S2 前版快照：apply 成功后、推进 lastRaw 前落内存前版（护重启后第一笔
+      // 外部写之外的每趟消费；首趟 lastRaw=undefined 由启动基线快照覆盖）。
+      if (lastRaw !== undefined && lastRaw !== raw) await backupRaw(lastRaw, 'pre-apply');
       // 双基准同步推进（只在真正应用成功时）。
       if (outcome.fingerprint !== undefined) lastAppliedFingerprint = outcome.fingerprint;
       lastRaw = raw;
@@ -388,6 +422,16 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
       void trigger();
     }, debounceMs);
   };
+
+  // S2 启动基线快照（q-config-backup-protection）：lastRaw 仅内存基准，进程重启
+  // 即失——启动即落当前文件一份，护重启后第一笔外部直写的前版。异步发射不阻塞
+  // 装配（首事件有 debounce 窗，基线读盘先行）；失败经 backupRaw 响亮上报。
+  // 诚实边界：只护启动后的写；机制部署前已丢失的字节不可恢复。
+  void (async () => {
+    const raw = await readRaw();
+    if (closed || raw === undefined) return;
+    await backupRaw(raw, 'startup-baseline');
+  })();
 
   const watcher = watchFactory(target, scheduleRun);
   if (watcher === undefined) {
