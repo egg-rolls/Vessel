@@ -144,8 +144,8 @@ export {
   readSubscribePath,
   removeSubscriptionEntry,
   runBulkRemove,
-  type SubscriptionBulkOutcome,
   type SubscribeToolDeps,
+  type SubscriptionBulkOutcome,
 } from './tool.js';
 
 /** 插件构造选项（与 install 的第二参数同形） */
