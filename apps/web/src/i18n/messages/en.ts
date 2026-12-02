@@ -1361,6 +1361,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'status.running': 'Running',
   'status.waiting': 'Waiting for approval',
   'status.cancelling': 'Cancelling',
+  'status.resuming': 'Resuming',
   'status.interrupted': 'Interrupted',
   'status.completed': 'Completed',
   'status.failed': 'Failed',

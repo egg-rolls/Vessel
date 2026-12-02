@@ -76,6 +76,10 @@ export function useRunsPage(route: RunsRoute, navigate: (route: Route) => void) 
   const liveState = nodeRuns?.live;
   const durableState = nodeRuns?.durable;
   const loadRuns = useRunStore((state) => state.loadRuns);
+  // q-run-ui-optimistic 批1：在途转移 overlay（展示单源 effectiveRunStatus 消费）。
+  const pendingTransitions = useRunStore((state) => state.pendingTransitions);
+  const beginTransition = useRunStore((state) => state.beginTransition);
+  const clearTransition = useRunStore((state) => state.clearTransition);
   const nodeKey = currentNode ? nodeKeyOf(currentNode) : '';
 
   // 可读名称：复用会话/roster 的既有加载路径，不新增 wire 字段。
@@ -253,6 +257,10 @@ export function useRunsPage(route: RunsRoute, navigate: (route: Route) => void) 
         return;
       }
       void withBusy(runId, async () => {
+        // 点击帧乐观登记（类比 pending-sends.create）：StatusChip 即显「取消中」在途态；
+        // 确认由 loadRuns reconcile 摘除，失败/拒绝 clearTransition 回滚（无超时 sweep）。
+        const priorStatus = live.find((run) => run.run_id === runId)?.status ?? '';
+        beginTransition(runId, 'cancel', priorStatus);
         try {
           const result = await client.cancelRun(runId);
           if (result.cancelled) {
@@ -260,14 +268,27 @@ export function useRunsPage(route: RunsRoute, navigate: (route: Route) => void) 
             reloadLive();
             if (route.runId === runId) detailResource.reload();
           } else {
+            clearTransition(runId);
             toast.error(t('runs.toast.cancelNotAccepted'));
           }
         } catch (error) {
+          clearTransition(runId);
           toast.error(errorMessage(error));
         }
       });
     },
-    [client, connected, detailResource.reload, reloadLive, route.runId, toast, withBusy],
+    [
+      beginTransition,
+      clearTransition,
+      client,
+      connected,
+      detailResource.reload,
+      live,
+      reloadLive,
+      route.runId,
+      toast,
+      withBusy,
+    ],
   );
 
   const resume = useCallback(
@@ -277,11 +298,16 @@ export function useRunsPage(route: RunsRoute, navigate: (route: Route) => void) 
         return;
       }
       void withBusy(runId, async () => {
+        // 点击帧乐观登记：StatusChip 即显「恢复中」在途态；conflict 走「已在恢复」info
+        // 并撤 overlay（非失败态，现态口径保持）。
+        const priorStatus = durable.find((run) => run.run_id === runId)?.status ?? '';
+        beginTransition(runId, 'resume', priorStatus);
         try {
           await client.resumeRun(runId);
           toast.success(t('runs.toast.resumed'));
           reloadDurable();
         } catch (error) {
+          clearTransition(runId);
           if (isAlreadyResumedError(error)) {
             toast.info(t('runs.toast.resuming'));
             reloadDurable();
@@ -291,7 +317,7 @@ export function useRunsPage(route: RunsRoute, navigate: (route: Route) => void) 
         }
       });
     },
-    [client, connected, reloadDurable, toast, withBusy],
+    [beginTransition, clearTransition, client, connected, durable, reloadDurable, toast, withBusy],
   );
 
   // 命令面板：最近 run 的实体 + 取消/恢复/打开动作。
@@ -391,6 +417,7 @@ export function useRunsPage(route: RunsRoute, navigate: (route: Route) => void) 
     detailMissing,
     detailLoading,
     activeDetail,
+    pendingTransitions,
     cancel,
     resume,
   };

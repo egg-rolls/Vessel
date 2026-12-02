@@ -1298,6 +1298,7 @@ export const messages = {
   'status.running': '运行中',
   'status.waiting': '等待确认',
   'status.cancelling': '取消中',
+  'status.resuming': '恢复中',
   'status.interrupted': '已中断',
   'status.completed': '已完成',
   'status.failed': '失败',

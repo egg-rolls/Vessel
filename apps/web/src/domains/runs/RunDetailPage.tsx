@@ -25,7 +25,12 @@ import {
 import { formatTimestamp } from '../../format';
 import type { DurableRunSummary, RunStatus } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
-import { isCancellableRun, isResumableRun } from '../../state/runs';
+import {
+  effectiveRunStatus,
+  isCancellableRun,
+  isResumableRun,
+  type RunPendingMap,
+} from '../../state/runs';
 import { PluginPanels } from '../plugins/PluginPanels';
 import { RunEventLog } from './RunEventLog';
 import { durationLabel, exportJson } from './run-detail-format';
@@ -43,6 +48,7 @@ export function RunDetailPage({
   missing,
   detailError,
   busy = false,
+  pendingTransitions,
   onBack,
   onCancel,
   onResume,
@@ -62,6 +68,8 @@ export function RunDetailPage({
   missing: boolean;
   detailError: string | null;
   busy?: boolean;
+  /** q-run-ui-optimistic 批1：在途转移 overlay（StatusChip 经 effectiveRunStatus 派生）。 */
+  pendingTransitions?: RunPendingMap;
   /** 回列表：不依赖 history，固定落到同 tab 的运行列表。 */
   onBack: () => void;
   onCancel: (runId: string) => void;
@@ -72,7 +80,12 @@ export function RunDetailPage({
   const runTrace = useRunTrace(runId, tab, run, durable, active);
   const { coreRunId } = runTrace;
 
-  const status = run?.status ?? durable?.status;
+  const rawStatus = run?.status ?? durable?.status;
+  // 乐观在途态单源派生（有 overlay 显 cancelling/resuming，否则服务端 status）。
+  const status =
+    rawStatus === undefined
+      ? undefined
+      : effectiveRunStatus({ run_id: runId, status: rawStatus }, pendingTransitions).status;
   const sessionId = run?.session_id ?? durable?.session_id;
   const startedAt = run?.started_at;
   const completedAt = run?.completed_at;

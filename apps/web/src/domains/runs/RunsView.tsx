@@ -67,6 +67,7 @@ export function RunsView({
     detailMissing,
     detailLoading,
     activeDetail,
+    pendingTransitions,
     cancel,
     resume,
   } = useRunsPage(route, navigate);
@@ -106,6 +107,7 @@ export function RunsView({
           missing={detailMissing}
           detailError={detailResource.state.status === 'error' ? detailResource.state.error : null}
           busy={busy.has(runId)}
+          pendingTransitions={pendingTransitions}
           onBack={backToList}
           onCancel={cancel}
           onResume={resume}
@@ -202,6 +204,7 @@ export function RunsView({
                   windowed={windowed}
                   connected={connected}
                   busy={busy}
+                  pendingTransitions={pendingTransitions}
                   status={status}
                   onStatusChange={setStatus}
                   filterList={filterList}

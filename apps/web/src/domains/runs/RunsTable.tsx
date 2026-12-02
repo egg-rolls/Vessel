@@ -12,8 +12,10 @@ import { formatTimestamp } from '../../format';
 import type { DurableRunSummary, RunStatus, Usage } from '../../gateway/types';
 import { t } from '../../i18n';
 import {
+  effectiveRunStatus,
   isCancellableRun,
   isResumableRun,
+  type RunPendingMap,
   type RunStatusFilter,
   runAgentId,
 } from '../../state/runs';
@@ -86,6 +88,7 @@ export function RunsTable({
   windowed,
   connected,
   busy,
+  pendingTransitions,
   activeKey,
   status,
   onStatusChange,
@@ -106,6 +109,8 @@ export function RunsTable({
   windowed: { shown: Array<RunStatus | DurableRunSummary>; hiddenCount: number };
   connected: boolean;
   busy: Set<string>;
+  /** q-run-ui-optimistic 批1：在途转移 overlay（展示经 effectiveRunStatus 单源派生）。 */
+  pendingTransitions: RunPendingMap;
   activeKey?: string;
   status: RunStatusFilter;
   onStatusChange: (value: RunStatusFilter) => void;
@@ -167,18 +172,23 @@ export function RunsTable({
               key: 'status',
               header: t('runs.col.state'),
               headerFilter: statusFilter,
-              cell: (run) => (
-                <StatusChip
-                  status={run.status}
-                  label={
-                    run.status === 'queued' && run.queue_position !== undefined
-                      ? t('chat.run.queuedPosition', {
-                          position: run.queue_position,
-                        })
-                      : undefined
-                  }
-                />
-              ),
+              cell: (run) => {
+                const effective = effectiveRunStatus(run, pendingTransitions);
+                return (
+                  <StatusChip
+                    status={effective.status}
+                    label={
+                      effective.pending === undefined &&
+                      run.status === 'queued' &&
+                      run.queue_position !== undefined
+                        ? t('chat.run.queuedPosition', {
+                            position: run.queue_position,
+                          })
+                        : undefined
+                    }
+                  />
+                );
+              },
             },
             {
               key: 'session',
@@ -298,7 +308,9 @@ export function RunsTable({
               key: 'status',
               header: t('runs.col.state'),
               headerFilter: statusFilter,
-              cell: (run) => <StatusChip status={run.status} />,
+              cell: (run) => (
+                <StatusChip status={effectiveRunStatus(run, pendingTransitions).status} />
+              ),
             },
             {
               key: 'session',

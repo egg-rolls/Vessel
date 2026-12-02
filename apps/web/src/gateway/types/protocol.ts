@@ -6,6 +6,7 @@ export type StatusKind =
   | 'running'
   | 'waiting'
   | 'cancelling'
+  | 'resuming'
   | 'interrupted'
   | 'completed'
   | 'failed'

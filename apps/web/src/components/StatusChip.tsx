@@ -29,6 +29,7 @@ const STATUS_LABEL_KEYS: Record<StatusKind, string> = {
   running: 'status.running',
   waiting: 'status.waiting',
   cancelling: 'status.cancelling',
+  resuming: 'status.resuming',
   interrupted: 'status.interrupted',
   completed: 'status.completed',
   failed: 'status.failed',
@@ -48,6 +49,8 @@ export const STATUS_META: Record<StatusKind, Omit<StatusMeta, 'label'>> = {
   running: { glyph: '◐', tone: 'info' },
   waiting: { glyph: '!', tone: 'warn' },
   cancelling: { glyph: '◑', tone: 'warn' },
+  // 客户端乐观在途态（q-run-ui-optimistic 批1）：amber「还没完成」色复用，非服务端终态。
+  resuming: { glyph: '◐', tone: 'warn' },
   interrupted: { glyph: '‖', tone: 'warn' },
   completed: { glyph: '✓', tone: 'ok' },
   failed: { glyph: '✗', tone: 'danger' },

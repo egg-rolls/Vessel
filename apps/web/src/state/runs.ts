@@ -108,3 +108,67 @@ export function runDurationMs(
   if (run.started_at === undefined || run.completed_at === undefined) return undefined;
   return Math.max(0, run.completed_at - run.started_at);
 }
+
+// ── q-run-ui-optimistic 批1：run 动作态乐观 overlay（reuse pending-sends 模式）──
+// run 是服务端实体（客户端只请求状态转移），overlay 落 runStore 薄 pending 层，
+// 不造第二份 run 列表副本（宪法 15.5 / L-030）；键 = 服务端 run_id，无第二 seq
+// （ADR-105 R7）；内存 only 不持久化，刷新即空；无超时 sweep（用户裁定保全）。
+
+/** 在途转移 overlay：只记「客户端已发起、服务端未确认」的动作，不复制 run 数据。 */
+export interface RunPendingTransition {
+  kind: 'cancel' | 'resume';
+  /** 发起时的服务端 status（回滚参照；真相恒以 revalidate 结果为准）。 */
+  priorStatus: string;
+  startedAt: number;
+}
+
+export type RunPendingMap = Record<string, RunPendingTransition>;
+
+/**
+ * 展示位置单源（类比 pending-placement.surfaceOf）：有 overlay 显在途预期态
+ * （cancelling/resuming，非终态宣称），否则显服务端 status。
+ * RunsTable / RunDetailPage 的 StatusChip 只调它，别处不另写判据。
+ */
+export function effectiveRunStatus(
+  run: { run_id: string; status: string },
+  pending: RunPendingMap | undefined,
+): { status: string; pending?: 'cancelling' | 'resuming' } {
+  const transition = pending?.[run.run_id];
+  if (transition === undefined) return { status: run.status };
+  const inFlight = transition.kind === 'cancel' ? 'cancelling' : 'resuming';
+  return { status: inFlight, pending: inFlight };
+}
+
+const TERMINAL_RUN_STATUSES = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
+
+/**
+ * reconcile（服务端真相摘除，只删不增）：目标已反映（cancel→终态 / resume→running）
+ * 或 run 已不在列表 ⇒ 摘对应 overlay；在途（queued/running 的 cancel、interrupted 的
+ * resume）保留。在途 overlay 收口只有两条来路：本函数 / RPC 明确失败 clearTransition。
+ */
+export function reconcileTransitions(
+  pending: RunPendingMap,
+  runs: readonly { run_id: string; status: string }[],
+  kind: RunPendingTransition['kind'],
+): RunPendingMap {
+  const statusById = new Map(runs.map((run) => [run.run_id, run.status]));
+  let changed = false;
+  const next: RunPendingMap = {};
+  for (const [runId, transition] of Object.entries(pending)) {
+    if (transition.kind !== kind) {
+      next[runId] = transition;
+      continue;
+    }
+    const status = statusById.get(runId);
+    const settled =
+      status === undefined ||
+      TERMINAL_RUN_STATUSES.has(status) ||
+      (kind === 'resume' && status === 'running');
+    if (settled) {
+      changed = true;
+      continue;
+    }
+    next[runId] = transition;
+  }
+  return changed ? next : pending;
+}

@@ -11,6 +11,7 @@ import type { NodeView } from '../gateway/NodeProvider';
 import { nodeKeyOf } from '../gateway/nodes';
 import type { DurableRunSummary, HealthResponse, RunEvent, RunStatus } from '../gateway/types';
 import { DIAGNOSTIC_EVENT_TYPES } from '../state/diagnostics';
+import { reconcileTransitions, type RunPendingMap } from '../state/runs';
 import type { ResourceState } from '../state/useResource';
 import {
   beginStoreLoad,
@@ -40,6 +41,16 @@ export interface NodeDiagnosticsResources {
 interface RunStoreState {
   runsByNode: Record<string, NodeRunResources>;
   diagnosticsByNode: Record<string, NodeDiagnosticsResources>;
+  /**
+   * q-run-ui-optimistic 批1：取消/恢复在途转移薄 overlay（键=服务端 run_id）。
+   * 内存 only 不持久化；reconcile 走 loadRuns 成功 commit（只删不增）；
+   * 展示判据单源 = state/runs.ts effectiveRunStatus，此处不复制 run 列表。
+   */
+  pendingTransitions: RunPendingMap;
+  /** 点击帧登记在途转移（乐观入口）；priorStatus = 发起时服务端 status。 */
+  beginTransition: (runId: string, kind: 'cancel' | 'resume', priorStatus: string) => void;
+  /** RPC 明确失败 / 拒绝 / conflict ⇒ 撤 overlay 回服务端真相。 */
+  clearTransition: (runId: string) => void;
   /** Load one node's live or durable run list. Defaults to `live`. */
   loadRuns: (
     client: GatewayClient,
@@ -143,6 +154,25 @@ export const useRunStore = create<RunStoreState>()((set, get) => {
   return {
     runsByNode: {},
     diagnosticsByNode: {},
+    pendingTransitions: {},
+
+    beginTransition: (runId, kind, priorStatus) => {
+      set((state) => ({
+        pendingTransitions: {
+          ...state.pendingTransitions,
+          [runId]: { kind, priorStatus, startedAt: Date.now() },
+        },
+      }));
+    },
+
+    clearTransition: (runId) => {
+      set((state) => {
+        if (!(runId in state.pendingTransitions)) return state;
+        const next = { ...state.pendingTransitions };
+        delete next[runId];
+        return { pendingTransitions: next };
+      });
+    },
 
     loadRuns: async (client, node, kind = 'live') => {
       const nodeKey = nodeKeyOf(node);
@@ -159,6 +189,16 @@ export const useRunStore = create<RunStoreState>()((set, get) => {
                 ...state.runsByNode,
                 [nodeKey]: { ...entry, durable: next },
               },
+              // reconcile 收口（设计 §3.3）：成功 commit 处顺带摘已确认的 resume overlay。
+              ...(next.status === 'success'
+                ? {
+                    pendingTransitions: reconcileTransitions(
+                      state.pendingTransitions,
+                      next.data ?? [],
+                      'resume',
+                    ),
+                  }
+                : {}),
             };
           },
           () => client.listDurableRuns({ limit: 200 }),
@@ -177,6 +217,16 @@ export const useRunStore = create<RunStoreState>()((set, get) => {
               ...state.runsByNode,
               [nodeKey]: { ...entry, live: next },
             },
+            // reconcile 收口（设计 §3.3）：成功 commit 处顺带摘已确认的 cancel overlay。
+            ...(next.status === 'success'
+              ? {
+                  pendingTransitions: reconcileTransitions(
+                    state.pendingTransitions,
+                    next.data ?? [],
+                    'cancel',
+                  ),
+                }
+              : {}),
           };
         },
         () => client.listRuns(),
@@ -205,7 +255,7 @@ export const useRunStore = create<RunStoreState>()((set, get) => {
         invalidateGeneration(diagnosticsGenerationKey(nodeKey, 'health'));
         invalidateGeneration(diagnosticsGenerationKey(nodeKey, 'events'));
       }
-      set({ runsByNode: {}, diagnosticsByNode: {} });
+      set({ runsByNode: {}, diagnosticsByNode: {}, pendingTransitions: {} });
     },
   };
 });
