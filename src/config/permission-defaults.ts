@@ -22,5 +22,13 @@
  *   拿不到审批 id 而永久拒绝，反而把「用户明确同意」这条路堵死；显式列入强制
  *   审批名单后语义才正确。名字必须与注册表一致（0.55 起统一 snake_case
  *   `pii_reveal`，见 `packages/core/src/pii/reveal.ts` 的 `PII_REVEAL_TOOL_NAME`）。
+ * - `vessel.mcp.set-server`：mcp 配置写面 = 任意 executable spawn（command/args），
+ *   高危，方法级永远人批（q-mcp-config-write-surface，architect/steward 双会签）。
+ *   scoped 键经 vessel op=rpc 的 method 派生（permission-policy hitsNeverScoped），
+ *   与 `agent.close` 同机制——即便 vessel 被 auto_approve/remember，本方法仍强制 ask。
  */
-export const DEFAULT_NEVER_AUTO_APPROVE: readonly string[] = ['agent.close', 'pii_reveal'];
+export const DEFAULT_NEVER_AUTO_APPROVE: readonly string[] = [
+  'agent.close',
+  'pii_reveal',
+  'vessel.mcp.set-server',
+];

@@ -280,12 +280,24 @@ export class PermissionPolicy {
   /**
    * scoped `${tool.name}.${action}` 命中：只降级 auto 来源的 allow。
    * args 必须是对象且 `action` 为字符串。未配置时零开销。
+   *
+   * q-mcp-config-write-surface：vessel 单控制面工具的子动作 = op=rpc 的 `method`
+   * （非 `action`），同机制派生 scoped 键 `${tool.name}.${method}`（如
+   * `vessel.mcp.set-server`）——任意 executable spawn 写面方法级永远人批，
+   * 与 `agent.close` 同一 scoped 单源，零新鉴权逻辑。
    */
   private hitsNeverScoped(tool: ToolDefinition, args: unknown): boolean {
     if (this.neverAutoApprove.size === 0) return false;
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return false;
-    const action = (args as Record<string, unknown>).action;
-    return typeof action === 'string' && this.neverAutoApprove.has(`${tool.name}.${action}`);
+    const record = args as Record<string, unknown>;
+    const action = record.action;
+    if (typeof action === 'string' && this.neverAutoApprove.has(`${tool.name}.${action}`)) {
+      return true;
+    }
+    if (record.op === 'rpc' && typeof record.method === 'string') {
+      return this.neverAutoApprove.has(`${tool.name}.${record.method}`);
+    }
+    return false;
   }
 
   /**
