@@ -86,7 +86,7 @@ export abstract class IntegrationsClient extends SubscriptionsClient {
   }
 
   /**
-   * 0.15：只写服务端白名单键；未注入 writer 时返回 not_found。
+   * 0.15：只写服务端白名单键；未注入 writer 时返回 not_supported（q-error-e1 D4 口径）。
    * S5 additive：scope='project' 写工作区覆盖层（项目 vessel.yaml，优先于 user）；
    * 缺省不传 scope（旧 gateway 兼容，服务端缺省 user）。
    */
@@ -100,7 +100,7 @@ export abstract class IntegrationsClient extends SubscriptionsClient {
 
   /**
    * S4（vscode-settings-design §4.4）：插件设置写路径（write 权限）。
-   * 旧 gateway / 未注入写面 → not_found（UI 只读 + 原因）。
+   * 旧 gateway 无方法 → method_not_found；未注入写面 → not_supported（UI 只读 + 原因）。
    * restartRequired=true（child 模式）→ 提示重载，不谎报热应用。
    */
   setPluginConfigValue(

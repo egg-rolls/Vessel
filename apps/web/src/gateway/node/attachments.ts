@@ -5,7 +5,8 @@
  * 所以路径由**消费它的那台机器**产出：这个方法是 node 上的一次单层 `readdir`，
  * 只有名字 / 真实路径 / 大小 / mtime，没有内容、没有递归、没有上传。
  *
- * 旧 gateway 没有这个方法（`not_found`）：面板把错误原样展示，粘贴路径那条路仍可用。
+ * 旧 gateway 没有这个方法（`method_not_found`，q-error-e1 起未知方法专用码）：
+ * 面板把错误原样展示，粘贴路径那条路仍可用。
  */
 import { IntegrationsClient } from './integrations';
 

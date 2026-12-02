@@ -8,8 +8,9 @@
  * 消息 refs 里；归属不明 / 无权限一律 `found: false`（fail-closed）。所以调用方
  * 必须传「这张图所属的那个会话」—— 图片卡渲染在哪个会话的转录里，就传哪个。
  *
- * 旧 gateway 没有这个方法（`not_found`）：调用方退回纯元数据 chip（文件名 +
- * 投递状态），不显示破图 —— 与 `attachments.list` 的降级同口径。
+ * 旧 gateway 没有这个方法（`method_not_found`，q-error-e1 起未知方法专用码）：
+ * 调用方退回纯元数据 chip（文件名 + 投递状态），不显示破图 —— 与
+ * `attachments.list` 的降级同口径。
  */
 import { AttachmentsClient } from './attachments';
 
