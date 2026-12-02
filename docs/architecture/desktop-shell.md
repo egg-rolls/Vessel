@@ -96,12 +96,24 @@ GitHub Releases 手动下载。各平台无自动更新的原因：
 - **资产命名空间 desktop-***（artifactName `desktop-${version}-${os}-${arch}.${ext}`，
   Win exe 覆写 `desktop-${version}-win32.${ext}` 平台标识对齐 Squirrel feed 资产名
   规则；Squirrel feed 文件 RELEASES/*.nupkg 随包保留无害），禁撞 npm latest.json feed。
+  模板无 executableName 变量⇒资产名与内部 exe 名解耦（AppImage x64 资产 arch 段
+  按 builder 惯例展开 x86_64）。
+- **Linux executableName 单源**：`linux.executableName: vessel-desktop` 显式定死——
+  v26 Linux 缺省派生自 package.json name（PR #9068），scoped name
+  `@vessel-agent/desktop` 经 sanitize-filename 剥 / 留 @ ⇒ `@vessel-agentdesktop`
+  拒于 AppImage 路径白名单（CI run 46869121096 ubuntu 根因）；仅 linux 段，
+  Win/mac 内部 exe 名（productFilename=Vessel）零影响。
+- **窗口关联**：package.json `desktopName: vessel-desktop.desktop` +
+  `linux.syncDesktopName: true` ⇒ 安装态 .desktop 文件名 ≡ StartupWMClass ≡
+  Electron app_id（桌面环境窗口↔entry 关联；消 electron-builder 警告）。
 - **独立管线 `.github/workflows/desktop.yml`**：desktop-v* tag / workflow_dispatch
   独立 trigger（失败域隔离，不污染 npm release run）；verify 闸核 tag 版本 ≡ 根版本；
   三平台 matrix（windows/macos/ubuntu runner）；tag push → GitHub Release，
   workflow_dispatch → 仅 artifact。**release.yml npm 链零改动**；零签名 secrets。
-- **跨平台诚实口径**：Win 产物本地实证；mac dmg 只能 macOS 构建、Linux AppImage
-  候 CI——mac/Linux 产物【待 desktop.yml CI 首跑】。
+- **跨平台诚实口径**：Win 产物本地实证+CI✓；mac dmg 只能 macOS 构建，CI 首跑
+  可构建✓（run 46869121096）；Linux AppImage CI 首跑败于 executableName 根因
+  （上条），修复毕候 re-dispatch【待测】——Windows 本地全量 AppImage 结构性受限
+  （FUSE2 toolset host 二进制仅 linux/darwin），validation 面本地可复现。
 
 ## 未签名 UX 降级（P1 验收项，用户可见文档）
 
