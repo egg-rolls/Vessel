@@ -14,7 +14,9 @@ import { PlatformNodeNotFoundError, type PlatformRegistry } from './registry.js'
 import type { PlatformNodeCredential, PlatformRespawnReport } from './types.js';
 
 /** 平台方法 allowlist（契约 §2.3 冻结；Q4-C 表尾 additive `gateway.shutdown`；
- * q-start-semantics 表尾 additive `gateway.nodes.respawn`，写操作同归 gateway.* 族）。 */
+ * q-start-semantics 表尾 additive `gateway.nodes.respawn`，写操作同归 gateway.* 族；
+ * q-manifest-first P2② 表尾 additive `capabilities.list`，用户裁 A 授权：只增不改不删，
+ * 旧客户端零影响——老 build 无此方法仍 not_found，新客户端读 manifest 辨三因）。 */
 export type PlatformRpcMethod =
   | 'platform.nodes.list'
   | 'platform.nodes.get'
@@ -22,7 +24,8 @@ export type PlatformRpcMethod =
   | 'platform.whoami'
   | 'platform.health.get'
   | 'gateway.shutdown'
-  | 'gateway.nodes.respawn';
+  | 'gateway.nodes.respawn'
+  | 'capabilities.list';
 
 export const PLATFORM_RPC_METHODS: readonly PlatformRpcMethod[] = [
   'platform.nodes.list',
@@ -32,6 +35,7 @@ export const PLATFORM_RPC_METHODS: readonly PlatformRpcMethod[] = [
   'platform.health.get',
   'gateway.shutdown',
   'gateway.nodes.respawn',
+  'capabilities.list',
 ];
 
 /** 平台侧错误码；只新增平台码，不改 node 冻结错误码。 */
@@ -449,6 +453,43 @@ export async function handlePlatformRpc(
         logEvent('warn', 'platform.respawn.failed', { source, message });
         return failure(id, 'internal', `gateway.nodes.respawn failed: ${message}`, 500, extra);
       }
+    }
+    case 'capabilities.list': {
+      // q-manifest-first P2②（用户裁 A additive）：平台方法 manifest——从 allowlist
+      // 同源生成（不手抄第二份清单），注入状态显形。三因可分辨：
+      // - 老 build（无本方法）→ default not_found；
+      // - 未注入 shutdown/respawn → 本方法 ok，对应条目 injected:false；
+      // - 打错目标 → node /v1/rpc manifest 是 canonical 方法面（无 platform.*），
+      //   平台 manifest 是 platform.* + gateway.shutdown/respawn（无 node 方法）。
+      // 形状 = DECISION-010 §2.3 冻结 CapabilityManifest（tools/plugins 平台恒空）
+      // + 方法条目 additive `injected` 键（旧客户端忽略未知键，零影响）。
+      // 鉴权照 platform.health.get 先例：上游 dataGate 统一闸，switch 内无附加闸。
+      if (paramsRecord(request.params) === null) {
+        return failure(id, 'invalid_params', 'params must be an object', 400, extra);
+      }
+      return success(
+        id,
+        {
+          version: ctx.version,
+          config_schema_version: 1,
+          methods: PLATFORM_RPC_METHODS.map((name) => ({
+            name,
+            permission:
+              name === 'gateway.shutdown' || name === 'gateway.nodes.respawn'
+                ? ('admin' as const)
+                : ('read' as const),
+            injected:
+              name === 'gateway.shutdown'
+                ? ctx.shutdown !== undefined
+                : name === 'gateway.nodes.respawn'
+                  ? ctx.respawn !== undefined
+                  : true,
+          })),
+          tools: [],
+          plugins: [],
+        },
+        extra,
+      );
     }
     default:
       // 未列出的方法（含任意 node 方法名）一律 not_found，不触达 node dispatcher。
