@@ -1135,8 +1135,9 @@ export class ExecutionUnit {
 
     // 编排器（ADR-033）：权限策略 / guardrail / hook 各自独立，ExecutionUnit 只协调。
     // 0.18：权限请求经 runtime 的 publishEvent，才能保证先落盘再发布。
-    this.permissionPolicy = new PermissionPolicy(this.events, opts.permission, (event) =>
-      this.publishEvent(event),
+    // q-pii-plug G3：转发 persistData（权限请求落盘副本遮蔽；活卡真值不变）。
+    this.permissionPolicy = new PermissionPolicy(this.events, opts.permission, (event, options) =>
+      this.publishEvent(event, options),
     );
     this.guardrails = new GuardrailRunner(this.pluginHost, this.events);
     this.hooks = new HookRunner(this.pluginHost, this.events);

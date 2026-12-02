@@ -5,6 +5,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { getPiiVault } from '../pii/vault.js';
 import type { EventStream, RunEvent } from '../types/event.js';
 import type { RuntimePermissionConfig } from '../types/plugin.js';
 import type { ToolContext, ToolDefinition } from '../types/tool.js';
@@ -61,15 +62,19 @@ export class PermissionPolicy {
   private approved: Set<string>;
   /** 显式正数超时；undefined = 无限等待（Addendum A） */
   private readonly timeoutMs?: number;
-  /** 事件发布出口（0.18：ExecutionUnit 注入以先落盘再发布；缺省直接发布） */
-  private readonly emit: (event: RunEvent) => void;
+  /**
+   * 事件发布出口（0.18：ExecutionUnit 注入以先落盘再发布；缺省直接发布）。
+   * q-pii-plug G3：additive 可选 `persistData`（journal 落盘副本分离，llm.request
+   * 先例）——活事件 `data` 不变，只有落盘副本可被 producer 遮蔽。
+   */
+  private readonly emit: (event: RunEvent, options?: { persistData?: unknown }) => void;
   /** 累计等待用户授权的时长（毫秒）；终止判定把它从 elapsed 中扣除。 */
   private pausedMsTotal = 0;
 
   constructor(
     private events: EventStream,
     config?: RuntimePermissionConfig,
-    emit?: (event: RunEvent) => void,
+    emit?: (event: RunEvent, options?: { persistData?: unknown }) => void,
   ) {
     this.emit = emit ?? ((event) => this.events.publish(event));
     this.defaultDecision = config?.default ?? 'allow';
@@ -177,22 +182,32 @@ export class PermissionPolicy {
     if (decision === 'ask') {
       const requestId = randomUUID();
       const ts = Date.now();
-      this.emit({
-        type: 'tool.permission.request',
-        run_id: ctx.run_id,
-        data: {
-          requestId,
-          tool: tool.name,
-          input: args,
-          // 0.13（DECISION-024 §2.1）：交互事件与 run / session / tool call 关联，additive。
-          ...(ctx.session_id !== undefined ? { session_id: ctx.session_id } : {}),
-          ...(ctx.tool_call_id !== undefined ? { tool_call_id: ctx.tool_call_id } : {}),
-          // 只有显式正数超时才承诺 deadline；默认无限等待时不写（Addendum A）。
-          ...(this.timeoutMs !== undefined ? { deadline_at: ts + this.timeoutMs } : {}),
-          source: ctx.source ?? 'runtime',
+      const data = {
+        requestId,
+        tool: tool.name,
+        input: args,
+        // 0.13（DECISION-024 §2.1）：交互事件与 run / session / tool call 关联，additive。
+        ...(ctx.session_id !== undefined ? { session_id: ctx.session_id } : {}),
+        ...(ctx.tool_call_id !== undefined ? { tool_call_id: ctx.tool_call_id } : {}),
+        // 只有显式正数超时才承诺 deadline；默认无限等待时不写（Addendum A）。
+        ...(this.timeoutMs !== undefined ? { deadline_at: ts + this.timeoutMs } : {}),
+        source: ctx.source ?? 'runtime',
+      };
+      // q-pii-plug G3=b：**活卡保留真值**（人批的必须是真实参数——3.5 替换刻意在
+      // 权限判定之前，tool-pipeline.ts 头注）；**journal 落盘副本遮蔽**（persistData
+      // 分离，llm.request 先例）。只遮 `input`：requestId / tool_call_id 等配对字段
+      // 原样保留——审批证据链（reveal.ts findApprovalId）读活事件，回放配对也不削弱。
+      // 审计回放从此看不到真值参数（用户已裁接受的语义）。无 session 作用域时
+      // protectDeep 降级直掩码（fail-closed，与 inbox/spill 同口径）。
+      this.emit(
+        {
+          type: 'tool.permission.request',
+          run_id: ctx.run_id,
+          data,
+          ts,
         },
-        ts,
-      });
+        { persistData: { ...data, input: getPiiVault().protectDeep(args, ctx.session_id) } },
+      );
       const decided = (await this.waitForDecision(tool, requestId, ctx)) as
         | { decision?: 'allow' | 'deny' | 'ask'; allowed?: boolean; remember?: boolean }
         | undefined;
