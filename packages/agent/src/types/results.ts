@@ -3,6 +3,7 @@
  * W1-4 纯移动自 types.ts（L1460-1516），零行为变更。
  */
 
+import type { AdmitDeferredReason } from './lifecycle.js';
 import type { MemberState } from './member.js';
 
 /**
@@ -10,6 +11,11 @@ import type { MemberState } from './member.js';
  *
  * 0.41 起是联合：work / urgent 为 queued；wake 投递（wire `notify:true`）为 notified。notified 分支不带
  * run / session；`state` 为让通用 send 消费方保持类型兼容而保留（wire additive）。
+ *
+ * q-drain-presence-strict-reject（D4，additive）：admit 回 deferred（draining / rotate /
+ * stopped）时不再谎报 `queued: true` —— 消息已落盘但**没有 run、未接单**，回 deferred
+ * 分支带 `reason` / `retry_after_ms`（与 AdmitResult 同口径）。调用方不要重发（重发就是
+ * 两份），按 reason 等恢复链路接管。
  */
 export type SendResult =
   | {
@@ -26,6 +32,17 @@ export type SendResult =
       message_id: string;
       wake: boolean;
       resolution: 'live' | 'gone';
+    }
+  | {
+      queued: false;
+      deferred: true;
+      message_id: string;
+      state: MemberState;
+      /** 为什么现在不能接（稳定码，与 AdmitResult.reason 同口径随带，不另立默认）。 */
+      reason?: AdmitDeferredReason;
+      /** 仅时间可解的 reason（draining / rotate）；stopped 缺省 = 等人工动作。 */
+      retry_after_ms?: number;
+      session_id?: string;
     };
 
 /** 成员回复父级的结果 */

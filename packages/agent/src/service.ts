@@ -5830,10 +5830,25 @@ export class AgentServiceImpl implements AgentService {
     // 消息身份直接取 admit 回填的 `message_id`（0.57 起恒有）；`run_id` 只在真起跑时才有
     // —— `deferred` 的投递没有 run，旧写法（runMessageIds 反查）在这里会空转。
     const messageIdResult = result.message_id ?? result.run_id ?? '';
+    const state = this.registry.get(target.id)?.state ?? target.state;
+    // q-drain-presence-strict-reject（D4 诚实度）：deferred = 已落盘但无 run、未接单
+    // （恢复链路接管），不再谎报 queued:true —— additive deferred 分支随带 reason /
+    // retry_after_ms（与 AdmitResult / runs.start 同口径）。调用方不要重发（重发就是两份）。
+    if (result.status === 'deferred') {
+      return {
+        queued: false,
+        deferred: true,
+        message_id: messageIdResult,
+        state,
+        ...(result.reason !== undefined ? { reason: result.reason } : {}),
+        ...(result.retry_after_ms !== undefined ? { retry_after_ms: result.retry_after_ms } : {}),
+        session_id: result.session_id,
+      };
+    }
     return {
       queued: true,
       message_id: messageIdResult,
-      state: this.registry.get(target.id)?.state ?? target.state,
+      state,
       run_id: result.run_id,
       session_id: result.session_id,
     };

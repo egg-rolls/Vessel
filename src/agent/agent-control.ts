@@ -292,12 +292,26 @@ export function createAgentControl(
           // 0.41：SendResult 是 work/urgent（queued）与 notify（notified）的联合，
           // 按 `queued` 显式收窄；notified 分支没有 state / run，也无私服层无法
           // 提供的 resolved_to / conversation_id（SendResult 不携带，按可选缺省）。
+          // q-drain-presence-strict-reject（D4）：第三分支 deferred（已落盘、无 run、
+          // 未接单）诚实透传 reason / retry_after_ms，不再混入 queued / notified。
           if (item.status.queued) {
             return {
               ok: true as const,
               queued: true as const,
               message_id: item.status.message_id,
               state: item.status.state,
+            };
+          }
+          if ('deferred' in item.status) {
+            return {
+              ok: true as const,
+              deferred: true as const,
+              message_id: item.status.message_id,
+              state: item.status.state,
+              ...(item.status.reason !== undefined ? { reason: item.status.reason } : {}),
+              ...(item.status.retry_after_ms !== undefined
+                ? { retry_after_ms: item.status.retry_after_ms }
+                : {}),
             };
           }
           return {

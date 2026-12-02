@@ -269,7 +269,24 @@ export interface AgentSendNotifiedOkLike {
   resolution: 'live' | 'gone';
 }
 
-export type AgentSendOkLike = AgentSendQueuedOkLike | AgentSendNotifiedOkLike;
+/**
+ * `agents.send` 成功条目（q-drain-presence-strict-reject，D4 additive）：正文已落
+ * durable inbox 但**无 run、未接单**（deferred）——不谎报 queued。reason / retry_after_ms
+ * 与 AdmitResult 同口径随带；调用方不要重发（恢复链路接管）。
+ */
+export interface AgentSendDeferredOkLike {
+  ok: true;
+  deferred: true;
+  message_id: string;
+  state: AgentStateLike;
+  reason?: string;
+  retry_after_ms?: number;
+}
+
+export type AgentSendOkLike =
+  | AgentSendQueuedOkLike
+  | AgentSendNotifiedOkLike
+  | AgentSendDeferredOkLike;
 
 export type AgentSendItemLike = AgentSendOkLike | AgentLifecycleFailLike;
 

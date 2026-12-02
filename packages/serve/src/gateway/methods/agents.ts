@@ -497,9 +497,13 @@ const agentSendResultSchema = {
         required: ['ok'],
         properties: {
           ok: { type: 'boolean' },
-          // queued（work / urgent）与 notified（0.41 notify）两种成功条目。
+          // queued（work / urgent）/ notified（0.41 notify）/ deferred（q-drain-presence-strict-reject
+          // D4：已落盘、无 run、未接单，恢复链路接管）三种成功条目。
           queued: { type: 'boolean' },
           notified: { type: 'boolean' },
+          deferred: { type: 'boolean' },
+          reason: { type: 'string', enum: ['draining', 'rotate', 'stopped'] },
+          retry_after_ms: { type: 'number' },
           message_id: { type: 'string' },
           state: { type: 'string', enum: agentStateEnum },
           resolved_to: { type: 'string' },
