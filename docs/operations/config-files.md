@@ -2,7 +2,7 @@
 title: 配置文件与优先级
 kind: current
 triggers: [配置文件, 配置优先级, vessel.yaml, 用户配置, 项目配置, --user-config, --data-dir, data_dir, 合并, 未知键, serve, node, 配置写锁, config_locked, DEFAULT_CONFIG, 多实例]
-paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/sources.ts, packages/config/src/user-config.ts, packages/config/src/config-lock.ts, src/config/cli-overrides.ts]
+paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/sources.ts, packages/config/src/user-config.ts, packages/config/src/config-lock.ts, packages/config/src/config-backup.ts, src/config/cli-overrides.ts]
 ---
 
 # 配置文件与优先级
@@ -91,6 +91,10 @@ security: {}                      # root_secret_env 可选；不配就用 <data_
   锚点 / 键序不丢**，含行尾注释），变化键就地替换值，删键 / 新键对账处理；无变化写回字节级不变。
 - 文件不存在 / 不可解析 / 根非对象时回退全量 stringify（旧行为）；原子写（同目录临时文件 + rename，
   `0600`）与错误码 `ui_settings_*` 不变。调用方只改目标块，其它块深相等 ⇒ 整块不动。
+- **写前快照**（q-config-backup-protection）：写盘前锁内读旧字节落 `<configDir>/config-backups/`
+  快照（`config-backup.ts` 单源，N=20 + 同 sha8 去重 + 伴生 meta 记 pid/ts/来源）；新建无旧可备；
+  备份失败抛 `config_backup_failed` **拒写**（fail-loud）。`config-backups/` 属基线保护件，
+  卫生清理不得删（L-064①）。机制全量见 [architecture/config.md](../architecture/config.md)「写前快照」节。
 
 ## 排查
 
