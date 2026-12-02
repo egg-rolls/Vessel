@@ -69,7 +69,10 @@ export interface PiiHandleBoundary {
    * 真值 env map。提供时 bash 的 command 走此路（注入消除）；缺省回退全量 substitute
    * （旧行为）。其余工具一律仍走 substitute（全工具 deref 单源不动）。
    */
-  substituteEnv?: (text: string, sessionId: string) => { text: string; env: Record<string, string> };
+  substituteEnv?: (
+    text: string,
+    sessionId: string,
+  ) => { text: string; env: Record<string, string> };
   onHandleFailure?: (error: unknown, sessionId: string) => void;
 }
 

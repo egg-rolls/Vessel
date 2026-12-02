@@ -518,6 +518,7 @@ export function bashPiiSingleQuoteWarning(command: string): string | undefined {
   for (const match of command.matchAll(/'[^']*'/g)) {
     if (PII_ENV_REF.test(match[0])) {
       return (
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: 告警文案刻意展示 ${VESSEL_PII_n} 字面形（教模型认引用）
         '⚠ 检测到单引号内的 PII env 引用（${VESSEL_PII_n}）——单引号不展开变量，' +
         '引用会按字面传给命令（外部系统认证会显式失败）。' +
         '请把句柄放在双引号或无引号上下文（约定见 docs/architecture/pii-redaction.md）。'

@@ -124,7 +124,11 @@ export async function saveBackgroundJobs(
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
   try {
     await mkdir(dataDir, { recursive: true });
-    await writeFile(tmp, `${JSON.stringify({ version: 1, jobs: protectedJobs(jobs) }, null, 2)}\n`, 'utf-8');
+    await writeFile(
+      tmp,
+      `${JSON.stringify({ version: 1, jobs: protectedJobs(jobs) }, null, 2)}\n`,
+      'utf-8',
+    );
     await rename(tmp, target);
   } catch {
     // benign: 落盘不可用 ⇒ 退回现态（重启后对账标 lost），作业本身不受影响
@@ -140,7 +144,11 @@ export function saveBackgroundJobsSync(
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
   try {
     mkdirSync(dataDir, { recursive: true });
-    writeFileSync(tmp, `${JSON.stringify({ version: 1, jobs: protectedJobs(jobs) }, null, 2)}\n`, 'utf-8');
+    writeFileSync(
+      tmp,
+      `${JSON.stringify({ version: 1, jobs: protectedJobs(jobs) }, null, 2)}\n`,
+      'utf-8',
+    );
     renameSync(tmp, target);
   } catch {
     // benign: 同上

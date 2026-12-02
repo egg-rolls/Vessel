@@ -56,8 +56,8 @@ import {
   pumpStream,
 } from '../shared.js';
 import {
-  bashWriteWarning,
   bashPiiSingleQuoteWarning,
+  bashWriteWarning,
   formatBashResult,
   isWslBashLauncher,
   killProcessTree,
