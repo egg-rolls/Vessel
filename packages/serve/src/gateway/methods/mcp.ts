@@ -51,7 +51,7 @@ export function createMcpMethods(deps: McpMethodsDeps): RpcMethodDefinition[] {
         },
       },
       handler: async () => {
-        if (!mcp) throw new RpcError('not_supported', 'MCP is not enabled');
+        if (!mcp?.listServers) throw new RpcError('not_supported', 'MCP is not enabled');
         try {
           return { servers: normalizeMcpServers(await mcp.listServers()) };
         } catch {

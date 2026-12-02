@@ -25,6 +25,7 @@ import { createAskAnswerDelivery } from '../agent/ask-answer-delivery';
 import { sanitizeConfigForSnapshot } from '../config/config-snapshot';
 import { withDataLock } from '../data/data-lock';
 import { createGatewayConfigSet } from '../gateway/gateway-config-control';
+import { createGatewayMcpSetServer } from '../gateway/gateway-mcp-control';
 import type { resolveGatewayAuth } from '../gateway/serve-auth';
 import { setPluginConfigValue } from '../plugin/plugin-config';
 import type { createPluginReloader } from '../plugin/plugin-host-assembly';
@@ -278,7 +279,12 @@ export function buildLocalRpcSurface(input: LocalRpcSurfaceInput): LocalRpcDispa
           },
         }
       : {}),
-    ...(mcpControl ? { mcp: { listServers: () => mcpControl.list() } } : {}),
+    // q-mcp-config-write-surface：mcp.set-server 写面恒注入（不依赖运行中 MCP 插件——
+    // 写 config 即可，新增首个 server 时插件尚未装配）；listServers 仍按 mcpControl 有无。
+    mcp: {
+      ...(mcpControl ? { listServers: () => mcpControl.list() } : {}),
+      setServer: createGatewayMcpSetServer({ logger }),
+    },
     ...(feishuChannel ? { feishu: { status: () => feishuChannel.status() } } : {}),
     // 0.28 C3：本地裸跑与 `--serve` 共用同一套方法表——`agents.*` / `teams.*` /
     // `runs.*` 必须注入同一批控制面，否则 TUI 里 `agents.create` 返回 not_found、

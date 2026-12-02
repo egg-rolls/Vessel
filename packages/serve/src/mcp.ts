@@ -15,7 +15,12 @@ export const MCP_SERVER_STATES: readonly McpServerState[] = ['connected', 'faile
 
 /** gateway MCP 注入面；缺省 = 端点关闭 */
 export interface McpGatewayOptions {
-  listServers: () => McpServerStatus[] | Promise<McpServerStatus[]>;
+  /**
+   * 状态快照源；缺省 = mcp.list 返回 not_supported。
+   * q-mcp-config-write-surface 起可选：mcp.set-server 写面不依赖运行中的 MCP 插件
+   * （写 config 即可，新增首个 server 时插件尚未装配），故 listServers 与 setServer 解耦。
+   */
+  listServers?: () => McpServerStatus[] | Promise<McpServerStatus[]>;
   /** A-3 §10.1：重连指定 server；缺省 = mcp.reconnect 返回 not_found */
   reconnect?: (name: string) => Promise<void> | void;
   /**

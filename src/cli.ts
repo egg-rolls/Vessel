@@ -128,6 +128,7 @@ import {
   wantsBoxBanner,
 } from './gateway/gateway-banner';
 import { createGatewayConfigSet } from './gateway/gateway-config-control';
+import { createGatewayMcpSetServer } from './gateway/gateway-mcp-control';
 import {
   changedConfigKeys,
   createGatewayReloadRunner,
@@ -1875,7 +1876,12 @@ async function runWithConfig(result: BootstrapResult) {
             },
           }
         : {}),
-      ...(result.mcp ? { mcp: { listServers: () => result.mcp?.list() ?? [] } } : {}),
+      // q-mcp-config-write-surface：mcp.set-server 写面恒注入（不依赖运行中 MCP 插件）；
+      // listServers 仍按 result.mcp 有无。与本地面 local-rpc-surface 同一 asm 写函数。
+      mcp: {
+        ...(result.mcp ? { listServers: () => result.mcp?.list() ?? [] } : {}),
+        setServer: createGatewayMcpSetServer({ logger }),
+      },
       // 0.27：default tenant 的 `runs.*` 控制面（AgentService.admit + tenant
       // scheduler）；agent 关闭时缺省不注入（runs.start 保持 forbidden）。
       // 非 default tenant 的 `runControlFor` 是后续切片，这里不 stub。
