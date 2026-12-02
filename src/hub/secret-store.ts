@@ -276,7 +276,7 @@ export function createFileSecretStore(options: { dataDir: string }): SecretStore
 }
 
 /** win32：DPAPI CurrentUser，密文聚合在 `<dataDir>/secrets.bin`。 */
-function createDpapiSecretStore(dataDir: string, run: RunCommand): SecretStore {
+function createDpapiSecretStore(dataDir: string, run: RunCommand, logger?: Logger): SecretStore {
   const path = join(dataDir, SECRET_FILE);
   let values: Record<string, string> | undefined;
   let queue: Promise<unknown> = Promise.resolve();
@@ -373,7 +373,12 @@ function createDpapiSecretStore(dataDir: string, run: RunCommand): SecretStore {
     async get(key) {
       const current = await load();
       const blob = current[key];
-      if (!blob) return undefined;
+      if (!blob) {
+        // C（q-fed-watch-secrets-live）：缺 key 静默 undefined 补 debug（非 warn 噪音）——
+        // 「map 空/缺 key」假说一眼证实/证伪。只记 key 标识，绝不记密文/明文值。
+        logger?.debug('secret_store.key_absent', { key });
+        return undefined;
+      }
       const plain = await runPowerShell(unprotectScript, blob);
       return Buffer.from(plain, 'base64').toString('utf8');
     },
@@ -554,7 +559,7 @@ export function createSecretStore(options: CreateSecretStoreOptions): SecretStor
   let primary: SecretStore;
   switch (platform) {
     case 'win32':
-      primary = createDpapiSecretStore(options.dataDir, run);
+      primary = createDpapiSecretStore(options.dataDir, run, options.logger);
       break;
     case 'darwin':
       primary = createDarwinSecretStore(run, keychainService);

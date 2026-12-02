@@ -85,7 +85,12 @@ export async function loadFederationPeerSecrets(options: {
   createSecretStore?: (options: CreateSecretStoreOptions) => SecretStore;
 }): Promise<Record<string, string>> {
   const labels = secretPeerLabels(options.federation);
-  if (labels.length === 0) return {};
+  if (labels.length === 0) {
+    // C（q-fed-watch-secrets-live）：debug 级可观测性（非 warn 噪音）——未来
+    // 「secrets map 空」假说一眼证实/证伪：无 tokenSecret peer ⇒ 空 map 是预期。
+    options.logger?.debug('federation.secrets.no_secret_peers', {});
+    return {};
+  }
   let store: SecretStore;
   try {
     store = createFederationSecretStore({
@@ -108,7 +113,13 @@ export async function loadFederationPeerSecrets(options: {
     if (nodeId === undefined || teamId === undefined) continue;
     try {
       const token = await store.get(federationPeerSecretKey(nodeId, teamId));
-      if (typeof token === 'string' && token !== '') secrets[label] = token;
+      if (typeof token === 'string' && token !== '') {
+        secrets[label] = token;
+      } else {
+        // C（q-fed-watch-secrets-live）：缺 key/空值静默跳过补 debug（非 warn 噪音）——
+        // resolver 随后按 missing_token fail-closed 丢弃该 peer；只记 peer 标签不记值。
+        options.logger?.debug('federation.secrets.key_absent', { peer: label });
+      }
     } catch (error) {
       // 单 peer 失败不拖垮整批；resolver 会按 missing_token 丢弃该 peer。
       options.logger?.warn('federation.secrets.read_failed', {
