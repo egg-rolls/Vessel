@@ -1,4 +1,5 @@
 import type { ConnectionState } from '../gateway/client';
+import { LIFECYCLE_UNCONFIRMED, type LifecycleSnapshot } from '../gateway/lifecycle-status';
 import type { GatewayRpcBlock } from '../gateway/session-invalid';
 import { t } from '../i18n';
 
@@ -45,6 +46,14 @@ export interface ShellNoticeInput {
    * 点了等于什么都没发生 —— 那种情况下按钮要降级成「打开连接设置」，而不是留一颗假按钮。
    */
   canRelogin?: boolean;
+  /**
+   * q-restart-notice-design §3.3：gateway 生命周期 overlay（additive；缺省 = none，
+   * 既有输出逐字不变）。active（restarting/stopping/error）时压掉 shell-stale /
+   * shell-rpc-unreachable / lastError 网络类；**鉴权类永不被压**（沿用 :63-71 去重口径）。
+   */
+  lifecycle?: LifecycleSnapshot | null;
+  /** error lifecycle chip 的 dismiss（§3.5 用户裁⑥：error 可关，关后网络类提示恢复）。 */
+  onDismissLifecycle?: () => void;
   onRelogin: () => void;
   onDismissError: () => void;
   onRetry: () => void;
@@ -69,6 +78,12 @@ export function shellNoticeItems(input: ShellNoticeInput): ShellNoticeItem[] {
    * **token / 协议错误不在此列**：它们是鉴权类结论，永远不能被去重吞掉。
    */
   const connectionBlocked = blocked?.kind === 'connection';
+
+  // q-restart-notice-design §3.3：lifecycle active（意图层事实）压掉网络类推断提示
+  // （stale / rpc-unreachable / lastError）——「正在重启/停止」比「连不上」更准确。
+  // 鉴权类（token/session/origin）永远第一，不被 overlay 压；overlay none 时一字不改。
+  const lifecycle = input.lifecycle ?? null;
+  const lifecycleActive = lifecycle !== null && lifecycle.phase !== 'none';
 
   // 鉴权类永远第一（可行动性最高，也永不被去重）。
   if (input.tokenError) {
@@ -103,7 +118,7 @@ export function shellNoticeItems(input: ShellNoticeInput): ShellNoticeItem[] {
       // Origin 被拒不是会话问题：给连接设置（那里有地址/白名单的诊断）。
       actions: [{ label: t('app.openConnection'), onClick: input.onOpenConnection }],
     });
-  } else if (blocked?.kind === 'connection' && !input.tokenError) {
+  } else if (blocked?.kind === 'connection' && !input.tokenError && !lifecycleActive) {
     // token 错误存在时让位（鉴权结论更高，且它已经把「连不上」的原因说清了）。
     items.push({
       id: 'shell-rpc-unreachable',
@@ -118,7 +133,13 @@ export function shellNoticeItems(input: ShellNoticeInput): ShellNoticeItem[] {
     });
   }
 
-  if (input.lastError && !connectionBlocked) {
+  // lifecycle chip（单条复用 id shell-gateway-lifecycle ⇒ kind 切换 MessageBar 不重挂动画）。
+  // tone：restarting=info / stopping=warn / confirmedStopped=neutral / error=error（§3.3）。
+  if (lifecycleActive) {
+    items.push(lifecycleNoticeItem(lifecycle, input));
+  }
+
+  if (input.lastError && !connectionBlocked && !lifecycleActive) {
     items.push({
       id: 'shell-error',
       tone: 'error',
@@ -127,7 +148,7 @@ export function shellNoticeItems(input: ShellNoticeInput): ShellNoticeItem[] {
     });
   }
 
-  if (input.stale && !connectionBlocked) {
+  if (input.stale && !connectionBlocked && !lifecycleActive) {
     items.push({
       id: 'shell-stale',
       tone: 'warn',
@@ -143,4 +164,59 @@ export function shellNoticeItems(input: ShellNoticeInput): ShellNoticeItem[] {
   }
 
   return items;
+}
+/**
+ * lifecycle chip 合成（q-restart-notice-design §2.3 / §3.3）—— 文案只说人话（宪法十四条），
+ * 全部走 i18n + 既有按钮（重试 / 连接设置），不出现 CLI 指令。
+ *
+ * hint 口径：服务端 details 首行（drain 进度 / 卡点摘要，P2）优先于 i18n 缺省 hint；
+ * error 档 hint = 服务端报错原文（报错是事实，不翻译）；watchdog 降级（detail =
+ * LIFECYCLE_UNCONFIRMED）走「未收到恢复确认」人话文案，不伪造服务端报错。
+ */
+function lifecycleNoticeItem(
+  lifecycle: LifecycleSnapshot,
+  input: ShellNoticeInput,
+): ShellNoticeItem {
+  const id = 'shell-gateway-lifecycle';
+  if (lifecycle.phase === 'error') {
+    const unconfirmed = lifecycle.detail === LIFECYCLE_UNCONFIRMED;
+    return {
+      id,
+      tone: 'error',
+      text: unconfirmed ? t('gateway.lifecycle.unconfirmed') : t('gateway.lifecycle.error'),
+      hint: unconfirmed ? t('gateway.lifecycle.unconfirmedHint') : (lifecycle.detail ?? undefined),
+      ...(input.onDismissLifecycle !== undefined ? { onDismiss: input.onDismissLifecycle } : {}),
+    };
+  }
+  if (lifecycle.phase === 'stopping') {
+    if (lifecycle.confirmedStopped) {
+      // 正常停止不是错误（用户提案④）：neutral「已停止」常驻，带重试 / 连接设置，
+      // 直到 hello 或用户切换 node（用户裁⑥）。
+      return {
+        id,
+        tone: 'neutral',
+        text: t('gateway.lifecycle.stopped'),
+        actions: [
+          { label: t('app.retryNow'), onClick: input.onRetry },
+          { label: t('app.connectionSettings'), onClick: input.onOpenConnection },
+        ],
+      };
+    }
+    return {
+      id,
+      tone: 'warn',
+      text: t('gateway.lifecycle.stopping'),
+      hint: lifecycle.detail ?? t('gateway.lifecycle.stoppingHint'),
+    };
+  }
+  // restarting：scheduled 相位（self-restart 预约，P2）单独文案。
+  const scheduled = lifecycle.serverPhase === 'scheduled';
+  return {
+    id,
+    tone: 'info',
+    text: scheduled ? t('gateway.lifecycle.scheduled') : t('gateway.lifecycle.restarting'),
+    hint:
+      lifecycle.detail ??
+      t(scheduled ? 'gateway.lifecycle.scheduledHint' : 'gateway.lifecycle.restartingHint'),
+  };
 }

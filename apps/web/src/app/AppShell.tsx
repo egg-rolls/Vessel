@@ -81,6 +81,8 @@ export function AppShell() {
     relogin,
     canRelogin,
     rotateCandidate,
+    lifecycle,
+    dismissLifecycle,
   } = useConnection();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -210,6 +212,8 @@ export function AppShell() {
     reconnectAttempt,
     sessionInvalid,
     canRelogin,
+    lifecycle,
+    onDismissLifecycle: dismissLifecycle,
     onRelogin: relogin,
     onDismissError: dismissError,
     onRetry: retry,
