@@ -101,7 +101,7 @@ export function persistSwrCache<T>(domain: string, data: T, updatedAt: number): 
 export function hydrateSwrCache<T>(
   domain: string,
   validate: (data: unknown) => boolean,
-): ResourceState<T> | undefined {
+): Extract<ResourceState<T>, { status: 'success' }> | undefined {
   const storage = swrStorage();
   if (storage === null) return undefined;
   try {
@@ -112,7 +112,8 @@ export function hydrateSwrCache<T>(
     const { updatedAt, data } = parsed as { updatedAt?: unknown; data?: unknown };
     if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) return undefined;
     if (data === undefined || !validate(data)) return undefined;
-    return succeed(data as T, updatedAt);
+    // succeed 恒返 success 变体（声明为联合），此处精确收窄供消费点直取 .data。
+    return succeed(data as T, updatedAt) as Extract<ResourceState<T>, { status: 'success' }>;
   } catch {
     // benign: 损坏缓存不阻塞首屏（回落 idle，revalidate 重建真相）。
     return undefined;
