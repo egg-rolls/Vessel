@@ -164,6 +164,7 @@ import {
   noteStartup,
   timeStartup,
 } from './observability/startup-timing';
+import { resolveMcpServers } from './plugin/mcp-wiring';
 import {
   buildPluginConfigMap,
   declarativePluginEntries,
@@ -1449,6 +1450,10 @@ async function runWithConfig(result: BootstrapResult) {
         plugin: mcpPlugin,
         host: ctx.pluginHost,
       });
+      // q-mcp-hot-apply-stale-config A：engine 模式有全量对账 seam（McpEngineShell.configure）
+      // → 热应用喂 live 配置全量 servers（command/args/url/env/enabled 变更、新增、移除都生效）；
+      // library 模式无 shell → 保留 enabled-only 旧路径（新增仍 requires restart）。
+      const mcpShell = result.bundle?.mcpShell;
       reloadAppliers.mcp = createMcpApplier({
         control: result.mcp,
         toggle,
@@ -1461,6 +1466,14 @@ async function runWithConfig(result: BootstrapResult) {
           }
           return desired;
         },
+        ...(mcpShell !== undefined
+          ? {
+              configure: (servers: Parameters<typeof mcpShell.configure>[0]) =>
+                mcpShell.configure(servers),
+              desiredServers: async () => resolveMcpServers(await reloadVesselConfig()),
+              initialServers: resolveMcpServers(config),
+            }
+          : {}),
       });
     }
 

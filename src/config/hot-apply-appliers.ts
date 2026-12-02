@@ -11,12 +11,18 @@
  *   下一轮工具调用即按新规则判定。已记住的 "always" 不受影响（core 语义）。
  * - `tools`：先在**旁路**注册到临时 host 求出目标工具集，再一次性替换真实宿主；
  *   注册失败只回滚已发生的差异，绝不留下半更新状态。
- * - `mcp`：复用现有 `mcp.reconnect`，并补 enable / disable（断开连接 + 注销该 server 的
- *   工具）。没有 MCP 控制面时不注册该 applier（请求即 `unknown reload scope`）。
+ * - `mcp`：engine 模式走既有全量对账 seam（`McpEngineShell.configure`）——live 配置全量
+ *   servers 喂入，command/args/url/env/enabled 变更、新增、移除都热生效（worker 侧
+ *   canonicalJSON diff：不变保留连接 / 变化重建 / 新增建连 / 移除关连接）；配置无变化
+ *   零 RPC 零差异行。library 模式（无 shell）保留 enabled-only 旧路径（reconnect +
+ *   enable/disable；新增仍 requires restart）。没有 MCP 控制面时不注册该 applier
+ *   （请求即 `unknown reload scope`）。
  *
  * @module vessel/hot-apply-appliers
  */
 
+import { canonicalJSON } from '@vessel-agent/engine-client';
+import type { McpServerConfig } from '@vessel-agent/mcp-client';
 import type {
   Guardrail,
   Hook,
@@ -479,9 +485,22 @@ export interface McpApplierOptions {
   toggle?: McpServerToggle;
   /** 重新读取配置里各 server 的 `enabled`（server 名 → enabled） */
   desiredEnabled: () => Promise<Record<string, boolean>>;
+  /**
+   * 全量对账 seam（engine 模式 `McpEngineShell.configure`，q-mcp-hot-apply-stale-config A）。
+   * 与 `desiredServers` 同时在位 → 走 configure 路径（变更/新增/移除全热生效）；
+   * 缺任一 → legacy enabled-only 路径（library 模式）。
+   */
+  configure?: (servers: McpServerConfig[]) => Promise<void>;
+  /** 重新读取全量 mcp_servers（resolveMcpServers 口径：排序、enabled:false 也含） */
+  desiredServers?: () => Promise<McpServerConfig[]>;
+  /** 装配期 servers 快照（configure 路径初始指纹；缺省则首次热应用会把既有 server 全报新增） */
+  initialServers?: McpServerConfig[];
 }
 
-/** 从状态判断是否需要动作：connected 且应启用 → 重连刷新工具；disabled 且应启用 → enable */
+/**
+ * legacy enabled-only 路径（library 模式；engine 模式走 createMcpApplier 的 configure 对账）：
+ * connected 且应启用 → 不动；disabled 且应启用 → enable；应禁用 → disable；failed 且应启用 → 重连一次。
+ */
 export async function applyMcp(options: McpApplierOptions): Promise<ApplierSummaryLine[]> {
   const desired = await options.desiredEnabled();
   const servers = await options.control.list();
@@ -508,13 +527,15 @@ export async function applyMcp(options: McpApplierOptions): Promise<ApplierSumma
       continue;
     }
     if (want && server.status === 'failed') {
-      // 失败项重连一次：配置里的 command / url 可能已经改好。
+      // 失败项重连一次（transient 失败恢复）。注意：reconnect 用装配期捕获的 config，
+      // command/url 变更在本路径不生效——engine 模式走 configure 全量对账（见 createMcpApplier）。
       await options.control.reconnect(server.name);
       lines.push(`mcp: ${server.name} reconnected`);
     }
   }
 
-  // 配置新增但插件里还没建的 server 只能重启生效，明确报出来。
+  // legacy 路径（library 模式）：配置新增但插件里还没建的 server 只能重启生效，明确报出来。
+  // engine 模式 configure 对账覆盖新增（worker 建连 + host 注册），不走本行。
   const known = new Set(servers.map((server) => server.name));
   for (const name of Object.keys(desired)) {
     if (!known.has(name)) lines.push(`mcp: ${name} requires restart (not loaded)`);
@@ -522,6 +543,60 @@ export async function applyMcp(options: McpApplierOptions): Promise<ApplierSumma
   return lines;
 }
 
+/**
+ * configure 路径差异行：比较上次成功应用的 servers 快照与本次 live 配置。
+ * 只描述配置事实（added / removed / enabled / disabled / reconfigured + 变更键）；
+ * 建连结果由 worker warn 日志 + mcp.server.failed 事件承载，不在摘要行重复。
+ */
+function describeMcpConfigChanges(
+  before: McpServerConfig[],
+  after: McpServerConfig[],
+): ApplierSummaryLine[] {
+  const lines: ApplierSummaryLine[] = [];
+  const beforeByName = new Map(before.map((server) => [server.name, server]));
+  const afterNames = new Set(after.map((server) => server.name));
+  for (const server of after) {
+    const old = beforeByName.get(server.name);
+    if (old === undefined) {
+      lines.push(`mcp: ${server.name} added (hot-applied)`);
+      continue;
+    }
+    if (canonicalJSON(old) === canonicalJSON(server)) continue;
+    const keys = new Set([...Object.keys(old), ...Object.keys(server)]);
+    const changed = [...keys].filter(
+      (key) =>
+        canonicalJSON((old as unknown as Record<string, unknown>)[key]) !==
+        canonicalJSON((server as unknown as Record<string, unknown>)[key]),
+    );
+    if (changed.length === 1 && changed[0] === 'enabled') {
+      lines.push(`mcp: ${server.name} ${server.enabled === false ? 'disabled' : 'enabled'}`);
+      continue;
+    }
+    lines.push(`mcp: ${server.name} reconfigured (${changed.sort().join(', ')})`);
+  }
+  for (const name of beforeByName.keys()) {
+    if (!afterNames.has(name)) lines.push(`mcp: ${name} removed`);
+  }
+  return lines;
+}
+
 export function createMcpApplier(options: McpApplierOptions): () => Promise<ApplierSummaryLine[]> {
-  return () => applyMcp(options);
+  // configure 路径快照：上次成功应用的 servers（指纹与 worker configure diff 同一
+  // canonicalJSON 口径）。无关 config 编辑 → mcpServers 无变化 → 零 RPC 零差异行
+  // （消灭旧路径「任何编辑都重连 failed 项」的 ENOENT 噪声）。
+  let lastApplied: McpServerConfig[] | undefined = options.initialServers;
+  return async () => {
+    const { configure, desiredServers } = options;
+    if (configure === undefined || desiredServers === undefined) return applyMcp(options);
+    const desired = await desiredServers();
+    if (lastApplied !== undefined && canonicalJSON(desired) === canonicalJSON(lastApplied)) {
+      return [];
+    }
+    const before = lastApplied ?? [];
+    // configure 抛错（engine 不可用/超时）→ 不吞：reload runner 折进本 scope 失败行；
+    // 快照不前进，下次热应用重试同一份 desired。
+    await configure(desired);
+    lastApplied = desired;
+    return describeMcpConfigChanges(before, desired);
+  };
 }
