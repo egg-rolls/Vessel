@@ -96,7 +96,7 @@ paths: [package.json, .github/workflows/release.yml, .github/workflows/version-c
 >
 > - **前置**：`apps/web/dist/index.html` 必须存在（verify 的 Build web console 步先跑）；
 >   缺失就等于会发出缺 Web 控制台的根包。
-> - 根 tarball 的文件清单必须包含 `apps/web/dist/index.html`（`npm pack` 后看清单即可）。
+> - 根 tarball 的文件清单必须包含 `apps/web/dist/index.html`（`bun pm pack` 后看清单即可）。
 > - 全部可发布子包 + 根包都能 pack 出 tarball；根包对 `@vessel-agent/*` 的精确版本依赖
 >   必须指向即将发布的版本（`bun pm pack` 按 lock 改写；三闸验 manifest 无 `workspace:*` / `file:`）。
 > - 装完能跑：`vessel --version` 与 `VESSEL_MOCK=1 vessel --tools`，不需要 API Key
