@@ -42,7 +42,10 @@ interface ConfigStoreState {
     options?: { epoch?: number; force?: boolean },
   ) => Promise<void>;
   loadSources: (client: GatewayClient, options?: { force?: boolean }) => Promise<void>;
-  loadCapabilities: (client: GatewayClient, options?: { force?: boolean }) => Promise<void>;
+  loadCapabilities: (
+    client: GatewayClient,
+    options?: { epoch?: number; force?: boolean },
+  ) => Promise<void>;
   /** Reflect a successful policy write locally; cards + dialog share this state. */
   applyPermissionLists: (lists: PermissionArrays) => void;
   reset: () => void;
@@ -139,8 +142,11 @@ export const useConfigStore = create<ConfigStoreState>()((set, get) => {
     },
 
     loadCapabilities: async (client, options = {}) => {
-      const { force = false } = options;
-      const key = `capabilities|${clientKey(client)}`;
+      const { epoch = 0, force = false } = options;
+      // q-manifest-first P1：键含 epoch（照 loadConfig 先例）——连接建立 / 重连
+      // （hello 后 epoch 递增）重新拉一次 manifest；同 (client, epoch) 内连接级
+      // 拉取与视图挂载共享单缓存（in-flight 合并，L-030 不造第二份）。
+      const key = `capabilities|${clientKey(client)}|${epoch}`;
       if (!force && get().capabilitiesLoadedFor?.key === key) return;
       if (capabilitiesInFlight?.key === key) return capabilitiesInFlight.promise;
 

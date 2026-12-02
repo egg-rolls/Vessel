@@ -52,7 +52,8 @@ export function useConfigStoreApi(options: UseConfigStoreOptions = {}): ConfigSt
   usePolledAction(
     () => {
       if (!hasToken) return;
-      void useConfigStore.getState().loadCapabilities(client);
+      // q-manifest-first P1：传 epoch 与连接级拉取同键（configStore 单缓存合并）。
+      void useConfigStore.getState().loadCapabilities(client, { epoch });
     },
     {
       enabled: hasToken && loadCapabilitiesEnabled,

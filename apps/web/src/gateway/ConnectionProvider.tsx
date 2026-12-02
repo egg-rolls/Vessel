@@ -12,6 +12,7 @@ import type { RotateFollowCandidate } from '../app/rotate-follow';
 import { useToast } from '../components/ToastProvider';
 import { t } from '../i18n';
 import { EventStore, type EventStoreSnapshot } from '../state/event-store';
+import { useConfigStore } from '../stores/configStore';
 import { useInteractionStore } from '../stores/interactionStore';
 import { useSessionStore } from '../stores/sessionStore';
 import { nextReconnectDelay } from './backoff';
@@ -652,6 +653,17 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     deferredErrorRef.current = null;
     bootstrapAttemptRef.current = 0;
   }, [hello]);
+
+  // q-manifest-first P1（E1 §3.4 目标②）：连接建立时读 manifest 判能力——
+  // hello 到达 / 重连（epoch 只在 hello 后递增）拉一次 capabilities.list 入
+  // configStore 单缓存（与四视图挂载同键合并，不造第二份，L-030）。
+  // 失败 = manifest 不可得：storeFailure 落 error 态，消费方按现态降级
+  // （supportsToolPolicy 先例：manifest 缺 → 控件禁用；schemaDefaultOf undefined 回落）。
+  // epoch===0 = 从未 hello（epoch 单调递增，只在 hello 后 +1），不拉。
+  useEffect(() => {
+    if (!hasToken || epoch === 0) return;
+    void useConfigStore.getState().loadCapabilities(client, { epoch });
+  }, [client, epoch, hasToken]);
 
   const value = useMemo<ConnectionContextValue>(
     () => ({
