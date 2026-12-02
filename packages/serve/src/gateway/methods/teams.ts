@@ -9,6 +9,13 @@
  */
 
 import {
+  DEFAULT_CYCLE_COOLDOWN_SECONDS,
+  DEFAULT_CYCLE_MAX_REPEATS,
+  DEFAULT_UNATTENDED,
+  DEFAULT_WARNING_THRESHOLD,
+} from '@vessel-agent/config';
+import { DEFAULT_FEDERATION_ACCEPT } from '../../federation.js';
+import {
   isTeamScopedPrincipal,
   RpcError,
   type RpcMethodContext,
@@ -207,7 +214,37 @@ export function createTeamMethods(deps: TeamMethodsDeps): RpcMethodDefinition[] 
           workspace: { type: 'string', minLength: 1 },
           name: { type: 'string', minLength: 1 },
           description: { type: 'string' },
-          policy: { type: 'object' },
+          // q-create-form-defaults B1：policy 子树 annotation-only（子 schema 无 type
+          // ⇒ validateValue 放行，零校验行为变更；深度校验单源仍在 config parseTeamPolicy）。
+          // default 注解派生自运行时单源常量（15.5），经 capabilities.list 透传给
+          // 创建表单作 placeholder 展示；动态默认（name=目录名等）不进 schema。
+          policy: {
+            type: 'object',
+            properties: {
+              permission: {
+                properties: {
+                  unattended: { default: DEFAULT_UNATTENDED },
+                },
+              },
+              budget: {
+                properties: {
+                  warningThreshold: { default: DEFAULT_WARNING_THRESHOLD },
+                  cycle: {
+                    properties: {
+                      maxRepeats: { default: DEFAULT_CYCLE_MAX_REPEATS },
+                      cooldownSeconds: { default: DEFAULT_CYCLE_COOLDOWN_SECONDS },
+                    },
+                  },
+                },
+              },
+              federation: {
+                properties: {
+                  accept: { default: DEFAULT_FEDERATION_ACCEPT },
+                },
+              },
+              allowAutoCreate: { default: false },
+            },
+          },
         },
       },
       result_schema: teamSummarySchema,

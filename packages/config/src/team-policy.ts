@@ -15,6 +15,16 @@ import type {
   TeamPolicy,
 } from './types.js';
 
+/**
+ * Team policy 缺省值单源（q-create-form-defaults B1）。
+ * 运行时生效逻辑与 `teams.create` params_schema 的 `default` 注解都从这里派生，
+ * 前端创建表单 placeholder 经 capabilities.list 透传消费（15.5 消副本）。
+ */
+export const DEFAULT_UNATTENDED = 'hold';
+export const DEFAULT_WARNING_THRESHOLD = 0.8;
+export const DEFAULT_CYCLE_MAX_REPEATS = 2;
+export const DEFAULT_CYCLE_COOLDOWN_SECONDS = 60;
+
 /** 单条策略问题；`field` 是相对 `policy` 的点路径（非对象时缺省）。 */
 export interface TeamPolicyIssue {
   field?: string;
@@ -143,7 +153,7 @@ function normalizePermission(
   if (unattended !== undefined) result.unattended = unattended;
   if (denyAfterSeconds !== undefined) result.denyAfterSeconds = denyAfterSeconds;
 
-  const effective = unattended ?? 'hold';
+  const effective = unattended ?? DEFAULT_UNATTENDED;
   if (effective === 'deny-after' && !deny.present) {
     issues.push({
       field: 'permission.denyAfterSeconds',

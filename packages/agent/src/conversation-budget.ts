@@ -12,7 +12,13 @@
  * @module @vessel-agent/agent
  */
 
-import type { TeamBudgetPolicy, TeamPolicy } from '@vessel-agent/config';
+import {
+  DEFAULT_CYCLE_COOLDOWN_SECONDS,
+  DEFAULT_CYCLE_MAX_REPEATS,
+  DEFAULT_WARNING_THRESHOLD,
+  type TeamBudgetPolicy,
+  type TeamPolicy,
+} from '@vessel-agent/config';
 import { type Logger, noopLogger } from '@vessel-agent/core';
 import {
   type ConversationStore,
@@ -41,9 +47,9 @@ import {
   type ConversationBudgetStatus,
 } from './types.js';
 
-export const DEFAULT_CYCLE_MAX_REPEATS = 2;
-export const DEFAULT_CYCLE_COOLDOWN_SECONDS = 60;
-export const DEFAULT_WARNING_THRESHOLD = 0.8;
+// 缺省值单源在 @vessel-agent/config team-policy（q-create-form-defaults B1，
+// serve schema 注解同源于彼）；此处原样 re-export 保持模块公共面不变。
+export { DEFAULT_CYCLE_COOLDOWN_SECONDS, DEFAULT_CYCLE_MAX_REPEATS, DEFAULT_WARNING_THRESHOLD };
 export const MAX_STATUS_CONVERSATIONS = 20;
 
 /** conversation_id：`conv_` + 生成器；接受的显式格式见 `isValidConversationId` */

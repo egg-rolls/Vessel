@@ -106,7 +106,7 @@ export interface TeamPolicy {
   budget?: TeamBudgetPolicy;
   /** dispatch 在 resume 失败后是否允许自动创建 agent；缺省 false（手改别名 `allow_auto_create`） */
   allowAutoCreate?: boolean;
-  /** S7.2：跨节点接收策略；缺省 log。 */
+  /** S7.2：跨节点接收策略；缺省 principal（单源 DEFAULT_FEDERATION_ACCEPT，serve/federation.ts）。 */
   federation?: TeamFederationPolicy;
   [key: string]: unknown;
 }

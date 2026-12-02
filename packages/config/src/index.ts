@@ -226,6 +226,10 @@ export {
   redactSourcePaths,
 } from './sources.js';
 export {
+  DEFAULT_CYCLE_COOLDOWN_SECONDS,
+  DEFAULT_CYCLE_MAX_REPEATS,
+  DEFAULT_UNATTENDED,
+  DEFAULT_WARNING_THRESHOLD,
   parseTeamPolicy,
   TeamPolicyError,
   type TeamPolicyIssue,

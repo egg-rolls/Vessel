@@ -576,6 +576,12 @@ type AcceptModeResult =
   | { ok: false; code: 'members_not_supported' };
 
 /**
+ * 接收侧同意策略缺省值单源（DECISION-037；q-create-form-defaults B1）。
+ * `teams.create` params_schema 的 `default` 注解从这里派生（15.5 消内联副本）。
+ */
+export const DEFAULT_FEDERATION_ACCEPT = 'principal';
+
+/**
  * 接收侧同意策略（S8）：显式 `'principal'` 才唤醒成员；`'log'` 或任何未知值
  * 一律只写日志（0 run）。手改 team.json 的 `'members'` 必须明确失败
  * （DECISION-037 §5.1），不得 salvage 成 principal；配置层另由 validator 报错。
@@ -583,14 +589,14 @@ type AcceptModeResult =
  */
 function acceptModeOf(team: TeamDetailLike): AcceptModeResult {
   const policy = team.team.policy;
-  if (!isRecord(policy)) return { ok: true, mode: 'principal' };
+  if (!isRecord(policy)) return { ok: true, mode: DEFAULT_FEDERATION_ACCEPT };
   const federation = policy.federation;
-  if (federation === undefined) return { ok: true, mode: 'principal' };
+  if (federation === undefined) return { ok: true, mode: DEFAULT_FEDERATION_ACCEPT };
   // 存在但形状非法：fail safe 到 log，绝不据此唤醒成员。
   if (!isRecord(federation)) return { ok: true, mode: 'log' };
   if (federation.accept === 'members') return { ok: false, code: 'members_not_supported' };
   if (federation.accept === undefined || federation.accept === 'principal') {
-    return { ok: true, mode: 'principal' };
+    return { ok: true, mode: DEFAULT_FEDERATION_ACCEPT };
   }
   return { ok: true, mode: 'log' };
 }
