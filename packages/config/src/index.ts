@@ -214,6 +214,7 @@ export {
 } from './root-secret.js';
 export {
   type ResolveEnvRefsResult,
+  isSensitiveKey,
   redactConfig,
   resolveEffectiveApiKey,
   resolveEnvRefsInLayer,

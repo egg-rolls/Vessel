@@ -357,8 +357,13 @@ function isMcpSecretValue(path: string[]): boolean {
   return (mapKey === 'env' || mapKey === 'headers') && path[path.length - 4] === 'mcpServers';
 }
 
-/** 递归键名兜底：匹配常见密钥键名，但跳过 `*Env`（变量名不是密钥）。 */
-function isSensitiveKey(key: string): boolean {
+/**
+ * 递归键名兜底：匹配常见密钥键名，但跳过 `*Env`（变量名不是密钥）。
+ *
+ * additive 导出（q-config-mask-write-guard）：config 写面 fail-closed guardrail
+ * （redact-secrets ToolCall stage）复用本判定作 secret 字段单源，零新规则副本。
+ */
+export function isSensitiveKey(key: string): boolean {
   const normalized = key.toLowerCase().replace(/[_-]/g, '');
   if (normalized.endsWith('env')) return false;
   if (
