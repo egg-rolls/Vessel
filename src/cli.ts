@@ -1690,9 +1690,13 @@ async function runWithConfig(result: BootstrapResult) {
     // （shutdownServeStack），不另造退出路径。gateway.shutdown 受理 / safepoint 收口 /
     // blocked 后台自治收口都走它。
     let exitStarted = false;
-    const exitProcess = async (): Promise<void> => {
+    const exitProcess = async (input?: { intent?: 'stop' | 'restart' }): Promise<void> => {
       if (exitStarted) return;
       exitStarted = true;
+      // gateway-lifecycle-notice（P1，设计 D2）：受理即发——幂等闸后、activeCleanup /
+      // beginDrain 之前。SIGTERM / RPC / REPL 退出全走同一闭包 ⇒ 一个挂点覆盖全部
+      // node 停止路径。发射失败不阻断退出（publishLifecycleNotice 内 try/catch+warn）。
+      result.lifecycle?.accept(input?.intent ?? 'stop');
       try {
         if (activeCleanup) await activeCleanup();
         else await result.shutdown();
@@ -1730,7 +1734,14 @@ async function runWithConfig(result: BootstrapResult) {
       // fence 保持、后台续 drain（收口后经 onDrainSettled 走 exitProcess）。
       ...(result.beginDrainBounded
         ? {
-            shutdownOracle: async (input: { drain_mode?: 'safepoint' | 'run-end' }) => {
+            shutdownOracle: async (input: {
+              drain_mode?: 'safepoint' | 'run-end';
+              intent?: 'stop' | 'restart';
+            }) => {
+              // gateway-lifecycle-notice（P1，D2）：受理即发，先于有界 drain——
+              // safepoint 可能 blocked 不退出（进程保持 fence 后台续 drain），
+              // 受理帧必须覆盖整个 drain 等待期。幂等闸：后续 exitProcess 不重发。
+              result.lifecycle?.accept(input.intent ?? 'stop');
               const bounded = result.beginDrainBounded;
               if (bounded === undefined) {
                 setTimeout(() => void exitProcess(), 0);
@@ -2144,6 +2155,9 @@ async function runWithConfig(result: BootstrapResult) {
     else logger.info(event, fields);
   };
   activeCleanup = async () => {
+    // gateway-lifecycle-notice（P1，D2）：未捕获异常收尾路径受理即发
+    // （幂等闸：exitProcess / finish 已受理则不重发）。
+    result.lifecycle?.accept('stop');
     // 0.43：先停 watcher 并回收 plugin 子进程（停订阅 / 动态 RPC / 子进程）。
     pluginWatch?.close();
     pluginWatch = undefined;
@@ -2235,6 +2249,9 @@ async function runWithConfig(result: BootstrapResult) {
   // 固定顺序：await beginDrain（drain-to-quiesce）→ gateway.stop()
   // → closeAll → shutdown；后两步 drain:false，避免重复限时等待。
   const finish = async (beforeClose?: () => Promise<void>): Promise<void> => {
+    // gateway-lifecycle-notice（P1，D2）：SIGTERM / SIGINT / REPL 退出受理即发
+    // （幂等闸：RPC 路径已受理则不重发）。先于 plugin 回收 / beginDrain。
+    result.lifecycle?.accept('stop');
     // 构建中被叫停：先把构建子进程**真的**杀掉并留一行 `web.build.interrupted`，
     // 再走原有关闭顺序（否则构建还在这台机器上往 dist 里写，人却以为已经停了）。
     interruptWebBuild(shutdownSignal ?? 'SIGTERM');

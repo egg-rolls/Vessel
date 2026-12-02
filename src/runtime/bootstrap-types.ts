@@ -30,6 +30,7 @@ import type { CollectedFeatures } from '../assembly/collect';
 import type { FeishuChannelLike, MetricsControlLike } from '../cli/control-plane-types';
 import type { ReplSettingsControlLike } from '../config/ui-settings';
 import type { FederationRuntimeOptions } from '../federation/federation-config';
+import type { LifecycleNotifier } from '../gateway/lifecycle-notice';
 import type { MockScenarioName } from '../mock/scenarios';
 import type { NodeDrainAbortReport, NodeDrainMode, NodeDrainReport } from '../node/node-drain';
 import type { MetricsFactory } from '../observability/observability-wiring';
@@ -295,6 +296,12 @@ export interface BootstrapResult {
   drainAbort?: () => Promise<NodeDrainAbortReport>;
   /** q-restart-p2b：blocked 之后后台自治收口时触发（装配层据此走退出序列）。 */
   onDrainSettled?: (cb: (report: NodeDrainReport) => void) => void;
+  /**
+   * gateway-lifecycle-notice（P1）：生命周期通知受理发射器（幂等闸）。
+   * CLI 退出闭包 / drain-oracle 受理点调 accept(intent) 直发 gateway.stop/restart。
+   * 没有本地执行面（connect 模式）时不提供。
+   */
+  lifecycle?: LifecycleNotifier;
   /**
    * 自重启 Option A：`node.restart.self` 的预约受理（写 restart intent 标记后立即返回）。
    * 没有本地执行面（connect 模式 / agent 关闭）时不提供。

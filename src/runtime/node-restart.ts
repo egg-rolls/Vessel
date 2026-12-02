@@ -28,6 +28,7 @@ import {
 import { deliverAnsweredAsksToSession, orphanPendingAsksForRun } from '../cli/ask-channel';
 import { selfRestartReserveCommand } from '../cli/commands/fleet/restart-command';
 import { resolveInteractionsDir } from '../gateway/interactions-dir';
+import type { LifecycleNotifier } from '../gateway/lifecycle-notice';
 import { SELF_RESTART_BOUNDARY_WAIT_MS, SELF_RESTART_WAIT_MS } from '../gateway/self-restart';
 import {
   type DurableRunHandleLike,
@@ -218,6 +219,11 @@ export interface NodeRestartContext {
   dataDir: string;
   logger: Logger;
   resolveAgentControl: () => BootstrapResult['agent'];
+  /**
+   * gateway-lifecycle-notice（P2）：预约受理发 gateway.restart{phase:'scheduled'}，
+   * fail-safe 撤销发 {phase:'aborted', ok:true}（aborted 不是 error）。缺省静默。
+   */
+  lifecycle?: LifecycleNotifier;
 }
 
 export function createNodeRestartSurface(ctx: NodeRestartContext) {

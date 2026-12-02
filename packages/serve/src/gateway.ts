@@ -427,14 +427,16 @@ export interface GatewayOptions {
    * 注入实现 = 现成 shutdownServeStack（drain-to-quiesce → 关栈）+ 进程退出；
    * handler 先回 `{stopping:true}` 再 defer 一拍执行，停止侧超时仍会强杀。
    */
-  shutdown?: () => Promise<void>;
+  shutdown?: (input?: { intent?: 'stop' | 'restart' }) => Promise<void>;
   /**
    * q-restart-p2b：`gateway.shutdown` safepoint 有界 drain-oracle（asm 注入）。
    * 预算内收口 ⇒ {stopping:true, settle}；硬预算到点 ⇒ {stopping:false, settle:'blocked',
    * blockers}（进程不退出）。注入时优先于 shutdown；缺省回退旧受理语义。
+   * gateway-lifecycle-notice（P1）：additive `intent` 透传（受理即发）。
    */
   shutdownOracle?: (input: {
     drain_mode?: 'safepoint' | 'run-end';
+    intent?: 'stop' | 'restart';
   }) => Promise<GatewayShutdownResult>;
   /** q-restart-p2b：`drain.abort` 实现（asm 注入）——解闸 + 已暂停 run 进程内复跑。 */
   drainAbort?: () => Promise<{

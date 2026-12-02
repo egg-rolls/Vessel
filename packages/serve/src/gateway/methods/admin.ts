@@ -138,16 +138,20 @@ export interface AdminMethodsDeps {
    * asm 注入的优雅退出序列（P0-run-stops P1）：跑现成的 shutdownServeStack
    * （beginDrain drain-to-quiesce → gateway.stop → … → exit）。缺省 → `not_supported`。
    * **调用方（停止侧 CLI）在超时后仍会强杀**——这里不保证进程一定退出。
+   * gateway-lifecycle-notice（P1）：additive `intent` 透传（缺省 stop，旧调用方零变化）
+   * ——asm 闭包据此在受理点发 gateway.stop / gateway.restart。
    */
-  shutdown?: () => Promise<void>;
+  shutdown?: (input?: { intent?: 'stop' | 'restart' }) => Promise<void>;
   /**
    * q-restart-p2b：safepoint 有界 drain-oracle（gateway.shutdown 缺省路径）。
    * 预算内收口 ⇒ 返回 `{stopping:true, settle}` 并由装配层在下一拍走退出序列；
    * 硬预算到点 ⇒ 返回 `{stopping:false, settle:'blocked', blockers}`，进程不退出。
    * 注入时优先于 `shutdown`；未注入回退旧受理语义（回滚安全）。
+   * gateway-lifecycle-notice（P1）：additive `intent` 透传（受理即发，drain 之前）。
    */
   shutdownOracle?: (input: {
     drain_mode?: 'safepoint' | 'run-end';
+    intent?: 'stop' | 'restart';
   }) => Promise<GatewayShutdownResult>;
   /** q-restart-p2b：drain.abort（AI 显式「不停了」）——解闸 + 已暂停 run 进程内复跑。 */
   drainAbort?: () => Promise<{
@@ -274,6 +278,9 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
         properties: {
           // q-restart-p2b：断点模式（缺省 = 进程配置 node.drain.mode）。
           drain_mode: { type: 'string', enum: ['safepoint', 'run-end'] },
+          // gateway-lifecycle-notice（P1，设计 §2.2 / 裁定⑦）：additive 意图入参。
+          // 缺省 stop（旧停止方不传 ⇒ 行为零变化）；restart ⇒ 受理点发 gateway.restart。
+          intent: { type: 'string', enum: ['stop', 'restart'] },
         },
       },
       result_schema: {
@@ -308,9 +315,20 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           }
           drainMode = params.drain_mode;
         }
+        // gateway-lifecycle-notice（P1）：intent 缺省 stop；非法值拒绝（schema 已先校验）。
+        let intent: 'stop' | 'restart' | undefined;
+        if (params.intent !== undefined) {
+          if (params.intent !== 'stop' && params.intent !== 'restart') {
+            throw new RpcError('invalid_params', "intent must be 'stop' or 'restart'");
+          }
+          intent = params.intent;
+        }
         const oracle = deps.shutdownOracle;
         if (oracle) {
-          return oracle({ ...(drainMode !== undefined ? { drain_mode: drainMode } : {}) });
+          return oracle({
+            ...(drainMode !== undefined ? { drain_mode: drainMode } : {}),
+            ...(intent !== undefined ? { intent } : {}),
+          });
         }
         const shutdown = deps.shutdown;
         if (!shutdown) {
@@ -318,7 +336,7 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
         }
         setTimeout(() => {
           // 退出序列自身的失败由 asm 闭包记录；这里不吞进程退出（停止侧有强杀兜底）。
-          void shutdown().catch(() => undefined);
+          void shutdown(intent !== undefined ? { intent } : undefined).catch(() => undefined);
         }, 0);
         return { stopping: true };
       },

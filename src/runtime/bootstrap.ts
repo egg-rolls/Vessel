@@ -43,6 +43,7 @@ import {
 } from '../data/data-paths';
 import type { ImageBlobGcRunner } from '../data/image-blob-gc';
 import type { FederationRuntimeOptions } from '../federation/federation-config';
+import { createLifecycleNotifier } from '../gateway/lifecycle-notice';
 import { resolveGatewayAuth } from '../gateway/serve-auth';
 import { t } from '../i18n';
 import { resolveNodeIdentity } from '../node/node-identity';
@@ -616,6 +617,15 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
    * 的 applyFederation（fresh 加载后原子替换 .current，watcher 持同一 ref 拾新）。
    */
   let federationSecretsRef: { current: Record<string, string> } | undefined;
+  // ── gateway 生命周期通知（gateway-lifecycle-notice P1）──────────────
+  // 受理发射器（幂等闸）：node 进程一份，bundle.events 直发（D1 不走 notice bus）。
+  // 先于 restart / shutdown 面创建：预约受理（scheduled）与退出受理（accept）共用。
+  const lifecycle = createLifecycleNotifier({
+    events: bundle.events,
+    logger,
+    nodeId,
+  });
+
   // ── 自重启 Option A / gateway.restart 预约面（P1 批5 迁 node-restart.ts）──
   // 纯闭包工厂（构造期零副作用）；updateResumeMarker 供启动恢复段共用，
   // 先于 agent 装配创建（原为提升函数声明，时序语义不变）。
@@ -626,6 +636,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     dataDir,
     logger,
     resolveAgentControl: () => agentControl,
+    lifecycle,
   });
 
   // ── Durable resume（0.3）─────────────────────────
@@ -1035,6 +1046,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     beginDrainBounded,
     drainAbort,
     onDrainSettled,
+    lifecycle,
     selfRestart,
     gatewayRestart,
     cleanup: () => {
