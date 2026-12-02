@@ -6,6 +6,7 @@
  * 既有 YAML 注释 / 锚点 / 键序保留（值未变的节点原样不动）；文件不可解析时回退全量 stringify。
  * 错误码逐字保留 `ui_settings_*` 前缀（既有 CLI / TUI 消费者按这些码匹配）。
  * 跨进程写锁见 `./config-lock.ts`（withConfigLock），包裹「读 → 改 → 写」。
+ * 写前旧字节自动落 `config-backups/` 快照（见 `./config-backup.ts`，fail-loud 拒写）。
  *
  * @module @vessel-agent/config
  */
@@ -21,6 +22,7 @@ import {
   stringify as stringifyYaml,
   type YAMLMap,
 } from 'yaml';
+import { backupConfigFile } from './config-backup.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -149,6 +151,11 @@ export async function writeUserConfigRoot(
   // withConfigLock（path.resolve(lockPath)）同口径；绝对路径入参逐字不变。
   const target = path.resolve(configPath);
   await mkdir(path.dirname(target), { recursive: true });
+  // S1 写前快照（q-config-backup-protection）：调用方已包 withConfigLock，
+  // 锁内读旧字节 → 落 config-backups/ 快照 → 写新，竞态安全；一处覆盖全部
+  // RPC 写调用点。新建（ENOENT）无旧可备；备份失败抛 config_backup_failed
+  // 拒写（fail-loud，③-a）——绝不静默跳过保护。
+  await backupConfigFile(target, 'writer');
   const body =
     (await renderPreservingComments(target, root)) ?? stringifyYaml(root, { lineWidth: 0 });
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
