@@ -319,9 +319,14 @@ export class ProxyWsBridge {
     this.flushQueues();
   }
 
-  /** 平台停服：双向关闭（`who: 'platform'`）。 */
-  shutdown(): void {
-    this.finish(1001, 'server stopping', 'platform', true, true);
+  /**
+   * 平台停服：双向关闭（`who: 'platform'`）。
+   * gateway-lifecycle-notice（P3，裁定②）：additive 关码/原因入参——缺省
+   * 1001 'server stopping' 逐字不变（handoff restart / 老调用方零回归）；
+   * 平台-only stop 传 4001 'gateway stopping'（前端 classifyCloseCode 映射归前端域）。
+   */
+  shutdown(code = 1001, reason = 'server stopping'): void {
+    this.finish(code, reason, 'platform', true, true);
   }
 
   /** 上游连接失败 / 不可达。 */

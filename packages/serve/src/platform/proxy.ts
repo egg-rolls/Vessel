@@ -732,8 +732,12 @@ export class PlatformProxy {
     this.bridges.delete(bridge);
   }
 
-  /** 停服：断开全部代理连接（`who: 'platform'`，`reason: server stopping`）。 */
-  closeAll(): void {
+  /**
+   * 停服：断开全部代理连接（`who: 'platform'`，`reason: server stopping`）。
+   * gateway-lifecycle-notice（P3，裁定②）：additive 关码入参——缺省 1001 逐字不变；
+   * 平台-only stop 传 {code:4001, reason:'gateway stopping'}（proxy.closeAll 前专用关码）。
+   */
+  closeAll(options?: { code?: number; reason?: string }): void {
     if (this.closed) return;
     this.closed = true;
     if (this.heartbeat !== undefined) {
@@ -741,7 +745,7 @@ export class PlatformProxy {
       this.heartbeat = undefined;
     }
     for (const bridge of [...this.bridges]) {
-      bridge.shutdown();
+      bridge.shutdown(options?.code, options?.reason);
     }
     this.bridges.clear();
   }

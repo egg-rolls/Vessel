@@ -131,6 +131,16 @@ export interface NodeDrainSources {
   warn?(message: string, fields?: Record<string, unknown>): void;
   /** 进度日志（缺省静默）。 */
   info?(message: string, fields?: Record<string, unknown>): void;
+  /**
+   * gateway-lifecycle-notice（P3，设计 §4.2）：drain 进度帧回调（人面投影）。
+   * 数据源 = activeRunSnapshot（与 AI 面卡点同源）；**只在相位/卡点变化时调**
+   * （key 去重闸在本模块内，不刷屏）。缺省 = 不发（零行为变化）。
+   */
+  onProgress?: (frame: {
+    phase: 'draining' | 'blocked';
+    blockers: NodeDrainBlocker[];
+    waitedMs: number;
+  }) => void;
 }
 
 /**
@@ -321,6 +331,34 @@ export function createNodeDrainer(sources: NodeDrainSources): NodeDrainer {
     return [...(sources.pausedMarkers?.() ?? [])];
   }
 
+  // gateway-lifecycle-notice（P3）：进度帧单源闸——相位 + 卡点签名去重，
+  // 只在变化时调 onProgress（首帧 / 5s 节拍 / blocked 迁移三个触发点共用）。
+  let lastProgressKey: string | undefined;
+  let progressStarted = false;
+  function emitProgress(phase: 'draining' | 'blocked', startedAt: number): void {
+    if (sources.onProgress === undefined) return;
+    const blockers = collectBlockers();
+    const key =
+      phase +
+      '|' +
+      blockers
+        .map(
+          (b) =>
+            `${b.run_id}:${b.phase ?? ''}:${b.in_flight_tools.join(',')}:${b.iteration}`,
+        )
+        .join(';');
+    if (key === lastProgressKey) return;
+    lastProgressKey = key;
+    try {
+      sources.onProgress({ phase, blockers, waitedMs: now() - startedAt });
+    } catch (error) {
+      // 可观测性不该反过来打断 drain（shutdown-report 同款口径）。
+      warn('node.drain.progress_failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   /** 组装一份报告（settle 由调用方给定）。 */
   function buildReport(settle: NodeDrainSettle, startedAt: number): NodeDrainReport {
     const paused = settle === 'blocked' ? [] : pausedRuns();
@@ -415,6 +453,13 @@ export function createNodeDrainer(sources: NodeDrainSources): NodeDrainer {
       }
       for (const run of active) observed.add(run.run_id);
 
+      // gateway-lifecycle-notice（P3）：首帧（相位 accepted→draining，带卡点 details）；
+      // 后续只在相位/卡点变化时发（emitProgress 内 key 去重）。
+      if (!progressStarted) {
+        progressStarted = true;
+        emitProgress('draining', startedAt);
+      }
+
       // safepoint 硬预算到点：返回卡点（不强停、不自动 interrupt/force），后台续 drain。
       if (mode === 'safepoint' && !blockedEmitted && now() >= hardDeadline) {
         blockedEmitted = true;
@@ -423,6 +468,8 @@ export function createNodeDrainer(sources: NodeDrainSources): NodeDrainer {
           budget_ms: budgetMs,
           blockers: blockedSnapshot.blockers,
         });
+        // P3：blocked 迁移帧（人面与 AI 面共用 activeRunSnapshot 卡点）。
+        emitProgress('blocked', startedAt);
         blocked.resolve(blockedSnapshot);
       }
 
@@ -437,6 +484,9 @@ export function createNodeDrainer(sources: NodeDrainSources): NodeDrainer {
             status: run.status,
           })),
         });
+        // P3：5s 节拍进度帧（与停止方采样同节奏；key 去重不刷屏）。
+        // blocked 迁移后相位保持 blocked（进程保持 fence 后台续 drain，不回落 draining）。
+        emitProgress(blockedEmitted ? 'blocked' : 'draining', startedAt);
       }
       await sleep(pollMs);
     }
@@ -503,6 +553,9 @@ export function createNodeDrainer(sources: NodeDrainSources): NodeDrainer {
       blockedSnapshot = undefined;
       observed.clear();
       queuedDeferred = 0;
+      // P3：进度帧闸复位（abort 后重新 drain 可再发首帧）。
+      lastProgressKey = undefined;
+      progressStarted = false;
       drained = deferred<NodeDrainReport>();
       blocked = deferred<NodeDrainReport>();
       return { aborted: true, resumed_runs: resumed, deferred_requeued: requeued };

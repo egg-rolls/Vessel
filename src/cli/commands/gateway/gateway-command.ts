@@ -3856,7 +3856,9 @@ export async function runPlatformGatewayForeground(
       if (level === 'warn') printErr(ui.warn(line));
       else print(ui.dim(line));
     };
-    const performPlatformShutdown = async (): Promise<void> => {
+    const performPlatformShutdown = async (input?: {
+      intent?: 'stop' | 'restart';
+    }): Promise<void> => {
       // 构建中被叫停（`gateway stop` / Ctrl-C / 外部 SIGTERM）：**真的**杀掉构建子进程，
       // 并留一行 `web.build.interrupted` —— 用户要的是「知道这次构建被中断了」，
       // 而不是下次发现 dist 半新半旧却查不到痕迹。
@@ -3896,7 +3898,18 @@ export async function runPlatformGatewayForeground(
       await runShutdownStep(
         platformShutdownEmit,
         'platform.gateway.stop',
-        async () => await platformGateway?.stop().catch(() => undefined), // benign: 关停链各步隔离。
+        // gateway-lifecycle-notice（P3，裁定②/D6）：平台-only stop ⇒ proxy.closeAll
+        // 前专用关码 4001 'gateway stopping'（前端映射归前端域）。handoff restart
+        // （~0.6s grace 内不可见）与 intent='restart'（node 层 gateway.restart 帧
+        // 覆盖）保持缺省 1001 —— 不发 stopping 关码，零回归。
+        async () =>
+          await platformGateway
+            ?.stop(
+              handoffKept || input?.intent === 'restart'
+                ? undefined
+                : { wsCloseCode: 4001, wsCloseReason: 'gateway stopping' },
+            )
+            .catch(() => undefined), // benign: 关停链各步隔离。
       );
       platformGateway = undefined;
     };
@@ -3962,8 +3975,8 @@ export async function runPlatformGatewayForeground(
         // （performPlatformShutdown），再**显式**释放实例锁并退出：process.exit 不跑 finally，
         // 锁必须显式释放；pid 经既有 process.once('exit') 条件清理（writeForegroundGatewayPid）。
         shutdown: {
-          handle: async () => {
-            await performPlatformShutdown().catch(() => undefined); // benign: 关停链各步隔离（强杀兜底）。
+          handle: async (input) => {
+            await performPlatformShutdown(input).catch(() => undefined); // benign: 关停链各步隔离（强杀兜底）。
             await runShutdownStep(
               platformShutdownEmit,
               'platform.lock.release',

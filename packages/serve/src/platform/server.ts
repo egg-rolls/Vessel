@@ -1083,13 +1083,22 @@ export function startPlatformGateway(opts: PlatformGatewayOptions): PlatformGate
   return {
     // Bun 对 unix socket 返回 undefined；平台只走 TCP，回退到请求端口。
     port: server.port ?? opts.port,
-    async stop(): Promise<void> {
+    async stop(options?: { wsCloseCode?: number; wsCloseReason?: string }): Promise<void> {
       // DR15-1：退出步永久进度日志（与 node 侧同一事件名 node.shutdown.step）。
       const emit: ShutdownStepEmit = (level, event, fields) => logEvent(level, event, fields);
       // 先断开 SSE 长连接：`server.stop(true)` 会等活跃连接，长连接不关就等不完。
       buildEvents.close();
       // 0.58：代理 WS 同理 —— 不让一条事件流把停服卡死；关闭时按 `who: 'platform'` 记账。
-      proxy.closeAll();
+      // gateway-lifecycle-notice（P3，裁定②）：平台-only stop 专用关码 4001
+      // （组合根注入；缺省 1001 逐字不变，handoff restart 不可见，D6）。
+      proxy.closeAll(
+        options?.wsCloseCode !== undefined
+          ? {
+              code: options.wsCloseCode,
+              ...(options.wsCloseReason !== undefined ? { reason: options.wsCloseReason } : {}),
+            }
+          : undefined,
+      );
       // DR15-2：中止全部在途上游请求。node 先死后，代理里等死 node 回包的请求
       // 每请求最长挂 30s，把 Bun `pending_requests>0` 钉住 ⇒ stop promise 永不
       // settle（ISSUE-DR15-2：start 后 30s+ 无 done/timeout_bounded，看门狗 force）。

@@ -63,7 +63,8 @@ export interface PlatformRpcContext {
    * 省略 = `gateway.shutdown` 回 not_found（与未知方法同，零表面）。
    */
   shutdown?: {
-    handle: () => Promise<void>;
+    /** gateway-lifecycle-notice（P3）：additive intent 透传（缺省 stop，旧停止方零变化）。 */
+    handle: (input?: { intent?: 'stop' | 'restart' }) => Promise<void>;
     /** config gateway.remote_shutdown === true；缺省 false。 */
     remoteAllowed: boolean;
   };
@@ -357,10 +358,21 @@ export async function handlePlatformRpc(
         );
       }
       // 闸 6：受理日志（无 token）→ defer 一拍执行退出序列 → 响应先发出。
+      // gateway-lifecycle-notice（P3）：additive intent 透传（缺省 stop；非法值拒绝，
+      // 与 node admin.ts params_schema 枚举同口径）。
+      const shutdownParams = paramsRecord(request.params) ?? {};
+      let intent: 'stop' | 'restart' | undefined;
+      if (shutdownParams.intent !== undefined) {
+        if (shutdownParams.intent !== 'stop' && shutdownParams.intent !== 'restart') {
+          logEvent('warn', 'platform.shutdown.rejected', { code: 'invalid_params', source });
+          return failure(id, 'invalid_params', "intent must be 'stop' or 'restart'", 400, extra);
+        }
+        intent = shutdownParams.intent as 'stop' | 'restart';
+      }
       logEvent('info', 'platform.shutdown.accepted', { source });
       setTimeout(() => {
         // 退出序列自身的失败由组合根闭包记录；这里不吞进程退出（停止侧有强杀兜底）。
-        void shutdown.handle().catch(() => undefined);
+        void shutdown.handle(intent !== undefined ? { intent } : undefined).catch(() => undefined);
       }, 0);
       return success(id, { stopping: true }, extra);
     }

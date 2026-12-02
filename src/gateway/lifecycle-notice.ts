@@ -153,6 +153,12 @@ export interface LifecycleNotifier {
   scheduled(): void;
   /** 撤销预约帧（编排者等待超时 fail-safe；ok:true 非 error）。 */
   aborted(): void;
+  /**
+   * drain 进度帧（P3，设计 §4.2）：phase/details 更新，kind = 已受理意图，
+   * started_at 保持受理锚（不重置）。尚未受理 ⇒ 静默跳过（无 kind 可定）。
+   * 调用方负责「只在相位/卡点变化时发」（node-drain onProgress 单源闸）。
+   */
+  progress(phase: string, details?: string[]): void;
 }
 
 export interface LifecycleNotifierDeps {
@@ -216,6 +222,23 @@ export function createLifecycleNotifier(deps: LifecycleNotifierDeps = {}): Lifec
         ok: true,
         intent: 'restart',
         summary: '重启已撤销：任务未在预算内完成，网关继续服务',
+      });
+    },
+    progress(phase, details) {
+      // P3（设计 §4.2）：进度帧只在已受理后发（kind = 受理意图）；
+      // started_at 保持受理锚，前端 watchdog / TTL 不重置。
+      if (accepted === undefined) return;
+      emit({
+        kind: accepted,
+        phase,
+        ok: true,
+        intent: accepted,
+        startedAt,
+        summary:
+          accepted === 'restart'
+            ? '网关正在重启，任务收口后自动恢复'
+            : '网关正在停止，等待在跑任务收口',
+        ...(details !== undefined && details.length > 0 ? { details } : {}),
       });
     },
   };

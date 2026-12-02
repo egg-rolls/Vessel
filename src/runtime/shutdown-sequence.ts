@@ -20,9 +20,11 @@ import type { StagingGcRunner } from '../data/attachment-staging';
 import type { AutoPruneRunner } from '../data/auto-prune';
 import type { ImageBlobGcRunner } from '../data/image-blob-gc';
 import { reportShutdownFailure } from '../gateway/shutdown-report';
+import type { LifecycleNotifier } from '../gateway/lifecycle-notice';
 import {
   createNodeDrainer,
   type NodeDrainAbortReport,
+  type NodeDrainBlocker,
   type NodeDrainMode,
   type NodeDrainReport,
   SAFEPOINT_BUDGET_MS,
@@ -55,6 +57,11 @@ export interface ShutdownSequenceContext {
   localEventHub: ReturnType<typeof createGatewayEventHub>;
   logger: Logger;
   tenantId: string;
+  /**
+   * gateway-lifecycle-notice（P3）：drain 进度帧发射器（相位/卡点变化时发，
+   * 数据源 activeRunSnapshot 单源）。缺省 = 不发（零行为变化）。
+   */
+  lifecycle?: LifecycleNotifier;
   resolveProcessSessionLock: () => SessionLock | undefined;
   resolveAgentControl: () => BootstrapResult['agent'];
   resolveUnsubPermissionPersist: () => (() => void) | undefined;
@@ -88,6 +95,7 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
     localEventHub,
     logger,
     tenantId,
+    lifecycle,
     resolveProcessSessionLock,
     resolveAgentControl,
     resolveUnsubPermissionPersist,
@@ -165,6 +173,25 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
     info: (message, fields) => {
       logger.info(message, fields);
     },
+    // gateway-lifecycle-notice（P3，设计 §4.2）：drain 进度帧人面投影——
+    // node-drain 内 key 去重（只在相位/卡点变化时调）；details 点名卡点任务，
+    // 与 AI 面 blockers 同源 activeRunSnapshot。发射失败不阻断 drain。
+    ...(lifecycle !== undefined
+      ? {
+          onProgress: (frame: {
+            phase: 'draining' | 'blocked';
+            blockers: NodeDrainBlocker[];
+            waitedMs: number;
+          }) => {
+            const details = frame.blockers.map((b) =>
+              b.in_flight_tools.length > 0
+                ? `run ${b.run_id.slice(0, 8)}…（会话 ${b.session_id}）仍在执行工具 ${b.in_flight_tools.join(', ')}`
+                : `run ${b.run_id.slice(0, 8)}…（会话 ${b.session_id}）尚未到达安全点`,
+            );
+            lifecycle.progress(frame.phase, details);
+          },
+        }
+      : {}),
   });
 
   /**

@@ -222,7 +222,15 @@ export interface PlatformGatewayOptions {
    * 退出序列（含实例锁释放与 process.exit）；受理 defer 由 RPC 层保证。
    * `remoteAllowed` = config `gateway.remote_shutdown === true`（缺省 false）。
    */
-  shutdown?: { handle: () => Promise<void>; remoteAllowed: boolean };
+  shutdown?: {
+    /**
+     * gateway-lifecycle-notice（P3）：additive intent 透传（缺省 stop）。
+     * 'restart'（self-restart 编排者）⇒ 关码保持 1001（restart 可见性归 node 层
+     * gateway.restart 帧；平台 handoff / restart 不发 stopping 关码，D6）。
+     */
+    handle: (input?: { intent?: 'stop' | 'restart' }) => Promise<void>;
+    remoteAllowed: boolean;
+  };
   /**
    * q-start-semantics：`gateway.nodes.respawn` 的进程内重拉序列（组合根注入，
    * 闭包捕获 supervisor + node specs）。省略 = 方法不暴露（RPC 回 not_found，零表面，
@@ -272,5 +280,10 @@ export interface PlatformProxyOptions {
 export interface PlatformGateway {
   /** 实际监听端口（支持传入 0 由系统分配）。 */
   port: number;
-  stop(): Promise<void>;
+  /**
+   * gateway-lifecycle-notice（P3，裁定②）：additive 关码入参——平台-only stop
+   * 传 {wsCloseCode:4001, wsCloseReason:'gateway stopping'}（proxy.closeAll 前
+   * 专用关码）；缺省 1001 'server stopping' 逐字不变（handoff restart 零回归，D6）。
+   */
+  stop(options?: { wsCloseCode?: number; wsCloseReason?: string }): Promise<void>;
 }

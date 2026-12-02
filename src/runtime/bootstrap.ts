@@ -918,6 +918,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
       localEventHub,
       logger,
       tenantId,
+      lifecycle,
       resolveProcessSessionLock: () => processSessionLock,
       resolveAgentControl: () => agentControl,
       resolveUnsubPermissionPersist: () => unsubPermissionPersist,
