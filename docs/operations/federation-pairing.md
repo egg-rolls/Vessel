@@ -8,7 +8,9 @@ paths: [src/federation/federation-pairing.ts, src/federation/federation-pair-sto
 # Federation 自动配对（join / discover / pair-code）
 
 > **一条命令完成两侧接入**：握手验证 → 共享 token 自动交换（存节点密钥库，零手工 env_file）→
-> 两侧自动写 peer 配置 → 热应用，**不重启**。数据面 node 直连 node（不经平台端口）；token 是
+> 两侧自动写 peer 配置 → 热应用，**不重启**（入站路由 / 出站 send port / 健康订阅 watcher
+> 三面同拾新 secrets——watcher 持装配层 secrets 活容器每 tick re-resolve，热应用新增/轮换
+> 的 tokenSecret peer 下一拍即拾新；B1 q-fed-watch-secrets-live）。数据面 node 直连 node（不经平台端口）；token 是
 > 独立共享秘密，与两舰队各自的 node token / root-secret 无关。手工 env_file 兜底见
 > [federation-token-env](federation-token-env.md)；peer 配置与拓扑见 [federation-peers](federation-peers.md)；
 > 协议与失败顺序的事实家见 [federation-hub](../architecture/federation-hub.md)。
@@ -65,8 +67,10 @@ pair 端点独立限流（全局 12 次/分钟，`packages/serve/src/federation.
   `vessel-federation`，与 gateway 用户 / hub node / peer-env 三套 token 命名空间不交叉。
 - 配置只写 `token_secret: true`（与 `token_env` 二选一，validator 强制）；token 值不进配置 /
   日志 / CLI 输出 / argv；明文只在 pair 响应出现一次。
-- 解析点（启动 / 热应用 / CLI）预加载 secret 进内存后仍走同步 resolver；缺 secret 的 peer
-  照旧 fail-closed 丢弃（`missing_token`）。`vessel federation peers` 对 secret peer 显示
+- 解析点（启动 / 热应用 / CLI；消费点另含健康订阅 watcher——每 tick re-resolve 读装配层
+  secrets 活容器 `{current}` ref，热应用原子替换后下一拍拾新，B1）预加载 secret 进内存后
+  仍走同步 resolver；缺 secret 的 peer 照旧 fail-closed 丢弃（`missing_token`，缺 key 有
+  debug 级日志可证）。`vessel federation peers` 对 secret peer 显示
   `secret-store` + set/missing，绝不打印值。
 - **安全边界**：peer token 是 team 级共享秘密，不是成员级认证——`from.principal` 为发送方
   自证字段，持有效 peer token 者可写发送侧任意成员名（含 `human`），接收侧无法区分真实
