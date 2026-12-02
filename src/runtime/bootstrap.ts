@@ -20,6 +20,7 @@ import {
 } from '../../packages/config/src/index';
 import {
   MemoryWorkingContext,
+  NON_BLOCKING_TOOLS,
   Runtime,
   type TenantPaths,
   toolOutputRoot,
@@ -537,14 +538,15 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
   };
   const permission = {
     default: headless ? ('allow' as const) : ('ask' as const),
-    // E7：配置持久化的 always 规则 + 运行时始终免确认的 ask。
+    // E7：配置持久化的 always 规则 + 运行时始终免确认的非阻塞工具。
+    // perm-F3（q-arch-review-p1 c4）：NON_BLOCKING_TOOLS 单一真源（core permission-policy），
+    // 与 resolveRuntimePermission / hitsNeverExact 豁免 / applyToolPolicy guard 四处同源。
     // 老配置里可能仍写着旧工具名（表见 `src/legacy-tool-names.ts`，换算见
     // `normalizeLegacyToolName`），不换算就等于让用户当年选的「always」静默失效。
     autoApprove: [
       ...new Set([
         ...(config.permission?.autoApprove ?? []).map(normalizeLegacyToolName),
-        'ask',
-        'notify',
+        ...NON_BLOCKING_TOOLS,
       ]),
     ],
     // 0.27：配置级保险；用户显式配置时以其值为准（与 autoApprove 语义一致，不合并默认）。

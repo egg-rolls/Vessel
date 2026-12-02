@@ -33,8 +33,9 @@ export interface ToolPolicyWriteResult {
  * 注入源 = serve 壳的热应用基线（`permissionState.current`，与启动规则
  * `resolveRuntimePermission` 同源）——不是用户 YAML 原样：legacy 工具名换算、
  * 非阻塞工具始终免确认、never 默认名单都在解析里。「ask/notify 始终免确认」
- * （E7）由 core `NON_BLOCKING_TOOLS` 单一真源强制：装配层并入 autoApprove +
- * 运行期 never-exact 豁免 + 写入面拒 never（perm-F3），本快照因此与运行期一致。
+ * （E7）由 core `NON_BLOCKING_TOOLS` 单一真源强制：装配层/成员 wiring 并入
+ * autoApprove + 运行期 never-exact 豁免 + 写入面拒 never（perm-F3 四处同源），
+ * 本快照因此与运行期一致。
  * bridgeDeny 是 O2 桥可达性拒绝名单（信息字段，不参与 auto/ask/never 矩阵）。
  */
 export interface PermissionRulesSnapshot {

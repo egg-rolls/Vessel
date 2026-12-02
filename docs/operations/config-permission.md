@@ -24,8 +24,8 @@ permission:
   never 不降级显式 allow 对称）。同键同时配 scoped auto 与 scoped never 时 **never 赢**。
   TUI 权限弹窗选 `always` 时写回用户 YAML（经 `config.yaml` 写锁，见 [config-files](config-files.md)）。
   `ask` / `notify` 由装配层始终放行（`NON_BLOCKING_TOOLS` 单一真源，core
-  `permission-policy.ts`：E7 强制并入 autoApprove + 运行期 never-exact 豁免 +
-  写入面 `applyToolPolicy` 拒设 never，三处同源）；历史旧工具名 `ask_user` 归一化成 `ask`，不失效。
+  `permission-policy.ts`：装配层/成员 wiring 并入 autoApprove + 运行期 never-exact
+  豁免 + 写入面 `applyToolPolicy` 拒设 never，四处同源）；历史旧工具名 `ask_user` 归一化成 `ask`，不失效。
 - `permission.never_auto_approve`（TS `neverAutoApprove`）：**exact 工具名**把任何 allow
   降级为 ask；**scoped `tool.action`** 只降级 auto 来源的 allow（工具 `checkPermission`
   的显式 allow/ask/deny 不受影响）。`ask` / `notify` 豁免 exact 降级（E7 不变量，
