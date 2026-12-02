@@ -2101,6 +2101,18 @@ export const messages = {
   'gateway.rpc.unreachable': '连不上 node（来源被拒或服务未运行）',
   'gateway.rpc.unreachableHint':
     '这个页面发出的请求一次都没成功过（最近 {count} 次全部失败：{detail}），待批与权限卡都到不了界面。若 node 其实在跑，多半是本站没进 http.allowed_origins。网络或配置恢复、有请求成功之后，这条会自己消失。',
+  // q-restart-notice-design §2.3：gateway 生命周期 chip（外壳提示轨）。文案只说人话
+  // （宪法十四条），不给命令行操作；error 详情展示服务端原文事实，不在此翻译。
+  'gateway.lifecycle.stopping': '网关正在停止',
+  'gateway.lifecycle.stoppingHint': '等待在跑任务收口后关闭',
+  'gateway.lifecycle.restarting': '网关正在重启',
+  'gateway.lifecycle.restartingHint': '任务收口后自动恢复，无需操作',
+  'gateway.lifecycle.scheduled': '已预约重启',
+  'gateway.lifecycle.scheduledHint': '当前任务完成后执行',
+  'gateway.lifecycle.stopped': '网关已停止',
+  'gateway.lifecycle.error': '网关停止/重启出错',
+  'gateway.lifecycle.unconfirmed': '重启后未收到恢复确认',
+  'gateway.lifecycle.unconfirmedHint': '网关可能未能启动，请检查后重试',
   'gateway.platform.tokenRequired':
     '需要平台 token：/platform/rpc 返回 401；请在连接设置中输入平台 token。',
   'gateway.platform.noNodes': '平台 gateway 没有返回任何节点。',

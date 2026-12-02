@@ -2202,6 +2202,18 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'gateway.rpc.unreachable': 'Cannot reach the node (origin rejected or service not running)',
   'gateway.rpc.unreachableHint':
     'No request from this page has ever succeeded ({count} consecutive failures: {detail}), so pending requests and permission cards cannot arrive. If the node is actually running, the usual cause is this site missing from http.allowed_origins. This clears itself once a request succeeds.',
+  // q-restart-notice-design §2.3: gateway lifecycle chips (shell notice track).
+  // Plain language only; error details show the server's own words (not translated here).
+  'gateway.lifecycle.stopping': 'Gateway is stopping',
+  'gateway.lifecycle.stoppingHint': 'Waiting for running tasks to finish before shutdown',
+  'gateway.lifecycle.restarting': 'Gateway is restarting',
+  'gateway.lifecycle.restartingHint': 'Recovers automatically once tasks finish — no action needed',
+  'gateway.lifecycle.scheduled': 'Restart scheduled',
+  'gateway.lifecycle.scheduledHint': 'Runs after the current task completes',
+  'gateway.lifecycle.stopped': 'Gateway has stopped',
+  'gateway.lifecycle.error': 'Gateway stop/restart failed',
+  'gateway.lifecycle.unconfirmed': 'No recovery confirmation after restart',
+  'gateway.lifecycle.unconfirmedHint': 'The gateway may have failed to start. Please check and retry.',
   'gateway.platform.tokenRequired':
     'Platform token required: /platform/rpc returned 401. Enter the platform token in connection settings.',
   'gateway.platform.noNodes': 'The platform gateway returned no nodes.',
