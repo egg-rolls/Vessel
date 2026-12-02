@@ -1,7 +1,7 @@
 ---
 title: WebUI 登录（auth 块）
 kind: current
-triggers: [auth, 登录, password, TOTP, 恢复码, 引导码, bootstrap, github_oauth, gitee_oauth, microsoft_oauth, 口令, argon2id, 会话, cookie, CSRF, credentials.json, lockout]
+triggers: [auth, 登录, password, TOTP, 恢复码, 引导码, bootstrap, github_oauth, gitee_oauth, microsoft_oauth, 口令, argon2id, 会话, cookie, CSRF, credentials.json, lockout, 出站代理, HTTPS_PROXY, NO_PROXY]
 paths: [packages/config/src/auth.ts, packages/config/src/auth-strategies/registry.ts, packages/config/src/auth-strategies/password.ts, packages/config/src/auth-strategies/github.ts, packages/config/src/auth-strategies/gitee.ts, packages/config/src/auth-strategies/microsoft.ts, packages/config/src/auth-strategies/shapes.ts, packages/config/src/auth-strategies/avatar-ref.ts, packages/config/src/auth-strategies/match.ts, packages/config/src/auth-strategies/oauth-exchange.ts, packages/config/src/auth-strategies/index.ts, packages/config/src/auth-strategies/types.ts, packages/serve/src/auth/routes.ts]
 ---
 
@@ -35,6 +35,11 @@ auth:
   （大小写不敏感）；gitee = 数值 id 或用户名。email 不作为身份。
 - `client_secret` 只从 `client_secret_env` 读（validator 拒绝明文）；OAuth access token 用完即弃：
   不落盘、不进日志、不进错误文案。OAuth 后端必须配 `auth.public_origins`（见 [config-origins](config-origins.md)）。
+- **出站代理（授权码换 token / 读用户两条腿）**：bun fetch 不读代理 env，缺省 fetch 路径把
+  `HTTPS_PROXY`/`HTTP_PROXY`（小写变体亦认，大写优先，按目标协议选）显式传给 bun fetch 的
+  `proxy` 选项；`NO_PROXY`/`no_proxy`（逗号分隔，`*` 全 bypass、主机名精确或域名后缀匹配）命中直连。
+  无新 config 键、无全局 fetch 注入；未设代理 env 时行为与直连逐字一致。直连
+  login.microsoftonline.com 被 TLS 指纹拦截的部署（GFW/企业代理）设 env 即可登录。
 - 解析器（`auth.ts`）不抛错不读密钥：配置写了一半降级成「未启用登录」+ 告警，不把运维锁在外面。
 
 ## 口令后端

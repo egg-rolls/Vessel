@@ -76,7 +76,7 @@ export async function exchangeCodeForIdentity(
     log(`${prefix}: callback without code`);
     return { ok: false, failure: 'code_missing' };
   }
-  const fetchImpl = params.fetchImpl ?? fetch;
+  const fetchImpl = params.fetchImpl ?? fetchWithEnvProxy;
   const endpoints = params.endpoints ?? source.endpointsOverride ?? source.endpoints;
   const timeoutMs = params.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
@@ -189,4 +189,57 @@ function errorName(error: unknown): string {
 function readField(payload: unknown, key: string): unknown {
   if (typeof payload !== 'object' || payload === null) return undefined;
   return (payload as Record<string, unknown>)[key];
+}
+
+/**
+ * 缺省 fetch 的出站代理包装（q-oauth-outbound-proxy）。
+ *
+ * bun fetch 不读 `HTTPS_PROXY`/`HTTP_PROXY` env，直连 login.microsoftonline.com
+ * 会被 TLS 指纹拦截超时；把 env 里的代理显式传给 bun fetch 的 `proxy` 选项，
+ * 由代理重发 TLS 即通。只包缺省路径——注入的 `fetchImpl`（验收桩）原样保留。
+ * 无代理 env 时行为与裸 fetch 逐字一致。
+ */
+function fetchWithEnvProxy(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const proxy = outboundProxyFor(input);
+  return proxy === undefined ? fetch(input, init) : fetch(input, { ...init, proxy });
+}
+
+/**
+ * 按目标协议选代理（curl 语义）：https → `HTTPS_PROXY`/`https_proxy`，
+ * http → `HTTP_PROXY`/`http_proxy`（大写优先）；`NO_PROXY`/`no_proxy` 命中则直连。
+ * 每次调用现读 env（进程启动后设置的代理也生效）。
+ */
+function outboundProxyFor(input: string | URL | Request): string | undefined {
+  const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  let target: URL;
+  try {
+    target = new URL(href);
+  } catch {
+    // benign: 非法 URL 不在此吞错——回落裸 fetch，由 fetch 自己抛（fail-loud 保留在 fetch 层）。
+    return undefined;
+  }
+  const env = process.env;
+  const proxy =
+    target.protocol === 'https:'
+      ? (env.HTTPS_PROXY ?? env.https_proxy)
+      : target.protocol === 'http:'
+        ? (env.HTTP_PROXY ?? env.http_proxy)
+        : undefined;
+  if (proxy === undefined || proxy === '') return undefined;
+  if (noProxyMatches(target.hostname, env.NO_PROXY ?? env.no_proxy)) return undefined;
+  return proxy;
+}
+
+/** `NO_PROXY` 逗号分隔条目：`*` 全 bypass；主机名精确或域名后缀匹配（前导点可选，忽略大小写）。 */
+function noProxyMatches(hostname: string, noProxy: string | undefined): boolean {
+  if (noProxy === undefined || noProxy === '') return false;
+  const host = hostname.toLowerCase();
+  for (const raw of noProxy.split(',')) {
+    const entry = raw.trim().toLowerCase();
+    if (entry === '') continue;
+    if (entry === '*') return true;
+    const domain = entry.startsWith('.') ? entry.slice(1) : entry;
+    if (host === domain || host.endsWith(`.${domain}`)) return true;
+  }
+  return false;
 }
