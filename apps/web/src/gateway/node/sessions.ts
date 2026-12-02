@@ -21,22 +21,16 @@ import type {
   SessionSearchHit,
 } from '../types';
 import { GatewayHttpError } from './protocol';
-import { canFallbackToRest, isNotFoundError, normalizeMessages, RpcClient } from './rpc';
+import { isNotFoundError, normalizeMessages, RpcClient } from './rpc';
 
 export abstract class SessionsClient extends RpcClient {
   /**
-   * 会话列表：canonical RPC 优先（HTTP + token，断线重连时仍可读），
-   * 旧 gateway 回退 WS legacy `sessions.list`。
+   * 会话列表：canonical RPC（HTTP + token，断线重连时仍可读）。
+   * q-manifest-first P2①：WS legacy `sessions.list` 回退已删（闭兼容窗口，混版 fail-loud）。
    */
   async listSessions(): Promise<SessionInfo[]> {
-    try {
-      const body = await this.rpc<{ sessions?: SessionInfo[] }>('sessions.list');
-      return body.sessions ?? [];
-    } catch (error) {
-      if (!canFallbackToRest(error)) throw error;
-      const body = await this.request<{ sessions?: SessionInfo[] }>('sessions.list');
-      return body.sessions ?? [];
-    }
+    const body = await this.rpc<{ sessions?: SessionInfo[] }>('sessions.list');
+    return body.sessions ?? [];
   }
 
   /**
