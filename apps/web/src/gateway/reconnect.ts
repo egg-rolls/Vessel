@@ -11,9 +11,17 @@ import { errorMessage } from './connection-utils';
 
 export type CloseClassification =
   | { kind: 'terminal'; tokenError?: string; lastError?: string }
-  | { kind: 'reconnect' };
+  | { kind: 'reconnect' }
+  /**
+   * q-restart-notice-design §4.3（P3 前端面，用户裁②）：平台-only stop（保 node）时
+   * 平台在 proxy.closeAll() 前给 proxied WS 发专用关码 4001 'gateway stopping'。
+   * 非终态：退避重连照旧（平台可能恢复 / 用户切 node）；overlay 映射 stopping 由
+   * use-lifecycle-status 的 onClose 订阅承接（classifyCloseCode 是分类单源）。
+   * 后端发射面未落地前 4001 不会出现（dormant，零行为变化）。
+   */
+  | { kind: 'lifecycle-stopping' };
 
-/** 4400/4401/4403 是协议 / 鉴权终态，不重连。 */
+/** 4400/4401/4403 是协议 / 鉴权终态，不重连；4001 是平台停止意图（overlay stopping）。 */
 export function classifyCloseCode(code: number): CloseClassification {
   if (code === 4401) return { kind: 'terminal', tokenError: t('gateway.connection.authFailed') };
   if (code === 4403)
@@ -21,6 +29,7 @@ export function classifyCloseCode(code: number): CloseClassification {
   if (code === 4400) {
     return { kind: 'terminal', lastError: t('gateway.connection.protocolMismatch') };
   }
+  if (code === 4001) return { kind: 'lifecycle-stopping' };
   return { kind: 'reconnect' };
 }
 

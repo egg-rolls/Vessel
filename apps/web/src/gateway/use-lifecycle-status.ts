@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { browserSessionStorage } from '../domains/chat/session-selection';
-import type { GatewayClient } from './node';
 import {
   createLifecycleStatusMachine,
   LIFECYCLE_STORAGE_KEY,
@@ -8,6 +7,8 @@ import {
   parsePersistedLifecycle,
   serializeLifecycle,
 } from './lifecycle-status';
+import type { GatewayClient } from './node';
+import { classifyCloseCode } from './reconnect';
 
 /**
  * 把「生命周期 overlay 状态机」接到 React 上（q-restart-notice-design §3.1）。
@@ -93,6 +94,22 @@ export function useLifecycleStatus(binding: LifecycleStatusBinding): LifecycleSt
           ? { ...event.data, node_id: event.node_id }
           : event.data;
       setSnapshot(machine.onNotice(event.type, data, nodeIdRef.current));
+    });
+  }, [machine, client]);
+
+  // 4001 平台停止关码（§4.3 P3 前端面）：分类单源 classifyCloseCode；关码是平台真发
+  // 的信号（非前端推断），映射 stopping 走与事件同一迁移路径。退避重连不受影响
+  // （connection-handlers 只判 terminal）。后端未发 4001 前本分支 dormant。
+  useEffect(() => {
+    return client.onClose((code) => {
+      if (classifyCloseCode(code).kind !== 'lifecycle-stopping') return;
+      setSnapshot(
+        machine.onNotice(
+          'gateway.stop',
+          { kind: 'stop', phase: 'accepted', node_id: nodeIdRef.current, started_at: Date.now() },
+          nodeIdRef.current,
+        ),
+      );
     });
   }, [machine, client]);
 
