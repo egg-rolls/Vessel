@@ -91,7 +91,15 @@ queryKey 口径。plugin-ui 经源码别名被双方消费（`apps/web/vite.conf
 
 已 loadMore（用户浏览深层页）时**暂停后台 revalidate**（interval 置 0 + 冻结 refreshKey），
 避免后台 swap 抽走用户正在浏览的内容；手动刷新 / 换查询恢复（重置回首页）。首页数据身份
-变化时，旧首页的追加页作废（loadMore 响应落地前校验首页身份）。范例：LogsView。
+变化时，旧首页的追加页作废（loadMore 响应落地前校验首页身份）。
+
+两种分页形态同受本条款保护（q-pagination-rework，2026-12-02 用户裁定）：
+
+- **累积卡片流**（SkillsView）：首页 offset=0 SWR，深层页 append；滚动触底
+  （sentinel IntersectionObserver）自动加载 + load-more 按钮兜底；手动刷新重置回首页。
+- **离散页导航**（LogsView）：前端 cursor 栈记各页起点，当前页起点入 queryKey——
+  翻页 = 新查询（条款 3，首次 loading 合法）；深层页（栈非空）同样冻结后台 revalidate，
+  手动刷新（reload）作用当前页，换过滤同批重置栈回首页。导航复用共享 Pager 置底居中。
 
 ## 6. 迁移指引（同款反模式清单）
 
@@ -100,7 +108,8 @@ queryKey 口径。plugin-ui 经源码别名被双方消费（`apps/web/vite.conf
 原口径「随各自任务迁移」作废）：
 
 - ✅ `plugins/context/skills/web-src/SkillsView.tsx`（list/loads/detail 三个独立 hook 实例；
-  过滤/分页/选中 id = queryKey；15s 轮询 + host refreshKey + 聚焦/mutation 内部计数）
+  过滤/选中 id = queryKey；15s 轮询 + host refreshKey + 聚焦/mutation 内部计数；
+  q-pagination-rework 后分页走 §5 累积卡片流，offset 不再入 queryKey）
 - ✅ `plugins/provider/model-registry/web-src/ModelsView.tsx`（原 VendorsView，名漂移修正）、
   `CredentialsView.tsx`（无过滤身份；15s 轮询 + 写后 reload）
 - ✅ `plugins/marketplace/marketplace/web-src/views/MarketplaceView.tsx`（applied 过滤 = queryKey；
