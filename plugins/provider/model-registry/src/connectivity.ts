@@ -15,7 +15,7 @@
  */
 
 import { defaultBaseUrlFor } from '@vessel-agent/config';
-import { createDefaultTraceRedactor } from '@vessel-agent/core';
+import { createDefaultTraceRedactor, vesselUserAgent } from '@vessel-agent/core';
 
 export { defaultBaseUrlFor };
 
@@ -68,7 +68,7 @@ export async function testConnectivity(options: {
     if (!useChat) {
       // 第 1 级：GET /models（openai 系；Bearer）。
       const res = await fetch(`${baseUrl}/models`, {
-        headers: { Authorization: `Bearer ${apiKey}` },
+        headers: { Authorization: `Bearer ${apiKey}`, 'User-Agent': vesselUserAgent() },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!res.ok) {
@@ -90,7 +90,10 @@ export async function testConnectivity(options: {
     }
     const anthropic = protocol === 'anthropic';
     const url = anthropic ? `${baseUrl}/v1/messages` : `${baseUrl}/chat/completions`;
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'User-Agent': vesselUserAgent(),
+    };
     if (anthropic) {
       headers['x-api-key'] = apiKey;
       headers['anthropic-version'] = '2023-06-01';

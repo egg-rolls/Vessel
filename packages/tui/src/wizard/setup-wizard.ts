@@ -15,7 +15,7 @@ import * as path from 'node:path';
 import * as readline from 'node:readline';
 import type { ProviderConfig, UserConfig } from '@vessel-agent/config';
 import { getUserConfigPath } from '@vessel-agent/config';
-import { withDeadline } from '@vessel-agent/core';
+import { vesselUserAgent, withDeadline } from '@vessel-agent/core';
 import { parse as fromYaml, stringify as toYaml } from 'yaml';
 import { resolveLocale, setLocale, t } from '../i18n/index.js';
 
@@ -169,6 +169,7 @@ async function fetchModels(
   const url = `${baseUrl.replace(/\/+$/, '')}/models`;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'User-Agent': vesselUserAgent(),
   };
   if (providerName === 'anthropic') {
     headers['x-api-key'] = apiKey;
