@@ -35,6 +35,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { estimateTokens } from '../context/context-manager.js';
+import { getPiiVault } from '../pii/vault.js';
 import type { ToolContext } from '../types/tool.js';
 
 /**
@@ -308,6 +309,12 @@ export function safeSegment(value: string | undefined): string {
  * 把一次工具结果的**全文**写进 `<输出根>/<session>/<tool>-<ts>-<rand>.log`。
  * 失败返回 undefined（调用方把标注降级成「落盘失败」，但截断照做 ——
  * 一次 IO 失败不能变成「那就把整块原文塞回模型」）。
+ *
+ * q-pii-plug G2：写盘前过同一进程级 vault（`protectDeep`，与 append 闸 / inbox
+ * 落盘同单源）——deref 后的大输出可能带真值，spill 文件不得成为「真值绝不落盘」
+ * 的旁路。落盘全文因此是**句柄全文**而非真值全文（用户已裁批准的 spill 语义变更，
+ * 与 inbox 同口径）；无 sessionId 的调用点降级直掩码（fail-closed）。截断副本与
+ * 回读（read 再过 append 闸）行为不变。
  */
 export async function writeToolOutput(payload: {
   tool: string;
@@ -321,7 +328,8 @@ export async function writeToolOutput(payload: {
       dir,
       `${safeSegment(payload.tool)}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.log`,
     );
-    await writeFile(file, payload.body, 'utf-8');
+    const body = getPiiVault().protectDeep(payload.body, payload.sessionId);
+    await writeFile(file, body, 'utf-8');
     return file;
   } catch {
     return undefined;
