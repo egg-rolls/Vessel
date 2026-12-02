@@ -170,8 +170,9 @@ export async function bootstrapConnect(input: {
   const connectUrl = normalizeConnectUrl(input.url);
 
   // 连接 token 与远程控制面共用 `resolveConnectToken`（DECISION-033）：
-  // connect 专用凭据 → gateway 凭据（serve.token / token_env / admin_token(_env) /
-  // VESSEL_GATEWAY_TOKEN / transport.token）。config loader 已合并 CLI / env / 文件层，
+  // connect 专用凭据 → gateway 凭据（node.token / node.token_env /
+  // VESSEL_GATEWAY_TOKEN；transport.token 兜底已删，DECISION-020 §R1.9）。
+  // config loader 已合并 CLI / env / 文件层，
   // 因此显式 token 取合并后的 config.connect.token——不能让裸 env 覆盖 `--connect-token`。
   // 永不打印。
   const token =

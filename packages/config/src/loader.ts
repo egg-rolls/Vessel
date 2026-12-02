@@ -841,6 +841,22 @@ export async function loadConfig(options: ConfigLoadOptions = {}): Promise<Confi
     }
   }
 
+  // 7.6 transport.token 废弃警告（DECISION-020 §R1.9；q-transport-token-fallback）：
+  //     服务端从不接受它作 gateway 凭据，客户端末位兜底已删——该键如今无运行时
+  //     消费面。字段本轮保留（连类型废属跨域契约另裁），读到即警告迁移路径；
+  //     硬错误（rejectServeBlock 式）为废弃期满后的二阶段候另裁。先例：legacy
+  //     provider 键警告（本文件 legacyKeys 段）。
+  if (nonEmptyStr(config.transport?.token) !== undefined) {
+    preWarnings.push({
+      path: 'transport.token',
+      message:
+        'transport.token is deprecated and no longer used as a gateway credential ' +
+        '(the server never accepted it; the client fallback was removed). ' +
+        'Migrate to node.token / node.token_env / VESSEL_GATEWAY_TOKEN, ' +
+        'or remove it and rely on the derived token.',
+    });
+  }
+
   // 8. 校验配置（含未知键、项目密钥、已删除的 tenant 键 fail-fast）
   const validation = validateConfig(config);
   if (preErrors.length > 0) {

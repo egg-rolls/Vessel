@@ -8,8 +8,10 @@ import type { VesselConfig } from '../../packages/config/src/index';
 
 /**
  * 解析 gateway/本地客户端 token（绝不返回 node.tokens 条目）：
- * `node.token` / `node.token_env` → `VESSEL_GATEWAY_TOKEN` → `transport.token`。
+ * `node.token` / `node.token_env` → `VESSEL_GATEWAY_TOKEN`。
  * `node.tokens` 是客户端认证凭据，不能当作 gateway token。
+ * `transport.token` 不再参与解析（DECISION-020 §R1.9：服务端从不接受它；
+ * 客户端兜底已删，q-transport-token-fallback）——只配它时落回派生/匿名链。
  * 返回 undefined 表示交给 gateway 生成。
  */
 export function resolveGatewayToken(
@@ -22,8 +24,7 @@ export function resolveGatewayToken(
   return (
     nonEmpty(config.node?.token) ??
     nonEmpty(config.node?.tokenEnv ? env[config.node.tokenEnv] : undefined) ??
-    nonEmpty(env.VESSEL_GATEWAY_TOKEN) ??
-    nonEmpty(config.transport?.token)
+    nonEmpty(env.VESSEL_GATEWAY_TOKEN)
   );
 }
 

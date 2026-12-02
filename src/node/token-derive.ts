@@ -5,7 +5,7 @@
  *
  * ```
  * 平台 token : gateway.token > gateway.token_env > 派生(vessel:platform)
- * node token : node.token > node.token_env > VESSEL_GATEWAY_TOKEN > transport.token
+ * node token : node.token > node.token_env > VESSEL_GATEWAY_TOKEN
  *              > VESSEL_NODE_TOKEN（gateway spawn 时注入）> 派生(vessel:node:<id>)
  * hub token  : hub.token_env > VESSEL_HUB_TOKEN > 派生(vessel:hub)
  * 反代密钥   : gateway.proxy_secret_env（显式，**不做兜底**）
@@ -234,7 +234,7 @@ export function effectiveNodeToken(input: TokenContext & { nodeId: string }): To
     const detail =
       nonEmpty(input.config.node?.token) !== undefined
         ? 'node.token'
-        : 'node.token_env / VESSEL_GATEWAY_TOKEN / transport.token';
+        : 'node.token_env / VESSEL_GATEWAY_TOKEN';
     return { ok: true, value: { token: explicit, source: 'explicit', detail } };
   }
   const injected = nonEmpty(env[NODE_TOKEN_ENV]);
