@@ -31,10 +31,12 @@ import { splitLines } from '../text.js';
 import { asyncLimits, startAsyncBash } from './bash-async.js';
 import {
   appendWriteWarning,
+  bashPiiSingleQuoteWarning,
   bashWriteWarning,
   formatBashResult,
   killProcessTree,
   persistBashOutput,
+  readBashPiiEnvArg,
   runIdentityEnv,
   spawnBash,
   toPreview,
@@ -100,9 +102,17 @@ async function runBash(
     return '错误：timeout_ms 必须为正数（async 可为 0 = 不限时）';
   }
 
+  // G4：管道 3.5 bash 分支注入的 PII env sidecar（真值 map）——经 spawn env 通道
+  // 进子进程，命令文本里只有 ${VESSEL_PII_n} 引用（注入消除）。
+  const piiEnv = readBashPiiEnvArg(args);
+
   // 写文件警告：只算一次（纯文本判定），命中的话在后面**每个返回点**末尾追加同一行。
   // 放在校验之后：被拒绝的命令根本没执行，不该再提「写完要复核」。
-  const writeWarning = bashWriteWarning(command);
+  // G4 单引号告警同挂此处（单引号内 env 引用不展开，fail-visible 提示改双引号）。
+  const warnings = [bashWriteWarning(command), bashPiiSingleQuoteWarning(command)].filter(
+    (part): part is string => part !== undefined,
+  );
+  const writeWarning = warnings.length > 0 ? warnings.join('\n') : undefined;
 
   const signal = ctx.signal;
   if (signal?.aborted) return CANCELLED_TEXT;
@@ -111,12 +121,18 @@ async function runBash(
   // 校验（deny 命令文本 / cwd 边界 / 缺省 cwd 的配置错误）已在上面全部做完，
   // 所以异步路径与同步路径**同一套拒绝口径**，不会出现「换个参数就能绕过」。
   if (args.async === true) {
-    return startAsyncBash({ command, cwd: effectiveCwd, timeoutMs, ctx });
+    return startAsyncBash({
+      command,
+      cwd: effectiveCwd,
+      timeoutMs,
+      ctx,
+      ...(piiEnv !== undefined ? { piiEnv } : {}),
+    });
   }
 
   let proc: ReturnType<typeof spawnBash>;
   try {
-    proc = spawnBash(command, effectiveCwd, { env: runIdentityEnv(ctx) });
+    proc = spawnBash(command, effectiveCwd, { env: { ...runIdentityEnv(ctx), ...piiEnv } });
   } catch (error) {
     return `错误：无法启动 bash：${String(error)}`;
   }
