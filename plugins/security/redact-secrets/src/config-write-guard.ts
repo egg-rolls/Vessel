@@ -48,7 +48,8 @@ export function maskPlaceholders(rules: RedactRule[]): string[] {
     if (rule.replacement === '') continue;
     set.add(rule.replacement);
     for (const match of rule.replacement.matchAll(/\*{3}[A-Za-z0-9-]+\*{3}/g)) {
-      set.add(match[0]);
+      const token = match[0];
+      if (token !== undefined) set.add(token);
     }
   }
   return [...set];
@@ -104,7 +105,10 @@ export interface MaskedSecretHit {
  * 扫描待写文本：secret 字段（isSensitiveKey 单源）值命中已知遮蔽占位符即返回命中。
  * 整行注释跳过（注释不落值）；`«pii:»` 句柄不含占位符字面量，天然放行。
  */
-export function findMaskedSecret(text: string, placeholders: string[]): MaskedSecretHit | undefined {
+export function findMaskedSecret(
+  text: string,
+  placeholders: string[],
+): MaskedSecretHit | undefined {
   for (const line of text.split(/\r?\n/)) {
     if (line.trimStart().startsWith('#')) continue;
     const match = ASSIGNMENT_LINE.exec(line);
@@ -124,7 +128,7 @@ export function findMaskedSecret(text: string, placeholders: string[]): MaskedSe
 function blockedReason(hit: MaskedSecretHit): string {
   return (
     `config write rejected (fail-closed): secret field "${hit.key}" carries the irreversible ` +
-    `redaction placeholder "${hit.placeholder}" — writing it would corrupt the on-disk credential. ` +
+    `redaction placeholder "${hit.placeholder}" — writing it corrupts the on-disk credential. ` +
     'Restore the real value from a trusted source, or keep the existing on-disk value untouched. ' +
     '«pii:» handles are allowed (resolved at execution). ' +
     `配置写回被拒：secret 字段「${hit.key}」携带不可逆遮蔽占位符「${hit.placeholder}」，` +
