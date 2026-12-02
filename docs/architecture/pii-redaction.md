@@ -2,7 +2,7 @@
 title: PII 遮蔽与句柄 vault（单源规则 / 通道清单 / 保护优先级政策）
 kind: current
 triggers: [pii, redaction, 遮蔽, 脱敏, 句柄, handle, vault, guardrail-pii, secret, api key, 保护优先级, reveal, 误报]
-paths: [packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/types.ts, packages/core/src/pii/reveal.ts, packages/core/src/pii/notice.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/observability/trace-redactor.ts, plugins/security/guardrail-pii/src/rules.ts, plugins/security/guardrail-pii/src/index.ts, packages/agent/src/inbox.ts]
+paths: [packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/types.ts, packages/core/src/pii/reveal.ts, packages/core/src/pii/notice.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-result-gate.ts, packages/core/src/runtime/permission-policy.ts, packages/core/src/observability/trace-redactor.ts, plugins/security/guardrail-pii/src/rules.ts, plugins/security/guardrail-pii/src/index.ts, packages/agent/src/inbox.ts]
 ---
 
 # PII 遮蔽与句柄 vault
@@ -46,7 +46,40 @@ phone 误报是**信息论限制**（中国手机号段无校验位，11 位 `1[
 [message-invariants](message-invariants.md)「PII 通道单源」节。要点：hook 注入路
 经 `appendInjectedMessages → addContext → maskForAppend` 同一闸；`vessel:notice`
 豁免按生产者白名单（`notice_producer: CORE_NOTICE_PRODUCER` 纯状态卡）；inbox
-落盘同过闸（跨会话消费经 `rescopeInboxText` 翻译）；事件载荷用遮蔽后字节。
+落盘同过闸（跨会话消费经 `rescopeInboxText` 翻译）；事件载荷用遮蔽后字节
+（含 `tool.call.completed/failed` 与 tool-output spill / 权限 journal 副本，
+见下「落盘派生副本遮蔽」节）。
+
+## 执行边界透明替换（deref-at-execution 默认主路，0.52 起）
+
+**AI 用句柄调工具，免 reveal、免见值**：统一工具管道 stage 3.5 在 handler 执行前
+把工具入参里所有 `«pii:…»` 占位符替换为真值（`tool-pipeline.ts:335-348` →
+`vault.substituteDeep`，对**所有工具**生效；唯一窄豁免 = `pii_reveal` 自身的
+`handle` 字段，见下节）。解不开整调用失败（fail-closed：宁可失败，不把占位符
+原样发给外部系统）。替换刻意在权限判定**之前**——人批的是真实参数（活权限卡
+input = 真值，`permission-policy.ts` `input: args`）。tools-engine 转发路同样覆盖
+（wireTool 就地换 handler，3.5 在 handler 调用前 ⇒ 转发信封 args 已是真值）。
+
+两条路分工明确：**deref-at-execution = 默认主路**（真值只过执行边界，AI 全程
+不见值，无 reveal 审批；工具自身的权限判定照旧）；**reveal-to-AI = 审批例外路**
+（仅当 AI 自己必须看见真值，人批 + 一次性 + 审计）。工具结果写回上下文必经
+append 闸复 redact（同值 ⇒ 同 handle，真值回 AI 上下文前重新句柄化）。
+
+## 落盘派生副本遮蔽（q-pii-plug-g1g2g3 堵漏批）
+
+「真值绝不落盘」延伸到落盘派生面（vault 本体纯内存零落盘；以下是发射点/写盘点的
+派生副本，全部复用同一 `getPiiVault()` 单例 `vault.protect`，零新实体）：
+
+| 通道 | 遮蔽点 | 口径 |
+|---|---|---|
+| `tool.call.completed/failed` 事件载荷 | 发射点 `vault.protect` / `protectDeep`（`execution-unit.ts` completed publish + `recordToolFailure`） | 与 store/请求/UI 同字节（可见性对等，`context.changed` 同模式先例）；failed 路遮 error/arguments/envelope 三处（arguments 是 3.5 替换后的真实参数）；recall/compaction 读遮蔽后字节 = 与 store 一致；历史 WAL append-only 不追溯清理（另批） |
+| tool-output spill（超预算全文落盘） | `writeToolOutput` 写盘前 `protectDeep`（`tool-result-gate.ts`，loop 与 basic-tools 共用） | 真值全文 → **句柄全文**（用户已裁批准的 spill 语义变更，与 inbox 落盘同口径）；无 sessionId 调用点降级直掩码（fail-closed）；截断副本/回读行为不变（仍过 append 闸） |
+| `tool.permission.request` journal 副本 | 发射点 `persistData` 分离（`permission-policy.ts` → `run-journal.ts` `dispatchToTimeline`，`llm.request` 先例） | **活卡保留真值**（人批真实参数，刻意设计不动）；仅落盘副本 `input` 遮蔽，requestId/tool_call_id 等配对字段原样；审计回放看不到真值参数（用户已裁接受的语义） |
+
+`vault.protectDeep` = `protect` 的深形式（与 `substituteDeep` 同构）：任意 JSON 值
+逐字符串过 protect；作用域缺失降级 core 直掩码（fail-closed，与 inbox
+`protectInboxText` 同口径）。审批证据配对（`reveal.ts` `findApprovalId`）读**活
+事件**且只认 tool_call_id/requestId——persistData 分离不触活数据，配对零削弱。
 
 ## 句柄生命周期
 
