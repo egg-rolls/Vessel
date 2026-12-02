@@ -300,6 +300,7 @@ export {
   markToolResultBounded,
   markToolTransport,
   newErrorId,
+  NON_BLOCKING_TOOLS,
   normalizeRetryPolicy,
   omitMarker,
   PermissionTimeoutError,

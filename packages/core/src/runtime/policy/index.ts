@@ -18,4 +18,4 @@ export { HookType } from '../../types/hook.js';
 export type { RuntimePermissionConfig } from '../../types/plugin.js';
 export { type GuardrailOutcome, GuardrailRunner } from '../guardrail-runner.js';
 export { HookRunner } from '../hook-runner.js';
-export { PermissionPolicy } from '../permission-policy.js';
+export { NON_BLOCKING_TOOLS, PermissionPolicy } from '../permission-policy.js';

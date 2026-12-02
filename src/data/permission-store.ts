@@ -25,6 +25,7 @@ import {
   withConfigLock,
   writeUserConfigRoot,
 } from '../../packages/config/src/index';
+import { NON_BLOCKING_TOOLS } from '../../packages/core/src/index';
 import { DEFAULT_NEVER_AUTO_APPROVE } from '../config/permission-defaults';
 
 /** 存储选项 */
@@ -184,12 +185,21 @@ function withTool(rules: readonly string[], tool: string): string[] {
  *
  * 因此给 `agent` 设 `auto` 不会移除默认的 `agent.close` 保护；要放开
  * `agent.close` 必须单独给它设 `auto`。
+ *
+ * perm-F3 写入面 guard：`NON_BLOCKING_TOOLS`（ask/notify，core 单一真源）设 `never`
+ * 直接抛错——它们始终免确认（E7），落盘 never 只会造成展示与运行期漂移；
+ * 运行期 hitsNeverExact 豁免是同一不变量的第二道防线。
  */
 export function applyToolPolicy(
   snapshot: ToolPolicySnapshot,
   tool: string,
   policy: ToolPolicy,
 ): ToolPolicySnapshot {
+  if (policy === 'never' && NON_BLOCKING_TOOLS.includes(tool)) {
+    throw new Error(
+      `permission_store_non_blocking_never: ${tool} is always confirmation-free; cannot be set to never`,
+    );
+  }
   const autoApprove = without(snapshot.autoApprove, tool);
   const neverAutoApprove = without(snapshot.neverAutoApprove, tool);
   if (policy === 'auto') return { autoApprove: withTool(autoApprove, tool), neverAutoApprove };

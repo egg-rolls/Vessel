@@ -11,6 +11,19 @@ import type { RuntimePermissionConfig } from '../types/plugin.js';
 import type { ToolContext, ToolDefinition } from '../types/tool.js';
 
 /**
+ * 始终免确认的非阻塞工具（E7 不变量，perm-F3 单一真源）。
+ *
+ * `ask` / `notify` 是人机通道本身：非阻塞、无副作用，给通道加确认 = 自锁
+ * （headless 下无人批 ⇒ run 挂死）。三处消费**同一份**名单，禁止各写副本：
+ * - 装配层强制并入 autoApprove（`src/runtime/tenant-runtime-factory.ts`
+ *   `resolveRuntimePermission`，bootstrap 成员 wiring 同源）；
+ * - 运行期 `hitsNeverExact` 豁免（本文件）——never exact 不得降级它们；
+ * - 写入面 guard（`src/data/permission-store.ts` `applyToolPolicy`）——
+ *   拒绝把 ask/notify 设成 never，防展示与运行期漂移。
+ */
+export const NON_BLOCKING_TOOLS: readonly string[] = ['ask', 'notify'];
+
+/**
  * 权限请求超时（0.11.1，DECISION-022 §2.2）。
  *
  * 超时是致命的：调用方必须终止 run，不得把它当作普通工具错误回给模型重试。
@@ -241,9 +254,14 @@ export class PermissionPolicy {
     }
   }
 
-  /** exact 工具名命中：降级任何 allow。未配置时零开销。 */
+  /**
+   * exact 工具名命中：降级任何 allow。未配置时零开销。
+   * perm-F3：`NON_BLOCKING_TOOLS`（ask/notify）豁免——E7「始终免确认」不变量
+   * 不得被 never exact 后置覆盖（与装配层强制 autoApprove 同源单源）。
+   */
   private hitsNeverExact(tool: ToolDefinition): boolean {
     if (this.neverAutoApprove.size === 0) return false;
+    if (NON_BLOCKING_TOOLS.includes(tool.name)) return false;
     return this.neverAutoApprove.has(tool.name);
   }
 

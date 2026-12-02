@@ -53,6 +53,7 @@ import {
   MemoryPluginHost,
   MemoryWorkingContext,
   type Message,
+  NON_BLOCKING_TOOLS,
   noopLogger,
   type Plugin,
   type PluginHost,
@@ -654,12 +655,12 @@ export function resolveRuntimePermission(
 ): RuntimePermissionConfig {
   return {
     default: headless ? 'allow' : 'ask',
-    // E7：配置持久化的 always 规则 + 运行时始终免确认的 ask / notify（非阻塞、无副作用）。
+    // E7：配置持久化的 always 规则 + 运行时始终免确认的非阻塞工具（NON_BLOCKING_TOOLS
+    // 单一真源，core permission-policy；perm-F3：运行期 never 豁免与写入面 guard 同源）。
     autoApprove: [
       ...new Set([
         ...(config.permission?.autoApprove ?? []).map(normalizeLegacyToolName),
-        'ask',
-        'notify',
+        ...NON_BLOCKING_TOOLS,
       ]),
     ],
     // 0.27：配置级保险；用户显式配置时以其值为准（与 autoApprove 语义一致，不合并默认）。
