@@ -2,8 +2,10 @@
 #
 # 三平台 target（brief 验收项）：
 # - Win：squirrel（Squirrel.Windows，electron-builder 26 拆出独立模块
-#   electron-builder-squirrel-windows；未签名可工作；配 Electron 内置 autoUpdater，
-#   feed = update.electronjs.org，见 src/main/updater.ts 诚实口径）
+#   electron-builder-squirrel-windows）。更新语义已降级「检查通知+手动下载」
+#   （update.electronjs.org feed 对 prerelease+desktop-v* tag 结构性不可达，
+#   见 src/main/updater.ts）；squirrel/nupkg/RELEASES 产物保留无害，
+#   未来 stable 线签名裁毕可复 feed（不预建）。
 # - mac：dmg（arm64 + x64；未签名 identity:null，Squirrel.Mac 硬不可行 ⇒
 #   检查新版降级，见 updater.ts）
 # - Linux：AppImage（无内置 auto-update ⇒ 检查新版降级）
@@ -21,11 +23,15 @@ files:
   - dist/**
   - resources/**
   - package.json
+# mac/Linux 资产名模板；Win exe 覆写为 -win32 标识（见 win 段）。
 artifactName: desktop-${version}-${os}-${arch}.${ext}
 npmRebuild: false
 publish: null
 
 win:
+  # exe 资产名用平台标识 win32（对齐 Squirrel feed 平台段命名规则；
+  # 覆写顶层 ${os}-${arch} 模板，只出 x64 单架构无歧义）。
+  artifactName: desktop-${version}-win32.${ext}
   target:
     - target: squirrel
       arch:
@@ -33,7 +39,8 @@ win:
   icon: resources/icon.png
 
 squirrelWindows:
-  # Squirrel.Windows 安装态应用名（%LocalAppData%\<name>）；与 feed 资产命名一致。
+  # Squirrel.Windows 安装态应用名（%LocalAppData%\<name>）；nupkg/RELEASES
+  # 产物保留无害（feed 当前不可达，stable 线恢复候裁）。
   name: vessel-desktop
   # 安装时快捷方式图标 URL（Squirrel 硬要求）：仓内公开品牌资产单源。
   iconUrl: https://raw.githubusercontent.com/egg-rolls/Vessel/main/assets/favicon.ico
