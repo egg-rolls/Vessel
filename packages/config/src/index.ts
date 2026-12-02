@@ -55,6 +55,16 @@ export {
   registeredAuthKinds,
   requiresPublicOrigin,
 } from './auth-strategies/index.js';
+export {
+  backupConfigBytes,
+  backupConfigFile,
+  CONFIG_BACKUP_DIRNAME,
+  CONFIG_BACKUP_RETENTION,
+  type ConfigBackupOptions,
+  type ConfigBackupResult,
+  type ConfigBackupSource,
+  configBackupSha8,
+} from './config-backup.js';
 export { type ConfigLockOptions, isConfigLockHeld, withConfigLock } from './config-lock.js';
 export {
   DEFAULT_CONFIG,
