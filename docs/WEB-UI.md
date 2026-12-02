@@ -498,8 +498,9 @@ grace 2s / 退避 / attempt 归零全走现链（link-status / connection-handle
   manifest + 亮暗 theme-color（值 = tokens.css `--surface`）。
 - `assets/sw.js`：**index.html 恒 network-first**；构建指纹（`/build.json` 的
   `builtAt`）变化 ⇒ 旧指纹资产桶与派生壳缓存整桶作废。内容哈希资产
-  （/assets/*）在指纹命名空间内 cache-first。API / 实时通道
-  （/v1/、/platform/、/health、/web/、/build.json）一律不接管。
+  （/assets/*）在指纹命名空间内 cache-first。接管面 = fail-closed 白名单
+  （导航 / /assets/* / 品牌静态文件）；其余路径（/build.json、/v1/、/platform/、
+  /health、/web/ SSE、/nodes/<id>/ 代理数据面）一律不接管。
   **禁 cache-first 全壳**：产物过期单源 = 网关 build.json + `useOutdatedBuild`
   （15.5 / L-030），SW 缓存只是离线兜底派生副本。
 - 注册：`app/service-worker.ts`，**仅生产构建**（dev 不干扰 Vite HMR）；

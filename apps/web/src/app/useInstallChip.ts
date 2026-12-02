@@ -23,7 +23,10 @@ export interface InstallChipOptions {
   onOpenInstall: () => void;
 }
 
-export function useInstallChip({ connectionOpen, onOpenInstall }: InstallChipOptions): ShellNoticeItem | null {
+export function useInstallChip({
+  connectionOpen,
+  onOpenInstall,
+}: InstallChipOptions): ShellNoticeItem | null {
   const [visible, setVisible] = useState(false);
 
   // 访问计数每会话一次（pwa-install 内部 sessionStorage 闸）；挂载即记。

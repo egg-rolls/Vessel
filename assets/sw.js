@@ -9,7 +9,9 @@
  *   清空旧指纹的资产缓存与派生壳缓存（下一次导航从网络重新派生）。
  * - 内容哈希资产（/assets/*，含 plugin-embed vendor shim）在**指纹命名空间内**
  *   cache-first：同指纹下内容不可变，跨指纹整桶作废，不会喂旧 bundle。
- * - API / 实时通道（/v1/、/platform/、/health、/web/、/build.json）一律不接管。
+ * - 接管面 = fail-closed 白名单：导航 / /assets/* / 品牌静态文件；其余路径
+ *   （/build.json、/v1/、/platform/、/health、/web/ SSE、/nodes/<id>/ 代理数据面）
+ *   一律不接管，事实源与实时通道全归网关。
  *
  * 生命周期：install → skipWaiting；activate → claim + 指纹对账。
  * 不自动 reload 任何客户端（刷新永远由用户点，与 useOutdatedBuild 同口径）。
@@ -40,7 +42,19 @@ async function fetchStamp() {
  */
 async function reconcileStamp() {
   const next = await fetchStamp();
-  if (next === null || next === stamp) return;
+  if (next === null) {
+    // 离线 / 网关没有 build.json：收养既有指纹桶（它是在线时对账写入的派生副本），
+    // 不新建无指纹桶。多个旧桶并存（异常态）则不收养，保守走网络。
+    if (assetCacheName !== null) return;
+    const keys = await caches.keys();
+    const existing = keys.filter((key) => key.startsWith(`${PREFIX}-assets-`));
+    if (existing.length === 1) {
+      assetCacheName = existing[0];
+      stamp = assetCacheName.slice(`${PREFIX}-assets-`.length);
+    }
+    return;
+  }
+  if (next === stamp) return;
   stamp = next;
   assetCacheName = `${PREFIX}-assets-${stamp}`;
   const keys = await caches.keys();
@@ -120,22 +134,23 @@ async function networkFirstStatic(request) {
   }
 }
 
+/** 品牌静态文件白名单（publicDir 直拷，无内容哈希）：network-first + 派生兜底。 */
+const STATIC_FILES = new Set([
+  '/Vessel.svg',
+  '/Vela.png',
+  '/favicon.ico',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/manifest.webmanifest',
+]);
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
-  // 事实源与实时通道永不接管：构建过期判定 / RPC / WS 前置 / SSE 都归网关。
-  if (
-    path === '/build.json' ||
-    path === '/health' ||
-    path.startsWith('/v1/') ||
-    path.startsWith('/platform/') ||
-    path.startsWith('/web/')
-  ) {
-    return;
-  }
   if (request.mode === 'navigate') {
     event.respondWith(networkFirstShell(request));
     return;
@@ -144,5 +159,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(cacheFirstAsset(request));
     return;
   }
-  event.respondWith(networkFirstStatic(request));
+  if (STATIC_FILES.has(path)) {
+    event.respondWith(networkFirstStatic(request));
+    return;
+  }
+  // 其余一律不接管（fail-closed 白名单）：/build.json、/health、/v1/、/platform/、
+  // /web/（SSE）、/nodes/<id>/（代理数据面，base_path 可配）等事实源与实时通道
+  // 全归网关——SW 不做第二份 API 缓存。
 });
