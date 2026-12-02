@@ -2,7 +2,7 @@
 title: PII 遮蔽与句柄 vault（单源规则 / 通道清单 / 保护优先级政策）
 kind: current
 triggers: [pii, redaction, 遮蔽, 脱敏, 句柄, handle, vault, guardrail-pii, secret, api key, 保护优先级, reveal, 误报]
-paths: [packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/types.ts, packages/core/src/pii/reveal.ts, packages/core/src/pii/notice.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-result-gate.ts, packages/core/src/runtime/permission-policy.ts, packages/core/src/observability/trace-redactor.ts, plugins/security/guardrail-pii/src/rules.ts, plugins/security/guardrail-pii/src/index.ts, packages/agent/src/inbox.ts]
+paths: [packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/types.ts, packages/core/src/pii/reveal.ts, packages/core/src/pii/notice.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-result-gate.ts, packages/core/src/runtime/permission-policy.ts, packages/core/src/observability/trace-redactor.ts, plugins/security/guardrail-pii/src/rules.ts, plugins/security/guardrail-pii/src/index.ts, packages/agent/src/inbox.ts, plugins/tools/basic-tools/src/tools/bash.ts, plugins/tools/basic-tools/src/tools/bash-exec.ts, plugins/tools/basic-tools/src/tools/bash-async.ts, plugins/tools/basic-tools/src/background-jobs.ts, packages/serve/src/interactions-registry.ts]
 ---
 
 # PII 遮蔽与句柄 vault
@@ -65,6 +65,41 @@ input = 真值，`permission-policy.ts` `input: args`）。tools-engine 转发�
 （仅当 AI 自己必须看见真值，人批 + 一次性 + 审计）。工具结果写回上下文必经
 append 闸复 redact（同值 ⇒ 同 handle，真值回 AI 上下文前重新句柄化）。
 
+**bash 例外分层（G4）**：bash 的 `command` 不走文本级真值替换，走 env 引用
+boundary（`vault.substituteEnv`，见下节）；其余工具（含 bash 的其它入参字段）
+`substituteDeep` 逐字节不动。
+
+## bash env 注入边界（q-pii-security-g4g6g7 G4，用户终裁修法 B）
+
+**分层：全工具 deref 单源 + bash 专用 boundary**。3.5 的 `substituteDeep` 对所有
+工具逐字节不动；唯 bash 的 `command` 走 `vault.substituteEnv`：句柄 →
+`${VESSEL_PII_n}` env 引用，真值挂 args sidecar（`__vessel_pii_env`，管道注入，
+调用方自带同名键先剥掉防伪造），handler 取出后经 spawn env 通道注入子进程。
+bash 对参数展开的结果**不再重扫元字符** ⇒ 真值含 `$()` / 反引号 / 引号闭合破坏
+样本不再构成命令注入（q-pii-g4-g5-live-probe §2 双形态注入定谳，由此消除）。
+
+- **env 通道（零新实体，复用现机制）**：同步 / async POSIX 路 = `spawnBash`
+  extraEnv（WSL 启动器自动 WSLENV 登记，`bash-exec.ts`）；async Windows WMI 路 =
+  命令脚本头部 export 行（POSIX 单引号包裹逐字节安全；cmd.exe `set "K=V"` 传播
+  会丢含双引号 / 换行的值、`%` 被展开，任意真值不可靠）。tools-engine 转发路：
+  sidecar 随 args 原样过信封 ⇒ worker 同一份 handler 同覆盖（零协议改动）。
+- **命名 / 编号（碰撞防护）**：`VESSEL_PII_<n>` 从原文已出现的最大编号 + 1 起
+  顺序编号（模型手写 / 继承 env 的同名引用不别名），同值 ⇒ 同编号（本次调用内）；
+  引用用 `${…}` 花括号形避免与后续字面字符粘连。handler 侧只认
+  `VESSEL_PII_<digits>` 键形 + 字符串值（防借 sidecar 注入 PATH 等任意 env）。
+- **单引号配套约定（用户已裁接受 fail-visible 回归）**：句柄应置**双引号或无引号
+  上下文**。单引号内 env 引用不展开，字面引用原样传给外部系统（认证显式失败，
+  不静默）；handler 检测单引号跨度内的 env 引用 ⇒ 结果末尾追加一行告警提示改
+  双引号（同步结果 / async 起步文本同句）。无引号上下文存在 word-splitting /
+  glob（无注入，但含空格值会被拆词）——约定推荐双引号。
+- **权限卡展示面**：command 为 env 引用形，真值在 sidecar（人可见，与旧 deref
+  展示同级）；落盘副本经 G1/G2/G3 同一单源遮蔽。
+- **同型面界定（现工具面读码结论）**：shell 解析器仅 bash（同步 / async / WMI /
+  转发四路全覆盖）；grep 走 rg argv 不经 shell；read/edit/write 逐字节文件操作
+  无 shell 解析；web-tools URL / 请求体为文本替换无 shell 解析器；仓内无 SQL 类
+  解析器工具。未来新增「字符串入参被当代码 / 结构化语言二次解析」的工具须按
+  本节同型面评估。
+
 ## 落盘派生副本遮蔽（q-pii-plug-g1g2g3 堵漏批）
 
 「真值绝不落盘」延伸到落盘派生面（vault 本体纯内存零落盘；以下是发射点/写盘点的
@@ -75,6 +110,8 @@ append 闸复 redact（同值 ⇒ 同 handle，真值回 AI 上下文前重新�
 | `tool.call.completed/failed` 事件载荷 | 发射点 `vault.protect` / `protectDeep`（`execution-unit.ts` completed publish + `recordToolFailure`） | 与 store/请求/UI 同字节（可见性对等，`context.changed` 同模式先例）；failed 路遮 error/arguments/envelope 三处（arguments 是 3.5 替换后的真实参数）；recall/compaction 读遮蔽后字节 = 与 store 一致；历史 WAL append-only 不追溯清理（另批） |
 | tool-output spill（超预算全文落盘） | `writeToolOutput` 写盘前 `protectDeep`（`tool-result-gate.ts`，loop 与 basic-tools 共用） | 真值全文 → **句柄全文**（用户已裁批准的 spill 语义变更，与 inbox 落盘同口径）；无 sessionId 调用点降级直掩码（fail-closed）；截断副本/回读行为不变（仍过 append 闸） |
 | `tool.permission.request` journal 副本 | 发射点 `persistData` 分离（`permission-policy.ts` → `run-journal.ts` `dispatchToTimeline`，`llm.request` 先例） | **活卡保留真值**（人批真实参数，刻意设计不动）；仅落盘副本 `input` 遮蔽，requestId/tool_call_id 等配对字段原样；审计回放看不到真值参数（用户已裁接受的语义） |
+| `background-jobs.json` 异步作业清单（q-pii-security G6） | `saveBackgroundJobs(Sync)` 写盘前 `command` 过 `protectDeep`（`background-jobs.ts` 单点，upsert/markKilled/remove 全写路收口） | pid / procStartTime 指纹杀作业判据不动，command 仅展示 / 诊断；句柄跨重启 dead handle（展示面，用户已裁接受）；无 sessionId 降级直掩码（fail-closed） |
+| interactions store 落盘副本（q-pii-security G7） | `persistNow` 写盘前 permission 记录 `input` 过 `protectDeep`（`interactions-registry.ts`）；**活内存（interactionRecords / pendingPermissions）真值不动** | ask input = questions（planAskAnswers 功能消费）、notify input = 人读正文，均不遮；恢复路不重建活卡审批流（run_ended / orphaned 仅展示，architect 定谳）⇒ 遮蔽安全；无 sessionId 降级直掩码 |
 
 `vault.protectDeep` = `protect` 的深形式（与 `substituteDeep` 同构）：任意 JSON 值
 逐字符串过 protect；作用域缺失降级 core 直掩码（fail-closed，与 inbox

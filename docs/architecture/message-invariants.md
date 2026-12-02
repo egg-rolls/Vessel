@@ -2,7 +2,7 @@
 title: 消息不变量（可见性对等 / 请求 append-only）
 kind: current
 triggers: [message, append-only, prefix, cache, pii, mask, redact, handle, visibility, symmetry, session, transcript, request, prompt, 消息不变量, 可见性对等, 可见性, 前缀缓存, 提示词缓存, 压缩, 追加写, 脱敏, 系统提示词, inbox, notice, 通道单源, 遮蔽, vault]
-paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/runtime/tool-result-gate.ts, packages/core/src/runtime/permission-policy.ts, packages/core/src/session/message-identity.ts, packages/agent/src/inbox.ts, packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/notice.ts, packages/core/src/observability/trace-redactor.ts]
+paths: [docs/architecture/message-invariants.md, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/runtime/tool-result-gate.ts, packages/core/src/runtime/permission-policy.ts, packages/core/src/session/message-identity.ts, packages/agent/src/inbox.ts, packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/notice.ts, packages/core/src/observability/trace-redactor.ts, plugins/tools/basic-tools/src/tools/bash-exec.ts, plugins/tools/basic-tools/src/tools/bash-async.ts, plugins/tools/basic-tools/src/background-jobs.ts, packages/serve/src/interactions-registry.ts]
 ---
 
 # 消息不变量
@@ -74,6 +74,8 @@ fail-closed 单源的缺口总在「哪些入口过闸」的清单不完整，�
 | tool-output spill（超预算全文落盘，q-pii-plug G2） | `writeToolOutput` 写盘前 `protectDeep`（`tool-result-gate.ts`，loop 与 basic-tools 共用同一份） | 真值全文 → **句柄全文**（用户已裁批准的 spill 语义变更，与 inbox 同口径）；无 sessionId 降级直掩码（fail-closed）；截断副本/回读仍过 append 闸，行为不变 |
 | 事件载荷 | `context.changed` / `message.injected` / `user.message` / `run.started.input` / 无 active run 快照路 / ui-only notice 事实 | 一律用**遮蔽后**字节（可见性对等：store = 请求 = UI = 事件）；trace redactor 是兜底第二层，不是手机/证件类的唯一防线 |
 | `tool.permission.request` journal 副本（q-pii-plug G3=b） | 发射点 `persistData` 分离（`permission-policy.ts` → `run-journal.ts` `dispatchToTimeline`，`llm.request` 先例） | **活卡保留真值**（人批真实参数，3.5 替换刻意在权限判定前）；仅落盘副本 `input` 遮蔽，requestId/tool_call_id 配对字段原样（`findApprovalId` 读活事件，审批链零削弱）；审计回放看不到真值参数（用户已裁接受） |
+| `background-jobs.json` 异步作业清单（q-pii-security G6） | `saveBackgroundJobs(Sync)` 写盘前 `command` 过 `protectDeep`（`background-jobs.ts` 单点收口全写路） | pid / 启动时间指纹杀作业判据不动，command 仅展示 / 诊断；句柄跨重启 dead handle 展示可接受；无 sessionId 降级直掩码（fail-closed） |
+| interactions store 落盘副本（q-pii-security G7） | `persistNow` 写盘前 permission 记录 `input` 过 `protectDeep`（`interactions-registry.ts`）；**活内存真值不动**（interactionRecords / pendingPermissions） | ask input = questions（功能消费）、notify input = 人读正文不遮；恢复路不重建活卡审批流（run_ended / orphaned 仅展示）⇒ 遮蔽安全；无 sessionId 降级直掩码 |
 
 **规则单源（宪法 15）**：检测规则唯一真相源 = `packages/core/src/pii/rules.ts`。
 guardrail-pii 插件委托 core（保留配置开关 / SSN / customPatterns 扩展点）；
@@ -107,6 +109,14 @@ pii-dead 工作流。
 全量替换（`tool-pipeline.ts` `substituteArgsForTool`）。reveal 错误文本白名单：
 只许占位符形状，非占位符入参一律渲染 `<invalid-handle>`，绝不回显任意字符串
 （堵真值泄漏进 tool error ⇒ 模型上下文）。
+
+**bash 专用 env 边界（q-pii-security G4，分层不豁免）**：bash 的 `command` 走
+`vault.substituteEnv`——句柄换 `${VESSEL_PII_n}` env 引用、真值经 args sidecar
+（`__vessel_pii_env`）由 handler 注入 spawn env 通道（spawnBash extraEnv+WSLENV /
+WMI 脚本 export 行），bash 参数展开不重扫元字符 ⇒ 注入消除；转发路随 args 同覆盖。
+**单引号配套约定**：句柄置双引号 / 无引号上下文；单引号内引用不展开（fail-visible），
+handler 检测告警。全工具 `substituteDeep` 不动。详见
+[pii-redaction](pii-redaction.md)「bash env 注入边界」节。
 
 ## 验证口径（用户行为验证，仓库无脚本）
 
