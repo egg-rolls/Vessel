@@ -26,7 +26,7 @@ import {
   writeUserConfigRoot,
 } from '../../packages/config/src/index';
 import { NON_BLOCKING_TOOLS } from '../../packages/core/src/index';
-import { DEFAULT_NEVER_AUTO_APPROVE } from '../config/permission-defaults';
+import { DEFAULT_NEVER_AUTO_APPROVE, mergeNeverAutoApprove } from '../config/permission-defaults';
 
 /** 存储选项 */
 export interface PermissionStoreOptions {
@@ -137,27 +137,35 @@ function assertToolName(tool: string): string {
 }
 
 /**
- * 从 permission 块读取 never_auto_approve（兼容 camelCase）。
+ * 从 permission 块读取 never_auto_approve（兼容 camelCase）——**raw 形**。
  *
- * 缺省强制确认键用 perm-F1 的单一真源 `DEFAULT_NEVER_AUTO_APPROVE`（含 `pii_reveal`，
- * 与成员 wiring / `resolveRuntimePermission` 同源）。键缺失时读回它，避免 Web 首次
- * 写盘把默认保护落成 `never_auto_approve: []`。
+ * 显式列表原样（规范化）返回；键缺失 ⇒ `[]`，**不回 DEFAULT**（L-004：缺省 ≠
+ * 显式空）。写盘面以此为基底：DEFAULT 安全键不物化进 YAML，config 只承载用户
+ * 增量；地板由代码单源恒供（版本升级新增 DEFAULT 键即全局生效）。
  */
-function readNeverRules(root: Record<string, unknown>): string[] {
+function readNeverRulesRaw(root: Record<string, unknown>): string[] {
   const permission = root.permission;
-  // 显式配置（含空数组）优先；只有键缺失才补回运行时默认。
-  if (permission === undefined || permission === null) return [...DEFAULT_NEVER_AUTO_APPROVE];
+  if (permission === undefined || permission === null) return [];
   if (!isRecord(permission)) {
     throw new Error('permission_store_invalid_config: permission must be a YAML object');
   }
   const raw = permission.never_auto_approve ?? permission.neverAutoApprove;
-  if (raw === undefined || raw === null) return [...DEFAULT_NEVER_AUTO_APPROVE];
+  if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) {
     throw new Error(
       'permission_store_invalid_config: permission.never_auto_approve must be a YAML array',
     );
   }
   return normalizeRules(raw.filter((item): item is string => typeof item === 'string'));
+}
+
+/**
+ * **effective 形** = raw ∪ `DEFAULT_NEVER_AUTO_APPROVE`（q-never-safety-floor
+ * 安全地板，perm-F1 单源）。供 `readToolPolicies` 展示 / 当前档判定；显式配置
+ * （含空数组）只增不删，与运行期 resolveRuntimePermission / 成员 wiring 同语义。
+ */
+function readNeverRules(root: Record<string, unknown>): string[] {
+  return mergeNeverAutoApprove(readNeverRulesRaw(root));
 }
 
 /**
@@ -183,12 +191,19 @@ function withTool(rules: readonly string[], tool: string): string[] {
  * - `ask`：两个都不进（缺省行为）
  * - `never`：进 `never_auto_approve`，出 `auto_approve`
  *
- * 因此给 `agent` 设 `auto` 不会移除默认的 `agent.close` 保护；要放开
- * `agent.close` 必须单独给它设 `auto`。
+ * 因此给 `agent` 设 `auto` 不会移除默认的 `agent.close` 保护；`agent.close` 等
+ * DEFAULT 安全键是地板键，设 `auto` 被 guard 拒绝（q-never-safety-floor：地板
+ * 不可移除，手编 YAML 也被运行期 union 覆盖）。
  *
  * perm-F3 写入面 guard：`NON_BLOCKING_TOOLS`（ask/notify，core 单一真源）设 `never`
  * 直接抛错——它们始终免确认（E7），落盘 never 只会造成展示与运行期漂移；
  * 运行期 hitsNeverExact 豁免是同一不变量的第二道防线。
+ *
+ * 安全地板 guard（q-never-safety-floor，perm-F3 同形状）：`DEFAULT_NEVER_AUTO_APPROVE`
+ * 地板键设 `auto` 直接抛错——union 后运行期恒 ask，允许设 auto 只会造成 UI 显示
+ * auto 而实际 ask 的展示/运行期漂移。exact（pii_reveal）与 scoped（agent.close /
+ * vessel.mcp.set-server）两形同拒；`ask` 档允许（effective 仍 ask，union 兜底），
+ * `never` 档幂等照常。
  */
 export function applyToolPolicy(
   snapshot: ToolPolicySnapshot,
@@ -198,6 +213,11 @@ export function applyToolPolicy(
   if (policy === 'never' && NON_BLOCKING_TOOLS.includes(tool)) {
     throw new Error(
       `permission_store_non_blocking_never: ${tool} is always confirmation-free; cannot be set to never`,
+    );
+  }
+  if (policy === 'auto' && DEFAULT_NEVER_AUTO_APPROVE.includes(tool)) {
+    throw new Error(
+      `permission_store_safety_floor_auto: ${tool} is a safety-floor tool (always human-approved); cannot be set to auto`,
     );
   }
   const autoApprove = without(snapshot.autoApprove, tool);
@@ -211,6 +231,9 @@ export function applyToolPolicy(
 /**
  * 锁内写两个数组：root 是同一把锁里刚读到的快照；permission 块其它键保留，
  * 统一写 snake_case。调用方必须已持有 withConfigLock。
+ *
+ * q-never-safety-floor：入参 snapshot 的 never 数组是 **raw 基底**（setToolPolicy
+ * 从 readNeverRulesRaw 取），本函数原样落盘——DEFAULT 安全键不物化进 YAML（L-004）。
  */
 async function writePolicyInLock(
   configPath: string,
@@ -283,8 +306,9 @@ export async function setAutoApproveRules(
 }
 
 /**
- * 读取两个规则数组（文件 / key 不存在时 autoApprove 为空，neverAutoApprove 返回
- * 运行时默认 `DEFAULT_NEVER_AUTO_APPROVE`；显式配置优先）。
+ * 读取两个规则数组（展示面，**effective**）：autoApprove 文件 / key 不存在时为空；
+ * neverAutoApprove = raw ∪ DEFAULT_NEVER_AUTO_APPROVE（q-never-safety-floor 安全
+ * 地板，显式只增不删），与运行期判定同源。写盘面基底见 setToolPolicy（raw）。
  */
 export async function readToolPolicies(
   options: PermissionStoreOptions = {},
@@ -300,7 +324,12 @@ export async function readToolPolicies(
  * 三档策略写回（契约 §7）。工具名由调用方校验存在性；这里只校验形状。
  * 读 → 判定 → 写整体在同一把 withConfigLock 内（此前读与写分离，并发 toggle
  * 的写入会被旧根快照覆盖 —— 缺口B 的病灶）。
- * @returns 写入后的两个数组
+ *
+ * q-never-safety-floor：写盘基底 = **raw**（显式列表原样，键缺失 ⇒ []），
+ * DEFAULT 安全键不物化进 YAML（L-004）；地板键设 auto 由 applyToolPolicy guard
+ * 拒绝。返回值 = 写盘后的 raw 数组（诚实「盘上是什么」）；UI 有效矩阵经
+ * permissions.show（effective）刷新，两读面职责分离。
+ * @returns 写入后的两个数组（raw）
  */
 export async function setToolPolicy(
   tool: string,
@@ -313,7 +342,7 @@ export async function setToolPolicy(
     const root = await readUserConfigRoot(configPath);
     const current: ToolPolicySnapshot = {
       autoApprove: readRules(root),
-      neverAutoApprove: readNeverRules(root),
+      neverAutoApprove: readNeverRulesRaw(root),
     };
     return writePolicyInLock(configPath, root, applyToolPolicy(current, name, policy));
   });
