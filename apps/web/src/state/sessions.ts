@@ -234,24 +234,33 @@ export interface SessionDayGroup {
 }
 
 /**
- * 按本地日历日分组（保持传入顺序；调用方已按 updated_at 倒序）。
+ * 按本地日历日**全局桶分组**：任意输入序 ⇒ 日期组全局唯一 + key 降序。
+ *
+ * 不变量由本函数自己保证，不外包给调用方：真实调用链（`orderSessions` 在飞 rank 第一键 +
+ * `mergeOrder` 防跳动冻结）不保证按日单调，连续段分组曾因此渲染出重复日期组
+ * （今天→昨天→今天，见 q-session-list-date-group-dup 根因报告）。
+ * 组内保持传入顺序（= 调用方冻结后的活动序，日内在飞优先），不引入第二套排序；
+ * 「在飞优先」的视觉效果因此是**日内**而非全局（main 语义裁定）。
  * 只影响渲染，不改变窗口/“显示更多”计数。
  */
 export function groupSessionsByDay(
   list: readonly SessionInfo[],
   now: number = Date.now(),
 ): SessionDayGroup[] {
-  const groups: SessionDayGroup[] = [];
+  const buckets = new Map<string, SessionDayGroup>();
   for (const session of list) {
     const key = localDayKey(session.updated_at);
-    const last = groups[groups.length - 1];
-    if (last && last.key === key) {
-      last.sessions.push(session);
-      continue;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { key, label: localDayLabel(session.updated_at, now), sessions: [] };
+      buckets.set(key, bucket);
     }
-    groups.push({ key, label: localDayLabel(session.updated_at, now), sessions: [session] });
+    bucket.sessions.push(session);
   }
-  return groups;
+  // key=YYYY-MM-DD 字典序=时间序；空 key（非法时间戳）恒最后、无 label（现态一致）。
+  return [...buckets.values()].sort((a, b) =>
+    a.key === b.key ? 0 : a.key === '' ? 1 : b.key === '' ? -1 : a.key < b.key ? 1 : -1,
+  );
 }
 
 /** 窗口化：先渲染 `limit` 条，返回被隐藏的数量。 */
