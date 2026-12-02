@@ -15,6 +15,7 @@ import { t, useLocale } from '../../i18n';
 import { useNodeNames } from '../nodes/useNodeNames';
 import { TeamPolicyFields } from './TeamPolicyFields';
 import { trimmedOrUndefined } from './team-form';
+import { WorkspacePicker } from './WorkspacePicker';
 import {
   buildPolicy,
   emptyPolicyForm,
@@ -146,6 +147,8 @@ export function TeamFormDialog({ nodes, initialNodeKey, onClose, onSaved }: Team
               required
             />
           </Field>
+
+          <WorkspacePicker node={node} onSelect={setWorkspace} />
 
           <Field label={t('team.form.name')} htmlFor="team-create-name">
             <Input
