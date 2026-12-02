@@ -36,9 +36,7 @@ function errorMessage(error: unknown): string {
  * 资源 not_found 不再触发 writeUnavailable——那是业务错误，走 saveFailed。 */
 function isUnavailable(error: unknown): boolean {
   const code = (error as { code?: unknown }).code;
-  return (
-    code === 'method_not_found' || code === 'method_not_allowed' || code === 'not_supported'
-  );
+  return code === 'method_not_found' || code === 'method_not_allowed' || code === 'not_supported';
 }
 
 /** 表单值 → config.set value；非法返回 undefined（布尔/整数/枚举/非空字符串校验）。 */

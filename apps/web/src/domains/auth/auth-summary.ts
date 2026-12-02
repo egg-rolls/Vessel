@@ -211,11 +211,7 @@ function errorStatus(error: unknown): number | null {
  */
 export function isMissingSummaryError(error: unknown): boolean {
   const code = errorCode(error);
-  if (
-    code === 'method_not_found' ||
-    code === 'method_not_allowed' ||
-    code === 'not_supported'
-  ) {
+  if (code === 'method_not_found' || code === 'method_not_allowed' || code === 'not_supported') {
     return true;
   }
   const status = errorStatus(error);
