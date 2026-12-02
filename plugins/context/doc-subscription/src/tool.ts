@@ -1416,7 +1416,8 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
       'dropped on rotate, re-attached on the next edit/write) vs persistent (manual/implicit — ' +
       'kept across rotate). list shows tier per entry. ' +
       'source:"health" subscribes a node\'s health instead of a file: node is a local node_id ' +
-      'or a federation address <principal>@<node_id>:<team_id>; reachability flips, version ' +
+      'or a federation address <principal>@<node_id>:<team_id> (for a node in another fleet, ' +
+      'prefer the federation address form); reachability flips, version ' +
       'changes and restarts (started_at) produce a health notice, inspect returns the snapshot. ' +
       'source:"script" subscribes a detection script declared in the user config allowlist ' +
       '(plugins.doc-subscription.config.scripts): name must match a declared script (you cannot ' +
@@ -1459,7 +1460,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         node: {
           type: 'string',
           description:
-            'Single node target (source:health add / remove / inspect): local node_id or <principal>@<node_id>:<team_id>',
+            'Single node target (source:health add / remove / inspect): local node_id or <principal>@<node_id>:<team_id> (cross-fleet node: prefer the federation address form)',
         },
         nodes: {
           type: 'array',
