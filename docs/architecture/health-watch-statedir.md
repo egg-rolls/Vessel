@@ -1,7 +1,7 @@
 ---
 title: 健康/活动订阅 watcher 与 stateDir fleet 隔离（doc-subscription 宿主侧）
 kind: current
-triggers: [health watch, node-health-watch, agent-activity-watch, stateDir, fleet 隔离, 双舰队碰撞, 快照契约, 订阅迁移, resolveDefaultStateDir, peer_not_found, last-writer-wins, health 订阅, 活动订阅, watcher 节拍, 多写者碰撞, doc-subscription-state-migration]
+triggers: [health watch, node-health-watch, agent-activity-watch, stateDir, fleet 隔离, 双舰队碰撞, 快照契约, 订阅迁移, resolveDefaultStateDir, peer_not_found, last-writer-wins, health 订阅, 活动订阅, watcher 节拍, 多写者碰撞, doc-subscription-state-migration, probe retry, 二次确认, pending_down, probe_retry, down_confirmed, failureThreshold, body deadline]
 paths: [src/runtime/node-health-watch.ts, src/runtime/agent-activity-watch.ts, src/runtime/doc-subscription-state-migration.ts, plugins/context/doc-subscription/src/config.ts, src/plugin/plugin-config.ts, src/runtime/bootstrap.ts]
 ---
 
@@ -87,14 +87,30 @@ dataDir 域，override 与新缺省同值（保留作显式优先锚点）。**�
   `<stateDir>/health/<encodeURIComponent(target)>.json`（health.ts healthSnapshotPath）；
   `<stateDir>/agents/<encodeURIComponent(target)>.json`（agent.ts agentSnapshotPath）。
   原子写（`atomicWrite`，mode 0600，ensureDir）。
-- **变化签名**（checked_at 每 tick 刷新但**不进签名**，免每 run 误报）：
+- **变化签名**（checked_at 每 tick 刷新但**不进签名**，免每 run 误报；suspect 态
+  `pending_down` 诊断字段同样不进签名）：
   health = `reachable/version/started_at/node_id`；agent = `state/presence/last_run_ts/role`
   （'-' 占位）。插件比签名翻转才发通知。
 - **探测阶梯**（health 本机 node）：GET /v1/health（匿名）→ 失败且有 token ⇒ Bearer 重试
   → 仍失败 ⇒ GET /health（始终开放，只判可达性）。分路契约 = 形状优先 + 本地 miss peer
   回落：含 '@' ⇒ 联邦地址；bare node_id 先本机阶梯，仅 `error=node_not_found` 且该 id 是
   已解析 federation peer 时回落联邦探测。联邦地址：peer 凭据可得 ⇒ health.get RPC（+
-  capabilities.list 取 version）；否则匿名 /health 只判可达性。
+  capabilities.list 取 version）；否则匿名 /health 只判可达性。**body 读纳入同一超时
+  预算（G2，q-fed-health-retry）**：fetchJson 的 fetch+json 整段在 withDeadline 内、
+  http-client 的 readJson 在请求定时器存活段内（原两处响应头到达即清定时器 ⇒ body 无界，
+  重负载下拖长 tick）；body 阶段 abort 同走 timeout 分类。
+- **retry + 二次确认（D1/D2，q-fed-health-retry）**：瞬态失败（网络/超时类）不立即
+  declare down——tick 内等 `HEALTH_PROBE_RETRY_DELAY_MS = 2_000` 原路 retry 一次（成功即
+  消解零通知）；retry 仍失败进 **suspect**：快照保持上次成功事实 + `pending_down:true`
+  诊断字段（不进签名 ⇒ 零通知；读端忽略未知字段）；下一既有 tick 二次确认仍失败
+  （`HEALTH_FAILURE_THRESHOLD = 2` 连续失败 tick）才写 `reachable:false`（down 通知语义
+  不变，确认后仍报）。知识域 miss（peer_not_found / node_not_found / peer_url_missing）
+  保持立即 down 不走确认闸；已 declare down 目标后续失败 tick 不 retry（恢复仍是单次
+  成功即 up）。零新 config 键、零新周期定时器（retry 等待复用节拍 timers 注入缝）。
+  **G1 仪表**：`node_health_watch.probe_retry`（target/delay_ms/recovered/dur_ms/error）
+  与 `.down_confirmed`（target/consecutive_failures/dur_ms）结构化 log，误报窗可回溯。
+  真死 declare 延迟增量 ≈ +20-25s（通知面非执行面，measure-first 权衡见
+  docs/dev/reports/q-fed-health-retry-probe.md §4.3）。
 - **secrets live 契约（B1，q-fed-watch-secrets-live）**：options.secrets 是装配层持有的
   单一可变 `{current}` 容器，cli 热应用 fresh 加载后**原子替换** ref.current（勿清空重填，
   中间态空 map 会被探测读到）；watcher 每 tick re-resolve 读同一 ref ⇒ 热应用新增/轮换
