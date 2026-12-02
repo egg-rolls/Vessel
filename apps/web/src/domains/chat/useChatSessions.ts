@@ -47,8 +47,8 @@ import {
 import { useSessionDelete } from './useSessionDelete';
 import { useStableSessionOrder } from './useStableSessionOrder';
 
-/** Roster 与 Agents 域保持一致：会话行的 agent 地址来自同一份 store。 */
-const ROSTER_POLL_MS = 20_000;
+/** Roster 与 Agents 域保持一致：会话行的 agent 地址来自同一份 store，基线同口径 60s。 */
+const ROSTER_POLL_MS = 60_000;
 
 function useDebounced<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -235,7 +235,7 @@ export function useChatSessions({
 
   // 会话列表第二行来自 agentStore roster（Agents 域同一份数据）。
   // 事件触发 + interval 基线并存（SWR §4）：chat 作用域按会话过滤，本会话的
-  // agent.*/run.* 到达即去抖重拉；其余会话 / 跨 node 部分无事件，20s 基线照旧兜底。
+  // agent.* / run.* 到达即去抖重拉；其余会话 / 跨 node 部分无事件，60s 低频基线照旧兜底。
   const rosterNodeKeys = nodes.map((node) => node.nodeId ?? node.name).join(',');
   const rosterTick = useEventRefreshTick(
     eventStore,

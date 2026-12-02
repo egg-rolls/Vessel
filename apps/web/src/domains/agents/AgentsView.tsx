@@ -58,7 +58,9 @@ export interface AgentsViewProps {
 type AgentRoute = Extract<Route, { domain: 'agents' }>;
 type FilterKey = 'nodeKey' | 'teamId' | 'state' | 'presence';
 
-const ROSTER_POLL_MS = 20_000;
+// 低频基线（q-sse-shared-pa ①）：本 node 新鲜度由 agent.* / run.* 事件触发承接；
+// 跨 node roster 无事件源（E9 缺口），基线照旧兜底远端节点。
+const ROSTER_POLL_MS = 60_000;
 /** presence 是固定两层，不随 roster 变化。 */
 const PRESENCE_OPTIONS = ['live', 'gone'] as const;
 
@@ -119,8 +121,8 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
   }, [loadRoster, nodes, teamControl]);
   // 面板「刷新当前视图」订阅（G1，照 KanbanView 先例）：store beginStoreLoad 保留旧展示，静默重拉。
   useRefreshSignal(reloadRoster);
-  // 事件触发 + interval 基线并存（SWR §4）：本 node 的 agent.*/run.* 到达即去抖重拉；
-  // 跨 node roster 无事件源（E9 缺口），20s 基线照旧兜底远端节点。
+  // 事件触发 + interval 基线并存（SWR §4）：本 node 的 agent.* / run.* 到达即去抖重拉；
+  // 跨 node roster 无事件源（E9 缺口），60s 低频基线照旧兜底远端节点。
   const rosterTick = useEventRefreshTick(
     eventStore,
     (entry) => isRosterInvalidationEvent(entry.event),
