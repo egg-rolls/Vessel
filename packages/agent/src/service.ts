@@ -5802,6 +5802,7 @@ export class AgentServiceImpl implements AgentService {
         ...(conversationId !== undefined ? { conversationId } : {}),
         ...(originSessionId !== undefined ? { originSessionId } : {}),
         ...(originRunId !== undefined ? { originRunId } : {}),
+        ...(refs.length > 0 ? { refs } : {}),
       });
     }
     const sessionId = this.registry.getBySession(to)?.id === target.id ? to : undefined;
@@ -5854,6 +5855,8 @@ export class AgentServiceImpl implements AgentService {
       originSessionId?: string;
       originRunId?: string;
       originTeamId?: string;
+      /** 附件引用（已归一）：仅新内容打断携带，随消息落 inbox 副本（message_id 复用路用 stored 自带 refs）。 */
+      refs?: MessageRef[];
     },
   ): Promise<SendResult & { conversation_id: string }> {
     return this.withExecutionUnitOp(target.id, async () => {
@@ -5952,6 +5955,10 @@ export class AgentServiceImpl implements AgentService {
           source: this.messageSource(input.from),
           channel: 'direct',
           conversation_id: conversationId,
+          // 附件引用随新内容打断带上（q-inbox-interrupt-new-content-refs）：与 trackInbox /
+          // restoreConsumedUnread / urgent 重投（78aa78b7）同一 refs 携带单源，丢了 refs
+          // 等于把带图打断降级成纯文本。
+          ...(input.refs !== undefined && input.refs.length > 0 ? { refs: input.refs } : {}),
         };
       }
 
@@ -6606,6 +6613,7 @@ export class AgentServiceImpl implements AgentService {
           ...(originSessionId !== undefined ? { originSessionId } : {}),
           ...(originRunId !== undefined ? { originRunId } : {}),
           ...(originTeamId !== undefined ? { originTeamId } : {}),
+          ...(refs.length > 0 ? { refs } : {}),
         });
         return {
           status: 'queued',

@@ -1032,6 +1032,7 @@ export function createAgentTool(
             const messageId = typeof mapped.message_id === 'string' ? mapped.message_id : undefined;
             // 块 P2 additive：refs 只支持本机成员投递路 —— 地址目标（含跨节点）携带不了
             // node-local 路径；message_id 重投用既有消息自带的 refs，不接受新 refs。
+            // interrupt 新内容路同样携带 refs（随消息落 inbox 副本，q-inbox-interrupt-new-content-refs）。
             // 形状归一在 dispatch / TeamService 的 normalizeRefs（与用户 send 同一份）。
             const refs = mapped.refs as MessageRef[] | undefined;
             if (refs !== undefined) {
