@@ -132,6 +132,11 @@ export interface ShutdownGatewayOptions {
    * 可能阻塞至硬预算（缺省 120s）才返回，调用方应给足 requestTimeoutMs。
    */
   drain_mode?: 'safepoint' | 'run-end';
+  /**
+   * gateway-lifecycle-notice（P2，设计 §4.3）：additive 意图透传。缺省不传
+   * （旧停止方零变化）；'restart' ⇒ 目标 node 受理点发 gateway.restart 而非 gateway.stop。
+   */
+  intent?: 'stop' | 'restart';
   createClient?: (options: { baseUrl: string; token: string; timeoutMs: number }) => ReloadClient;
 }
 
@@ -183,10 +188,10 @@ export async function shutdownGateway(
     });
 
   try {
-    const raw = await client.request(
-      'gateway.shutdown',
-      options.drain_mode !== undefined ? { drain_mode: options.drain_mode } : {},
-    );
+    const raw = await client.request('gateway.shutdown', {
+      ...(options.drain_mode !== undefined ? { drain_mode: options.drain_mode } : {}),
+      ...(options.intent !== undefined ? { intent: options.intent } : {}),
+    });
     if (!isRecord(raw) || typeof raw.stopping !== 'boolean') {
       return {
         ok: false,

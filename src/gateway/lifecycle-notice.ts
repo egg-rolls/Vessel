@@ -41,6 +41,12 @@ export interface GatewayLifecycleNotice {
    * error: 失败步骤名（shutdown-report 的 step 口径）。
    */
   phase: string;
+  /**
+   * 跨批契约 additive（backend-steward ↔ frontend-ux-lead 对齐，2026-12）：
+   * 服务端原始相位字符串（= phase 单源镜像）。前端 LifecycleSnapshot.serverPhase
+   * 据此区分 restart 预约相位（scheduled 文案激活）；宽松解析，缺省降级不炸。
+   */
+  serverPhase?: string;
   /** 意图透传（gateway.shutdown additive 入参）。 */
   intent?: GatewayLifecycleIntent;
   /** 发射者归属（多 node 平台下前端按当前连接 node 过滤；legacy 无 node_id 宽松进）。 */
@@ -87,6 +93,8 @@ export function buildLifecycleNotice(
     ok: base.ok,
     kind: input.kind,
     phase: input.phase,
+    // 跨批契约 additive：serverPhase 恒携（= phase 单源镜像，前端 scheduled 文案激活用）。
+    serverPhase: input.phase,
     ...(input.intent !== undefined ? { intent: input.intent } : {}),
     ...(input.nodeId !== undefined ? { node_id: input.nodeId } : {}),
     started_at: input.startedAt ?? now(),
@@ -188,6 +196,27 @@ export function createLifecycleNotifier(deps: LifecycleNotifierDeps = {}): Lifec
     },
     acceptedIntent() {
       return accepted;
+    },
+    scheduled() {
+      // P2（设计 §2.2）：预约受理即发。不置受理闸——编排者 stop 段后续
+      // accept('restart') 照常发 draining 覆盖本摘要。
+      emit({
+        kind: 'restart',
+        phase: 'scheduled',
+        ok: true,
+        intent: 'restart',
+        summary: '已预约重启：当前任务完成后执行',
+      });
+    },
+    aborted() {
+      // P2（设计 §2.2）：fail-safe 撤销是正常结局，**不是 error**（ok:true）。
+      emit({
+        kind: 'restart',
+        phase: 'aborted',
+        ok: true,
+        intent: 'restart',
+        summary: '重启已撤销：任务未在预算内完成，网关继续服务',
+      });
     },
   };
 }

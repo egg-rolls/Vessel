@@ -1076,6 +1076,12 @@ export async function stopGateway(
      * force 仍做归属复核与条件清理——升级的是等待策略，不是归属判据。
      */
     force?: boolean;
+    /**
+     * gateway-lifecycle-notice（P2，设计 §4.3）：additive 意图透传。缺省不传
+     * （`gateway stop` 旧行为零变化）；'restart'（self-restart 编排者 stop 段）⇒
+     * 目标 node/平台受理点发 gateway.restart 而非 gateway.stop。
+     */
+    intent?: 'stop' | 'restart';
   } = {},
 ): Promise<number> {
   const context = await resolveContext(options);
@@ -1092,6 +1098,8 @@ export async function stopGateway(
   const drainRequestTimeoutMs = SAFEPOINT_BUDGET_MS + 15_000;
   // --wait-runs ⇒ 显式 run-end；缺省不传 drain_mode（由目标进程 node.drain.mode 决定）。
   const drainModeArg = options.at === 'run-end' ? { drain_mode: 'run-end' as const } : {};
+  // gateway-lifecycle-notice（P2）：intent 缺省不传（旧停止方零变化）。
+  const intentArg = options.intent !== undefined ? { intent: options.intent } : {};
   const sleep = options.sleep ?? sleepDefault;
   const selector = options.selector ?? {};
   const fallbackRunner = options.runCommand ?? createCommandRunner(2000);
@@ -1154,6 +1162,7 @@ export async function stopGateway(
           env: context.env,
           config: context.config,
           ...(keepForHandoff ? { keep: true } : {}),
+          ...(options.intent !== undefined ? { intent: options.intent } : {}),
           ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
           ...(options.runCommand !== undefined ? { runCommand: options.runCommand } : {}),
           ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
@@ -1379,7 +1388,7 @@ export async function stopGateway(
                   tls: false,
                   rpcPath: '/platform/rpc',
                   requestTimeoutMs: drainRequestTimeoutMs,
-                  ...drainModeArg,
+                  ...drainModeArg, ...intentArg,
                 })
               : { ok: false, error: resolution.message, code: resolution.code };
             // F1/SD-2：凭据错配（401）回退强杀前先试一次匿名优雅（回环匿名可能仍开着）。
@@ -1390,7 +1399,7 @@ export async function stopGateway(
                 tls: false,
                 rpcPath: '/platform/rpc',
                 requestTimeoutMs: drainRequestTimeoutMs,
-                ...drainModeArg,
+                ...drainModeArg, ...intentArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;
@@ -1404,7 +1413,7 @@ export async function stopGateway(
               token: token ?? '',
               tls: samplerTls,
               requestTimeoutMs: drainRequestTimeoutMs,
-              ...drainModeArg,
+              ...drainModeArg, ...intentArg,
             });
             // F1/SD-2：同上 —— 401 不直接强杀，先试匿名优雅。
             if (!graceful.ok && graceful.code === 'unauthorized' && (token ?? '') !== '') {
@@ -1413,7 +1422,7 @@ export async function stopGateway(
                 token: '',
                 tls: samplerTls,
                 requestTimeoutMs: drainRequestTimeoutMs,
-                ...drainModeArg,
+                ...drainModeArg, ...intentArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;

@@ -616,6 +616,8 @@ async function tryGracefulNodeShutdown(
     token?: string;
     /** q-error-e2（§3.5）：token 对应的凭据来源（证据用；缺省按匿名/未知）。 */
     credentialSource?: DrainSkippedInfo['credential_source'];
+    /** gateway-lifecycle-notice（P2）：additive 意图透传（restart ⇒ node 发 gateway.restart）。 */
+    intent?: 'stop' | 'restart';
   },
 ): Promise<{ dead: boolean; reason?: string; evidence?: DrainEvidence }> {
   const record = await readGatewayPidRecord(child.data_dir);
@@ -630,6 +632,7 @@ async function tryGracefulNodeShutdown(
     record,
     token,
     requestTimeoutMs: GRACEFUL_SHUTDOWN_REQUEST_MS,
+    ...(opts?.intent !== undefined ? { intent: opts.intent } : {}),
   });
   let samplerToken = token;
   if (!result.ok && result.code === 'unauthorized' && token !== '') {
@@ -639,6 +642,7 @@ async function tryGracefulNodeShutdown(
       record,
       token: '',
       requestTimeoutMs: GRACEFUL_SHUTDOWN_REQUEST_MS,
+      ...(opts?.intent !== undefined ? { intent: opts.intent } : {}),
     });
     // 证据记最后一次尝试（匿名）；原始 401 由 reason:'unauthorized' 表达。
     result = anonymous.ok ? anonymous : { ...anonymous, code: result.code };
@@ -821,6 +825,11 @@ export interface StopSpawnedChildrenOptions {
    * 缺省 = 不渲染（库本身不打印）。
    */
   onProgress?: (name: string, info: DrainProgressInfo) => void;
+  /**
+   * gateway-lifecycle-notice（P2，设计 §4.3）：additive 意图透传给 node 的
+   * gateway.shutdown。缺省不传（旧停止方零变化）；'restart' ⇒ node 发 gateway.restart。
+   */
+  intent?: 'stop' | 'restart';
 }
 
 /** 用户裁定 #5：一次 force 非正常退出的审计载荷（停止方代打 stop.forced）。 */
@@ -986,6 +995,7 @@ export async function stopSpawnedChildren(
             token: stopToken,
             credentialSource: stopCredential.source,
             ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+            ...(options.intent !== undefined ? { intent: options.intent } : {}),
             ...(options.onProgress !== undefined
               ? { onProgress: (info) => options.onProgress?.(child.name, info) }
               : {}),

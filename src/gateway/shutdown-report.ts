@@ -10,6 +10,7 @@
  */
 
 import type { EventStream, Logger } from '../../packages/core/src/index';
+import { buildLifecycleNotice, publishLifecycleNotice } from './lifecycle-notice';
 
 export interface ShutdownFailureInput {
   events?: EventStream;
@@ -36,6 +37,26 @@ export function reportShutdownFailure(input: ShutdownFailureInput): string {
   } catch {
     // 事件流已关闭 / 订阅者异常：日志仍然可用
   }
+
+  // gateway-lifecycle-notice（P2，设计 §2.2）：同位 additive 发 gateway.error——
+  // 退出前让浏览器知道「不是网络问题，是停止过程出错了」（ok:false，phase=step，
+  // error=message 口径）。不改 shutdown.failed 本体；发射失败不阻断清理。
+  // node_id 此处不可得 ⇒ 省略（前端 legacy 宽松进，设计 §3.2）。
+  publishLifecycleNotice(
+    input.events,
+    buildLifecycleNotice(
+      {
+        kind: 'error',
+        phase: input.step,
+        ok: false,
+        summary: `网关停止/重启出错（${input.step}）`,
+        error: message,
+      },
+      input.now ?? Date.now,
+    ),
+    input.logger,
+    input.now ?? Date.now,
+  );
 
   try {
     input.logger.error('shutdown.failed', data);

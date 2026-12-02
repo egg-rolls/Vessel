@@ -311,6 +311,9 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
         }
       }
       logger.info('node.self_restart.cancelled', { session_id: sessionId, cancelled });
+      // gateway-lifecycle-notice（P2）：fail-safe 撤销帧（aborted 非 error，ok:true）。
+      // 只在预约真被撤销时发；发射失败不阻断撤销（publisher 内隔离）。
+      if (cancelled) ctx.lifecycle?.aborted();
       return { cancelled, session_id: sessionId, ...(blockers ? { blockers } : {}) };
     }
     // q-restart-p2a（§11.3 裁定⑧）：drain 中不改道——fence 已开时重复预约 /
@@ -398,6 +401,9 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
       at,
       wait_timeout_ms: waitTimeoutMs,
     });
+    // gateway-lifecycle-notice（P2，设计 §2.2）：预约受理即发 scheduled 帧——
+    // 预约→执行之间最长 120s+（编排者等触发者 run 终态），此前用户完全看不见。
+    ctx.lifecycle?.scheduled();
     return { accepted: true, run_id: activeRunId, session_id: sessionId };
   };
 

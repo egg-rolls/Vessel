@@ -653,6 +653,9 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
     const stopCode = await stopGateway({
       ...deps,
       keepNodes: false,
+      // gateway-lifecycle-notice（P2，设计 §2.2/§4.3）：编排者 stop 段意图 = restart
+      // ⇒ 各 target node 受理点发 gateway.restart{phase:'draining'}（覆盖 scheduled 摘要）。
+      intent: 'restart',
       selector,
       entries,
     });
