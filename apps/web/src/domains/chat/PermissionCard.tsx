@@ -12,11 +12,31 @@ function truncate(value: string, length: number): string {
   return value.length > length ? `${value.slice(0, length)}…` : value;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 审批卡显示遮蔽（q-mcp-config-write-surface）：mcp.set-server 写面 = 任意 executable
+ * spawn，人批必须看到 full command + args + env key 列表，但 env secret 值遮蔽显示
+ * （mcpServers.env 全值视为 secret，secrets.ts isMcpSecretValue 单源；遮蔽标记 '<set>'
+ * 与 config 读面 secretMarker 同口径）。只改显示副本，执行仍用真值（活事件 input 真值
+ * 供执行配对，journal 副本另经 PII vault 遮蔽）。command/args/name/enabled 全显。
+ */
+function redactDisplayInput(input: unknown): unknown {
+  if (!isRecord(input) || input.op !== 'rpc' || input.method !== 'mcp.set-server') return input;
+  const params = input.params;
+  if (!isRecord(params) || !isRecord(params.env)) return input;
+  const env: Record<string, unknown> = {};
+  for (const key of Object.keys(params.env)) env[key] = '<set>';
+  return { ...input, params: { ...params, env } };
+}
+
 /** 完整 pretty JSON（上限 20,000 字符），返回文本与是否截断。 */
 export function serializeInput(input: unknown): { text: string; truncated: boolean } {
   let text: string;
   try {
-    text = JSON.stringify(input, null, 2) ?? String(input);
+    text = JSON.stringify(redactDisplayInput(input), null, 2) ?? String(input);
   } catch {
     text = String(input);
   }
