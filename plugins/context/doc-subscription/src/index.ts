@@ -34,9 +34,11 @@ export { AUTO_SUBSCRIBE_HOOK, createAutoSubscribeHook } from './auto-sub.js';
 export {
   type DocSubscriptionConfig,
   isValidScriptName,
+  LEGACY_DEFAULT_STATE_DIR,
   parseDocSubscriptionConfig,
   parseScriptSpecs,
   REGISTERED_SCRIPT_SCOPES,
+  resolveDefaultStateDir,
   type ScriptSchedule,
   type ScriptSpec,
 } from './config.js';

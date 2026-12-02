@@ -126,9 +126,34 @@ export interface DocSubscriptionConfig {
   autoSubscribe: AutoSubscribeMode;
 }
 
+/**
+ * fleet-aware 缺省 stateDir（A1，q-sub-statedir-fleet-collision）：`<dataDir>/subscriptions`。
+ *
+ * **单源缺省解析**——插件 install 与宿主 watcher（node-health-watch / agent-activity-watch）
+ * 都经 `parseDocSubscriptionConfig` 消费这同一份缺省，一处解析两处消费，消副本漂移
+ * （宪法 15.5）。旧缺省 `~/.vessel/subscriptions`（homedir 域）fleet-blind：同用户多舰队
+ * （production + canary）共写同一目录，双 watcher 快照碰撞（last-writer-wins，~85% 采样
+ * false 错觉）。改 dataDir 域后目录归属天然 fleet 隔离——不需写者命名空间 / 归属过滤 /
+ * 写者锁（宪法 10 勿增实体；A2 否决）。显式 `state_dir` / `stateDir` 配置仍优先（A0
+ * canary override 保留）。
+ */
+export function resolveDefaultStateDir(dataDir: string): string {
+  return path.join(dataDir, 'subscriptions');
+}
+
+/**
+ * 旧 homedir 域缺省 stateDir（A1 之前）。仅用于存量订阅一次性迁移
+ * （宿主 migrateDocSubscriptionStateDir，user 裁②）：订阅 = 用户意图保不丢，迁往新
+ * dataDir 域；快照（health/agents）= 派生缓存不迁移，watcher 重探。迁移完成后本常量
+ * 无运行期消费方（保留作迁移源锚点 + 历史口径文档）。
+ */
+export const LEGACY_DEFAULT_STATE_DIR = path.join(os.homedir(), '.vessel', 'subscriptions');
+
 /** 默认值 */
 export const DEFAULT_CONFIG: Readonly<DocSubscriptionConfig> = {
-  stateDir: path.join(os.homedir(), '.vessel', 'subscriptions'),
+  // stateDir 缺省 = <dataDir>/subscriptions（fleet-aware，A1）；此处取库默认 dataDir 快照。
+  // parse 时按实际解析的 dataDir 派生（resolveDefaultStateDir），本字段不再被 parse 直接消费。
+  stateDir: resolveDefaultStateDir(path.join(os.homedir(), '.vessel', 'data')),
   dataDir: path.join(os.homedir(), '.vessel', 'data'),
   cwd: process.cwd(),
   allowedRoots: [],
@@ -314,13 +339,6 @@ export function parseDocSubscriptionConfig(value: unknown): DocSubscriptionConfi
   const stateDirValue = readStringField(source, 'stateDir', 'state_dir');
   const cwdValue = readStringField(source, 'cwd', 'working_dir');
 
-  const stateDir =
-    stateDirValue !== undefined
-      ? path.resolve(expandHomePrefix(stateDirValue))
-      : DEFAULT_CONFIG.stateDir;
-  const cwd =
-    cwdValue !== undefined ? path.resolve(expandHomePrefix(cwdValue)) : DEFAULT_CONFIG.cwd;
-
   // dataDir 优先级（recall 同口径）：用户显式（两拼写）> VESSEL_DATA_DIR > ~/.vessel/data。
   const dataDirValue = readStringField(source, 'dataDir', 'data_dir');
   const fromEnv = process.env.VESSEL_DATA_DIR;
@@ -330,6 +348,15 @@ export function parseDocSubscriptionConfig(value: unknown): DocSubscriptionConfi
       ? fromEnv.trim()
       : DEFAULT_CONFIG.dataDir);
   const dataDir = path.resolve(expandHomePrefix(dataDirRaw));
+
+  // stateDir：显式配置优先（A0 canary override 保留）> fleet-aware 缺省 <dataDir>/subscriptions
+  // （A1 单源 resolveDefaultStateDir；插件 install 与宿主 watcher 共用本 parse，一处解析两处消费）。
+  const stateDir =
+    stateDirValue !== undefined
+      ? path.resolve(expandHomePrefix(stateDirValue))
+      : resolveDefaultStateDir(dataDir);
+  const cwd =
+    cwdValue !== undefined ? path.resolve(expandHomePrefix(cwdValue)) : DEFAULT_CONFIG.cwd;
 
   const envGranularity = readEnvGranularity(source);
   const envChannels = readEnvChannels(source);
