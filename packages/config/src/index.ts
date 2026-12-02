@@ -213,8 +213,8 @@ export {
   tokenFingerprint,
 } from './root-secret.js';
 export {
-  type ResolveEnvRefsResult,
   isSensitiveKey,
+  type ResolveEnvRefsResult,
   redactConfig,
   resolveEffectiveApiKey,
   resolveEnvRefsInLayer,
