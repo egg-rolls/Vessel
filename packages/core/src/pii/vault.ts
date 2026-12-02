@@ -345,8 +345,64 @@ export class PiiVault {
    * 工具参数边界必须用它：宁可整个调用失败，也不能把占位符原样发给外部系统。
    */
   substitute(text: string, sessionId: string): string {
+    const resolved = this.resolveOccurrences(text, sessionId);
+    if (resolved.length === 0) return text;
+    let out = '';
+    let cursor = 0;
+    for (const item of resolved) {
+      out += text.slice(cursor, item.start) + item.value;
+      cursor = item.end;
+    }
+    return out + text.slice(cursor);
+  }
+
+  /**
+   * bash 专用 env 边界（q-pii-security-g4g6g7 G4，用户终裁修法 B）：句柄 → env 引用
+   * `${VESSEL_PII_n}`，真值经返回的 env map 由调用方注入 spawn env 通道（spawnBash
+   * extraEnv + WSLENV / WMI 脚本 export 行）。bash 对参数展开的结果**不再重扫元字符**
+   * ⇒ 文本级 deref 的命令注入面消除（q-pii-g4-g5-live-probe §2 定谳）。
+   *
+   * 解析与失败口径与 `substitute` 完全一致（同一 `resolveOccurrences`，三档
+   * fail-closed 抛错）；全工具 `substituteDeep` 不动，本方法只供 bash 边界消费。
+   *
+   * 编号方案（碰撞防护）：从**原文已出现的最大 `VESSEL_PII_<digits>` 编号 + 1** 起
+   * 顺序编号 —— 模型手写 / 继承 env 里的同名引用不会与本次注入别名；同值 ⇒ 同编号
+   * （本次调用内）。引用用 `${…}` 花括号形，避免与后续字面字符粘连成别的变量名。
+   */
+  substituteEnv(text: string, sessionId: string): { text: string; env: Record<string, string> } {
+    const resolved = this.resolveOccurrences(text, sessionId);
+    if (resolved.length === 0) return { text, env: {} };
+    let maxExisting = 0;
+    for (const match of text.matchAll(/VESSEL_PII_(\d+)/g)) {
+      const index = Number.parseInt(match[1]!, 10);
+      if (Number.isFinite(index) && index > maxExisting) maxExisting = index;
+    }
+    const env: Record<string, string> = {};
+    const nameByValue = new Map<string, string>();
+    let next = maxExisting + 1;
+    let out = '';
+    let cursor = 0;
+    for (const item of resolved) {
+      let name = nameByValue.get(item.value);
+      if (name === undefined) {
+        name = `VESSEL_PII_${next}`;
+        next += 1;
+        nameByValue.set(item.value, name);
+        env[name] = item.value;
+      }
+      out += `${text.slice(cursor, item.start)}\${${name}}`;
+      cursor = item.end;
+    }
+    return { text: out + text.slice(cursor), env };
+  }
+
+  /** 解析文本里全部句柄出现（substitute / substituteEnv 共用）；解不开抛三档错误。 */
+  private resolveOccurrences(
+    text: string,
+    sessionId: string,
+  ): Array<{ handle: string; start: number; end: number; value: string }> {
     const occurrences = findHandles(text);
-    if (occurrences.length === 0) return text;
+    if (occurrences.length === 0) return [];
     const resolved: Array<{ handle: string; start: number; end: number; value: string }> = [];
     const failures = new Map<
       PiiHandleFailureReason,
@@ -388,13 +444,7 @@ export class PiiVault {
         all.map((entry) => entry.category),
       );
     }
-    let out = '';
-    let cursor = 0;
-    for (const item of resolved) {
-      out += text.slice(cursor, item.start) + item.value;
-      cursor = item.end;
-    }
-    return out + text.slice(cursor);
+    return resolved;
   }
 
   /** 深替换：工具参数（任意 JSON 值）里的占位符 → 真值。解不开就抛错。 */
