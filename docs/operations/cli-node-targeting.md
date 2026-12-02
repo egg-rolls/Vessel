@@ -31,7 +31,7 @@ owner 端点与 gateway 分发**同一张 canonical 方法表**（ADR-091），�
 ## 3. token 解析（永不打印、不进 URL）
 
 - **`--node`（本地平台）**：平台 token = `gateway.token` > `gateway.token_env` > 派生 `vessel:platform`（`<dataDir>/root-secret` HKDF，现算不落盘，只读不生成）。显式 `--connect-token` / `VESSEL_CONNECT_TOKEN` 仍最优先。canary 即 `canary-data/root-secret` 派生（或 canary-config 的 `gateway.token_env`）。
-- **`--connect`（直连 node）**：`--connect-token` > `VESSEL_CONNECT_TOKEN` > `config.connect.token` > node token 键（`node.token` / `node.token_env` / `VESSEL_GATEWAY_TOKEN` / `transport.token`）。
+- **`--connect`（直连 node）**：`--connect-token` > `VESSEL_CONNECT_TOKEN` > `config.connect.token` > node token 键（`node.token` / `node.token_env` / `VESSEL_GATEWAY_TOKEN`）。`transport.token` 已废弃不参与解析（DECISION-020 §R1.9），只配它时走下条只读派生回退。
 - **只读派生回退**（`control-plane-target.ts`）：显式凭据链皆空时——经代理（`--node`）补平台 token（与本地代理路同口径）；直连补 node 生效 token（`effectiveNodeTokenAuto`，`create:false` 查询不写盘）。派生不可得（无 root-secret / 未知 node id）→ 空，逐字旧行为。
 - 直连 canary node 也可用 `vessel --user-config <canary-config> --data-dir <canary-data> node token --print` 取 node token（**会回显，谨慎**）；优先用 `--node` 代理路径，免手工传 token。
 - 非 loopback 必须 https + token（`http-client.ts` 强制，不回退明文）。
