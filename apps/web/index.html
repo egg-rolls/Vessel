@@ -10,6 +10,15 @@
     <link rel="icon" type="image/svg+xml" href="/Vessel.svg" />
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- PWA（q-mobile-ux-p1）：manifest + 亮暗 theme-color（值 = tokens.css 的 --surface）。
+         SW 注册在 src/main.tsx（仅生产构建）；壳缓存 network-first，见 assets/sw.js R1。 -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121214" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Vessel" />
   </head>
   <body>
     <div id="root"></div>

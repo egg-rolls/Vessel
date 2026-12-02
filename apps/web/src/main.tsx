@@ -4,6 +4,7 @@ import * as JsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
 import * as ReactDOMClient from 'react-dom/client';
 import App from './App';
+import { registerServiceWorker } from './app/service-worker';
 import { getLocale, hydrateLocaleFromConfig } from './i18n';
 import './index.css';
 import { applyDepthColorTokens } from './state/depth-color';
@@ -49,3 +50,6 @@ const container = document.getElementById('root');
 if (!container) throw new Error('#root not found');
 
 ReactDOMClient.createRoot(container).render(<App />);
+
+// PWA（q-mobile-ux-p1）：生产构建注册 build-stamp aware SW（派生缓存，R1）。
+registerServiceWorker();
