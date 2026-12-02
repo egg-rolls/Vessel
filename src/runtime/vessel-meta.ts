@@ -308,6 +308,21 @@ export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaS
               : {}),
           };
         }
+        // q-mcp-config-write-surface：mcp.set-server caller 归属补注（provenance journal，
+        // L-064）——RPC handler 拿不到 ToolContext，这里把 ctx.session_id 填进缺省参数
+        // （与 gateway.restart 同口径）；显式传入优先。agent_id 由 gateway handler 从
+        // RPC principal 注入。additive，只影响本方法。
+        if (method === 'mcp.set-server') {
+          const record = isRecord(params) ? params : {};
+          params = {
+            ...record,
+            ...(readString(record.session_id) === undefined &&
+            ctx.session_id !== undefined &&
+            ctx.session_id !== ''
+              ? { session_id: ctx.session_id }
+              : {}),
+          };
+        }
         return executeRpc(options.getLocalRpc(), method, params);
       }
       if (op === 'set_config') {

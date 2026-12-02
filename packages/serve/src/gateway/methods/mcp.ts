@@ -113,10 +113,14 @@ export function createMcpMethods(deps: McpMethodsDeps): RpcMethodDefinition[] {
           command: { type: 'string' },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         if (!mcp?.setServer) {
           throw new RpcError('not_supported', 'MCP set-server is not available');
         }
+        // caller 归属（provenance journal，L-064）：agent_id 缺省从 RPC principal 注入
+        // （loopback owner 传输携 agent 身份；human/gateway token 缺省 = undefined）。
+        const agentId =
+          typeof params.agent_id === 'string' ? params.agent_id : ctx.principal.agent_id;
         return await mcp.setServer({
           name: stringParam(params, 'name'),
           command: stringParam(params, 'command'),
@@ -124,7 +128,7 @@ export function createMcpMethods(deps: McpMethodsDeps): RpcMethodDefinition[] {
           ...(isRecord(params.env) ? { env: params.env as Record<string, string> } : {}),
           ...(typeof params.enabled === 'boolean' ? { enabled: params.enabled } : {}),
           ...(typeof params.session_id === 'string' ? { session_id: params.session_id } : {}),
-          ...(typeof params.agent_id === 'string' ? { agent_id: params.agent_id } : {}),
+          ...(agentId !== undefined ? { agent_id: agentId } : {}),
         });
       },
     },
