@@ -24,7 +24,7 @@
 import { app, dialog, shell } from 'electron';
 
 const REPO = 'egg-rolls/Vessel';
-const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
+const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=100`;
 /** 三平台走 GitHub API（未认证 60 次/小时/IP），周期放宽到 6 小时防限流。 */
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
