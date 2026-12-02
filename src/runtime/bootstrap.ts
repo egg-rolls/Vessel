@@ -70,6 +70,7 @@ import type { AgentActivityWatch } from './agent-activity-watch';
 import { assembleAgentWiring, finishAgentAssembly } from './agent-assembly';
 import { bootstrapConnect, withConnectCliOverrides } from './bootstrap-connect';
 import type { BootstrapOptions, BootstrapResult } from './bootstrap-types';
+import { migrateDocSubscriptionStateDir } from './doc-subscription-state-migration';
 import { createGcAssembly } from './gc-assembly';
 import { buildLocalRpcSurface } from './local-rpc-surface';
 import { hasBootRegistryKey, legacyPresentFromSources } from './model-registry-wiring';
@@ -432,6 +433,21 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
         message: error instanceof Error ? error.message : String(error),
       });
     });
+  }
+
+  // A1（q-sub-statedir-fleet-collision，user 裁②③）：存量订阅一次性迁移——旧 homedir
+  // 缺省 stateDir 的 sessions/members（用户意图保不丢）迁往新 dataDir 域缺省；快照不迁移
+  // （watcher 重探）；残留派生快照迁移成功后谨慎清理。须早于插件 install（SubscriptionStore
+  // 读新目录）与 watcher 起步。connect 只读模式不触发。best-effort：意外错误只记日志不阻断
+  // 启动（fail-closed 文件保留旧目录，宁残留不丢）。
+  if (localWrites) {
+    try {
+      await migrateDocSubscriptionStateDir({ config, dataDir, logger });
+    } catch (error) {
+      logger.warn('doc_subscription.state_migration.failed', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   // Stage 4：每 node 每进程一个 Runtime；tenant bundle 与成员 host 共用。
