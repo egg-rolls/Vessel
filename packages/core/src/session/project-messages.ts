@@ -723,10 +723,12 @@ function messageSignature(message: Message): string {
  * `scripts/check-projection-cache-agnostic.ts`：把这个字段删掉 / 灌毒之后，本函数的
  * 输出必须逐字节不变。
  *
- * **为什么不是「一律用投影」**：事件日志里的载荷是**脱敏之前**的那一份
- * （`context.changed` / `tool.call.completed` 发的是 `identified`，脱敏发生在
- * `ExecutionUnit#maskForAppend`，即写上下文那一刻）。投影直接顶替缓存会把真值/未中和的
- * 同形 token 重新带回 store 与请求（`check-pii-vault` 的「历史消息逐条未改」当场红）。
+ * **为什么不是「一律用投影」**：历史事件日志里的载荷可能是**脱敏之前**的那一份
+ * （q-pii-plug G1 之前 `tool.call.completed` 发的是原文；`context.changed` 自
+ * q-pii-redaction-unify 起、`tool.call.completed/failed` 自 G1 起发射点即遮蔽，
+ * 新事件与 store 同字节——投影对齐因此更稳）。但 WAL append-only，存量旧事件
+ * 不追溯清理，仍可能带真值/未中和的同形 token；投影直接顶替缓存会把它们重新带回
+ * store 与请求（`check-pii-vault` 的「历史消息逐条未改」当场红）。
  * 所以缓存在**它已经覆盖的范围内是内容权威**，日志只用于「补出缓存还没有的尾部」。
  *
  * 规则（顺序即语义）：
