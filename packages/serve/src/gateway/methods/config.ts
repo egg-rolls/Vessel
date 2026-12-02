@@ -238,11 +238,11 @@ export interface ConfigMethodsDeps {
   pluginsMetadata?(): Record<string, PluginListMetadata>;
   /** 0.43 E3：rescan / diff / manager.reload 由 assembly 注入；缺省 not_supported。 */
   pluginsReload?: () => Promise<PluginReloadResult>;
-  /** S4：插件设置 spec + 模式（manager.settingSpecFor）；缺省 → not_found。 */
+  /** S4：插件设置 spec + 模式（manager.settingSpecFor）；缺省/未注册 → not_found（资源码 details.resource）。 */
   pluginSettingSpec?: (
     plugin: string,
   ) => { settings: Record<string, unknown>; mode: 'in-process' | 'child' } | undefined;
-  /** S4：插件配置写面（asm setPluginConfigValue + 广播）；缺省 → not_found。 */
+  /** S4：插件配置写面（asm setPluginConfigValue + 广播）；缺省 → not_supported。 */
   pluginsConfigSet?: (
     plugin: string,
     key: string,
