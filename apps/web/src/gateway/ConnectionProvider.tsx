@@ -48,6 +48,7 @@ import { useInteractionResponses } from './use-interaction-responses';
 import { useLinkStatus } from './use-link-status';
 import { type ConnectErrorGate, useReportConnectError } from './use-report-connect-error';
 import { useSessionInvalid } from './use-session-invalid';
+import { useWakeReconnect } from './use-wake-reconnect';
 
 export type { PermissionRequest, PermissionScope } from './types';
 export type { ConnectionContextValue, ConnectionOptions };
@@ -580,6 +581,17 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     setConnectSeq,
     manualNodeTokenRef,
     legacyTokenRef,
+  });
+
+  // D5（q-mobile-ux-p1）：online / 回前台唤醒 ⇒ 复用既有 retry() 即时探测。
+  // grace / 退避 / 可见状态全走现链，这里只是触发器接线（设计稿 §5.5）。
+  useWakeReconnect({
+    connectionState,
+    canConnect,
+    tokenError,
+    sessionInvalid: sessionInvalid.block,
+    closeCode: client.closedWithCode,
+    retry,
   });
 
   const { respondPermission, respondAsk, ackNotify } = useInteractionResponses({
