@@ -280,6 +280,8 @@ export {
   type McpGatewayOptions,
   type McpServerState,
   type McpServerStatus,
+  type McpSetServerRequest,
+  type McpSetServerResult,
   normalizeMcpServers,
   type WireMcpServerStatus,
 } from './mcp.js';

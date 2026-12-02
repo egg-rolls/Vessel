@@ -1,5 +1,5 @@
 /**
- * mcp.* 方法（list / reconnect）。
+ * mcp.* 方法（list / reconnect / set-server）。
  *
  * @module @vessel-agent/serve
  */
@@ -8,6 +8,10 @@ import { type McpGatewayOptions, normalizeMcpServers } from '../../mcp.js';
 import { RpcError, type RpcMethodDefinition } from '../../rpc.js';
 import { stringParam } from './common.js';
 import { stringListSchema } from './schemas.js';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 export interface McpMethodsDeps {
   mcp?: McpGatewayOptions;
@@ -76,6 +80,52 @@ export function createMcpMethods(deps: McpMethodsDeps): RpcMethodDefinition[] {
         }
         await mcp.reconnect(stringParam(params, 'name'));
         return { ok: true };
+      },
+    },
+    {
+      // q-mcp-config-write-surface：结构化写 mcpServers 单 server（stdio）。
+      // permission:'write' ⇒ vessel 方法级闸 rpcMethodDecision 判 ask（人类审批），
+      // 且 DEFAULT_NEVER_AUTO_APPROVE 'vessel.mcp.set-server' 保证不可 auto-approve。
+      // 形状/存在性/env 占位符/绝对路径解析/锁+备份/provenance 全在装配层 setServer
+      // 写逻辑（validateMcpServer + B 预检 validateConfig + mask-guard 检测单源）；
+      // gateway 只持结构 dep，不重复校验。args items:string 由 params_schema 拒嵌套对象。
+      name: 'mcp.set-server',
+      permission: 'write',
+      params_schema: {
+        type: 'object',
+        required: ['name', 'command'],
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 64 },
+          command: { type: 'string', minLength: 1 },
+          args: { type: 'array', items: { type: 'string' } },
+          env: { type: 'object' },
+          enabled: { type: 'boolean' },
+          session_id: { type: 'string' },
+          agent_id: { type: 'string' },
+        },
+      },
+      result_schema: {
+        type: 'object',
+        required: ['ok', 'name', 'command'],
+        properties: {
+          ok: { type: 'boolean' },
+          name: { type: 'string' },
+          command: { type: 'string' },
+        },
+      },
+      handler: async (params) => {
+        if (!mcp?.setServer) {
+          throw new RpcError('not_supported', 'MCP set-server is not available');
+        }
+        return await mcp.setServer({
+          name: stringParam(params, 'name'),
+          command: stringParam(params, 'command'),
+          ...(Array.isArray(params.args) ? { args: params.args as string[] } : {}),
+          ...(isRecord(params.env) ? { env: params.env as Record<string, string> } : {}),
+          ...(typeof params.enabled === 'boolean' ? { enabled: params.enabled } : {}),
+          ...(typeof params.session_id === 'string' ? { session_id: params.session_id } : {}),
+          ...(typeof params.agent_id === 'string' ? { agent_id: params.agent_id } : {}),
+        });
       },
     },
   ];

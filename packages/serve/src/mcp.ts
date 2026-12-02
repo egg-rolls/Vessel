@@ -18,6 +18,35 @@ export interface McpGatewayOptions {
   listServers: () => McpServerStatus[] | Promise<McpServerStatus[]>;
   /** A-3 §10.1：重连指定 server；缺省 = mcp.reconnect 返回 not_found */
   reconnect?: (name: string) => Promise<void> | void;
+  /**
+   * q-mcp-config-write-surface：结构化写 mcpServers 单 server（stdio）。
+   * 缺省 = mcp.set-server 返回 not_supported。写逻辑（校验/绝对路径解析/锁+备份/
+   * provenance）由装配层注入，gateway 只持结构 dep（与 listServers/reconnect 同口径）。
+   */
+  setServer?: (request: McpSetServerRequest) => Promise<McpSetServerResult>;
+}
+
+/**
+ * mcp.set-server 请求（形状照现态 mcpServers config schema 的 stdio 子集）。
+ * command/args/env/enabled 校验在装配层写逻辑（validateMcpServer 形状单源 +
+ * B 预检存在性/shim + env 占位符拒）；gateway 不重复校验。
+ */
+export interface McpSetServerRequest {
+  name: string;
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  enabled?: boolean;
+  /** caller 归属（provenance journal，L-064）：装配层/桥注入，非模型必填。 */
+  session_id?: string;
+  agent_id?: string;
+}
+
+/** mcp.set-server 结果：command 为解析后写入 config 的绝对路径。 */
+export interface McpSetServerResult {
+  ok: boolean;
+  name: string;
+  command: string;
 }
 
 /** 注入方可以返回 ext 的完整状态；gateway 只读取这四个字段 */
