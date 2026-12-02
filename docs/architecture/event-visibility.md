@@ -45,6 +45,9 @@ inbox/PII 的特例白名单。非 `vessel:*` 注入（skill / 附件等）与�
 本仓已无生产者、只读历史。**登记与文档-表一致性靠评审核对**（原 `check:event-visibility`
 脚本已按宪法删除，见 [DOC-MANAGEMENT §3.4](../DOC-MANAGEMENT.md)）：新增事件先在
 `EVENT_TIERS` 登记（`live: true`），再在下表写一行；键集与代码一一对应。
+例外注记：`gateway.stop` / `gateway.restart` / `gateway.error` 的 `notice` 承接是**外壳
+lifecycle chip**（`shellNoticeItems` → `MessageBar`，`shell-gateway-lifecycle` 单条），
+不是 `EventRow.noticeView` / transcript 卡（q-restart-notice-design §2.3，零疤痕口径）。
 
 ## 注册表（按 档 / 承接 / 团队日志 / 生产者 分组，键集与 `EVENT_TIERS` 一致）
 
@@ -53,7 +56,7 @@ inbox/PII 的特例白名单。非 `vessel:*` 注入（skill / 附件等）与�
 | content | card | none | live | `run.started` `user.message` `prompt.system_context` `llm.stream.chunk` `tool.call.started` `tool.call.completed` `tool.call.failed` |
 | content | card | reply | live | `run.completed` |
 | content | card | system | live | `run.failed` `run.cancelled` |
-| content | notice | none | live | `run.finalize.failed` `guardrail.error` `agent.limit.warning` `agent.reply.stale` |
+| content | notice | none | live | `run.finalize.failed` `guardrail.error` `agent.limit.warning` `agent.reply.stale` `gateway.stop` `gateway.restart` `gateway.error` |
 | content | raw-card | none | live | `guardrail.blocked` |
 | internal | — | none | live | `hook.failed` `hook.error` `llm.request` `llm.response` `llm.stream.summary` `llm.retry` `llm.empty_response` `run.checkpoint` `run.resumed` `context.changed` `message.injected` `message.compaction` `limit.blocked` `prompt.prefix_changed` `replay.started` `replay.completed` `session.saved` `session.log.failed` `process.error` `shutdown.failed` `trace.write.failed` `trace.overflow` `plugin.failed` `plugin.init.failed` `plugin.dispose.failed` `runtime.notice` `team.budget.warning` `team.budget.blocked` `team.budget.override` `agent.create.failed` `mcp.server.failed` `mcp.tool.failed` `channel.feishu.error` |
 | internal | — | none | legacy | `error` |

@@ -65,7 +65,8 @@ export interface EventSpec {
  * + 0.53 U2 的三条投射审计（`context.projection_*`），再减去 0.51 删掉的 rotate 三条死类型，
  * + q-empty-response 的 `llm.empty_response`（空响应兜底过程信号），
  * + inbox 统一批的 `agent.inbox.changed`（agent 级 inbox 变更触发信号），
- * 共 117 条（分档计数靠评审核对钉住；原门禁影子断言脚本已按宪法删除）。
+ * + q-restart-notice-web 的 `gateway.stop` / `gateway.restart` / `gateway.error`
+ * （生命周期通知，外壳 chip 承接），共 120 条（分档计数靠评审核对钉住；原门禁影子断言脚本已按宪法删除）。
  *
  * 顺序按域分组（run/llm/tool → 上下文 → 会话/进程 → agent → 插件 → 子 agent），
  * 与 `docs/architecture/event-visibility.md` 的注册表同一顺序（评审只比键集，顺序是人读的）。
@@ -101,6 +102,16 @@ export const EVENT_TIERS: Readonly<Record<string, EventSpec>> = {
   // 同一类型还承载交棒轮「没有留下收尾」（`reason: handoff_no_reply`，0.52 B′）——
   // 那不是丢弃，所以文案分档；可见性要求一样：没有它，这一轮就是静默的。
   'agent.reply.stale': { tier: 'content', live: true, 承接: 'notice' },
+
+  // ── gateway 生命周期通知（q-restart-notice-design §2.3）：stop/restart 受理即发、
+  // error 唯一 error 态来源。content 档 = 默认可见；typed 承接 = **外壳 lifecycle chip**
+  // （shellNoticeItems → MessageBar，shell-gateway-lifecycle 单条），**不是 transcript 卡**
+  // （q-restart §7.3 零疤痕：不进会话、不加 EnvCard、不走 runtime-notice bus 模型注入）。
+  // 发射面归服务端批（cli.ts asm 闭包 / admin.ts intent / shutdown-report / platform）；
+  // 本仓前端承接已就位，发射未落地前事件不存在 = overlay dormant（诚实注记，非缺陷）。
+  'gateway.stop': { tier: 'content', live: true, 承接: 'notice' },
+  'gateway.restart': { tier: 'content', live: true, 承接: 'notice' },
+  'gateway.error': { tier: 'content', live: true, 承接: 'notice' },
 
   // ── run / llm / tool 的内部信号（internal）
   // 协议遗留的裸错误事件（`ErrorPayload`）：今天靠 `errorLevel` 兜，显式登记只为将来换代。
