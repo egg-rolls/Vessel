@@ -1,0 +1,161 @@
+name: Desktop Release
+
+# 桌面壳独立发布管线（q-desktop-client P1）：
+# - 独立 trigger：desktop-v* tag 或 workflow_dispatch —— 与 release.yml（npm v* tag）
+#   完全隔离，桌面构建失败不污染 npm release run（失败域隔离，lead-release-prep 硬条件）。
+# - 资产命名空间 desktop-*（+ Squirrel feed 文件 RELEASES/*.nupkg），禁撞 npm latest.json。
+# - 版本单源 = 根 package.json version：verify 闸核对 tag 版本 ≡ 根版本，
+#   打包经 apps/desktop/scripts/package.ts extraMetadata 注入（禁第二版本源）。
+# - 未签名分发：零签名 secrets；mac identity:null（CSC 自动发现关闭）。
+# - release.yml（npm 链）零改动。
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # ── 发布前置校验（版本单源闸）─────────────────────
+  verify:
+    name: Verify Desktop Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag is on main
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          git fetch origin main --depth=1
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Extract and verify version (single source = root package.json)
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT_VERSION=$(node -p "require('./package.json').version")
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG_VERSION="${GITHUB_REF_NAME#desktop-v}"
+            if [ "$TAG_VERSION" != "$ROOT_VERSION" ]; then
+              echo "tag version ($TAG_VERSION) != root package.json version ($ROOT_VERSION)" >&2
+              echo "版本单源纪律：先 release.ts 收口根版本，再打 desktop-v<根版本> tag" >&2
+              exit 1
+            fi
+            VERSION="$TAG_VERSION"
+          else
+            VERSION="$ROOT_VERSION"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Desktop release $VERSION"
+
+  # ── 三平台打包 matrix ─────────────────────────────
+  build:
+    name: Build (${{ matrix.os }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform_flag: --win
+            electron_cache: ~\AppData\Local\electron\Cache
+          - os: macos-latest
+            platform_flag: --mac
+            electron_cache: ~/Library/Caches/electron
+          - os: ubuntu-latest
+            platform_flag: --linux
+            electron_cache: ~/.cache/electron
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Electron 二进制 + electron-builder 缓存（zip 百 MB 级，probe §6 CI 注意）。
+      - name: Cache Electron
+        uses: actions/cache@v6
+        with:
+          path: ${{ matrix.electron_cache }}
+          key: ${{ runner.os }}-electron-${{ hashFiles('apps/desktop/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-electron-
+
+      - name: Install desktop dependencies
+        working-directory: apps/desktop
+        run: npm ci --no-audit --no-fund
+
+      # 未签名：关闭 mac 钥匙串身份自动发现（零签名 secrets）。
+      - name: Package desktop shell
+        working-directory: apps/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: bun run scripts/package.ts ${{ matrix.platform_flag }}
+
+      - name: Upload desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            apps/desktop/out/desktop-*
+            apps/desktop/out/RELEASES
+            apps/desktop/out/*.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
+  # ── GitHub Release（仅 tag trigger；workflow_dispatch 只出 artifact）──
+  release:
+    name: Publish Desktop Release
+    needs: [verify, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download all desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: desktop-*
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            artifacts/desktop-*
+            artifacts/RELEASES
+            artifacts/*.nupkg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
