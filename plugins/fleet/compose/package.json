@@ -1,6 +1,6 @@
 {
   "name": "@vessel-agent/compose",
-  "version": "2.3.0-beta.2",
+  "version": "2.3.0-beta.3",
   "description": "Multi-fleet compose orchestration — declarative vessel-compose.yaml + up/down/config/ps via the fleet-layer seam",
   "type": "module",
   "main": "src/index.ts",
@@ -34,7 +34,7 @@
   "vessel": {
     "id": "compose",
     "name": "Fleet Compose",
-    "version": "2.3.0-beta.2",
+    "version": "2.3.0-beta.3",
     "description": "多舰队组合编排：vessel-compose.yaml 声明 + up/down/config/ps（舰队层同一接缝，零新状态文件）",
     "side": "backend",
     "entry": "src/index.ts",

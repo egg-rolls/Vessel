@@ -10,6 +10,23 @@
 > 版本 = 代码契约身份，不绑发版节奏。major=2（单一真相源架构 breaking）。
 > 管理规则见 [`docs/DOC-MANAGEMENT.md`](docs/DOC-MANAGEMENT.md)。
 
+## [2.3.0-beta.3] - 2026-12-02
+
+> 自 beta.2 以来 12 提交，冻结点 c89ca21b：beta.2 发布产物启动崩修复（越界 import 消除）+ CI 安装解析闸 A1 防复发 + G9b 数据层收敛。beta.2 已全量 deprecate，beta.3 为首个可用 beta 里程碑。
+
+### Fixed
+- **beta.2 启动崩根因消除**：spawnDetachedClean 下沉 @vessel-agent/core/clean-spawn 单源（包名 import），消除 basic-tools bash-async.ts 越界相对 import 指向 monorepo 根 src/gateway/（发布 tarball 不含该路径⇒装后 `vessel --version` 即崩；缺陷 b558a453 引入、beta.1 已含，beta.2 首发暴露）。
+- **health dispatch bare node_id local-miss peer 回落**（cross-fleet 误判 node_not_found 修，方案 A）。
+- **ui.language 注册表补 fallback zh-CN**（启动 locale 默认中文，消显示/hydrate 双回落副本）。
+
+### Added
+- **CI 安装解析闸 A1**（release verify 尾步 inline）：31 包 tarball 全量 npm install 临时工程 + `vessel --version` + `VESSEL_MOCK=1 vessel --tools` 断言——发布态安装解析面 CI 可见，防越界 import 类缺陷复发（q-release-install-gate-a1，用户裁合宪）。
+- **G9b SubscriptionPanel 数据层收敛 teamStore**（SWR §7，mirror details 形状族，消本地副本）。
+
+### Changed
+- ADR-071/073 修订（死引用清理+安装解析闸脚本→inline CI 形态）；RELEASE.md §2.2 人工清单改 CI 闸自动+pack 口径 bun pm pack 单源；gateway.restart R-5 节补 spawn 簇本体归属。
+- 版本线 2.3.0-beta.2 → 2.3.0-beta.3（31 manifest 统一 + 4 插件 vessel.version 同步；plugin-sdk 独立线 1.0.0 不动）。
+
 ## [2.3.0-beta.2] - 2026-12-01
 
 > 自 beta.1 以来 141 提交（feat 51 / fix 39 / other 51，breaking 0），冻结点 298dab1f：九批治本（连接宽限 / rotate-follow / 消息 dedup / select 复用 / lifecycle B1-B3 / SWR 批 1-2）+ P0 PII 保护修复全入。
