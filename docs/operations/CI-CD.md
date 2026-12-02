@@ -74,7 +74,7 @@ paths: [package.json, .github/workflows/**, .github/actions/quality/action.yml, 
 - `VESSEL_INSTALL_FORM=npm|bun|dev` 显式覆盖形态检测（CI / 非常规布局）；成功后提示重启当前进程。
 - 清单源：稳定通道 `<source>/releases/latest/download/latest.json`；预发布通道经 GitHub releases API 选最新 `prerelease` 的 `latest.json` 资产（`--channel beta` 或 `VESSEL_CHANNEL=beta`）。默认源 `https://github.com/egg-rolls/Vessel`，可用 `VESSEL_UPDATE_SOURCE` 或 `update.source` 覆盖（直连 `.json` 或仓库基址）。
 - 后台检查：仅交互 TTY、非 mock、`update.autoCheck !== false`、未设 `VESSEL_NO_UPDATE_CHECK`；24h 节流，缓存 `~/.vessel/update-check.json`；1.5s 超时；失败静默不影响启动。有新版本发布 `update.available`（`{current, latest, channel, installHint}`，`run_id: 'system'`；发布前延迟 300ms 给 Ink 订阅者挂载），TUI 只渲染一行提示。断网 / 404 / JSON 解析失败 / 版本不合法静默跳过。
-- **桌面壳（desktop-v* 独立管线）无自动更新**：三平台统一「检查新版 → 引导手动下载」（GitHub Releases API）。Win Squirrel feed update.electronjs.org **结构性不可达**——服务端 updates.ts:416 跳过一切 prerelease release，且 tag 须裸 semver，desktop-v* tag + beta prerelease 旗标双杀（release lead 官方源实证）。squirrel/nupkg/RELEASES 包装产物保留无害；stable 线 feed 恢复候裁（涉及 npm v* / desktop-v* 双轴 tag 管理，不预建）。详见 [desktop-shell.md](../architecture/desktop-shell.md)。
+- **桌面壳（desktop-v* 独立管线）无自动更新**：三平台统一「检查新版 → 引导手动下载」（GitHub Releases API）。Win Squirrel feed update.electronjs.org **结构性不可达**——服务端 updates.ts:416 跳过一切 prerelease release，且 tag 须裸 semver，desktop-v* tag + beta prerelease 旗标双杀（release lead 官方源实证）。squirrel/nupkg/RELEASES 包装产物保留无害；stable 线 feed 恢复候裁（涉及 npm v* / desktop-v* 双轴 tag 管理，不预建）。`latestDesktopRelease` 取最新 desktop-v* 不分 prerelease，现 beta 线正确；stable 线出现后须 channel 分离设计候裁。详见 [desktop-shell.md](../architecture/desktop-shell.md)。
 
 ## 4. 分支保护与权限
 
