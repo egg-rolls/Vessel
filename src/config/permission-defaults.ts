@@ -9,7 +9,11 @@
  * `never_auto_approve` 时，热应用从后两处取缺省 ⇒ 成员侧「PII 真值解锁永远人批」
  * 的默认保护被静默抹掉。三处引用本常量后，缺省名单只有一份，改一处即全局生效。
  *
- * 语义保持不变：**用户显式配置（含空数组）优先**，本常量只在键缺失时兜底。
+ * 安全地板语义（q-never-safety-floor）：**显式配置只增不删**——消费点经
+ * `mergeNeverAutoApprove` 把本常量恒并入 never 集（union 去重保序），显式配置
+ * （含空数组）不再能移除 DEFAULT 安全键；键缺失时兜底即 DEFAULT 全集。
+ * 替换语义曾把地板条件化于 config 完整性：显式列表丢键 ⇒ 高危键零卡直执
+ * （canary 窗 #2 实证），且未来新增 DEFAULT 键对已有显式列表追溯性失效。
  *
  * @module vessel/permission-defaults
  */
@@ -32,3 +36,13 @@ export const DEFAULT_NEVER_AUTO_APPROVE: readonly string[] = [
   'pii_reveal',
   'vessel.mcp.set-server',
 ];
+
+/**
+ * 安全地板：DEFAULT 安全键恒在 never 集；显式配置只增不删（union，去重保序）。
+ *
+ * 纯函数，零副作用；不做 legacy 名换算（调用方保持各自 `normalizeLegacyToolName`
+ * 位置不变，职责不混）。键缺失（undefined）⇒ 兜底即 DEFAULT 全集。
+ */
+export function mergeNeverAutoApprove(explicit: readonly string[] | undefined): string[] {
+  return [...new Set([...DEFAULT_NEVER_AUTO_APPROVE, ...(explicit ?? [])])];
+}
