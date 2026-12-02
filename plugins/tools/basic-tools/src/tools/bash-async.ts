@@ -57,10 +57,12 @@ import {
 } from '../shared.js';
 import {
   bashWriteWarning,
+  bashPiiSingleQuoteWarning,
   formatBashResult,
   isWslBashLauncher,
   killProcessTree,
   persistBashOutputAt,
+  piiEnvExportLines,
   runIdentityEnv,
   shellSingleQuote,
   spawnBash,
@@ -679,6 +681,8 @@ async function startFileBasedAsyncBash(options: {
   ctx: ToolContext;
   id: string;
   logPath: string;
+  /** G4：PII 真值 env（管道 sidecar）——WMI 路经脚本 export 行注入（见下）。 */
+  piiEnv?: Record<string, string>;
 }): Promise<string | undefined> {
   const { id, logPath } = options;
   const wsl = isWslBashLauncher();
@@ -689,7 +693,11 @@ async function startFileBasedAsyncBash(options: {
   if (exitBash === undefined || scriptBash === undefined) return undefined;
   // 命令脚本：命令文本 + 退出码文件最后写。输出重定向由 cmd.exe wrapper（>> logPath）
   // 统一持有 —— 内层再定向同一文件会撞 Windows sharing 冲突（Permission denied 实锤）。
-  const script = `${options.command}\nprintf '%s' "$?" > ${shellSingleQuote(exitBash)}\n`;
+  // G4：PII 真值 env 走脚本头部 export 行（POSIX 单引号包裹逐字节安全）——cmd.exe
+  // `set "K=V"` 传播会丢含双引号/换行的值、% 被展开，任意真值不可靠；内层 bash
+  // source 脚本时直接得到 env，不经 cmd.exe / WSLENV。脚本 0600 + 收口即删（现态）。
+  const exportLines = piiEnvExportLines(options.piiEnv);
+  const script = `${exportLines === '' ? '' : `${exportLines}\n`}${options.command}\nprintf '%s' "$?" > ${shellSingleQuote(exitBash)}\n`;
   try {
     writeFileSync(scriptPath, script, { encoding: 'utf-8', mode: 0o600 });
   } catch (error) {
@@ -847,6 +855,8 @@ export async function startAsyncBash(options: {
   cwd: string;
   timeoutMs: number;
   ctx: ToolContext;
+  /** G4：PII 真值 env（管道 sidecar）——POSIX 路 spawnBash extraEnv；WMI 路脚本 export 行。 */
+  piiEnv?: Record<string, string>;
 }): Promise<string> {
   const limits = asyncLimits;
   if (liveAsyncCount() >= limits.maxAsyncJobs) {
@@ -887,7 +897,7 @@ export async function startAsyncBash(options: {
   try {
     proc = spawnBash(options.command, options.cwd, {
       ignoreStdin: true,
-      env: runIdentityEnv(options.ctx),
+      env: { ...runIdentityEnv(options.ctx), ...options.piiEnv },
     });
   } catch (error) {
     // 占位日志别留在盘上假装还在跑
@@ -996,6 +1006,8 @@ function asyncBashStartText(job: AsyncBashJob): string {
   // 写文件警告只挂在**起步文本**上：这是模型还能改主意的时刻；收口通知是「结果」，
   // 同一条命令的同一句提醒不重复塞两遍。
   const asyncWriteWarning = bashWriteWarning(job.command);
+  // G4：单引号内 PII env 引用不展开（fail-visible）——起步文本挂同一句告警。
+  const piiQuoteWarning = bashPiiSingleQuoteWarning(job.command);
   return [
     `已启动（异步）：job ${job.id}`,
     `命令：${oneLineText(job.command, 400)}`,
@@ -1012,6 +1024,7 @@ function asyncBashStartText(job: AsyncBashJob): string {
     '若本轮已结束，它在该会话下一次 run 的第一轮到达。中途想看进度就直接 read 上面的日志文件。',
     '注意：本进程真退出时仍在跑的后台命令会被一并终止；已超时 detach 的作业（kill_on_timeout=false）活过重启，重启后自动重 attach。',
     ...(asyncWriteWarning === undefined ? [] : [asyncWriteWarning]),
+    ...(piiQuoteWarning === undefined ? [] : [piiQuoteWarning]),
   ].join('\n');
 }
 
