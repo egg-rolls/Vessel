@@ -52,6 +52,7 @@ import {
   closestKey,
   isLoopbackHostname,
   isPlainObject,
+  MCP_SERVER_NAME_RE,
   NODE_ID_RE,
   validateEnvName,
 } from './validator/shared.js';
@@ -77,6 +78,7 @@ export {
   isLoopbackHostname,
   KNOWN_BLOCK_KEYS,
   KNOWN_CONFIG_KEYS,
+  MCP_SERVER_NAME_RE,
   type RemovedTenantConfigKey,
   type UnknownNestedKey,
   validateAttentionSettings,
@@ -85,6 +87,7 @@ export {
   validateEmptyResponseConfig,
   validateHttpSettings,
   validateHubSettings,
+  validateMcpServer,
   validateModels,
   validateServeSettings,
   validateVisionConfig,

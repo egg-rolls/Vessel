@@ -259,11 +259,13 @@ export {
   isLoopbackHostname,
   KNOWN_BLOCK_KEYS,
   KNOWN_CONFIG_KEYS,
+  MCP_SERVER_NAME_RE,
   type RemovedTenantConfigKey,
   type UnknownNestedKey,
   validateAuthSettings,
   validateConfig,
   validateHubSettings,
+  validateMcpServer,
   validateModels,
   validateServeSettings,
 } from './validator.js';
