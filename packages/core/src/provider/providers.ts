@@ -20,6 +20,7 @@ import {
   mergeExtraParams,
   RESERVED_BODY_KEYS_ANTHROPIC,
   RESERVED_BODY_KEYS_OPENAI,
+  vesselUserAgent,
 } from './request-extras.js';
 import { StreamAccumulator } from './stream-accumulator.js';
 import {
@@ -497,7 +498,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
     );
 
     const headers: Record<string, string> = mergeExtraHeaders(
-      { 'Content-Type': 'application/json' },
+      { 'Content-Type': 'application/json', 'User-Agent': vesselUserAgent() },
       req.extra_headers,
     );
     if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
@@ -600,7 +601,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
     );
 
     const streamHeaders: Record<string, string> = mergeExtraHeaders(
-      { 'Content-Type': 'application/json' },
+      { 'Content-Type': 'application/json', 'User-Agent': vesselUserAgent() },
       req.extra_headers,
     );
     if (this.apiKey) streamHeaders.Authorization = `Bearer ${this.apiKey}`;
@@ -796,6 +797,7 @@ export class AnthropicProvider implements LLMProvider {
       headers: mergeExtraHeaders(
         {
           'Content-Type': 'application/json',
+          'User-Agent': vesselUserAgent(),
           'x-api-key': this.apiKey,
           'anthropic-version': '2023-06-01',
         },
@@ -928,6 +930,7 @@ export class AnthropicProvider implements LLMProvider {
       headers: mergeExtraHeaders(
         {
           'Content-Type': 'application/json',
+          'User-Agent': vesselUserAgent(),
           'x-api-key': this.apiKey,
           'anthropic-version': '2023-06-01',
         },
