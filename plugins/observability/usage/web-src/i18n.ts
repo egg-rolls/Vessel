@@ -53,6 +53,8 @@ const EN = {
   'usage.costPartial': '{n} unpriced request(s); total covers priced models',
   'usage.costHint': 'USD, from configured prices',
   'usage.byDay': 'By day',
+  'usage.dayPagination': 'Daily rows pagination',
+  'usage.dayPage': 'Showing {from}–{to} of {total}',
   'usage.byModel': 'By model',
   'usage.empty.title': 'No usage data yet',
   'usage.empty.description':
@@ -169,6 +171,8 @@ const ZH: Record<MessageKey, string> = {
   'usage.costPartial': '{n} 次请求未计价；合计仅含已定价模型',
   'usage.costHint': '美元，按已配置价格计算',
   'usage.byDay': '按天',
+  'usage.dayPagination': '按天分页',
+  'usage.dayPage': '显示 {from}–{to} / {total}',
   'usage.byModel': '按模型',
   'usage.empty.title': '暂无用量数据',
   'usage.empty.description':

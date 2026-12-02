@@ -1,6 +1,7 @@
 import {
   DataTable,
   type DataTableColumn,
+  Pager,
   PageScaffold,
   Stat,
   TableToolbar,
@@ -117,8 +118,18 @@ interface UsageData {
   models: LeaderboardResult;
 }
 
+/** by_day 前端分片页大小（q-pagination-rework）：summary RPC 无分页参数，零后端改 → 前端切片。 */
+const DAY_PAGE_SIZE = 30;
+
 function UsageBody({ data, t }: { data: UsageData; t: Translator }) {
   const { summary, models } = data;
+  /** 换 range = 新查询清 data → 本组件卸载，页码自然归零；无需额外重置接线。 */
+  const [dayPage, setDayPage] = useState(0);
+  const dayRows = summary.by_day;
+  const dayPageCount = Math.ceil(dayRows.length / DAY_PAGE_SIZE);
+  // revalidate swap 可能缩短 by_day（同 range 数据收缩）：页码钳到有效域，不渲染空页。
+  const safePage = Math.min(dayPage, Math.max(0, dayPageCount - 1));
+  const daySlice = dayRows.slice(safePage * DAY_PAGE_SIZE, (safePage + 1) * DAY_PAGE_SIZE);
   if (!summary.has_data) {
     // 0.56: with a retired source, do NOT say "no usage yet" — that turns "cannot be
     // computed" into "you never used it". CoverageNotice above states the real reason.
@@ -136,9 +147,36 @@ function UsageBody({ data, t }: { data: UsageData; t: Translator }) {
 
       <div className="flex flex-col gap-2">
         <TableHeading>{t('usage.byDay')}</TableHeading>
+        {/* 页内滚动（logs 同款）：限高容器 + 粘性表头；短表 max-h 无副作用。 */}
         <TableFrame>
-          <DataTable columns={dayColumns(t)} rows={summary.by_day} rowKey={(row) => row.date} />
+          <div className="max-h-[65dvh] overflow-y-auto overscroll-contain">
+            <DataTable
+              columns={dayColumns(t)}
+              rows={daySlice}
+              rowKey={(row) => row.date}
+              stickyHeader
+            />
+          </div>
         </TableFrame>
+        {/* 离散页导航复用共享 Pager 置底居中；仅多页时渲染——少行不挂冗余导航
+          （正是用户裁定要消灭的反模式）。 */}
+        {dayPageCount > 1 ? (
+          <Pager
+            className="justify-center"
+            label={t('usage.dayPagination')}
+            rangeLabel={t('usage.dayPage', {
+              from: safePage * DAY_PAGE_SIZE + 1,
+              to: safePage * DAY_PAGE_SIZE + daySlice.length,
+              total: dayRows.length,
+            })}
+            prevLabel={t('common.prev')}
+            nextLabel={t('common.next')}
+            canPrev={safePage > 0}
+            canNext={safePage + 1 < dayPageCount}
+            onPrev={() => setDayPage(Math.max(0, safePage - 1))}
+            onNext={() => setDayPage(Math.min(dayPageCount - 1, safePage + 1))}
+          />
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-2">
