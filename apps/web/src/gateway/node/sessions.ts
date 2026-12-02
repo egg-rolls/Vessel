@@ -41,7 +41,9 @@ export abstract class SessionsClient extends RpcClient {
 
   /**
    * 会话内容搜索（canonical `sessions.search`）。
-   * 旧 gateway 没有该方法时返回 null，由调用方回退到本地 title/preview/id 过滤。
+   * 方法级信号（旧 gateway 无方法 / 未注入会话后端）返回 null，由调用方回退到
+   * 本地 title/preview/id 过滤；其余错误（网络/鉴权/资源）fail-loud 上抛，
+   * 由调用方显式 surfaced（q-manifest-first P0，E1 D4 口径：不再 catch-all 静默）。
    */
   async searchSessions(query: string, limit?: number): Promise<SessionSearchHit[] | null> {
     const trimmed = query.trim();
@@ -52,8 +54,18 @@ export abstract class SessionsClient extends RpcClient {
         ...(limit !== undefined ? { limit } : {}),
       });
       return body.sessions ?? [];
-    } catch {
-      return null;
+    } catch (error) {
+      if (
+        error instanceof GatewayHttpError &&
+        (error.code === 'method_not_found' ||
+          error.code === 'method_not_allowed' ||
+          error.code === 'not_supported' ||
+          error.status === 404 ||
+          error.status === 405)
+      ) {
+        return null;
+      }
+      throw error;
     }
   }
 

@@ -307,8 +307,10 @@ export function useChatSessions({
     navigate({ domain: 'chat', sessionId: 'new' });
   }, [hasToken, routeSessionId, knownSessionIds, navigate, sessionsUnavailable]);
 
-  // 服务端全文搜索：350ms debounce 后切换；旧 gateway/失败时保持本地过滤。
+  // 服务端全文搜索：350ms debounce 后切换；「不支持」（方法级信号）保持本地过滤。
   // 单字符不请求：本地 title/preview/id 过滤已经覆盖，且服务端每次都要扫全部会话。
+  // q-manifest-first P0：其余错误 fail-loud——toast 显式报错（E1 D4：不再静默降级）；
+  // 本地过滤仍作有界兜底（degradation.used 语义：错误已 surfaced，列表不空白）。
   useEffect(() => {
     const needle = debouncedQuery.trim();
     if (needle.length < 2 || !hasToken) {
@@ -316,22 +318,29 @@ export function useChatSessions({
       return;
     }
     let cancelled = false;
-    void client.searchSessions(needle).then((hits) => {
-      if (cancelled) return;
-      if (hits === null) {
+    void client
+      .searchSessions(needle)
+      .then((hits) => {
+        if (cancelled) return;
+        if (hits === null) {
+          setServerSearch(null);
+          return;
+        }
+        setServerSearch({
+          query: needle,
+          ids: new Set(hits.map((hit) => hit.session_id)),
+          snippets: new Map(hits.map((hit) => [hit.session_id, hit.snippet])),
+        });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
         setServerSearch(null);
-        return;
-      }
-      setServerSearch({
-        query: needle,
-        ids: new Set(hits.map((hit) => hit.session_id)),
-        snippets: new Map(hits.map((hit) => [hit.session_id, hit.snippet])),
+        toast.error(t('chat.toast.searchFailed', { detail: errorMessage(error) }));
       });
-    });
     return () => {
       cancelled = true;
     };
-  }, [client, debouncedQuery, hasToken]);
+  }, [client, debouncedQuery, hasToken, toast]);
 
   // 选中会话 detail：store 去重（同 id 同 epoch 不重复拉，切走再切回才重拉）。
   // biome-ignore lint/correctness/useExhaustiveDependencies: pendingNewSessions 是 ref，.current 读取不进依赖

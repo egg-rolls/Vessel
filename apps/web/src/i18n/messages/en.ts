@@ -1530,6 +1530,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.toast.cancelNotAccepted': 'The cancellation was not accepted; the run may have started',
   'chat.toast.disconnectedRename': 'Disconnected; cannot rename the session right now',
   'chat.toast.renameFailed': 'Rename failed: {detail}',
+  'chat.toast.searchFailed': 'Session search failed: {detail}',
   'chat.toast.disconnectedDelete': 'Disconnected; cannot delete the session right now',
   'chat.toast.activeRuns':
     'This session still has running or interrupted runs and cannot be deleted yet.',
