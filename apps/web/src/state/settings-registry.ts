@@ -217,7 +217,13 @@ const CORE_SETTING_SPECS: readonly CoreSettingSpec[] = [
     keywords: ['地址', 'address', '显示格式', '节点名', 'short-id', 'uuid'],
   },
   { key: 'ui.statusBars', type: 'enum', options: ['top', 'bottom', 'both', 'none'] },
-  { key: 'ui.language', type: 'enum', options: ['zh-CN', 'en'], default: 'zh-CN' },
+  {
+    key: 'ui.language',
+    type: 'enum',
+    options: ['zh-CN', 'en'],
+    default: 'zh-CN',
+    fallback: 'zh-CN',
+  },
   // 日志中枢（gateway）：modules 是 map，一期只读（不走 config.set）。
   // fallback = 未配置时的真实缺省行为（DEFAULT_LOG_OPTIONS）。config.get 下发的是
   // 用户原始配置（未填默认），缺 observability.log 时 readDisplayValue 回落到 fallback，
