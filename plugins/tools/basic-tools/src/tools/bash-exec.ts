@@ -10,7 +10,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ToolContext } from '@vessel-agent/core';
-import { BASH_PII_ENV_ARG, writeToolOutput } from '@vessel-agent/core';
+import { BASH_PII_ENV_ARG, isolationSeamEnv, writeToolOutput } from '@vessel-agent/core';
 import { callScopeStorage } from '../call-scope.js';
 import { CANCELLED_TEXT, MAX_OUTPUT_BYTES } from '../shared.js';
 import { normalizeNewlines, truncateLines } from '../text.js';
@@ -553,21 +553,29 @@ export function spawnBash(
   // 自重启 Option A：run 身份 env（VESSEL_SESSION_ID / VESSEL_RUN_ID）让 run 内发起的
   // `vessel restart --self` 能认出触发者。WSL2 只传 WSLENV 列出的变量 ⇒ 追加登记。
   const extraEnv = options?.env;
-  const wslenvAppend =
-    isWslBashLauncher() && extraEnv !== undefined
-      ? Object.keys(extraEnv)
-          .filter((key) => extraEnv[key] !== undefined)
-          .join(':')
-      : '';
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    ...(scope?.dataDir ? { VESSEL_DATA_DIR: scope.dataDir } : {}),
+    ...(scope?.toolOutputDir ? { VESSEL_TOOL_OUTPUT_DIR: scope.toolOutputDir } : {}),
+    ...(extraEnv ?? {}),
+  };
+  // WSLENV 登记：extraEnv 键（run 身份 / PII）+ 隔离 seam 枚举（core 单源，
+  // q-config-isolation-chain ①C）。WSL2 只传 WSLENV 列出的变量 ⇒ 不登记则
+  // VESSEL_USER_CONFIG / VESSEL_FLEETS_INDEX 不过界到 Win32 子进程（用户显式
+  // export 值与宿主继承值都经此共享；extraEnv 覆盖后的终值优先）。
+  // 残余边界：`env -i` 连 WSLENV 本身也清掉 ⇒ interop 共享整体失效，属 WSL
+  // 语义非产品缺陷（quickstart #8 注记）。
+  const wslenvKeys = new Set([
+    ...Object.keys(extraEnv ?? {}).filter((key) => extraEnv?.[key] !== undefined),
+    ...Object.keys(isolationSeamEnv(env)),
+  ]);
+  const wslenvAppend = isWslBashLauncher() ? [...wslenvKeys].join(':') : '';
   try {
     const proc = Bun.spawn({
       cmd: transport.cmd,
       cwd,
       env: {
-        ...process.env,
-        ...(scope?.dataDir ? { VESSEL_DATA_DIR: scope.dataDir } : {}),
-        ...(scope?.toolOutputDir ? { VESSEL_TOOL_OUTPUT_DIR: scope.toolOutputDir } : {}),
-        ...(extraEnv ?? {}),
+        ...env,
         ...(wslenvAppend !== ''
           ? {
               WSLENV: `${process.env.WSLENV ? `${process.env.WSLENV}:` : ''}${wslenvAppend}`,

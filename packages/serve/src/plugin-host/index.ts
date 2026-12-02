@@ -22,6 +22,7 @@ export {
   type ChildProcessOptions,
   type ChildStatus,
   isDeniedHostApi,
+  PLUGIN_ENV_ALLOWLIST,
   PLUGIN_PROTOCOL_VERSION,
   PLUGIN_TIMEOUTS,
 } from './child.js';

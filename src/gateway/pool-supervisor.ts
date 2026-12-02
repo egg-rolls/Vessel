@@ -38,7 +38,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, readFile, unlink } from 'node:fs/promises';
 import * as net from 'node:net';
 import * as path from 'node:path';
-import { atomicWrite, type Logger, noopLogger } from '@vessel-agent/core';
+import { atomicWrite, isolationSeamEnv, type Logger, noopLogger } from '@vessel-agent/core';
 import {
   ENGINE_MAX_MESSAGE_BYTES,
   ENGINE_WIRE,
@@ -47,6 +47,7 @@ import {
 import {
   attachNdjsonReader,
   createNdjsonWriter,
+  PLUGIN_ENV_ALLOWLIST,
   PLUGIN_MAX_RESTARTS,
   PLUGIN_RESTART_WINDOW_MS,
 } from '@vessel-agent/serve';
@@ -754,34 +755,22 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
   // ── spawn / 就绪 ───────────────────────────────────────────
 
   /**
-   * detached spawn env：最小运行环境 allowlist（child.ts buildPluginEnv 同口径）+
-   * 契约三变量。**不透传 VESSEL_DATA_DIR / gateway token / 其它 VESSEL_***（Q9：dirs 权威
-   * 在 host 装配，经 data 连接 auth 帧下发，不进 engine 进程全局 env）。
+   * detached spawn env：最小运行环境 allowlist（serve PLUGIN_ENV_ALLOWLIST 单源，
+   * child.ts buildPluginEnv 同口径）+ 契约三变量 + 隔离 seam 透传集（core 单源：
+   * VESSEL_USER_CONFIG / VESSEL_FLEETS_INDEX，路径形非秘密，宿主有值则透传无值不造值；
+   * q-config-isolation-chain ①B）。**不透传 VESSEL_DATA_DIR / gateway token / 其它
+   * VESSEL_***（Q9：dirs 权威在 host 装配，经 data 连接 auth 帧下发，不进 engine
+   * 进程全局 env）。
    */
   function buildEngineEnv(id: string): Record<string, string> {
     const inherited = process.env;
     const env: Record<string, string> = {};
-    const allow = [
-      'PATH',
-      'Path',
-      'HOME',
-      'USERPROFILE',
-      'SystemRoot',
-      'SYSTEMROOT',
-      'SystemDrive',
-      'windir',
-      'TEMP',
-      'TMP',
-      'TMPDIR',
-      'LANG',
-      'LC_ALL',
-      'TZ',
-      'NODE_ENV',
-    ];
-    for (const key of allow) {
+    for (const key of PLUGIN_ENV_ALLOWLIST) {
       const value = inherited[key];
       if (value !== undefined) env[key] = value;
     }
+    // 隔离 seam 透传集（token/secret 与 VESSEL_DATA_DIR 不在集内，仍剥）。
+    Object.assign(env, isolationSeamEnv(inherited));
     env.VESSEL_ENGINE_POOL_DIR = options.poolDir;
     env.VESSEL_ENGINE_ID = id;
     env.VESSEL_PLUGIN_CONFIG = JSON.stringify(options.settings ?? {});

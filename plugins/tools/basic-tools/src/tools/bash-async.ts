@@ -25,6 +25,7 @@ import {
   createStderrLogger,
   cutToTokenBudget,
   HookType,
+  isolationSeamEnv,
   omitMarker,
   safeSegment,
   toolOutputRoot,
@@ -696,7 +697,13 @@ async function startFileBasedAsyncBash(options: {
   // G4：PII 真值 env 走脚本头部 export 行（POSIX 单引号包裹逐字节安全）——cmd.exe
   // `set "K=V"` 传播会丢含双引号/换行的值、% 被展开，任意真值不可靠；内层 bash
   // source 脚本时直接得到 env，不经 cmd.exe / WSLENV。脚本 0600 + 收口即删（现态）。
-  const exportLines = piiEnvExportLines(options.piiEnv);
+  // q-config-isolation-chain ①C：WSL 启动器路的隔离 seam（core 单源枚举）复用同一
+  // export 行先例——WMI cmd.exe set 传播只达 Windows 侧，无 WSLENV 登记不过界到
+  // WSL 侧；export 行使宿主隔离值对内层 bash 直接可见（非 WSL 路 set 传播已达，不重复写）。
+  const exportLines = piiEnvExportLines({
+    ...(wsl ? isolationSeamEnv(process.env) : {}),
+    ...options.piiEnv,
+  });
   const script = `${exportLines === '' ? '' : `${exportLines}\n`}${options.command}\nprintf '%s' "$?" > ${shellSingleQuote(exitBash)}\n`;
   try {
     writeFileSync(scriptPath, script, { encoding: 'utf-8', mode: 0o600 });

@@ -17,6 +17,7 @@ import { EventEmitter } from 'node:events';
 import { appendFile, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { isolationSeamEnv } from '@vessel-agent/core';
 import type { FileSink } from 'bun';
 import { ensurePayload, jsonByteLength, MAX_PLUGIN_MESSAGE_BYTES } from './dto.js';
 import { type PluginHostError, pluginError, pluginErrorCodeOf } from './errors.js';
@@ -125,8 +126,35 @@ function messageId(id: unknown): string | null {
 }
 
 /**
- * 构造子进程 env：只给最小运行环境 + 契约规定的四个变量。
- * 绝不透传 gateway token / 全量 config / 其它 VESSEL_* 变量。
+ * 插件/engine 边界 env 基础白名单（单源导出，宪法 15.5）：最小运行环境键。
+ * pool-supervisor buildEngineEnv 同 import 本常量（勿造第二份 allowlist）。
+ * 契约变量（VESSEL_PLUGIN_*）与隔离 seam 透传集另按各自语义追加。
+ */
+export const PLUGIN_ENV_ALLOWLIST = [
+  'PATH',
+  'Path',
+  'HOME',
+  'USERPROFILE',
+  'SystemRoot',
+  'SYSTEMROOT',
+  'SystemDrive',
+  'windir',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'LANG',
+  'LC_ALL',
+  'TZ',
+  'NODE_ENV',
+] as const;
+
+/**
+ * 构造子进程 env：最小运行环境 allowlist + 契约规定的变量 + 隔离 seam 透传集。
+ * 绝不透传 gateway token / 全量 config / VESSEL_DATA_DIR（Q9：dirs 权威在 host
+ * 装配）/ 其它 VESSEL_* 变量。隔离 seam（VESSEL_USER_CONFIG / VESSEL_FLEETS_INDEX，
+ * 路径形非秘密，core 单源枚举）承载用户/舰队显式隔离意图：宿主有值则透传，
+ * 无值不造值（q-config-isolation-chain ①B；剥离曾致 bash workload 内 config init
+ * 回落生产 ~/.vessel）。
  */
 export function buildPluginEnv(input: {
   descriptor: PluginDescriptor;
@@ -135,27 +163,12 @@ export function buildPluginEnv(input: {
 }): Record<string, string> {
   const inherited = process.env;
   const env: Record<string, string> = {};
-  const allow = [
-    'PATH',
-    'Path',
-    'HOME',
-    'USERPROFILE',
-    'SystemRoot',
-    'SYSTEMROOT',
-    'SystemDrive',
-    'windir',
-    'TEMP',
-    'TMP',
-    'TMPDIR',
-    'LANG',
-    'LC_ALL',
-    'TZ',
-    'NODE_ENV',
-  ];
-  for (const key of allow) {
+  for (const key of PLUGIN_ENV_ALLOWLIST) {
     const value = inherited[key];
     if (value !== undefined) env[key] = value;
   }
+  // 隔离 seam 透传集（core 单源；token/secret 与 VESSEL_DATA_DIR 不在集内，仍剥）。
+  Object.assign(env, isolationSeamEnv(inherited));
   env.VESSEL_PLUGIN_ID = input.descriptor.id;
   env.VESSEL_PLUGIN_PROTOCOL = String(PLUGIN_PROTOCOL_VERSION);
   env.VESSEL_PLUGIN_DATA_DIR = input.dataDir;

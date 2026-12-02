@@ -153,6 +153,8 @@ export {
   summarizeBroadcastEvent,
   summarizeLlmRequestEvent,
 } from './events/index.js';
+// 隔离 seam env 透传集（q-config-isolation-chain ①：B 段插件 env 契约 + C 段 WSLENV 同单源）
+export { ISOLATION_SEAM_ENV_KEYS, isolationSeamEnv } from './isolation-seam.js';
 // 顶层 `RunStatus` 保持 kernel 调度语义（queued/running/...）；
 // RunRecord 的 RunStatus 经 `./session` / `./types` 子路径导出。
 export type { RunStatus } from './kernel/index.js';
