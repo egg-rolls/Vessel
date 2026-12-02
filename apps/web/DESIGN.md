@@ -185,6 +185,11 @@
 - 外层 padding 决定内层圆角（见 §5.2）。
 - 卡中卡只在“内容确实是一个独立对象”时出现；否则用内部间隔和底色分区。
 - 移动端整体收紧一档：`--space-4` → `--space-3`，`--space-6` → `--space-4`；但触控目标不缩小。
+- **hover-reveal 三件套（q-mobile-ux-p1 D6）**：一切 hover 显现的操作必须
+  `group-hover:opacity-100` + `focus-within:opacity-100`（键盘）+
+  `pointer-coarse:opacity-100`（触摸常显）。判据 = 设备（pointer）非宽度
+  （`max-compact:` 只管布局不管可达性）；常显不等于放大，热区由 coarse
+  min-44 保障（视觉/热区分离）。详见 `docs/WEB-UI.md`「移动与 PWA」节。
 
 ---
 

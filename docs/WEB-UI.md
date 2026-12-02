@@ -451,6 +451,69 @@ Hub 这四档与网关连接点分开：新增的 `accent` / `amber` 只给 Hub 
   `unhold`：消息退回可读 `unread`（模型仍能 read），只是不再 hold 住；因此成功后那条
   **留在条带上**，前端只就地翻状态（失败按 id 翻回 `held` + toast + 重读对齐），不把卡抹掉。
 
+## 移动与 PWA（q-mobile-ux-p1）
+
+移动骨架 = 同一套 apps/web UI 的窄屏投影（方案 A：responsive web + PWA 增强），
+无移动专用组件树。设计稿 = 外层仓 `docs/dev/design/q-mobile-ux-p1-design.md`。
+
+### 导航 IA 单源
+
+- BottomNav（`max-compact:` 常驻）= chat / runs / tools + More，**不变**；
+  pending 由会话页 pending bar 承接，不进底导也不进 More（sidebar-restructure 契约）。
+- More sheet 按 **NAV_GROUPS 单源**（`app/nav.ts`）分组渲染：底导域不重复、空组
+  （runs）不渲染、插件贡献页归集成组尾；系统组（designLab / observe / settings）
+  是 BottomNav 内**局部常量**补充，不改 NAV_GROUPS 数据（桌面零影响）。
+  组头 `.more-group` 非 sticky（L-029）。域增长时桌面侧栏与 More 同步演进。
+
+### 触摸可达性（设备判据）
+
+- **hover-reveal 三件套**：一切 hover 显现的操作必须
+  `group-hover:opacity-100` + `focus-within:opacity-100`（键盘）+
+  `pointer-coarse:opacity-100`（触摸常显）。判据 = **设备（pointer）非宽度**：
+  `max-compact:` 只管布局不管可达性（coarse 平板 681–1023 仍触摸）。
+  常显不等于放大：视觉尺寸可紧凑，热区由 coarse min-44 保障。
+- **coarse ≥44px 可点目标**：抽屉 / More / 弹层内可点元素一律 IconButton
+  （自带 `pointer-coarse:min-h/min-w-touch`）或显式 `pointer-coarse:min-h-touch`；
+  禁裸小按钮。导航组头 / NavItem / more-item / palette-option 已照此补偿。
+- safe-area：BottomNav 底衬、More sheet 底衬（22px+env）、composer 底衬走
+  `--dock-safe-bottom`；抽屉横屏左衬 `[padding-left:env(safe-area-inset-left)]`；
+  `modal-pad` 小屏分支保留左右 env inset（横屏刘海机）。
+- composer 键盘：`visualViewport → --vvh → --dock-max-h` 公式链（tokens.css）+
+  `interactive-widget=resizes-content`；transcript 贴底跟随由既有
+  `useStickyBottom` ResizeObserver 承担（pinned 贴底保持、非 pinned 不强制滚底）。
+  **零新增断点**：新样式一律 `max-compact:` / `pointer-coarse:` variant（R5 见下）。
+
+### 连接唤醒（D5）
+
+`gateway/use-wake-reconnect.ts`：`online` / `visibilitychange→visible` / `pageshow`
+触发器 ⇒ 复用既有 `retry()`（probeThenConnect 即时探测，**不新写重连函数**）。
+grace 2s / 退避 / attempt 归零全走现链（link-status / connection-handlers）；
+终态（鉴权 / Origin / 协议关码）不自动重试；同窗 2s 防抖至多一次。
+可见状态零新增：仍是 shell-stale chip + more-meta 连接行。
+
+### PWA 层（R1：SW = 派生缓存，非第二权威壳源）
+
+- `assets/manifest.webmanifest`（publicDir = 仓库根 assets/）：name Vessel、
+  display standalone、start_url /、icons SVG(any)+192/512 PNG；index.html 挂
+  manifest + 亮暗 theme-color（值 = tokens.css `--surface`）。
+- `assets/sw.js`：**index.html 恒 network-first**；构建指纹（`/build.json` 的
+  `builtAt`）变化 ⇒ 旧指纹资产桶与派生壳缓存整桶作废。内容哈希资产
+  （/assets/*）在指纹命名空间内 cache-first。API / 实时通道
+  （/v1/、/platform/、/health、/web/、/build.json）一律不接管。
+  **禁 cache-first 全壳**：产物过期单源 = 网关 build.json + `useOutdatedBuild`
+  （15.5 / L-030），SW 缓存只是离线兜底派生副本。
+- 注册：`app/service-worker.ts`，**仅生产构建**（dev 不干扰 Vite HMR）；
+  回前台 `registration.update()`；新 SW skipWaiting+claim 但**不自动 reload**
+  （刷新由用户点，与 useOutdatedBuild 同口径）。
+- 安装引导双落点（事实单源 `src/pwa-install.ts`）：
+  ① MessageBar 一次性 info chip——触摸设备 + 第 2 次访问 + 连接 open 才出，
+  「不再提示」localStorage 永久记忆，× 只关本会话；
+  ② ConnectionSection 常驻小节——Android beforeinstallprompt 一键 /
+  iOS 诚实 3 步手动文案（无假按钮）/ standalone 检测（display-mode 单源 +
+  navigator.standalone 兜底）。文案不承诺推送 / 离线（P2/P3 边界）。
+- 凭据安全面 P1 不动：sessionStorage-only 保留；PWA 冷启动凭据丢失走既有
+  SetupPage 引导流。
+
 ## 硬规则
 
 1. **禁字面量 arbitrary value**：`p-[13px]`、`text-[12.5px]`、`bg-[#111]`、
