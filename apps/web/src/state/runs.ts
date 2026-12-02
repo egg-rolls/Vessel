@@ -140,6 +140,9 @@ export function effectiveRunStatus(
 }
 
 const TERMINAL_RUN_STATUSES = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
+/** resume 的收口态：running=目标已反映；completed/failed/cancelled=未跑先终。
+ * interrupted 是 resume 的发起前态（仍在途），**不**收口。 */
+const RESUME_SETTLED_STATUSES = new Set(['running', 'completed', 'failed', 'cancelled']);
 
 /**
  * reconcile（服务端真相摘除，只删不增）：目标已反映（cancel→终态 / resume→running）
@@ -162,8 +165,9 @@ export function reconcileTransitions(
     const status = statusById.get(runId);
     const settled =
       status === undefined ||
-      TERMINAL_RUN_STATUSES.has(status) ||
-      (kind === 'resume' && status === 'running');
+      (kind === 'resume'
+        ? RESUME_SETTLED_STATUSES.has(status)
+        : TERMINAL_RUN_STATUSES.has(status));
     if (settled) {
       changed = true;
       continue;
