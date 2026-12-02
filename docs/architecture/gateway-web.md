@@ -7,7 +7,7 @@ paths: [apps/web/src/gateway/**, apps/web/src/state/**, apps/web/src/auth/auth-c
 
 # Web 网关客户端与 state（`apps/web`）
 
-> 事实家：网关客户端（`gateway/**`）+ 客户端 state（`state/**`）+ 权限 / ask 桥 + 会话切换的 Web 侧面。既有家只链接：渲染链 [web-chat-render.md](web-chat-render.md)、块协议 [blocks.md](blocks.md)、stores [web-stores.md](web-stores.md)、UI 约定 [agents/web.md](../agents/web.md) / [WEB-UI.md](../WEB-UI.md)、回放协议 [session-replay.md](session-replay.md)、事件三档 [event-visibility.md](event-visibility.md)、SWR [data-refresh-swr.md](data-refresh-swr.md)、设置弹窗 [WEB-UI.md §设置](../WEB-UI.md)。
+> 事实家：网关客户端（`gateway/**`）+ 客户端 state（`state/**`）+ 权限 / ask 桥 + 会话切换的 Web 侧面。既有家只链接：渲染链 [web-chat-render.md](web-chat-render.md)、块协议 [blocks.md](blocks.md)、stores [web-stores.md](web-stores.md)、UI 约定 [agents/web.md](../agents/web.md) / [WEB-UI.md](../WEB-UI.md)、回放协议 [session-replay.md](session-replay.md)、事件三档 [event-visibility.md](event-visibility.md)、SWR [data-refresh-swr.md](data-refresh-swr.md)、设置弹窗 [WEB-UI.md §设置](../WEB-UI.md)、桌面壳 [desktop-shell.md](desktop-shell.md)（Electron 架构 A 顶层窗口加载本 webui，webui 单源零改动）。
 
 <a id="permission-bridge"></a>
 

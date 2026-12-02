@@ -537,6 +537,20 @@ grace 2s / 退避 / attempt 归零全走现链（link-status / connection-handle
 
 运行 `bun run check:web-styles`（CI Architecture job 也会跑）检查第 1、2 条。
 
+## 桌面壳（Electron，apps/desktop）
+
+桌面壳以**架构 A** 顶层窗口加载 gateway 托管的本 webui（`loadURL(gateway origin)`）：
+hash 路由/响应式断点/0.58 代理同源整链/CSP/cookie/插件 iframe 全部原样，
+**apps/web 零改动**（无桥时行为逐字不变；`window.vesselDesktop` preload 桥是
+additive 面，P2 才消费）。事实家叶：[architecture/desktop-shell.md](architecture/desktop-shell.md)。
+
+**壳与 webui 更新双轴解耦**：webui 随 gateway 部署即时更新（build stamp 机制原样，
+`useOutdatedBuild` 过期提示刷新）；壳 auto-update 只更新原生面（窗口/菜单/tray/
+通知/连接设置）。两轴版本各自单源——壳版本 = 根 package.json 构建时注入，
+webui 版本 = gateway served build。桌面相对浏览器的增量（tray pending 计数/
+OS 通知/窗口记忆）全在壳主进程，经平台 token + 0.58 代理消费既有端点，
+不新增服务端面。
+
 ## legacy CSS 状态（P2 + P3 收口后）
 
 P2 已迁移 Settings / Integrations / Runs / Observe / Nodes / Agents / Teams / Team / Chat
