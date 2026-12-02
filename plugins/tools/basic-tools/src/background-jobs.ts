@@ -25,6 +25,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { getPiiVault } from '@vessel-agent/core';
 
 /** 一条后台作业的跨进程记账（只存重 attach / 对账需要的最小字段）。 */
 export interface BackgroundJobRecord {
@@ -102,6 +103,18 @@ export function loadBackgroundJobsSync(dataDir: string): BackgroundJobRecord[] {
   }
 }
 
+/**
+ * G6（q-pii-security-g4g6g7）：写盘前 command 遮蔽（vault.protectDeep 单源，
+ * G2/G3 同模式）。清单用途是「认出活作业 + 杀进程」——pid / procStartTime 指纹
+ * 判据不动，command 仅展示 / 诊断。句柄纯内存，跨重启成 dead handle（展示面，
+ * 用户已裁接受）；无 sessionId 降级直掩码（fail-closed，与 inbox 同口径）。
+ * 所有写路（upsert / markKilled / remove）都经 save* 收口，此处单点遮蔽。
+ */
+function protectedJobs(jobs: readonly BackgroundJobRecord[]): BackgroundJobRecord[] {
+  const vault = getPiiVault();
+  return jobs.map((job) => ({ ...job, command: vault.protectDeep(job.command, job.sessionId) }));
+}
+
 /** 原子写（tmp + rename，与 handoff 同口径）；失败静默（持久化是兜底，不阻断作业）。 */
 export async function saveBackgroundJobs(
   dataDir: string,
@@ -111,7 +124,7 @@ export async function saveBackgroundJobs(
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
   try {
     await mkdir(dataDir, { recursive: true });
-    await writeFile(tmp, `${JSON.stringify({ version: 1, jobs }, null, 2)}\n`, 'utf-8');
+    await writeFile(tmp, `${JSON.stringify({ version: 1, jobs: protectedJobs(jobs) }, null, 2)}\n`, 'utf-8');
     await rename(tmp, target);
   } catch {
     // benign: 落盘不可用 ⇒ 退回现态（重启后对账标 lost），作业本身不受影响
@@ -127,7 +140,7 @@ export function saveBackgroundJobsSync(
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
   try {
     mkdirSync(dataDir, { recursive: true });
-    writeFileSync(tmp, `${JSON.stringify({ version: 1, jobs }, null, 2)}\n`, 'utf-8');
+    writeFileSync(tmp, `${JSON.stringify({ version: 1, jobs: protectedJobs(jobs) }, null, 2)}\n`, 'utf-8');
     renameSync(tmp, target);
   } catch {
     // benign: 同上
