@@ -1,11 +1,11 @@
 # Vessel 桌面壳（apps/desktop）
 
 Electron 壳，**架构 A**：顶层窗口加载 gateway 托管的 webui（`loadURL(gateway origin)`），
-壳只增量原生面（窗口记忆/菜单/tray pending 计数/OS 通知/连接设置/auto-update）。
+壳只增量原生面（窗口记忆/菜单/tray pending 计数/OS 通知/连接设置/更新检查通知）。
 `apps/web` 与 `packages/serve` **零改动**——0.58 代理同源整链/CSP/cookie/插件 iframe 原样。
 
 架构事实家叶：`Vessel/docs/architecture/desktop-shell.md`（安全基线/token 存储分平台/
-更新机制分平台降级/打包分发全口径）。本 README 只放开发与安装入口。
+三平台统一更新检查通知/打包分发全口径）。本 README 只放开发与安装入口。
 
 ## 开发
 
@@ -35,9 +35,11 @@ CI（GitHub runners）走默认源，desktop.yml 不设镜像。
 
 ### Windows（SmartScreen）
 
-1. 运行 `desktop-<版本>-win-x64.exe`（Squirrel.Windows 安装器，per-user 安装）。
+1. 运行 `desktop-<版本>-win32.exe`（Squirrel.Windows 安装器，per-user 安装）。
 2. SmartScreen 提示「Windows 已保护你的电脑」⇒ 点「**更多信息**」→「**仍要运行**」。
-3. 安装后自动更新可用（Squirrel.Windows 未签名可工作；feed = update.electronjs.org）。
+3. **无自动更新**：更新服务（update.electronjs.org）不支持 prerelease 版本且
+   tag 须裸 semver，本仓 desktop-v* tag + beta 旗标双杀 ⇒ feed 结构性不可达。
+   壳内「检查更新」发现新版会引导手动下载新安装包覆盖安装（三平台统一口径）。
 
 ### macOS（Gatekeeper）
 
@@ -64,4 +66,5 @@ CI（GitHub runners）走默认源，desktop.yml 不设镜像。
 | Linux | safeStorage（libsecret/kwallet）加密落 userData | ✅（无 secret service 时降级内存） |
 | macOS 未签名 | 内存（session-only） | ❌ 每次启动重输入 |
 
-签名裁毕 additive 恢复 mac 持久 + Squirrel.Mac 自动更新（代码路径已在位）。
+签名裁毕 additive 恢复 mac 凭据持久（存储/加解密路径已在位）；自动更新恢复
+候另裁（Win feed 需 stable 线 + 裸 semver tag，见 desktop-shell.md，不预建）。
