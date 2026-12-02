@@ -1,0 +1,116 @@
+---
+title: 健康/活动订阅 watcher 与 stateDir fleet 隔离（doc-subscription 宿主侧）
+kind: current
+triggers: [health watch, node-health-watch, agent-activity-watch, stateDir, fleet 隔离, 双舰队碰撞, 快照契约, 订阅迁移, resolveDefaultStateDir, peer_not_found, last-writer-wins, health 订阅, 活动订阅, watcher 节拍, 多写者碰撞, doc-subscription-state-migration]
+paths: [src/runtime/node-health-watch.ts, src/runtime/agent-activity-watch.ts, src/runtime/doc-subscription-state-migration.ts, plugins/context/doc-subscription/src/config.ts, src/plugin/plugin-config.ts, src/runtime/bootstrap.ts]
+---
+
+# 健康/活动订阅 watcher 与 stateDir fleet 隔离
+
+> doc-subscription **宿主侧** watcher 架构叶（q-health-subscription / q-sub-unify-p1 /
+> q-sub-statedir-fleet-collision）。插件侧订阅语义（subscribe 工具 / BeforeLlm hook /
+> script 源 / 信任边界）见 [subscription-scripts.md](subscription-scripts.md)，本页不复制；
+> 这里覆盖宿主知识（node 在哪里 / 联邦凭据 / 周期探测）与 **stateDir 单源解析 / fleet
+> 隔离 / 存量迁移**。
+
+## 分工：插件拥有订阅语义，watcher 拥有宿主知识
+
+- **插件**（doc-subscription）：subscribe add/remove/list/inspect、per-session 游标
+  （notified_rev）、BeforeLlm 变化通知（`vessel:notice`，scope health/agent）。读快照、
+  比签名、发通知——与文件订阅同一投递路径。
+- **宿主 watcher**（`node-health-watch.ts` / `agent-activity-watch.ts`，装配
+  `agent-assembly.ts` 建）：周期探测**被订阅的**目标，把快照原子写到 stateDir 下。
+  health watcher 探 node 可达性 / version / started_at（重启检测）；agent watcher 双流
+  事件驱动（agent.* 白名单 + run.* 终态）折叠活动事实。
+- 为什么不是事件驱动（health）：gateway 代理转发失败才打日志事件，非周期探活；平台
+  registry probeHealth 按需无节拍。故驱动 = **需求驱动的周期探测**：每 tick 先扫订阅
+  状态文件，无 health 订阅 ⇒ 零探测开销；有订阅 ⇒ 只探被订阅目标。
+
+## stateDir 单源解析（A1，宪法 15.5 一处解析两处消费）
+
+缺省 stateDir = **`<dataDir>/subscriptions`**（fleet-aware），单源缺省解析函数
+`resolveDefaultStateDir(dataDir)`（`plugins/context/doc-subscription/src/config.ts`）。
+`parseDocSubscriptionConfig` 缺省派生自实际解析的 dataDir（显式 `state_dir`/`stateDir`
+配置优先不变）。
+
+**两处消费同一份解析**：插件 install 与宿主 watcher（node-health-watch /
+agent-activity-watch）/ agent-assembly friendsOf 都经 `parseDocSubscriptionConfig` 取
+stateDir。宿主侧走 **`buildPluginConfigMap` 生效视图**（pluginConfigs 唯一产地，与
+install / liveConfig getter 同链，`resolveDataDir(config)` 同口径注入 data_dir）⇒
+两侧 dataDir 输入逐字一致，缺省 stateDir 天然同值。**勿用 `pluginConfigFor` 原始视图**
+（无 data_dir 注入，缺省改 dataDir 域后两侧会漂移：watcher 回落 env / install 用装配
+解析值）。单源缺省解析函数 + 生效视图收敛 = 防修后两副本漂移（architect 会签关键裁）。
+
+dataDir 权威 = 应用层 `resolveDataDir(config)`（config.dataDir > VESSEL_DATA_DIR >
+`~/.vessel/data`）；bootstrap 把本 node 解析后的 dataDir 桥接进进程 env（issue-1 隔离）。
+每舰队 dataDir 不同 ⇒ 缺省 stateDir 不同 ⇒ 目录归属天然 fleet 隔离。
+
+## 双舰队碰撞（机制 A）与 fleet 隔离根因修
+
+**旧缺省 = homedir 域 `~/.vessel/subscriptions`（fleet-blind）**：同用户多舰队
+（production dataDir `~/.vessel/data` + canary dataDir `fleets/canary-data`）缺省 stateDir
+同为 homedir 目录 ⇒ 两舰队 watcher 共写同一快照文件。`scanHealthTargets` 读共享
+`sessions/*.json` 全部 health 订阅，**无 node/session 归属过滤** ⇒ canary watcher 扫到
+production 订阅；`snapshotPath` 逐字同口径 ⇒ 同文件 **last-writer-wins**。
+
+碰撞表象（probe 92a5fee1 定谳）：production 解析成功写 `reachable:true`；canary
+node_id = 目标自身、peers 仅含 production ⇒ `probeFederationTarget` peer.find 无匹配 ⇒
+恒 `peer_not_found`（写 false）。20s 节拍链式 re-arm，canary 写恒落后 production ~3.1s
+⇒ 每周期 ~17s false / ~3s true ⇒ **~85% 采样见 false**。「稳定 false + 瞬时 true」是
+**双写采样错觉非状态翻转**（单进程单 watcher 不可能振荡，振荡本身即双写者证据）。
+
+**根因修 = 缺省改 dataDir 域**（目录归属天然 fleet 隔离，每舰队独写己目录）。**否决 A2**
+（快照加写者 node 命名空间 + 读侧择主 / 归属过滤 / 写者锁）：新机制扩面，宪法 10 勿增
+实体——跨舰队订阅语义下「谁该探谁」本应由目录归属天然决定，快照不需写者字段。隔离后
+`scanHealthTargets` 仍无归属过滤（隔离由目录归属保证，非过滤）。
+
+**A0 即时缓解（运维零代码，已执）**：canary-config.yaml doc-subscription config 加
+`state_dir: <canary-data>/subscriptions` 显式 override，热应用生效（watcher stateDir 每
+tick live 解析）⇒ canary 迁出共享目录。A1 后缺省即 dataDir 域，override 与新缺省同值
+（保留作显式优先锚点）。**自指 fed 地址回落不补**（user 裁④）：A1 后 canary 自指场景
+自然消失（各回各家目录），真自指罕见 edge，勿增实体。
+
+## 节拍与快照契约
+
+- **节拍**：`DEFAULT_HEALTH_WATCH_INTERVAL_MS = 20_000`（agent watcher 同节拍
+  `DEFAULT_AGENT_WATCH_INTERVAL_MS`）。**链式 re-arm**：每 tick 完成后再排下一拍（探测
+  耗时不叠 tick），stop 断链；start 即跑一轮（订阅者不必等首拍）。单 tick 目标上限
+  `MAX_TARGETS_PER_TICK = 64`（防异常状态文件刷爆）。
+- **快照路径**（写端 watcher 与读端插件逐字同口径）：
+  `<stateDir>/health/<encodeURIComponent(target)>.json`（health.ts healthSnapshotPath）；
+  `<stateDir>/agents/<encodeURIComponent(target)>.json`（agent.ts agentSnapshotPath）。
+  原子写（`atomicWrite`，mode 0600，ensureDir）。
+- **变化签名**（checked_at 每 tick 刷新但**不进签名**，免每 run 误报）：
+  health = `reachable/version/started_at/node_id`；agent = `state/presence/last_run_ts/role`
+  （'-' 占位）。插件比签名翻转才发通知。
+- **探测阶梯**（health 本机 node）：GET /v1/health（匿名）→ 失败且有 token ⇒ Bearer 重试
+  → 仍失败 ⇒ GET /health（始终开放，只判可达性）。分路契约 = 形状优先 + 本地 miss peer
+  回落：含 '@' ⇒ 联邦地址；bare node_id 先本机阶梯，仅 `error=node_not_found` 且该 id 是
+  已解析 federation peer 时回落联邦探测。联邦地址：peer 凭据可得 ⇒ health.get RPC（+
+  capabilities.list 取 version）；否则匿名 /health 只判可达性。
+- **secrets live 契约（B1，q-fed-watch-secrets-live）**：options.secrets 是装配层持有的
+  单一可变 `{current}` 容器，cli 热应用 fresh 加载后**原子替换** ref.current（勿清空重填，
+  中间态空 map 会被探测读到）；watcher 每 tick re-resolve 读同一 ref ⇒ 热应用新增/轮换
+  tokenSecret peer 下一拍即拾新（与 getConfig 两输入全 live；15.5 三面单源）。详见
+  node-health-watch.ts 头注。
+
+## 存量订阅一次性迁移（A1，user 裁②③）
+
+`migrateDocSubscriptionStateDir`（`src/runtime/doc-subscription-state-migration.ts`，
+bootstrap localWrites 闸接线，早于插件 install 与 watcher 起步）：旧 homedir 缺省 stateDir
+的存量迁往新 dataDir 域缺省。
+
+- **订阅 = 用户意图保不丢**：`sessions/`（per-session 订阅态）+ `members/`（rotate 成员
+  指针，订阅迁移元数据）迁往新目录。**快照 = 派生缓存不迁移**：`health/` `agents/` watcher
+  重探重建（user 裁②）。
+- **触发条件（fail-closed）**：仅缺省 stateDir（原始配置无显式 state_dir/stateDir）触发；
+  显式 override 舰队从未用 homedir 缺省，不迁移（A0 canary override 保留）。旧目录 != 新
+  目录且旧目录存在。**幂等**：目的地已有同名文件跳过不覆盖，重复 restart 安全。跨卷
+  EXDEV 回落 copy+unlink。
+- **残留清理（user 裁③，谨慎判别不盲清）**：sessions/members **全部迁移成功后**
+  （failed===0）才删旧目录 `health/` `agents/` 派生快照子目录（canary 旧写 + production
+  旧写，归属无标记但皆派生可重建）；**绝不触 sessions/members**（迁移失败的文件保留旧
+  目录，宁残留不丢）；任一失败 ⇒ 跳过清理留旧目录候人工核。manifest 见
+  `doc_subscription.state_migration.*` 日志（moved/skipped/failed/cleaned）。
+- **生产纪律**：node restart 自写 dataDir 的代码 routine（forge 勿手动写生产 data）；
+  connect 只读模式不触发；best-effort 意外错误只记日志不阻断启动。
