@@ -66,6 +66,15 @@ linux:
         - x64
   category: Development
   icon: resources/icon.png
+  # v26 Linux executableName 缺省派生自 package.json name（PR #9068）：scoped
+  # name @vessel-agent/desktop 经 sanitize-filename 剥 / 留 @ ⇒ @vessel-agentdesktop，
+  # AppImage validateCriticalPathString 白名单拒 @（CI run 46869121096 ubuntu 根因）。
+  # 显式定死纯字母连字符，与 scoped name 解耦；仅 linux 段——Win/mac 内部 exe 名
+  # （productFilename=Vessel）与三平台资产名模板零影响。
+  executableName: vessel-desktop
+  # 安装态 .desktop 文件名取 package.json desktopName（去 .desktop 后缀），
+  # 与 StartupWMClass/Electron app_id 一致（窗口关联；消 electron-builder 警告）。
+  syncDesktopName: true
   desktop:
     entry:
       Name: Vessel
