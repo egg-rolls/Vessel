@@ -6,6 +6,67 @@
   }
 }
 
+/* ── 吉祥物插图槽（nautilus-mascot-design §4；资产 = src/assets/mascot/）──
+   64px 原生像素资产整数倍（2×=128px）放大，pixelated 保像素锐利（禁平滑缩放）。
+   light/dark 双 img 按主题档切换，双档口径与 tokens.css 一致
+   （显式 data-theme + prefers-color-scheme 兜底）。 */
+.vela-art {
+  flex: none;
+  image-rendering: pixelated;
+}
+
+.vela-dark {
+  display: none;
+}
+
+:root[data-theme="dark"] .vela-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .vela-dark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .vela-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .vela-dark {
+    display: block;
+  }
+}
+
+/* loading 2 帧 sprite（§4.2）：steps(2) 各持帧 0/帧 1 半周期（space-invader 式踏步）。
+   周期 = 2.5× --motion-slow（token 派生，不写裸毫秒）；background-size 256×128 =
+   sprite 原生 128×64 的 2×，与 .vela-art 同一整数倍口径。
+   reduced-motion：base.css 全局压制之外这里显式 animation:none 钉死静态帧 0。 */
+.vela-loading {
+  width: 128px;
+  height: 128px;
+  flex: none;
+  background-repeat: no-repeat;
+  background-size: 256px 128px;
+  image-rendering: pixelated;
+  animation: vela-steps calc(var(--motion-slow) * 2.5) steps(2) infinite;
+}
+
+@keyframes vela-steps {
+  from {
+    background-position: 0 0;
+  }
+
+  to {
+    background-position: -256px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vela-loading {
+    animation: none;
+  }
+}
+
 /* ── AppBar 中心提示轨 ────────────────────────────────── */
 
 /* 横向滚动条隐藏；滚轮 / 触控板 / 拖动仍可滚动。 */
