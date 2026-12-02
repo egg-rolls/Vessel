@@ -76,14 +76,20 @@ function trimmedString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
+/** 事件名 → kind（三事件共用一份形状；kind 与事件名冗余，供存储/解析单形）。 */
+const KIND_BY_EVENT_TYPE: Record<string, LifecycleNotice['kind']> = {
+  'gateway.stop': 'stop',
+  'gateway.restart': 'restart',
+  'gateway.error': 'error',
+};
+
 /**
  * 宽松解析事件 data（§2.1 形状）：kind 缺省按事件名推导；summary/details 超限不拒收
  * （服务端 normalizeNotice 已裁剪，这里只防半成品）；error 详情取 `error` 字段，
  * 其余取 details 首行。非法输入返回 null（不激活 overlay —— 只由服务端事件激活，不推断）。
  */
 export function parseLifecycleNotice(type: string, data: unknown): LifecycleNotice | null {
-  const kind =
-    type === 'gateway.stop' ? 'stop' : type === 'gateway.restart' ? 'restart' : type === 'gateway.error' ? 'error' : null;
+  const kind = KIND_BY_EVENT_TYPE[type] ?? null;
   if (kind === null || data === null || typeof data !== 'object') return null;
   const record = data as Record<string, unknown>;
   const details = Array.isArray(record.details)

@@ -52,11 +52,10 @@ export function useLifecycleStatus(binding: LifecycleStatusBinding): LifecycleSt
   // 事件喂送 / 恢复校验读最新 node，不随 hello 重建订阅。
   const nodeIdRef = useRef(currentNodeId);
   nodeIdRef.current = currentNodeId;
-  const nodeUrlRef = useRef(nodeUrl);
-  nodeUrlRef.current = nodeUrl;
 
   // 换连接上下文（client 身份变 = 换 node / 代理模式切换）⇒ 清态（§3.2）。
   // 声明在恢复 effect 之前：同一 commit 里先清后恢复，恢复的 origin 校验兜住跨 node 串读。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: client 是连接上下文切换的显式触发器
   useEffect(() => {
     setSnapshot(machine.reset());
   }, [machine, client]);
@@ -68,6 +67,7 @@ export function useLifecycleStatus(binding: LifecycleStatusBinding): LifecycleSt
 
   // 刷新恢复（§3.4）：每个连接上下文一次；TTL / node origin 校验在纯模块 parse 层。
   // 只在 none 态接受（machine.restore）；活页面已收到事件时不会被存储覆盖。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: client 是连接上下文切换的显式触发器
   useEffect(() => {
     if (!active) return;
     let raw: string | null = null;
@@ -79,7 +79,7 @@ export function useLifecycleStatus(binding: LifecycleStatusBinding): LifecycleSt
     }
     const restored = parsePersistedLifecycle(
       raw,
-      { nodeUrl: nodeUrlRef.current, nodeId: nodeIdRef.current },
+      { nodeUrl, nodeId: nodeIdRef.current },
       Date.now(),
     );
     if (restored !== null) setSnapshot(machine.restore(restored));
@@ -126,7 +126,7 @@ export function useLifecycleStatus(binding: LifecycleStatusBinding): LifecycleSt
     try {
       const storage = browserSessionStorage();
       if (storage === null) return;
-      const raw = serializeLifecycle(snapshot, nodeUrlRef.current, Date.now());
+      const raw = serializeLifecycle(snapshot, nodeUrl, Date.now());
       if (raw === null) storage.removeItem(LIFECYCLE_STORAGE_KEY);
       else storage.setItem(LIFECYCLE_STORAGE_KEY, raw);
     } catch {
