@@ -29,6 +29,14 @@
  * node RPC token —— 此时 RPC 401 落回匿名可达性探测，远程订阅只有 reachable 翻转信号；
  * version / started_at（重启）需要 peer 凭据本身是 node 级 token（token_env 配 node token）。
  *
+ * retry + 二次确认契约（D1/D2，q-fed-health-retry）：瞬态失败（网络/超时类，非
+ * peer_not_found/node_not_found/peer_url_missing 知识域 miss）不立即 declare down——
+ * tick 内等 2s 原路 retry 一次（成功即消解零通知）；retry 仍失败进 suspect（快照保持
+ * 上次成功事实 + pending_down 诊断标记，签名不翻零通知）；下一既有 tick（20s 节拍，
+ * 零新定时器）二次确认仍失败才写 reachable:false（down 通知语义不变，确认后仍报）。
+ * 知识域 miss 保持立即 down；恢复仍是单次成功即 up。G1 仪表：probe_retry /
+ * down_confirmed 结构化 log（target/dur_ms/error），误报窗可回溯。
+ *
  * secrets live 契约（B1，q-fed-watch-secrets-live）：options.secrets 是装配层持有的
  * 单一可变容器（{current} ref），不是装配期值快照——cli 热应用 fresh
  * loadFederationPeerSecrets 后**原子替换** ref.current（勿清空重填，中间态空 map
@@ -79,6 +87,27 @@ export const DEFAULT_HEALTH_WATCH_INTERVAL_MS = 20_000;
 export const DEFAULT_HEALTH_PROBE_TIMEOUT_MS = 1_500;
 /** 单 tick 最多探测的目标数（防异常状态文件刷爆探测）。 */
 const MAX_TARGETS_PER_TICK = 64;
+/**
+ * D1（q-fed-health-retry）：首失败 → 短间隔 retry 一次的等待。2s 覆盖实测典型瞬态
+ * 调度抖动（tick 耗时 p-max 2.46s @3 run 负载）；远端健康态 /health sub-ms ⇒ retry
+ * 成功几乎零成本；watchdog probeIntervalMs=2s 同族先例（风险面不同：通知-only 无杀）。
+ */
+const HEALTH_PROBE_RETRY_DELAY_MS = 2_000;
+/**
+ * D2：连续失败 tick 阈值——首失败 tick retry 仍失败只进 suspect（签名不翻零通知），
+ * 下一既有 tick（20s 节拍，零新定时器）二次确认仍失败才 declare down。三起实证误报
+ * 均单 tick 级瞬态，2 tick 闸全过滤；真死 declare 延迟增量 ≈ +20-25s（通知面可接受）。
+ */
+const HEALTH_FAILURE_THRESHOLD = 2;
+/**
+ * 知识域 miss（确定性事实，非瞬态）：peer/node 不在配置/注册表 ⇒ 保持立即 down 的
+ * 既有语义，不走 retry/确认闸（retry 不会改变知识域事实，白等 2s+探测链）。
+ */
+const KNOWLEDGE_DOMAIN_ERRORS = new Set(['peer_not_found', 'node_not_found', 'peer_url_missing']);
+
+function isKnowledgeDomainMiss(facts: HealthProbeFacts): boolean {
+  return facts.error !== undefined && KNOWLEDGE_DOMAIN_ERRORS.has(facts.error);
+}
 
 /** 一次探测的事实（快照去掉 v/target/checked_at 的部分） */
 export interface HealthProbeFacts {
@@ -90,6 +119,12 @@ export interface HealthProbeFacts {
   pid?: number;
   via?: 'local' | 'federation';
   error?: string;
+  /**
+   * D2 suspect 态诊断标记（watcher 确认闸写入，非 probe 产出）：连续失败未达阈值，
+   * reachable 保持上次成功值 ⇒ 插件签名（reachable/version/started_at/node_id）不翻、
+   * 零通知；读端忽略未知字段，仅供快照 inspect / 误报窗回溯。
+   */
+  pending_down?: boolean;
 }
 
 export interface NodeHealthWatchOptions {
@@ -203,18 +238,20 @@ async function fetchJson(
   timeoutMs: number,
 ): Promise<Record<string, unknown> | undefined> {
   try {
-    const response = await withDeadline(timeoutMs, async (signal) =>
-      fetch(url, {
+    // G2（q-fed-health-retry）：body 读纳入同一 deadline——原 response.json() 在
+    // withDeadline 之外，响应头到达即清定时器 ⇒ body 读取无界（重负载下拖长 tick）。
+    const body: unknown = await withDeadline(timeoutMs, async (signal) => {
+      const response = await fetch(url, {
         method: 'GET',
         headers: {
           accept: 'application/json',
           ...(token !== undefined ? { authorization: `Bearer ${token}` } : {}),
         },
         signal,
-      }),
-    );
-    if (!response.ok) return undefined;
-    const body: unknown = await response.json();
+      });
+      if (!response.ok) return undefined;
+      return await response.json();
+    });
     return isRecord(body) ? body : undefined;
   } catch {
     return undefined;
@@ -438,6 +475,17 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
   let ticking = false;
   let stopped = false;
 
+  // D2 per-target 确认闸状态：连续失败 tick 计数 + 上次成功事实。suspect 快照必须保留
+  // 上次成功的身份字段（version/started_at/node_id），否则签名 up:<v>:<s>:<n> → up:-:-:-
+  // 会产误报通知（「首失败 suspect 不翻签名」验收项）。成功即清计数；declare 后计数保持
+  // ≥阈值 ⇒ 后续失败 tick 直写 false（已 down，不再 retry 白等）；内存态进程生命周期，
+  // 重启后重新基线（与 watcher 无持久状态同口径）。
+  const failureStreak = new Map<string, number>();
+  const lastUpFacts = new Map<string, HealthProbeFacts>();
+  // D1 retry 等待：一次性 delay 复用节拍同一 timers 注入缝（非新周期定时器；缺省 unref
+  // 不留进程；stop 后 tick 循环在 delay 后检查 stopped 断链）。
+  const delay = (ms: number): Promise<void> => new Promise((resolve) => void setTimer(resolve, ms));
+
   const probe = async (target: string): Promise<HealthProbeFacts> => {
     if (options.probeTarget !== undefined) return options.probeTarget(target);
     // 形状优先：含 '@' ⇒ 联邦地址（三段语法在插件 add 时已校验）。
@@ -471,6 +519,7 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
       if (targets.length === 0) return;
       for (const target of targets) {
         if (stopped) return;
+        const probeStartedAt = Date.now();
         let facts: HealthProbeFacts;
         try {
           facts = await probe(target);
@@ -483,6 +532,62 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
             target,
             message: error instanceof Error ? error.message : String(error),
           });
+        }
+        // D1：瞬态失败（非知识域 miss）⇒ 2s 后原路 retry 一次；成功即本 tick 内消解（零通知）。
+        if (!facts.reachable && !isKnowledgeDomainMiss(facts)) {
+          const firstError = facts.error;
+          await delay(HEALTH_PROBE_RETRY_DELAY_MS);
+          if (stopped) return;
+          let retry: HealthProbeFacts;
+          let retryMessage: string | undefined;
+          try {
+            retry = await probe(target);
+          } catch (error) {
+            retry = { reachable: false, error: 'probe_failed' };
+            retryMessage = error instanceof Error ? error.message : String(error);
+          }
+          // G1 结构化仪表：retry 事件（结果/耗时/错误码）——误报窗可回溯（probe 报告 §5 G1）。
+          logger?.info('node_health_watch.probe_retry', {
+            target,
+            delay_ms: HEALTH_PROBE_RETRY_DELAY_MS,
+            recovered: retry.reachable,
+            dur_ms: Date.now() - probeStartedAt,
+            ...(firstError !== undefined ? { error: firstError } : {}),
+            ...(retry.error !== undefined ? { retry_error: retry.error } : {}),
+            ...(retryMessage !== undefined ? { retry_message: retryMessage } : {}),
+          });
+          facts = retry;
+        }
+        if (facts.reachable) {
+          failureStreak.delete(target);
+          lastUpFacts.set(target, facts);
+        } else if (isKnowledgeDomainMiss(facts)) {
+          // 知识域 miss：立即 down（既有语义不变）；计数置阈值 ⇒ 后续瞬态失败也直写 false。
+          failureStreak.set(target, HEALTH_FAILURE_THRESHOLD);
+        } else {
+          const streak = (failureStreak.get(target) ?? 0) + 1;
+          failureStreak.set(target, streak);
+          if (streak < HEALTH_FAILURE_THRESHOLD) {
+            // D2 suspect：保留上次成功事实（身份字段不丢 ⇒ 签名不翻 ⇒ 零通知）；
+            // 无基线（历史首 tick）写 reachable:true + pending_down（首观察基线语义）。
+            const base = lastUpFacts.get(target);
+            facts = {
+              ...(base ?? {
+                reachable: true,
+                ...(facts.via !== undefined ? { via: facts.via } : {}),
+              }),
+              pending_down: true,
+              ...(facts.error !== undefined ? { error: facts.error } : {}),
+            };
+          } else if (streak === HEALTH_FAILURE_THRESHOLD) {
+            // G1：确认翻转 tick 打一次 down_confirmed（后续持续失败签名不翻不重复打）。
+            logger?.info('node_health_watch.down_confirmed', {
+              target,
+              consecutive_failures: streak,
+              dur_ms: Date.now() - probeStartedAt,
+              ...(facts.error !== undefined ? { error: facts.error } : {}),
+            });
+          }
         }
         const snapshot = { v: 1, target, ...facts, checked_at: Date.now() };
         try {
