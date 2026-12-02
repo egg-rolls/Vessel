@@ -478,34 +478,30 @@ export function LogsView({ client, refreshKey, t }: ViewProps) {
         />
       ) : null}
 
+      {/* 页内滚动（用户裁定）：表格在限高容器内滚动 + 粘性表头（DataTable 注释
+        明言自带滚动容器时才传 stickyHeader）；底部导航不随整页滚走。 */}
       {items.length > 0 ? (
-        <>
-          {/* 页内滚动（用户裁定）：表格在限高容器内滚动 + 粘性表头（DataTable 注释
-            明言自带滚动容器时才传 stickyHeader）；底部导航不随整页滚走。 */}
-          <TableFrame>
-            <div className="max-h-[65dvh] overflow-y-auto overscroll-contain">
-              <DataTable
-                columns={logColumns(t)}
-                rows={items}
-                rowKey={(row) => row.id}
-                stickyHeader
-              />
-            </div>
-          </TableFrame>
-          {/* 离散页导航：复用共享 Pager 置底居中（禁造第二套）；边界由真实
-            cursor 栈 / 当前页 next_cursor 推导，组件不算页码。 */}
-          <Pager
-            className="justify-center"
-            label={t('logs.pagination')}
-            rangeLabel={t('logs.state.page', { page: cursorStack.length + 1, n: items.length })}
-            prevLabel={t('common.prev')}
-            nextLabel={t('common.next')}
-            canPrev={cursorStack.length > 0}
-            canNext={nextCursor !== null}
-            onPrev={goPrev}
-            onNext={goNext}
-          />
-        </>
+        <TableFrame>
+          <div className="max-h-[65dvh] overflow-y-auto overscroll-contain">
+            <DataTable columns={logColumns(t)} rows={items} rowKey={(row) => row.id} stickyHeader />
+          </div>
+        </TableFrame>
+      ) : null}
+      {/* 离散页导航：复用共享 Pager 置底居中（禁造第二套）；边界由真实
+        cursor 栈 / 当前页 next_cursor 推导，组件不算页码。深层页刷新后 0 行
+        仍保留导航（栈非空即可 Prev 回退，不困死在空页）。 */}
+      {items.length > 0 || cursorStack.length > 0 ? (
+        <Pager
+          className="justify-center"
+          label={t('logs.pagination')}
+          rangeLabel={t('logs.state.page', { page: cursorStack.length + 1, n: items.length })}
+          prevLabel={t('common.prev')}
+          nextLabel={t('common.next')}
+          canPrev={cursorStack.length > 0}
+          canNext={nextCursor !== null}
+          onPrev={goPrev}
+          onNext={goNext}
+        />
       ) : null}
     </PageScaffold>
   );
