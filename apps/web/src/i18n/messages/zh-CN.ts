@@ -67,7 +67,8 @@ export const messages = {
   'pwa.install.ios.step1': '点 Safari 的分享按钮',
   'pwa.install.ios.step2': '选「添加到主屏幕」',
   'pwa.install.ios.step3': '点「添加」确认',
-  'pwa.install.manual': '当前浏览器不支持一键安装：在浏览器菜单或地址栏找「安装 Vessel」或「添加到主屏幕」。',
+  'pwa.install.manual':
+    '当前浏览器不支持一键安装：在浏览器菜单或地址栏找「安装 Vessel」或「添加到主屏幕」。',
   // q-rotate-auto-follow：可见倒计时条（取消复用 common.cancel）
   'rotateFollow.countdown': '{name} 将在 {seconds}s 后切换到新会话',
   'rotateFollow.ready': '新会话已就绪（{name}）',
