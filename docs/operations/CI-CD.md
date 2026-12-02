@@ -9,9 +9,10 @@ paths: [package.json, .github/workflows/**, .github/actions/quality/action.yml, 
 
 > 维护者：`gov`。分支模型与发布规则见 [FILE-MANAGEMENT.md](../FILE-MANAGEMENT.md)；发布操作步骤见 [RELEASE.md](RELEASE.md)。
 > 当前版本线 `2.x`，发布由 **tag `v*`** 触发；当前版本以 [docs/versions/CURRENT.md](../versions/CURRENT.md) 为准。
-> **不发布独立二进制**（ADR-006 继续有效）。**仓库没有 gate / test / probe**（宪法第三、四条）：
+> **不发布独立二进制**（ADR-006 继续有效）。**仓库没有 gate / test / probe 脚本文件**（宪法第三、四条）：
 > 只有 `bun run build`、`apps/web` 产物构建与手工 CLI 端到端冒烟；`check-*` / `release-dry-run` / `smoke-install`
-> 脚本均已按宪法删除，别再按旧口径查找或调用。
+> 脚本均已按宪法删除，别再按旧口径查找或调用。发布链路的安装解析由 `release.yml` verify 的
+> **inline 安装解析闸**自动校验（命令步非仓内脚本文件，用户裁合宪 ask 0aeafd32；§1.3 / §2）。
 
 ## 1. CI：已移除，本地检查是唯一权威
 
@@ -37,7 +38,7 @@ paths: [package.json, .github/workflows/**, .github/actions/quality/action.yml, 
 
 ### 1.3 发布前校验与人工验收
 
-- `release-dry-run.ts` / `smoke-install.ts` 已按宪法删除，`release.yml` 对应死步骤已移除：tarball 内容 / 包名 / 内部版本 / 安装解析改为**发布前人工核对**，清单见 [RELEASE.md](RELEASE.md) §2.1 / §2.2。
+- `release-dry-run.ts` / `smoke-install.ts` 已按宪法删除（仓内无脚本文件）；tarball 内容 / 包名 / 内部版本仍**发布前人工核对**（清单见 [RELEASE.md](RELEASE.md) §2.1）。**安装解析已恢复自动校验**：`release.yml` verify 尾部 inline 安装解析闸（q-release-install-gate-a1，用户裁合宪 ask 0aeafd32；零新脚本文件、零断言，判定者 = 产品自身运行时 exit code），pack 发布集 + 根包 → 临时工程装全部本地 tarball → 跑 `vessel --version` + `VESSEL_MOCK=1 vessel --tools`，闸红则零包发出（§2、RELEASE.md §2.2）。
 - `version-check.yml`：main push（无 tag）自动跑 `version.ts --check`，不靠人记得。
 - 人工验收项（没有任何自动断言，改到相关路径时按对应架构页验证并给证据）：配置与首启（`ProviderConfigError` / YAML 错误脱敏）、关闭与 interrupt（`gateway.stop()` 幂等 / 有界停服 / 固定关闭顺序 / interrupt 原因）、gateway 生命周期（PID 原子写 / stale 判定 / `0600` / 三平台服务）、热重载（`gateway.reload` 只承诺 plugins 扫描缓存与 `serve.allowed_origins`，其余 `requires_restart`；改范围同步更新 ADR-075）、自更新（§3）、CLI 样式（`src/cli/output.ts`，`--json` 无 ANSI）、权限生命周期（默认无限等待 / abort / 显式正数 `timeoutMs` / `interactions-<id>.json` `0600`）、Web 内联权限卡、状态栏按显示列计算、插件生命周期（`init` 失败隔离 / `dispose` 逆序）、canonical RPC `result_schema` 漂移（改 canonical 方法同步 [gateway-rpc.md](../architecture/gateway-rpc.md)）、trace（`includeStreamChunks` 默认关 / `0600`）。
 
@@ -45,7 +46,7 @@ paths: [package.json, .github/workflows/**, .github/actions/quality/action.yml, 
 
 - 触发：`push` tag `v*`（稳定版与预发布）；同一 tag 的发布不可取消（`concurrency.cancel-in-progress: false`）。
 - 步骤固定顺序 `verify → quality → publish-npm → github-release`：
-  1. `verify`：tag 必须在 `main` 上（`git merge-base --is-ancestor`）；从 tag 提取版本；`version.ts --check <version>`（所有可发布包版本一致 + `CHANGELOG.md` 含 `## [<version>]` + 发布集依赖闭包校验：根包与各发布包 `dependencies` / `peerDependencies` 中的 `@vessel-agent/*` 必须 ⊆ 发布集，`devDependencies` 不查）；Node 22 + `apps/web` 的 `npm ci` / `npm run build`。**任一步失败即停止，`publish-npm` 不会执行。**
+  1. `verify`：tag 必须在 `main` 上（`git merge-base --is-ancestor`）；从 tag 提取版本；`version.ts --check <version>`（所有可发布包版本一致 + `CHANGELOG.md` 含 `## [<version>]` + 发布集依赖闭包校验：根包与各发布包 `dependencies` / `peerDependencies` 中的 `@vessel-agent/*` 必须 ⊆ 发布集，`devDependencies` 不查）；Node 22 + `apps/web` 的 `npm ci` / `npm run build`；尾部**安装解析闸**（inline bash 步，零新脚本文件、零断言）：`publish-set.ts` 枚举 + `pack-for-publish.ts` 逐包 pack（含根包）→ 临时工程 `npm install` 全部本地 tarball（不触 registry 未发布版）→ `vessel --version` + `VESSEL_MOCK=1 vessel --tools`，判定者 = 产品自身运行时 exit code，只验装得上 + 起得来（功能归 canary / 用户终验）。**任一步失败即停止，`publish-npm` 不会执行。**
   2. `quality`：复用 `.github/actions/quality`，发布前再验一次。
   3. `publish-npm`：独立 checkout，先 Setup Bun + 根 `bun install --frozen-lockfile`（web 构建与发布集枚举依赖根 `node_modules`），再 Node 22 + `apps/web` 构建；发布清单 = **动态枚举非 `private` 的 workspace 子包**（`scripts/publish-set.ts` 单一真相源，`packages/*` + `plugins/*/*`，不再手工维护白名单），**子包先行、最后根 `vessel-agent`**（依赖全部子包精确版本；根 `name` 不是 `vessel-agent` 时 fail-fast）；每包按**自身 manifest 版本**查重/发布（plugin-sdk 走 ADR-102 独立版本线，不钉仓库 release 版本）；`npm publish --provenance --access public`（OIDC）；稳定版 dist-tag `latest`，预发布（tag 含 `-`）`beta`；已存在版本跳过，便于部分失败后重跑。
   4. `github-release`：`bun run scripts/latest-json.ts` 生成 `latest.json`；创建 GitHub Release（自动 notes；tag 含 `-` 标记 prerelease）。

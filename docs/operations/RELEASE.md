@@ -16,7 +16,7 @@ paths: [package.json, .github/workflows/release.yml, .github/workflows/version-c
 > 不发布二进制（ADR-006 继续有效），只发 npm 库包 + GitHub Release。
 > 发布前置**必须先构建 Web 控制台**（`apps/web` 的 `npm ci` + `npm run build`）——`dist/` 被
 > `.gitignore` 忽略，根 tarball 的 `files` 包含 `apps/web/dist`，不构建就会发出缺少
-> Web 控制台的根包。smoke 会断言根 tarball 含 `apps/web/dist/index.html`。
+> Web 控制台的根包（verify / publish-npm 各自先构建；装后能跑由 verify 安装解析闸自动验，§2.2）。
 > 可发布子包为 **`@vessel-agent/*`**（含库包与插件包，具体清单以各 workspace 的 `package.json`
 > 为准 —— 原先用来枚举它的 `smoke-install` 脚本已按宪法删除）；`apps/web` 是 private，不发布。根 CLI 的发布名是 **`vessel-agent`**
 > （bin 仍是 `vessel`），必须在所有子包之后发布。发布账号需要对 `vessel-agent` npm 组织有写权限。
@@ -45,8 +45,8 @@ paths: [package.json, .github/workflows/release.yml, .github/workflows/version-c
 - [ ] 所有可发布子包的 `name` 以 **`@vessel-agent/`** 开头，包间依赖均为 `@vessel-agent/*` 的精确版本；不得残留旧 `@vessel` scope（历史 ADR / CHANGELOG 除外）。
 - [ ] `release/*` 已合并到 `main`，且 `main` CI 绿。
 - [ ] 仓库 Secrets 已配置 `NPM_TOKEN`。
-- [ ] tarball 内容 / 包名 / 内部版本 / 安装解析**人工核对一遍**（原先的
-      `release-dry-run` / `smoke-install` 两个脚本已按宪法删除，没有自动入口）。
+- [ ] tarball 内容 / 包名 / 内部版本**人工核对一遍**（§2.1；原 `release-dry-run` 脚本已按宪法删除）；
+      安装解析由 `release.yml` verify 安装解析闸**自动校验**（§2.2，不靠人记得）。
 
 ## 2.1 发布干跑（脚本已删，只留检查项）
 
@@ -81,19 +81,28 @@ paths: [package.json, .github/workflows/release.yml, .github/workflows/version-c
 若 `bun pm pack` 打出的 manifest 里内部依赖版本与根版本不一致，说明 `bun.lock` 与 manifest 不同步
 （`bun pm pack` 会按 lock 改写 `workspace:*`）；由 ext 在 bump 后刷新 lock，不要手改 manifest 绕过。
 
-## 2.2 安装解析 smoke（脚本已删，只留核对口径）
+## 2.2 安装解析闸（CI 自动，q-release-install-gate-a1）
 
-> 原先跑这件事的 `scripts/smoke-install.ts` **已按宪法删除**，没有可执行入口。它当年验的是
-> 「发布后的包能被 npm 装上并运行」，现在发布前**人工按下面几条核对**：
+> 原 `scripts/smoke-install.ts` 已按宪法删除；安装解析验证现由 **`release.yml` verify job
+> 尾部 inline 命令步**承担（用户裁合宪 ask 0aeafd32；零新脚本文件、零断言、≤40 行）：
+> 复用 `scripts/publish-set.ts` 动态枚举发布集 + `scripts/pack-for-publish.ts` 逐包 pack
+> （三闸）→ 临时工程 `npm install` 全部本地 tarball（不触 registry 未发布版）→ 跑
+> `vessel --version` 与 `VESSEL_MOCK=1 vessel --tools`。**判定者 = 产品自身运行时
+> exit code**（宪法 04:15 让错误炸出来），任一步非 0 即 verify 红，`publish-npm`
+> （needs verify）零包发出。只验「装得上 + 起得来」，不验功能行为（功能验证归
+> canary / 用户终验）；只在 tag 发布链路跑，不进 PR/push CI（ci.yml 不复活）。
 >
-> - **前置**：`apps/web/dist/index.html` 必须存在（先 `cd apps/web && npm ci && npm run build`）；
+> 原人工核对口径降为参考（「装完能跑」已由闸自动覆盖，不再靠人记得）：
+>
+> - **前置**：`apps/web/dist/index.html` 必须存在（verify 的 Build web console 步先跑）；
 >   缺失就等于会发出缺 Web 控制台的根包。
 > - 根 tarball 的文件清单必须包含 `apps/web/dist/index.html`（`npm pack` 后看清单即可）。
-> - 全部可发布子包 + 根包都能 `npm pack` 出 tarball；根包对 `@vessel-agent/*` 的精确版本依赖
->   必须指向即将发布的版本（不是 `workspace:*`、不是 `file:`）。
-> - 装完能跑：`vessel --version`（等于根版本）与 `VESSEL_MOCK=1 vessel --tools`
->   （可见 `bash` / `read` / `edit`），不需要 API Key。
-> - Windows 上 npm `.cmd` bin shim 与 `file:` override 语义未验证，核对应在 POSIX 侧做。
+> - 全部可发布子包 + 根包都能 pack 出 tarball；根包对 `@vessel-agent/*` 的精确版本依赖
+>   必须指向即将发布的版本（`bun pm pack` 按 lock 改写；三闸验 manifest 无 `workspace:*` / `file:`）。
+> - 装完能跑：`vessel --version` 与 `VESSEL_MOCK=1 vessel --tools`，不需要 API Key
+>   （闸自动跑；首版只判 exit code，不做输出比对）。
+> - 闸在 ubuntu runner（POSIX 侧）跑；Windows npm `.cmd` bin shim 语义不在闸覆盖内
+>   （沿 ADR-071 备选 d 口径）。
 >
 > **不做**：不创建 tag、不 push、不 `npm publish`、不上传 artifact。
 
@@ -189,9 +198,10 @@ git push origin v<version>
 推送 tag 后由 `.github/workflows/release.yml` 自动完成：
 
 1. `verify`：校验 tag 在 `main` 上、版本一致、CHANGELOG 有该版本；
-   先执行 Node 22 + `apps/web` 的 `npm ci` / `npm run build`。
-   原 `release-dry-run.ts` / `smoke-install.ts` 死步骤**已移除**（q-release-script）；
-   tarball 内容 / 安装解析按 §2.1 / §2.2 清单**人工核对**。
+   先执行 Node 22 + `apps/web` 的 `npm ci` / `npm run build`；尾部**安装解析闸**
+   （inline 命令步，§2.2）：发布集 + 根包逐包 pack → 临时工程 `npm install` 全部本地
+   tarball → `vessel --version` + `VESSEL_MOCK=1 vessel --tools`，任一步非 0 即红。
+   tarball 内容 / 包名 / 内部版本仍按 §2.1 清单**人工核对**。
 2. 复跑 quality。
 3. `npm publish`：`publish-npm` 是独立 checkout，会再次构建 Web 控制台；
    **先全部子包**（`scripts/publish-set.ts` 动态枚举、目录排序：`packages/*` 先、`plugins/*/*` 后，
