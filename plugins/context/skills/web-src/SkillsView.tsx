@@ -11,7 +11,11 @@
  * - trust_set is the only trust write path; rescan rebuilds the index.
  * - Refresh strategy: SWR via shared useStaleWhileRevalidate (data-refresh-swr.md) —
  *   host refreshKey + mutations + manual refresh + window focus + 15s interval all
- *   revalidate (keep old data); filter/page/selected-id changes are new queries.
+ *   revalidate (keep old data); filter/selected-id changes are new queries.
+ * - 分页（q-pagination-rework 用户裁定）：去离散 Pager，连续卡片流 + 滚动分页——
+ *   首页 offset=0 SWR，深层页 append（sentinel IntersectionObserver 自动触底加载 +
+ *   load-more 按钮兜底）；SWR §5 分页条款照 LogsView 先例：深层浏览暂停后台
+ *   revalidate，手动刷新重置回首页，首页身份变化追加页作废。generatedAt 移页面底部脚注。
  * - Content preview is the human surface (§9.5): no trust gate, no loads write.
  *   P1 renders markdown as <pre> (plugin-ui has no embed-reachable markdown
  *   renderer yet; design §8.3 open question 2 — no third-party runtime dep).
@@ -23,7 +27,6 @@ import {
   type BadgeTone,
   Button,
   KeyValueList,
-  Pager,
   PageScaffold,
   SearchInput,
   Section,
@@ -31,7 +34,7 @@ import {
   TableToolbar,
   useStaleWhileRevalidate,
 } from '@vessel-agent/plugin-ui';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Translator } from './i18n';
 import {
   EmptyState,
@@ -50,6 +53,7 @@ import type {
   ListResult,
   LoadsResult,
   RescanResult,
+  SkillEntryDto,
   SkillSource,
   TrustSetResult,
   TrustState,
@@ -138,7 +142,10 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [source, setSource] = useState<'' | SkillSource>('');
   const [tag, setTag] = useState('');
-  const [offset, setOffset] = useState(0);
+  /** 滚动分页追加的深层页；null = 只在首页。首页数据 swap / 换查询时清空（SWR §5）。 */
+  const [extra, setExtra] = useState<{ items: SkillEntryDto[] } | null>(null);
+  const [moreLoading, setMoreLoading] = useState(false);
+  const [moreError, setMoreError] = useState<Error | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
@@ -147,10 +154,23 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
 
   const refresh = useCallback(() => setInnerRefresh((value) => value + 1), []);
 
+  /** 手动刷新 = SWR §5 恢复：弃深层页重置回首页，再 revalidate（聚焦/mutation 仍走冻结口径）。 */
+  const refreshFromFirst = useCallback(() => {
+    setExtra(null);
+    setMoreError(null);
+    setInnerRefresh((value) => value + 1);
+  }, []);
+
   // SWR（docs/architecture/data-refresh-swr.md）：list/loads/detail 三个独立 hook 实例。
-  // 过滤 / 分页 / 选中 id = 查询身份（queryKey，变化 = 新查询清 data，条款 3）；
+  // 过滤 / 选中 id = 查询身份（queryKey，变化 = 新查询清 data，条款 3）；
   // host refreshKey + 内部刷新计数 + 15s 轮询 = revalidate（保留旧数据，条款 2）。
+  // §5 分页条款（LogsView 同款）：已滚动加载深层页（extra !== null）时暂停 list 后台
+  // revalidate——interval 置 0 且冻结 refreshKey，避免后台 swap 抽走正在浏览的卡片流；
+  // 手动刷新 / 换过滤恢复（重置回首页）。loads/detail 不受分页影响，照常 revalidate。
   const swrRefreshKey = refreshKey + innerRefresh;
+  const paged = extra !== null;
+  const frozenRefreshKey = useRef(swrRefreshKey);
+  if (!paged) frozenRefreshKey.current = swrRefreshKey;
 
   const listSwr = useStaleWhileRevalidate<ListResult>({
     load: () =>
@@ -158,12 +178,12 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
         ...(debouncedQuery !== '' ? { query: debouncedQuery } : {}),
         ...(source !== '' ? { source } : {}),
         ...(tag !== '' ? { tag } : {}),
-        offset,
+        offset: 0,
         limit: PAGE_LIMIT,
       }),
-    queryKey: [debouncedQuery, source, tag, offset],
-    intervalMs: SKILLS_POLL_MS,
-    refreshKey: swrRefreshKey,
+    queryKey: [debouncedQuery, source, tag],
+    intervalMs: paged ? 0 : SKILLS_POLL_MS,
+    refreshKey: paged ? frozenRefreshKey.current : swrRefreshKey,
   });
 
   const loadsSwr = useStaleWhileRevalidate<LoadsResult>({
@@ -180,15 +200,9 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
     enabled: selectedId !== null,
   });
 
-  // query 输入去抖 250ms；落定查询变化同批回第一页（避免新旧 offset 双发查询）。
+  // query 输入去抖 250ms；落定查询变化 = 新 queryKey（条款 3），深层页随首页 swap 作废。
   useEffect(() => {
-    const timer = setTimeout(
-      () => {
-        setDebouncedQuery(query);
-        setOffset(0);
-      },
-      query !== '' ? 250 : 0,
-    );
+    const timer = setTimeout(() => setDebouncedQuery(query), query !== '' ? 250 : 0);
     return () => clearTimeout(timer);
   }, [query]);
 
@@ -199,9 +213,77 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
     return () => window.removeEventListener('focus', onFocus);
   }, [refresh]);
 
-  const listData = listSwr.data;
-  const items = listData?.items ?? [];
-  const total = listData?.total ?? 0;
+  const firstPage = listSwr.data;
+  const firstPageRef = useRef(firstPage);
+  firstPageRef.current = firstPage;
+
+  // 首页数据身份变化（新首页落地 / 换查询）：深层页与 loadMore 错误一并作废（SWR §5）。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: firstPage 是故意的身份变化触发器（effect 不读它，只在 swap 时重跑）。
+  useEffect(() => {
+    setExtra(null);
+    setMoreError(null);
+  }, [firstPage]);
+
+  const listData = firstPage;
+  const items = firstPage !== undefined ? [...firstPage.items, ...(extra?.items ?? [])] : [];
+  const total = firstPage?.total ?? 0;
+  const hasMore = firstPage !== undefined && items.length < total;
+
+  /** 滚动分页：offset=已载卡片数取下一页追加；按 id 去重（索引在两页之间位移时防重复 key）。 */
+  const loadMore = useCallback(() => {
+    if (firstPage === undefined || moreLoading) return;
+    const loaded = firstPage.items.length + (extra?.items.length ?? 0);
+    if (loaded >= firstPage.total) return;
+    setMoreLoading(true);
+    setMoreError(null);
+    void client
+      .call<ListResult>('list', {
+        ...(debouncedQuery !== '' ? { query: debouncedQuery } : {}),
+        ...(source !== '' ? { source } : {}),
+        ...(tag !== '' ? { tag } : {}),
+        offset: loaded,
+        limit: PAGE_LIMIT,
+      })
+      .then(
+        (data) => {
+          setMoreLoading(false);
+          // 首页已 swap（手动刷新 / 换查询）：旧首页的追加页作废，不覆盖新数据。
+          if (firstPageRef.current !== firstPage) return;
+          setExtra((previous) => {
+            const seen = new Set(
+              [...firstPage.items, ...(previous?.items ?? [])].map((row) => row.id),
+            );
+            const fresh = data.items.filter((row) => !seen.has(row.id));
+            return { items: [...(previous?.items ?? []), ...fresh] };
+          });
+        },
+        (reason: unknown) => {
+          setMoreLoading(false);
+          if (firstPageRef.current !== firstPage) return;
+          setMoreError(toError(reason));
+        },
+      );
+  }, [client, debouncedQuery, extra, firstPage, moreLoading, source, tag]);
+
+  // 滚动触发：sentinel 进视口 → 自动加载下一页。root=null 对 iframe/embed 两档通用
+  // （祖先 overflow 裁剪参与交集计算）；无 IntersectionObserver 的环境退化为仅
+  // load-more 按钮（chat use-in-view 同款口径）。加载态变化重建 observer：追加后
+  // sentinel 仍在视口内则继续补页，直到被推出视口。
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreRef = useRef(loadMore);
+  loadMoreRef.current = loadMore;
+  const gridVisible = firstPage !== undefined && total > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: items.length/moreLoading 是故意的 observer 重建触发器（effect 不读它们）——追加落地后 sentinel 仍在视口内则继续补页。
+  useEffect(() => {
+    if (!gridVisible || typeof IntersectionObserver === 'undefined') return;
+    const node = sentinelRef.current;
+    if (node === null) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMoreRef.current();
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [gridVisible, items.length, moreLoading]);
 
   /** 每技能加载会话计数（loads RPC 派生；详情标题徽章用） */
   const loadCounts = useMemo(() => {
@@ -303,10 +385,7 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
         />
         <Select
           value={source}
-          onChange={(event) => {
-            setSource(event.target.value as '' | SkillSource);
-            setOffset(0);
-          }}
+          onChange={(event) => setSource(event.target.value as '' | SkillSource)}
           aria-label={t('detail.source')}
           className="w-36"
         >
@@ -317,10 +396,7 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
         </Select>
         <Select
           value={tag}
-          onChange={(event) => {
-            setTag(event.target.value);
-            setOffset(0);
-          }}
+          onChange={(event) => setTag(event.target.value)}
           aria-label={t('detail.tags')}
           className="w-40"
         >
@@ -334,7 +410,7 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
         <Button onClick={() => void runRescan()} disabled={busy}>
           {t('skills.rescan')}
         </Button>
-        <Button onClick={refresh}>{t('common.refresh')}</Button>
+        <Button onClick={refreshFromFirst}>{t('common.refresh')}</Button>
         {listData !== undefined ? (
           <span className="ml-1.5 inline-block rounded-full bg-sunken px-1.5 py-0.5 font-mono text-xs text-muted">
             {items.length}/{total}
@@ -412,24 +488,31 @@ export function SkillsView({ client, refreshKey, t }: ViewProps) {
                 </article>
               ))}
             </div>
-            {/* 分页条走 plugin-ui 共享 Pager（nav 语义 + 范围 tabular-nums +
-              默认表面按钮）；边界判定与翻页回调逐字保留，数据流零改。 */}
-            <Pager
-              label={t('skills.pagination')}
-              rangeLabel={t('skills.page', { from: offset + 1, to: offset + items.length, total })}
-              prevLabel={t('common.prev')}
-              nextLabel={t('common.next')}
-              canPrev={offset > 0}
-              canNext={offset + items.length < total}
-              onPrev={() => setOffset(Math.max(0, offset - PAGE_LIMIT))}
-              onNext={() => setOffset(offset + PAGE_LIMIT)}
-            >
-              <span className="text-faint">
-                {t('skills.generatedAt', { ts: listData.generatedAt })}
-              </span>
-            </Pager>
+            {/* 滚动分页（q-pagination-rework）：sentinel 触底自动加载下一页 + load-more
+              按钮兜底（键盘可达 / 无 IntersectionObserver 环境退化）；不再离散翻页。 */}
+            {hasMore ? (
+              <div ref={sentinelRef} className="flex justify-center">
+                <Button onClick={loadMore} disabled={moreLoading}>
+                  {moreLoading ? t('common.loading') : t('common.loadMore')}
+                </Button>
+              </div>
+            ) : null}
+            {moreError !== null ? (
+              <ErrorState
+                error={moreError}
+                onRetry={loadMore}
+                title={t('common.loadMoreError')}
+                retryLabel={t('common.retry')}
+              />
+            ) : null}
           </>
         )
+      ) : null}
+      {/* 索引生成时间：原 Pager 尾注移页面底部 faint 脚注（信息不丢，空态也显示）。 */}
+      {listData !== undefined ? (
+        <p className="text-center font-mono text-2xs text-faint">
+          {t('skills.generatedAt', { ts: listData.generatedAt })}
+        </p>
       ) : null}
 
       {selectedId !== null ? (
