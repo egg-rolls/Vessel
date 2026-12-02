@@ -3445,7 +3445,12 @@ export class AgentServiceImpl implements AgentService {
     if (record.membership === 'left' || record.state === 'closed') {
       throw new AgentError('member_closed', `member_closed: ${record.id}`);
     }
-    if (strict && record.presence === 'gone') {
+    // q-drain-presence-strict-reject（裁点①）：drain 窗内 strict gone 正投不再 member_stale，
+    // 与 dispatch 正投同语义走下面 fence 排队段（落 durable inbox + deferred(draining)）。
+    // gone = 进程内可恢复冷态（重启 / stale），不是死亡（死亡由 left/closed 表达，上面已拒）；
+    // 排队 ≠ resume：不 spawn、不起 run，重启后 recoverPendingInputs 既有链路照常重投
+    // （零新注入路径，I5 不破）。drain 窗外 strict 语义一字不动（ADR-091 §8）。
+    if (strict && record.presence === 'gone' && !this.draining) {
       throw new AgentError('member_stale', `member_stale: ${record.id}`);
     }
 
@@ -5743,7 +5748,10 @@ export class AgentServiceImpl implements AgentService {
     if (target.membership === 'left' || target.state === 'closed') {
       throw new AgentError('member_closed', `member_closed: ${to}`);
     }
-    if (!wakes && target.presence === 'gone') {
+    // q-drain-presence-strict-reject（裁点①）：drain 窗 gone 正投例外放行到 admit 的
+    // fence 排队段（与 agent 工具 dispatch 路同语义，消入口面分裂 D5）；urgent 同放行，
+    // 由 sendInterrupt 的 drain 闸统一拒（node_draining，裁点②）。窗外语义不动。
+    if (!wakes && target.presence === 'gone' && !this.draining) {
       throw new AgentError('member_stale', `member_stale: ${to}`);
     }
     if (!this.registry.canView(target, from)) {
@@ -5863,6 +5871,13 @@ export class AgentServiceImpl implements AgentService {
       if (this.rotations.has(target.id)) {
         throw new AgentError('invalid_input', 'interrupt is not supported during rotate');
       }
+      // q-drain-presence-strict-reject（裁点②）：urgent = 即刻抢占语义，drain 窗这一进程
+      // 不会再起任何 run，无可抢占对象 —— 保持拒、不排队（排队会把 urgent 静默降级成
+      // 普通输入）。拒码 node_draining（注册表映射 gateway_restarting，可重试）：成员
+      // 并未 closed，旧码 member_closed 语义失真（D3）。gone / live 目标同拒。
+      if (this.draining) {
+        throw new AgentError('node_draining', `node_draining: ${target.id}`);
+      }
       // urgent 不自动 resume / spawn：gone 或无 live body 直接 member_stale。
       if (target.presence === 'gone') {
         throw new AgentError('member_stale', `member_stale: ${target.id}`);
@@ -5870,7 +5885,7 @@ export class AgentServiceImpl implements AgentService {
       const sessionId =
         this.registry.getBySession(input.memberKey)?.id === target.id ? input.memberKey : undefined;
       const { entry } = await this.ensureExecutionUnit(target, sessionId);
-      if (this.draining || entry.closing || entry.retired) {
+      if (entry.closing || entry.retired) {
         throw new AgentError('member_closed', `member_closed: ${target.id}`);
       }
 
@@ -8177,7 +8192,9 @@ export class AgentServiceImpl implements AgentService {
     if (member.membership === 'left' || member.state === 'closed') {
       throw new AgentError('member_closed', `member_closed: ${memberId}`);
     }
-    if (member.presence === 'gone') {
+    // q-drain-presence-strict-reject（裁点③）：reply 随批同款 drain 窗例外（同入口面
+    // 同语义单源）：gone 正投走 admit fence 排队，窗外 strict 语义不动。
+    if (member.presence === 'gone' && !this.draining) {
       throw new AgentError('member_stale', `member_stale: ${memberId}`);
     }
     if (!nonEmpty(member.parentId)) {
@@ -8187,7 +8204,8 @@ export class AgentServiceImpl implements AgentService {
     if (parent.membership === 'left' || parent.state === 'closed') {
       throw new AgentError('member_closed', `member_closed: ${parent.id}`);
     }
-    if (parent.presence === 'gone') {
+    // 同款 drain 窗例外（裁点③）：父 gone 正投在 drain 窗走 fence 排队。
+    if (parent.presence === 'gone' && !this.draining) {
       throw new AgentError('member_stale', `member_stale: ${parent.id}`);
     }
 
