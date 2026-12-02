@@ -27,6 +27,10 @@ npm run package      # 当前平台打包（版本 = 根 package.json 注入）
 从 github 直连会挂起，需设镜像环境变量：
 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`、
 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。
+**WSL 注记**：bash env 前缀与 WSLENV 传递到 Windows 侧 bun/node 实测无效（变量
+静默丢失 ⇒ builder 仍走 github 直连挂起）；须 Windows 侧自设：
+`cmd.exe /c "cd /d <desktop 目录>&& set ELECTRON_MIRROR=…&& set ELECTRON_BUILDER_BINARIES_MIRROR=…&& bun run scripts/package.ts --win"`
+或 powershell `$env:ELECTRON_MIRROR='…'`。
 CI（GitHub runners）走默认源，desktop.yml 不设镜像。
 
 ## 安装（未签名分发的 UX 降级 —— 必读）
