@@ -137,8 +137,10 @@ export function DiagnosticsView() {
   const sourcesData = resourceData(sources);
   const configData = resourceData(config);
   const sourcesError = sources.status === 'error' ? sources : null;
+  // q-manifest-first P0（E1 D4 口径）：只认方法级信号；资源 not_found 不再
+  // 冒充「能力不可用」（config.sources 未注入读端口发射 not_supported）。
   const sourcesUnavailable =
-    sourcesError?.code === 'not_found' ||
+    sourcesError?.code === 'method_not_found' ||
     sourcesError?.code === 'method_not_allowed' ||
     sourcesError?.code === 'not_supported';
   const overlayKeys = sourcesData?.tenant_overlay_keys ?? configData?.tenant_overlay_keys ?? [];
