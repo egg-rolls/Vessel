@@ -101,8 +101,10 @@ export function useConfigStoreApi(options: UseConfigStoreOptions = {}): ConfigSt
 
   const reloadCapabilities = useCallback(() => {
     if (!hasToken) return;
-    void useConfigStore.getState().loadCapabilities(client, { force: true });
-  }, [client, hasToken]);
+    // q-manifest-first P1：force 也带 epoch——与连接级拉取同键，手动刷新后
+    // 视图/连接消费仍命中单缓存（缺省 epoch=0 会键错位致重复拉取）。
+    void useConfigStore.getState().loadCapabilities(client, { epoch, force: true });
+  }, [client, epoch, hasToken]);
 
   return {
     config,
