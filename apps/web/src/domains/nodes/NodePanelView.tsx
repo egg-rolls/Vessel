@@ -19,6 +19,7 @@ import { type NodeView, useNodes } from '../../gateway/NodeProvider';
 import { nodeKeyOf } from '../../gateway/nodes';
 import { displayGatewayUrl } from '../../gateway/url';
 import { t, useLocale } from '../../i18n';
+import { isRosterInvalidationEvent, useEventRefreshTick } from '../../state/useEventRefreshTick';
 import { type NodeHealthEntry, nodeHealthEntry, useNodeStore } from '../../stores/nodeStore';
 import { teamListData, useTeamListState, useTeamStore } from '../../stores/teamStore';
 import { usePolledAction } from '../../stores/usePolledAction';
@@ -219,13 +220,21 @@ function NodeRow({
   onSelect?: () => void;
 }) {
   useLocale();
-  const { epoch } = useConnection();
+  const { epoch, connectionState, eventStore } = useConnection();
   const { teamControl } = useNodes();
   const key = nodeKeyOf(node);
   const listState = useTeamListState(node);
   const loadList = useTeamStore((state) => state.loadList);
   // Nodes 列表只为当前节点轮询 teams.list；其它节点的健康/状态由 nodes.list
   // 提供，跨节点页面按需用各自 token 拉取，避免 N 个后台轮询。
+  // 事件触发 + interval 基线并存（SWR §4，q-sse-shared-pa ⑧）：仅当前节点接
+  // agent.* / run.* 触发（online_count/成员状态即时新鲜）；team 目录 CRUD 无
+  // node WS 事件（P-B 桥缺口）、跨 node 无事件源（E9），20s 基线照旧兜底。
+  const teamsTick = useEventRefreshTick(
+    eventStore,
+    (entry) => node.current && isRosterInvalidationEvent(entry.event),
+    `${epoch}:${key}`,
+  );
   usePolledAction(
     () => {
       void loadList(node, teamControl(node));
@@ -233,7 +242,7 @@ function NodeRow({
     {
       enabled: !platformMode || node.current,
       pollMs: NODE_TEAMS_POLL_MS,
-      deps: [epoch, key],
+      deps: [epoch, key, teamsTick],
     },
   );
   const teams = teamListData(listState)?.teams;
@@ -245,8 +254,10 @@ function NodeRow({
       }
     : null;
 
-  const status = nodeStatusKind(entry, node);
-  const statusLabelValue = nodeStatusLabel(entry, node);
+  // 本机可达性由 WS 连接态推导（q-sse-shared-pa ⑦）；跨 node 仍走 health/platform 投影。
+  const link = node.current ? connectionState : undefined;
+  const status = nodeStatusKind(entry, node, link);
+  const statusLabelValue = nodeStatusLabel(entry, node, link);
   const heartbeat = entry?.health
     ? t('hub.nodes.heartbeat', {
         time: formatTimestamp(entry.updatedAt) || t('nodes.health.loading'),

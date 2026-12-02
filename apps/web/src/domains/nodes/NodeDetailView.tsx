@@ -28,7 +28,7 @@ export function NodeDetailView({
   navigate: (route: Route) => void;
 }) {
   useLocale();
-  const { hello, mode, selectPlatformNode } = useConnection();
+  const { hello, mode, selectPlatformNode, connectionState } = useConnection();
   const platformMode = mode === 'platform';
   const { nodes, fetchHealth } = useNodes();
   const node = nodes.find((item) => nodeKeyOf(item) === nodeKey);
@@ -63,8 +63,10 @@ export function NodeDetailView({
   }
 
   const displayName = displayNames.get(nodeKey) ?? '—';
-  const status = nodeStatusKind(entry, node);
-  const statusLabel = nodeStatusLabel(entry, node);
+  // 本机可达性由 WS 连接态推导（q-sse-shared-pa ⑦）；跨 node 仍走 health/platform 投影。
+  const link = node.current ? connectionState : undefined;
+  const status = nodeStatusKind(entry, node, link);
+  const statusLabel = nodeStatusLabel(entry, node, link);
   const dataPlane = healthData
     ? t('nodes.dataPlane.direct')
     : healthError
