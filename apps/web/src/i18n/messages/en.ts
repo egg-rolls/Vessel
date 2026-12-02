@@ -37,6 +37,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'nav.settings': 'Settings',
   'nav.group.integrations': 'Integrations',
   'nav.group.core': 'Core',
+  'nav.group.system': 'System',
   'nav.mainLabel': 'Main navigation',
   'nav.bottomLabel': 'Main navigation (mobile)',
   'nav.openNav': 'Open navigation',

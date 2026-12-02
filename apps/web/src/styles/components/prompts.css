@@ -63,6 +63,18 @@
   gap: var(--space-1);
 }
 
+/* More sheet 组头（q-mobile-ux-p1 D2）：与桌面 NavGroup 头同款视觉语言
+   （mono / 2xs / wide tracking / uppercase / faint）。**非 sticky**（L-029：
+   滚动列表内 sticky 组头会压住上一组末项）。样式类非组件，token 同 more-item 族。 */
+.more-group {
+  padding: 8px 12px 2px;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
 .more-item {
   display: flex;
   align-items: center;

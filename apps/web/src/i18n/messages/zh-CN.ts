@@ -37,6 +37,7 @@ export const messages = {
   'nav.settings': '设置',
   'nav.group.integrations': '能力',
   'nav.group.core': '核心',
+  'nav.group.system': '系统',
   'nav.mainLabel': '主导航',
   'nav.bottomLabel': '主导航（移动端）',
   'nav.openNav': '打开导航',
