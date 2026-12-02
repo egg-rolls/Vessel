@@ -1,8 +1,8 @@
 ---
 title: 配置模型
 kind: current
-triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef]
-paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts, src/cli/commands/config-command.ts, src/data/data-paths.ts]
+triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef, backup, config-backups, 快照, 备份]
+paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, packages/config/src/config-backup.ts, packages/config/src/user-config.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts, src/cli/commands/config-command.ts, src/data/data-paths.ts]
 ---
 
 # 配置模型
@@ -142,3 +142,26 @@ secret 字段读面有**两种不可逆遮蔽态**，写回时均不得落盘：
 `getUserConfigPath()`（含 VESSEL_USER_CONFIG 覆盖）+ `.vessel/config.yaml` 形态 +
 项目层 `vessel.yaml`。可逆性差异与通道细节见 [pii-redaction](pii-redaction.md)
 「mask vs handle 可逆性差异」节；归因链见 docs/dev/reports/q-config-secret-mask-roundtrip-probe.md。
+
+## 写前快照（config-backups，q-config-backup-protection）
+
+通用 config 写前自动备份，单源 helper = `packages/config/src/config-backup.ts`（三 seam 共用）：
+
+- **落点**：`<configDir>/config-backups/config-<ISO时间戳>-<sha8>.yaml` + 伴生 `<同名>.meta.json`
+  （写者 pid + ts + 来源 writer/watch/init，L-064② 写归属可追）。时间戳 `:`/`.` 换 `-`（Windows
+  文件名安全），字典序 = 时间序；sha8 = 原始字节 sha256 前 8 位。目录随 configDir 隔离（隔离舰队
+  随各自根，不触生产）。原子写（tmp+rename）+ 0600。
+- **三 seam**：S1 writer 主层 = `writeUserConfigRoot` 锁内读旧字节→快照→写新（覆盖全部 RPC 写
+  调用点）；S2 watch 兜底层 = `startConfigWatch` 启动基线快照 + 每趟 apply 成功/回声消费推进
+  lastRaw 前落**内存前版**（watcher 读到已是写后字节，护外部直写）；S3 = `config init --force`
+  覆盖既有文件前快照（新建无旧可备）。
+- **语义**：备份失败 **fail-loud 拒写**（抛 `config_backup_failed`，S1 拒写 / S3 exit 1；S2 侧外部写
+  已发生无从拒写，等价口径 = logger.error + 失败 notice）。保留 N=20（measure-first 2026-12-02
+  实测定终值：生产 config 3187B、写频 ≈7 次/天 ⇒ ≈3 天窗 / ≈70KB 上限），超出删最旧（含 meta）；
+  同 sha8 去重（保留窗内同字节不重复落盘，O6 指纹同精神）。
+- **纪律（L-064①）**：`config-backups/` 属**基线保护件**，卫生清理不得删（与 reports/ 基线副本
+  同纪律）。
+- **诚实边界**：只护机制部署后的写；部署前已丢失的字节不可恢复。git/加密版本历史、直写归属
+  根治、watch 危险变更识别均后置另卡。
+- **与写面 guard 正交**：q-config-mask-write-guard = ToolCall 面拒写遮蔽态在前（上节）；
+  本机制 = config 包写前快照在后，互不覆盖。

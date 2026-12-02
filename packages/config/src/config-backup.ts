@@ -16,8 +16,9 @@
  * - **fail-loud 拒写**（③-a）：备份失败抛 `config_backup_failed`，调用方拒写——
  *   备份是保护机制，静默跳过 = 重蹈污染事故（DECISION-020 不静默回落同精神）。
  *   S2 侧外部写已发生无从拒写，等价口径 = logger.error + 失败 notice（响亮可观测）。
- * - **保留 N=20 初值**（③-b，measure-first【待测：现态无 config 写频/磁盘占用实测，
- *   实施期读数回填后定终值】）：超出删最旧（含伴生 meta）。
+ * - **保留 N=20**（③-b measure-first，2026-12-02 实测定终值：写频 ≈7 次/天、
+ *   config 3187B ⇒ ≈3 天窗 / ≈70KB 上限，见 CONFIG_BACKUP_RETENTION）：超出删最旧
+ *   （含伴生 meta）。
  * - **同 sha 去重**（③-b / O6 指纹同精神）：内容指纹 = 原始字节 sha256 前 8 位；
  *   保留窗内已有同 sha8 快照 ⇒ 不重复落盘（字节已可恢复）。
  * - **目录随 config 路径隔离**（③-d）：`<configDir>/config-backups/`，隔离舰队
@@ -39,8 +40,10 @@ import * as path from 'node:path';
 export type ConfigBackupSource = 'writer' | 'watch' | 'init';
 
 /**
- * 保留份数初值（③-b measure-first）。【待测】现态无 config 写频实测；
- * 终值按实施期/运行期写频与磁盘占用读数回填（本常量单点改）。
+ * 保留份数（③-b measure-first，2026-12-02 实测定终值 N=20）：生产 config 3187B，
+ * node-Soulkiller.log 2026-11-09→12-02 共 164 趟 config.watch.applied ≈ 7 次/天
+ * ⇒ 20 份 ≈ 3 天保留窗，磁盘上限 ≈ 20×(3.2KB+meta) ≈ 70KB（占用极小，维持初值）。
+ * 调保留窗只改本常量（单点）。
  */
 export const CONFIG_BACKUP_RETENTION = 20;
 
