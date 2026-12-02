@@ -1,17 +1,19 @@
 /**
- * 壳自动更新 —— 分平台诚实口径（lead-release-prep 会签硬条件）：
+ * 壳更新 —— 三平台统一「检查新版 → 引导手动下载」（用户裁 A，P1 验收口径
+ * 「更新检查通知闭环」）：
  *
- * - **Win**：Squirrel.Windows（electron-builder `squirrel` target，26 起独立模块
- *   electron-builder-squirrel-windows）+ Electron 内置 autoUpdater。**未签名可工作**
- *   （Squirrel.Windows 不强制签名）。
- *   feed = update.electronjs.org（public repo + GitHub Releases 免费服务，
- *   probe §6 已实证 egg-rolls/Vessel public）；它按平台过滤资产，npm release
- *   （只有 latest.json）不会干扰桌面 feed。启动检查 + 每 10 分钟复查，
- *   下载完成弹窗重启。【feed 闭环待 desktop.yml CI 首跑 + 首个 desktop-v* release 实证】
- * - **mac 未签名**：Squirrel.Mac 硬不可行（官方签名硬要求）⇒ 降级
- *   「检查新版 → 引导手动下载」（GitHub Releases API 过滤 desktop-v* tag）。
- * - **Linux**：Electron 无内置 auto-update ⇒ 同 mac 检查新版降级
- *   （AppImageUpdate 集成候后续卡）。
+ * - **Win**：原 Squirrel.Windows + update.electronjs.org feed 自动更新路**移除**。
+ *   feed 结构性不可达（release lead 官方源实证 BLOCKER）：update.electronjs.org
+ *   服务端 updates.ts:416 跳过一切 prerelease release，且 tag 须裸 semver——
+ *   本仓 desktop-v* tag + beta prerelease 旗标双杀，非「待测」而是不可达。
+ *   包装产物 squirrel/nupkg/RELEASES 保留无害（未来 stable 线签名裁毕可复 feed，
+ *   不预建）。
+ * - **mac 未签名**：Squirrel.Mac 硬不可行（官方签名硬要求）。
+ * - **Linux**：Electron 无内置 auto-update（AppImageUpdate 集成候后续卡）。
+ *
+ * 三平台同走 GitHub Releases API 检查（desktop-v* tag 过滤 + semver 比较，
+ * 单源 checkViaReleases）：启动 + 每 6h 复查（未认证 API 60 次/小时/IP 限流）+
+ * 菜单手动检查；发现新版弹窗引导前往 GitHub Releases 手动下载。
  *
  * 壳更新与 webui 更新双轴解耦：webui 随 gateway 部署即时更新（架构 A 天然，
  * build stamp 机制原样），壳只更新原生面。
@@ -19,13 +21,12 @@
  * @module @vessel-agent/desktop/main/updater
  */
 
-import { app, autoUpdater, dialog, shell } from 'electron';
+import { app, dialog, shell } from 'electron';
 
 const REPO = 'egg-rolls/Vessel';
 const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
-const CHECK_INTERVAL_MS = 10 * 60 * 1000;
-/** mac/Linux 走 GitHub API（未认证 60 次/小时/IP），周期放宽到 6 小时防限流。 */
-const MANUAL_ONLY_INTERVAL_MS = 6 * 60 * 60 * 1000;
+/** 三平台走 GitHub API（未认证 60 次/小时/IP），周期放宽到 6 小时防限流。 */
+const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /** desktop-v* tag → 版本；其余 tag（npm v*）返回 null。 */
 function desktopTagVersion(tag: string): string | null {
@@ -92,7 +93,7 @@ async function latestDesktopRelease(): Promise<ReleaseInfo | null> {
   return null;
 }
 
-/** mac/Linux 降级路径：检查新版 → 引导手动下载。manual=true 时「已是最新」也弹窗。 */
+/** 三平台统一路径：检查新版 → 引导手动下载。manual=true 时「已是最新」也弹窗。 */
 async function checkViaReleases(manual: boolean): Promise<void> {
   try {
     const release = await latestDesktopRelease();
@@ -125,7 +126,9 @@ async function checkViaReleases(manual: boolean): Promise<void> {
       detail:
         process.platform === 'darwin'
           ? '未签名版不支持自动更新（Squirrel.Mac 要求签名）。请手动下载新安装包覆盖安装。'
-          : 'Linux 无内置自动更新。请手动下载新 AppImage 替换旧文件。',
+          : process.platform === 'win32'
+            ? '当前版本线不提供自动更新（更新服务不支持 prerelease 版本）。请手动下载新安装包覆盖安装。'
+            : 'Linux 无内置自动更新。请手动下载新 AppImage 替换旧文件。',
       buttons: ['前往下载', '稍后'],
       defaultId: 0,
       cancelId: 1,
@@ -146,59 +149,11 @@ async function checkViaReleases(manual: boolean): Promise<void> {
   }
 }
 
-/** Win Squirrel feed（update.electronjs.org，public repo 免费）。 */
-function winFeedUrl(): string {
-  return `https://update.electronjs.org/${REPO}/${process.platform}-${process.arch}/${app.getVersion()}`;
-}
-
-let winUpdaterReady = false;
-
-function setupWinUpdater(): void {
-  if (winUpdaterReady) return;
-  winUpdaterReady = true;
-  autoUpdater.setFeedURL({ url: winFeedUrl() });
-  autoUpdater.on('update-downloaded', (_event, _releaseNotes, releaseName) => {
-    void dialog
-      .showMessageBox({
-        type: 'info',
-        title: '更新已就绪',
-        message: `新版本 ${releaseName} 已下载完成。`,
-        detail: '重启 Vessel 后生效。',
-        buttons: ['立即重启', '稍后'],
-        defaultId: 0,
-        cancelId: 1,
-      })
-      .then((result) => {
-        if (result.response === 0) autoUpdater.quitAndInstall();
-      });
-  });
-  autoUpdater.on('error', (error) => {
-    // 自动检查失败只留痕（网络抖动常见）；手动检查的报错走 checkForUpdates 的 catch。
-    console.warn('[desktop] autoUpdater error:', error.message);
-  });
-}
-
-/** 启动时调用：按平台接线 + 首次检查 + 周期复查。 */
+/** 启动时调用：三平台统一首次检查 + 周期复查。 */
 export function startUpdateLoop(): void {
-  if (!app.isPackaged) return; // dev 态不检查（Squirrel 只认安装态）。
-  if (process.platform === 'win32') {
-    setupWinUpdater();
-    try {
-      autoUpdater.checkForUpdates();
-    } catch (error) {
-      console.warn('[desktop] initial update check failed:', error);
-    }
-    setInterval(() => {
-      try {
-        autoUpdater.checkForUpdates();
-      } catch (error) {
-        console.warn('[desktop] periodic update check failed:', error);
-      }
-    }, CHECK_INTERVAL_MS);
-    return;
-  }
+  if (!app.isPackaged) return; // dev 态不检查（版本号是占位，比较无意义）。
   void checkViaReleases(false);
-  setInterval(() => void checkViaReleases(false), MANUAL_ONLY_INTERVAL_MS);
+  setInterval(() => void checkViaReleases(false), CHECK_INTERVAL_MS);
 }
 
 /** 菜单「检查更新…」入口（manual：无更新/失败也给反馈）。 */
@@ -209,22 +164,6 @@ export function checkForUpdatesManual(): void {
       title: '检查更新',
       message: '开发态（未打包）不检查更新。',
     });
-    return;
-  }
-  if (process.platform === 'win32') {
-    setupWinUpdater();
-    // Squirrel 的「无更新」是 204 静默；手动检查给一个即时反馈窗。
-    void dialog.showMessageBox({
-      type: 'info',
-      title: '检查更新',
-      message: '正在后台检查更新…',
-      detail: '发现新版本会自动下载，完成后提示重启。',
-    });
-    try {
-      autoUpdater.checkForUpdates();
-    } catch (error) {
-      console.warn('[desktop] manual update check failed:', error);
-    }
     return;
   }
   void checkViaReleases(true);
