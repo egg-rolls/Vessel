@@ -86,6 +86,8 @@ echo {} > my-vessel.yaml    # an explicit path must already exist; an empty file
 vessel config init --user-config my-vessel.yaml --force
 ```
 
+**Isolation rule (CLI flags first)**: for isolated runs, prefer explicit `--data-dir` / `--user-config` flags. Since q-config-isolation-chain: with an isolated data dir (`VESSEL_DATA_DIR` pointing outside the `~/.vessel` tree), `config init` defaults to `<dataDir>/config.yaml` instead of falling back to the production `~/.vessel/config.yaml`; the `compose ps` fleet index follows the same isolation (no longer lists production fleets); the isolation seam env vars (`VESSEL_USER_CONFIG` / `VESSEL_FLEETS_INDEX`) pass through the bash tool's spawn chain unchanged (other `VESSEL_*` vars are still stripped; tokens/secrets are never passed through). **WSL note**: WSL2 only shares variables listed in `WSLENV` with Win32 child processes — the seam vars above are registered automatically; env isolation under WSL must preserve `WSLENV`, and `env -i` clears `WSLENV` itself, cutting off interop sharing entirely (WSL semantics, not a product defect).
+
 Config precedence and all keys: [CONFIG.md](../operations/CONFIG.md). Secrets can also live in a file referenced by `env_file` (the config holds only the path); **an explicitly configured `env_file` must exist** — if it cannot be read, startup fails loudly instead of silently ignoring it. See [config-secrets](../operations/config-secrets.md).
 
 `vessel doctor` lists `ok` / `warn` / `fail` / `info` checks: exit code 0 = no failures, 1 = at least one failure. Two lines are directly security-relevant:

@@ -2,7 +2,7 @@
 title: 统一 RPC 方法表
 kind: current
 triggers: [rpc, method, canonical, envelope, permission, agents.create, sessions.create, sessions.restart, sessions.activate, agents.dispatch, allow_auto_create, teams.spawnFrozen, manifest, platform.fleet.list, platform.fleet.status, fleet inventory, 方法表, 信封, 权限, 契约, 生命周期契约, 附件, 冻结, 舰队索引]
-paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, src/agent/agent-owner-server.ts, src/agent/agent-owner-client.ts, src/rpc/http-client.ts, src/data/attachments-list.ts, src/cli/control-plane-target.ts, src/session/session-events.ts]
+paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, src/agent/agent-owner-server.ts, src/agent/agent-owner-client.ts, src/rpc/http-client.ts, src/data/attachments-list.ts, src/cli/control-plane-target.ts, src/session/session-events.ts, src/gateway/fleet-index.ts, src/data/data-paths.ts]
 ---
 
 # 统一 RPC 方法表 <a id="rpc-methods"></a>
@@ -147,7 +147,11 @@ paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, s
 定位 + 逐舰队既有 `collectGatewayState` 权威核态（pid 存活 + started_at + bootTime，L-024
 防线原样）。注入走 ADR-107 收集器单源（`src/assembly/features/fleet.ts`，网络面 +
 本地面 vessel op=rpc 同份展开）；未注入 = 方法仍进 manifest，handler
-返回 `not_supported`（kanban/teams 先例）。隔离 seam `VESSEL_FLEETS_INDEX` 经进程 env 生效。
+返回 `not_supported`（kanban/teams 先例）。隔离 seam `VESSEL_FLEETS_INDEX` 经进程 env 生效；
+缺省索引路随隔离派生单源 `resolveIsolatedConfigRoot`（data-paths，q-config-isolation-chain
+compose index 微步）：`VESSEL_USER_CONFIG` 显式 → 其 dirname；否则 `VESSEL_DATA_DIR` 树外
+（isWithinDir 判据）→ dataDir；否则机器根 `~/.vessel`——隔离态 compose ps / fleet.list 不再
+读生产索引（呈生产舰队列表）；读写同路（注册/心跳/注销同走 `fleetIndexPath`）。
 
 - **命名边界（K3）**：`platform.fleet.*` 是 **node canonical 表**方法（`POST /v1/rpc`，
   vessel op=rpc 可达，permission read→allow），**不是** Platform Gateway `POST /platform/rpc`

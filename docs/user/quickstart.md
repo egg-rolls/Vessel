@@ -86,6 +86,8 @@ echo {} > my-vessel.yaml    # 显式路径必须已存在，空文件即可
 vessel config init --user-config my-vessel.yaml --force
 ```
 
+**隔离铁律（CLI flag 优先）**：隔离运行优先显式 `--data-dir` / `--user-config` 旗标。q-config-isolation-chain 起：隔离 data dir（`VESSEL_DATA_DIR` 指向 `~/.vessel` 树之外）下 `config init` 缺省写 `<dataDir>/config.yaml`，不再回落生产 `~/.vessel/config.yaml`；`compose ps` 舰队索引同随隔离（不再呈生产舰队列表）；隔离 seam env（`VESSEL_USER_CONFIG` / `VESSEL_FLEETS_INDEX`）经 bash 工具 spawn 链原样透传（其余 `VESSEL_*` 仍剥离，token/secret 绝不透传）。**WSL 注记**：WSL2 只把 `WSLENV` 登记的变量共享给 Win32 子进程——上述 seam 已自动登记；WSL 下做 env 隔离须保留 `WSLENV`，`env -i` 会连 `WSLENV` 本身也清掉、切断 interop 共享（属 WSL 语义，非产品缺陷）。
+
 配置优先级与全部键见 [CONFIG.md](../operations/CONFIG.md)。密钥也可放 `env_file` 指向的文件（配置里只写路径）；**显式配置的 `env_file` 文件必须存在**——读不到会启动报错（fail-loud），不会静默忽略，详见 [config-secrets](../operations/config-secrets.md)。
 
 `vessel doctor` 列出 `ok` / `warn` / `fail` / `info` 检查项：退出码 0 = 无失败项，1 = 有失败项。其中两行与安全直接相关：

@@ -22,7 +22,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { atomicWrite } from '@vessel-agent/core';
-import { getUserConfigDir } from '../../packages/config/src/index';
+import { resolveIsolatedConfigRoot } from '../data/data-paths';
 import { type GatewayStateKind, isValidGatewayInstance, normalizeGatewayInstance } from './pid';
 
 /** 索引文件形状版本（损坏/未知版本 fail-soft 视为空）。 */
@@ -30,16 +30,20 @@ export const FLEET_INDEX_VERSION = 1;
 
 /**
  * 隔离 seam（VESSEL_USER_CONFIG 先例）：整体替换索引文件路径，供隔离运行 /
- * worktree 验证不动生产 `~/.vessel`。缺省 = 机器根 `~/.vessel/fleets.json`
+ * worktree 验证不动生产 `~/.vessel`。缺省经派生单源 resolveIsolatedConfigRoot
+ * （data-paths，config init 写侧同消费）：VESSEL_USER_CONFIG 显式 → 其 dirname；
+ * 否则 VESSEL_DATA_DIR 树外 → dataDir；否则机器根 `~/.vessel/fleets.json`
  * （config 根，**不是** production dataDir `~/.vessel/data`，K1）。
+ * q-config-isolation-chain compose index 微步：隔离态 compose ps 不再读生产
+ * 索引（呈生产舰队列表）；读写同路（注册/心跳/注销同走本解析）。
  */
 export const FLEET_INDEX_PATH_ENV = 'VESSEL_FLEETS_INDEX';
 
-/** 解析索引文件路径（机器根；env 显式覆盖优先）。 */
+/** 解析索引文件路径（env 显式覆盖优先；缺省随隔离派生单源）。 */
 export function fleetIndexPath(env: Record<string, string | undefined> = process.env): string {
   const override = (env[FLEET_INDEX_PATH_ENV] ?? '').trim();
   if (override !== '') return path.resolve(override);
-  return path.join(getUserConfigDir(), 'fleets.json');
+  return path.join(resolveIsolatedConfigRoot(env), 'fleets.json');
 }
 
 /**
