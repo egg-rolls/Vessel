@@ -29,7 +29,7 @@ paths: [src/cli.ts, src/cli/args.ts, src/config/cli-overrides.ts, src/cli/help-s
 - `session-factory.ts`：`session.backend` → sqlite / file / memory。
 - `run-record-store-factory.ts`：`durable.backend/path` → `FileRunRecordStore` / `MemoryRunRecordStore`；未启用返回 null。单公司根布局，不透传 tenant 字段。
 - `durable-wiring.ts`：checkpoint / resume 的装配适配：Host 成员优先，其次单 agent runtime。
-- `mcp-wiring.ts`：读取 `mcp_servers` → `createMcpPlugin`；构造 TUI / gateway 需要的状态适配器。
+- `mcp-wiring.ts`：读取 `mcp_servers` → `createMcpPlugin`；构造 TUI / gateway 需要的状态适配器。`createMcpControl` 的 server 解析（reconnect 存在/disabled 检查、toolSource 前缀归属）是 **live 查**：优先插件 `listServerConfigs?()` live config 单源（engine shell = state，configure 对账更新），热应用新增/热启用 server 手动 `mcp.reconnect` 不再误抛 not_found/disabled；无该查询面（library 插件）回退装配期列表（q-mcp-reconnect-byname-stale）。
 - `mcp-engine-wiring.ts`（engine 模式，有 `engineClient` 时）：host shell = 注册权威 + 控制面代理。初始 configure **后台发起**（q-mcp-configure-async：不阻塞启动临界路径，冷 codegraph 建连 8-10s 出 runtime 段），建连完成回包到达才经既有 `reconcileServer` 增删注册工具——回包前 tools 缺位是预期行为（execution-unit 每轮 live `listTools`，晚到工具下一轮即可用）；configure 失败/超时 fail-honest 日志、工具不注册（fail-closed），`reconnect` 控制面与 engine 重启 `onReady` reconcile 仍可用。generation 守卫丢弃过期回包（背景化后初始 configure 与 onReady reconcile 的新重叠窗）。library 路径（`plugin.ts`）仍同步等建连（本批不扩，backlog 候选）。
 - `serve-config.ts:resolveServeOptions`：`serve.*` 默认值补全、远程/TLS 校验、证书文件检查；不再接收 argv，CLI 层已由 loader 合并（语义见 [config.md](config.md#config-model)）。
 - `transport-factory.ts`：gateway / connect token 解析；loopback / remote transport 装配已删除。
