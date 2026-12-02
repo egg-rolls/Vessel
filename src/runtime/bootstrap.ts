@@ -34,7 +34,7 @@ import type { AssemblyContext } from '../assembly/feature';
 import { ASSEMBLY_FEATURES } from '../assembly/features';
 import { formatConfigErrors } from '../config/config-error-format';
 import { normalizeLegacyToolName } from '../config/legacy-tool-names';
-import { DEFAULT_NEVER_AUTO_APPROVE } from '../config/permission-defaults';
+import { mergeNeverAutoApprove } from '../config/permission-defaults';
 import type { StagingGcRunner } from '../data/attachment-staging';
 import type { AutoPruneRunner } from '../data/auto-prune';
 import {
@@ -549,10 +549,11 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
         ...NON_BLOCKING_TOOLS,
       ]),
     ],
-    // 0.27：配置级保险；用户显式配置时以其值为准（与 autoApprove 语义一致，不合并默认）。
-    // perm-F1：缺省名单单一真源 `DEFAULT_NEVER_AUTO_APPROVE`（含 pii_reveal）——
-    // 与 resolveRuntimePermission / permission-store 同源，热应用整体替换不会抹掉它。
-    neverAutoApprove: (config.permission?.neverAutoApprove ?? [...DEFAULT_NEVER_AUTO_APPROVE]).map(
+    // 0.27 配置级保险 + q-never-safety-floor 安全地板：显式配置只增不删——
+    // mergeNeverAutoApprove 恒并入 DEFAULT_NEVER_AUTO_APPROVE（perm-F1 单源，含 pii_reveal），
+    // 与 resolveRuntimePermission / permission-store 同源；成员 spawn 透传 union 后集合，
+    // 热应用整体替换不会抹掉它。
+    neverAutoApprove: mergeNeverAutoApprove(config.permission?.neverAutoApprove).map(
       normalizeLegacyToolName,
     ),
   };
