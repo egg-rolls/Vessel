@@ -341,7 +341,10 @@ export interface ClearedToolResultPlannerStats {
   readonly reanchors: number;
   /** 整窗重建次数（兜底路径：换会话 / 同数组对象变短 / 结构对不上）。 */
   readonly rebuilds: number;
-  /** 内部不变量兜底到全量实现的次数（必须恒为 0，非 0 说明增量有 bug）。 */
+  /**
+   * 内部不变量违例次数（必须恒为 0，非 0 说明增量有 bug）。
+   * q-arch-review-p1 c3：违例即 fail-loud 抛错（不再静默兜底全量）；计数先留痕再抛。
+   */
   readonly fallbacks: number;
   /** 当前保留原文的工具结果条数（`keep`，仅调试用）。 */
   readonly keep: number;
@@ -366,7 +369,9 @@ export interface ClearedToolResultPlannerStats {
  *
  * 正确性的前提（违反就宁可整窗重建，不许算错）：已扫描过的消息对象**不会被就地
  * 改写**。校验点是数组引用 + 长度 + 首尾消息引用 + 压缩时的逐条引用对齐；
- * 任何一条对不上都退回 `rebuild()`（全量），并在 `stats.fallbacks/rebuilds` 里留痕。
+ * 任何一条对不上都走 `reanchor()`/`rebuild()` 正常重算路径（计 `stats.rebuilds`）。
+ * 增量内部意外错误（不变量违例）则 fail-loud 抛错（计 `stats.fallbacks`，恒 0 不变量，
+ * q-arch-review-p1 c3）——不静默兜底，bug 必须可见。
  * ⚠️ 谁要把历史消息**就地改写**（不是 append / pop），必须调 `reset()` —— 首尾引用
  * 校验抓不到「中间某条老消息被就地改正文」。挂载处的合同见
  * `MemoryWorkingContext.clearedPlanners`。
@@ -441,11 +446,18 @@ export class IncrementalClearedToolResultPlanner {
   plan(messages: readonly Message[], maxTokens: number, options?: ToolResultKeepOptions): string[] {
     try {
       return this.planIncremental(messages, maxTokens, options);
-    } catch {
-      // 内部不变量兜底：宁可整窗重算（正确但慢），也绝不把算错的结果交出去。
+    } catch (error) {
+      // 横切债（q-arch-review-p1 c3）：fallbacks==0 不变量断言，fail-loud 归桶 A。
+      // 走到这里 = 增量内部 bug（如游标越界），不是正常降级：静默兜底全量会把 bug
+      // 永久掩盖且每轮付整窗重扫成本。留计数供诊断、重置状态防脏复用，然后带 cause
+      // 抛出（先例：assertToolNameLegality 装配期 throw）。结构对不上走 reanchor/rebuild
+      // 正常路径（计 rebuilds），不经过这里。
       this.counters.fallbacks += 1;
       this.reset();
-      return planClearedToolResults(messages, maxTokens, options);
+      throw new Error(
+        'IncrementalClearedToolResultPlanner: internal invariant violated (fallbacks must stay 0)',
+        { cause: error },
+      );
     }
   }
 

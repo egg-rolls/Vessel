@@ -9,7 +9,7 @@
  *
  * 不变量（与 DESIGN.md §2.3 一一对应）：
  * - **I1**：渲染侧不读 `entries`；本 store 的 `ingest` 是**唯一**写入点（`EventStore.push`
- *   之后转发）。`check-live-items` 的 tripwire 守这条。
+ *   之后转发）。由构造强制（单写入接缝），不另设断言。
  * - **I4 / I6**：缓冲裁剪（per-run 上限 / 总量上限 / `truncateAfter`）**不改变 item**：
  *   本 store 不订阅裁剪，只订阅 `push` 进来的事件。
  * - **I5**：同一 seq 只 fold 一次（`ingestedSeq` 单调水位，只在 `clear()` 归零）；
@@ -18,9 +18,16 @@
  *   折叠卡（`vessel.ui.condensed`），永不静默丢；实在折不动就置 `overBudget`（数据层
  *   提示钩子，提示行文案在阶段 4）。
  *
+ * 守卫形态（q-arch-review-p1 c3）：I4/I5/I9 由**产品码运行期断言**守（additive，
+ * fail-loud）——ingest/refold 的 seq 有限性与水位非回退（I5）、flush 的 item 减少
+ * 必须全部由折叠卡记账（I4/I9）。I1 与「增量==重建」由构造强制（唯一写入点 /
+ * 同一段 switch），不重复断言；DESIGN.md §9 的 `check-live-items` 对拍 oracle
+ * 门禁从未落地，且测试形态受宪法零测试阻断，不再作为守卫口径引用。
+ *
  * 与 `RunFold` 的关系：**同一段 switch**。`buildGroup` 是「一次性喂完」，`ingest` 是
  * 「事件到达时喂一条」，`resume` / `setVisibility` 是「按 run 重喂一遍」。所以
- * 「增量 == 重建」是结构性结论（`check-live-items` 的 G-A 就是这条对拍）。
+ * 「增量 == 重建」是结构性结论（同一段 switch 由构造强制；对拍 oracle 属测试形态，
+ * 宪法零测试阻断，见下方守卫形态注记）。
  */
 import type { RunEvent } from '../gateway/types';
 import type { ErrorVisibility } from './error-visibility';
@@ -420,6 +427,14 @@ export class LiveItemStore implements ItemSink {
   /** 唯一写入点（`EventStore.push` 转发）：一条事件 → 一步折叠。 */
   ingest(entry: StoredEvent): void {
     if (this.frozen) return;
+    // I5 additive 断言（q-arch-review-p1 c3）：水位是单调数值比较，NaN/Infinity
+    // 会永久破坏去重（NaN 比较恒 false ⇒ 重放全收；Infinity ⇒ 之后全拒）。
+    // 畸形 seq 必须 fail-loud，不许静默污染水位。
+    if (!Number.isFinite(entry.seq)) {
+      throw new Error(
+        `LiveItemStore: non-finite event seq breaks I5 watermark: ${String(entry.seq)}`,
+      );
+    }
     if (entry.seq <= this.ingestedSeq) {
       // I5：同一条事件只生效一次。重连回放 / 回填重放都在这里被挡下，
       // 所以「重放把尾巴又拼一遍」在 item 侧不可能发生。
@@ -764,6 +779,11 @@ export class LiveItemStore implements ItemSink {
   flush(): void {
     if (this.dirty.size === 0 && !this.structureDirty) return;
     this.structureDirty = false;
+    // I4 additive 断言（q-arch-review-p1 c3）：flush 内 item 减少必须全部由
+    // **可见折叠**记账（condense → 折叠卡，I9）；交棒 / 语义删除不在 flush 内。
+    // 减少量超出折叠记账 = 静默丢内容，fail-loud。
+    const itemsBefore = this.totalItems();
+    const condensedBefore = this.stats.condensed;
     // 收口「被后继 run 顶掉的旧 run」：必须在物化之前 —— 它改的是 fold 的状态，
     // 物化只读 fold（见 `supersedeStaleRuns`）。
     this.supersedeStaleRuns();
@@ -773,6 +793,13 @@ export class LiveItemStore implements ItemSink {
     this.enforceBudget();
     for (const runId of this.dirty) this.materialize(runId);
     this.dirty.clear();
+    const condensedDelta = this.stats.condensed - condensedBefore;
+    const unaccountedLoss = itemsBefore - this.totalItems() - condensedDelta;
+    if (unaccountedLoss > 0) {
+      throw new Error(
+        `LiveItemStore: unaccounted item loss in flush (I4/I9): ${unaccountedLoss}`,
+      );
+    }
     this.publish();
   }
 
@@ -870,8 +897,20 @@ export class LiveItemStore implements ItemSink {
       this.refoldRun(runId, orderEntriesByEventTime(list), keepSurvivors);
     }
     // 水位取「环里出现过的最大 seq」：之后的新事件继续走 `ingest`（I5）。
+    // I5 additive 断言（q-arch-review-p1 c3）：重折叠只许抬升水位，不许回退
+    // （回退 = 已 fold 的 seq 会被再 fold 一次）；冻结期帧不经 ingest 守卫，
+    // 畸形 seq 在这里同样 fail-loud。
+    const watermarkBefore = this.ingestedSeq;
     for (const entry of entries) {
+      if (!Number.isFinite(entry.seq)) {
+        throw new Error(
+          `LiveItemStore: non-finite event seq breaks I5 watermark: ${String(entry.seq)}`,
+        );
+      }
       if (entry.seq > this.ingestedSeq) this.ingestedSeq = entry.seq;
+    }
+    if (this.ingestedSeq < watermarkBefore) {
+      throw new Error('LiveItemStore: ingestedSeq watermark regressed during refold (I5)');
     }
   }
 
