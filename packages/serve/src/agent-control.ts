@@ -165,7 +165,9 @@ export interface AgentSendLikeInput {
   message_id?: string;
   /**
    * q-error-e2 §3.7（仅内部装配，不暴露为 RPC 参数）：RPC 触发的 run correlation。
-   * 只普通 send（非 interrupt/notify）填；app 适配器透传进 admit。
+   * 普通 send 透传进 admit → run.started；notify（wake）随 inbox 条目落盘，
+   * 队头直投 / 重启恢复原样带回（q-wakedelivery-triggered-by）。interrupt 不带
+   * （重投既有消息时由条目自带的 correlation 带回）。与 SendInput 同口径。
    */
   triggered_by?: RunTrigger;
 }

@@ -106,8 +106,9 @@ export interface AgentMessage {
    * 附件引用（0.52；内存内元数据，不落 snapshot）。
    *
    * 只有路径与种类，正文永不随消息走。执行内核把它写成 core `Message.refs`，
-   * 从而落进 `user.message` 事件与 SessionState；**inbox 副本不带它**
-   * （inbox 只存正文摘要，rotate 窗口内的消息由正文重投，引用不跟随）。
+   * 从而落进 `user.message` 事件与 SessionState；**inbox 副本同样带它**
+   * （trackInbox / rotate quiet 落盘路都存 refs，restore / urgent 重投 /
+   * interrupt 重建各拷贝路原样带回，附件跨重投不丢）。
    */
   refs?: MessageRef[];
 }
