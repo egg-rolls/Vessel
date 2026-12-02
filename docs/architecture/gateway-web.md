@@ -32,6 +32,7 @@ paths: [apps/web/src/gateway/**, apps/web/src/state/**, apps/web/src/auth/auth-c
 ## 网关客户端（`gateway/**`）
 
 - React + Vite；`GatewayClient` 用 WS 收事件，`seq` 去重、断线重连（`since`）、gap 提示（回放硬校验见 [session-replay.md](session-replay.md)）。
+- **生命周期 overlay**（q-restart-notice-design）：`gateway/lifecycle-status.ts`（纯模块，now() 注入不排定时器）+ `use-lifecycle-status.ts`（onEvent 订阅 `gateway.stop/restart/error` / 连接级 hello 经 epoch 清除 / sessionStorage `vessel.gatewayLifecycle.v1` 按 node origin + TTL 10min 持久化 / watchdog 排程：重启 5min 无 hello → unconfirmed 诚实降级、停止 60s → confirmedStopped neutral）。overlay 是意图层，`ConnectionState` 传输态不动；`shellNoticeItems` additive `lifecycle` 输入，active 时压网络类提示（鉴权类永不被压），chip `shell-gateway-lifecycle` 单条复用。`classifyCloseCode` additive 4001 → stopping（平台-only stop 关码，P3）。服务端发射面未落地前 overlay 恒 none（dormant，零行为变化）。
 - 平台客户端固定 `gateway/platform/**`、node 客户端固定 `gateway/node/**`，互不 import；`client.ts` 只是兼容 barrel。
 - token 只存 `sessionStorage`（平台 / node 分槽，连接设置里手动填）；`#token=` / `#bootstrap=` 是**一次性引导码**（`auth/auth-client.ts` 提交 `POST /auth/bootstrap`，单次 + 10 分钟 TTL，换到会话后即废），不是平台 token 的种子。不写 localStorage、不进 URL query、不落日志。
 - 连接顺序：平台 token → `/platform/rpc`（`whoami` → `nodes.list` → `credentials`）→ 用生效 node 凭据直连 Node API（`api_url` 的 `/v1/rpc`、`/v1/events`）。回环匿名时 `whoami` 返回 `anonymous`、credentials 返回 `{token:null,mode:'none'}`，node 按匿名语义连接。不再调用 `/v1/local/token`。
