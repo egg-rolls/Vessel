@@ -342,10 +342,7 @@ export function createNodeDrainer(sources: NodeDrainSources): NodeDrainer {
       phase +
       '|' +
       blockers
-        .map(
-          (b) =>
-            `${b.run_id}:${b.phase ?? ''}:${b.in_flight_tools.join(',')}:${b.iteration}`,
-        )
+        .map((b) => `${b.run_id}:${b.phase ?? ''}:${b.in_flight_tools.join(',')}:${b.iteration}`)
         .join(';');
     if (key === lastProgressKey) return;
     lastProgressKey = key;

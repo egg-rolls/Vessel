@@ -1388,7 +1388,8 @@ export async function stopGateway(
                   tls: false,
                   rpcPath: '/platform/rpc',
                   requestTimeoutMs: drainRequestTimeoutMs,
-                  ...drainModeArg, ...intentArg,
+                  ...drainModeArg,
+                  ...intentArg,
                 })
               : { ok: false, error: resolution.message, code: resolution.code };
             // F1/SD-2：凭据错配（401）回退强杀前先试一次匿名优雅（回环匿名可能仍开着）。
@@ -1399,7 +1400,8 @@ export async function stopGateway(
                 tls: false,
                 rpcPath: '/platform/rpc',
                 requestTimeoutMs: drainRequestTimeoutMs,
-                ...drainModeArg, ...intentArg,
+                ...drainModeArg,
+                ...intentArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;
@@ -1413,7 +1415,8 @@ export async function stopGateway(
               token: token ?? '',
               tls: samplerTls,
               requestTimeoutMs: drainRequestTimeoutMs,
-              ...drainModeArg, ...intentArg,
+              ...drainModeArg,
+              ...intentArg,
             });
             // F1/SD-2：同上 —— 401 不直接强杀，先试匿名优雅。
             if (!graceful.ok && graceful.code === 'unauthorized' && (token ?? '') !== '') {
@@ -1422,7 +1425,8 @@ export async function stopGateway(
                 token: '',
                 tls: samplerTls,
                 requestTimeoutMs: drainRequestTimeoutMs,
-                ...drainModeArg, ...intentArg,
+                ...drainModeArg,
+                ...intentArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;
