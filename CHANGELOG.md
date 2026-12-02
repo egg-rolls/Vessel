@@ -10,6 +10,25 @@
 > 版本 = 代码契约身份，不绑发版节奏。major=2（单一真相源架构 breaking）。
 > 管理规则见 [`docs/DOC-MANAGEMENT.md`](docs/DOC-MANAGEMENT.md)。
 
+## [2.3.0-beta.4] - 2026-12-02
+
+> 自 beta.3 以来 25 提交，冻结点 a8cab137（main endorse 显式定死）：watcher gap 治本批（B1/A1）+ PII 堵漏批（G1/G2/G3=b）+ 存量订阅迁移 routine。**含 Track 2 mobile P1 前端 additive（功能归属 2.4.x，版本线不 bump）**——serve/core 零 diff，成熟度验证面≡canary 已验面（868x@377d7bcb 全 PASS+PII 专项全 PASS）。
+
+### Fixed
+- **watcher gap 治本（B1/A1）**：doc-subscription stateDir 缺省改 dataDir 域 fleet-aware 单源解析（A1 机制 A 根因）+ stateDir 三处宿主消费点收敛 buildPluginConfigMap 生效视图（单源契约）+ federation pairing/secrets 热应用对 watcher 全真（B1）+ bare-id 回落 secrets 活引用。canary 实证：bounded 5 点采样全 reachable:true 稳定单写者。
+- **PII 堵漏（G1/G2/G3=b）**：vault.protectDeep 深遮蔽单源（无作用域 fail-closed 直掩码同 inbox 口径）；G1 tool.call.completed/failed 事件载荷发射点遮蔽（堵时间线 WAL 真值落盘）；G2 tool-output spill 写盘前遮蔽（句柄全文语义，无 sessionId fail-closed）；G3=b 权限请求 journal 落盘副本遮蔽（persistData 分离，活卡真值/审批配对链零削弱）。canary PII 专项全 PASS。
+- **web/pwa SW 接管面 fail-closed 白名单**（代理数据面 /nodes/ 可配 base_path 不入缓存）+ 离线收养既有指纹桶 + install prompt 竞态 catch。
+- **mobile D6 hover-reveal 两缺口**（SessionList pointer-coarse 设备判据 + SettingRow reset 触摸常显）。
+
+### Added
+- **存量订阅一次性迁移 routine + bootstrap 接线**（A1 user 裁②③；restart 载入实证订阅保不丢 sessions227/members56）。
+- **Track 2 mobile P1（功能归属 2.4.x）**：PWA manifest + build-stamp aware SW（network-first 壳，派生缓存守过期单源）+ 生产注册；D2 More sheet NAV_GROUPS 单源分组；D3+D4 安装双落点（MessageBar 一次性 chip+ConnectionSection 常驻小节，Android 一键/iOS 诚实 3 步）；D5 唤醒重连（online/visibility/pageshow 复用 retry 单源，grace 逐字保留）；小屏 polish（coarse≥44px/safe-area/modal-pad）。
+- federation C debug 级缺 key 可观测性微补。
+
+### Changed
+- 架构文档：health watcher 共享侧叶 + message-invariants 通道表（tool.call.completed/failed+spill+G3 journal）+ pii-redaction 执行边界透明替换正面成文 + legacy-write 根因口径（watcher stateDir live 热应用 vs store install 快照须 restart）。
+- 版本线 2.3.0-beta.3 → 2.3.0-beta.4（31 manifest 统一 + 4 插件 vessel.version 同步；plugin-sdk 独立线 1.0.0 不动）。
+
 ## [2.3.0-beta.3] - 2026-12-02
 
 > 自 beta.2 以来 12 提交，冻结点 c89ca21b：beta.2 发布产物启动崩修复（越界 import 消除）+ CI 安装解析闸 A1 防复发 + G9b 数据层收敛。beta.2 已全量 deprecate，beta.3 为首个可用 beta 里程碑。
