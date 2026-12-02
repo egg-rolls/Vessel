@@ -572,7 +572,7 @@ export function SessionList({
                           )}
                         </button>
                         <ActionMenu
-                          className="items-center pr-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-compact:opacity-100"
+                          className="items-center pr-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"
                           label={t('chat.sessionList.actions', { title })}
                           items={[
                             {

@@ -266,7 +266,7 @@ export function SettingRow({
         {canReset && (
           <Button
             variant="link"
-            className="ml-auto text-sm opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100"
+            className="ml-auto text-sm opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
             onClick={() => onReset(def)}
           >
             ↺ {resetLabel}
