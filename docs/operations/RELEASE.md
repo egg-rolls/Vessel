@@ -231,6 +231,7 @@ git push origin v<version>-beta.1
 - npm dist-tag：`beta`。
 - GitHub Release 标记为 prerelease。
 - 用户侧：`vessel update --channel beta` 或 `VESSEL_CHANNEL=beta`（客户端待实现）。
+- **桌面壳 desktop-v\* 预发布**：`desktop-v<version>-beta.N` tag 走 desktop.yml 独立管线，GitHub Release 同样标记 prerelease ⇒ Win Squirrel feed（update.electronjs.org）**结构性不可达**（服务端 updates.ts:416 跳过一切 prerelease，且 tag 须裸 semver——desktop-v* 前缀 + beta 旗标双杀）。壳三平台统一「更新检查通知 + 手动下载」；stable 线 feed 恢复候裁双轴（npm v* / desktop-v*）tag 管理，不预建。详见 [desktop-shell.md](../architecture/desktop-shell.md)。
 
 ## 6. 热修复
 
