@@ -19,8 +19,8 @@ import type { PeerNoticeRouter } from '../agent/peer-notices';
 import type { StagingGcRunner } from '../data/attachment-staging';
 import type { AutoPruneRunner } from '../data/auto-prune';
 import type { ImageBlobGcRunner } from '../data/image-blob-gc';
-import { reportShutdownFailure } from '../gateway/shutdown-report';
 import type { LifecycleNotifier } from '../gateway/lifecycle-notice';
+import { reportShutdownFailure } from '../gateway/shutdown-report';
 import {
   createNodeDrainer,
   type NodeDrainAbortReport,
