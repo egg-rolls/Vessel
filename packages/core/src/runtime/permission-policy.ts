@@ -53,6 +53,10 @@ export class PermissionAbortedError extends Error {
  */
 export class PermissionPolicy {
   private defaultDecision: 'allow' | 'ask';
+  /**
+   * 自动放行键（工具名或 `${tool.name}.${action}`）。exact 工具名把 ask 升级为 allow；
+   * scoped 键只升级 auto 来源的 ask（perm-F2 对称读，见 `hitsAutoScoped`）。
+   */
   private autoApprove: Set<string>;
   /**
    * 自动放行的例外键（工具名或 `${tool.name}.${action}`）。exact 工具名把任何 allow
@@ -155,6 +159,15 @@ export class PermissionPolicy {
       source = 'auto';
     }
 
+    // perm-F2（q-arch-review-p1 c1）：scoped auto_approve 的对称读路径。
+    // `${tool.name}.${action}` 命中 autoApprove 时把 auto 来源的 ask 升级为 allow——
+    // 镜像 hitsNeverScoped 的语义与限制（b321aaf2 口径）：只作用于 auto 来源，
+    // 工具 checkPermission 的显式 ask 保持（与 scoped never 不降级显式 allow 对称）。
+    // 升级发生在 never 判定**之前**：同键同时配了 scoped auto 与 scoped never 时 never 赢。
+    if (decision === 'ask' && source === 'auto' && this.hitsAutoScoped(tool, args)) {
+      decision = 'allow';
+    }
+
     // 0.27 / CONTRACT-tool-policy-ui §1：neverAutoApprove 的 exact 与 scoped 语义不同。
     // - exact 工具名（`read` / `agent`）：把**任何** allow 降级为 ask，强制确认才生效；
     // - scoped `${tool.name}.${action}`（`agent.close`）：只降级 auto 来源的 allow，
@@ -232,6 +245,17 @@ export class PermissionPolicy {
   private hitsNeverExact(tool: ToolDefinition): boolean {
     if (this.neverAutoApprove.size === 0) return false;
     return this.neverAutoApprove.has(tool.name);
+  }
+
+  /**
+   * scoped `${tool.name}.${action}` 命中：把 auto 来源的 ask 升级为 allow（perm-F2）。
+   * 与 `hitsNeverScoped` 对称：args 必须是对象且 `action` 为字符串。未配置时零开销。
+   */
+  private hitsAutoScoped(tool: ToolDefinition, args: unknown): boolean {
+    if (this.autoApprove.size === 0) return false;
+    if (typeof args !== 'object' || args === null || Array.isArray(args)) return false;
+    const action = (args as Record<string, unknown>).action;
+    return typeof action === 'string' && this.autoApprove.has(`${tool.name}.${action}`);
   }
 
   /**
