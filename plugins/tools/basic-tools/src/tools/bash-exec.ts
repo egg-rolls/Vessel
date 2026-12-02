@@ -10,7 +10,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ToolContext } from '@vessel-agent/core';
-import { writeToolOutput } from '@vessel-agent/core';
+import { BASH_PII_ENV_ARG, writeToolOutput } from '@vessel-agent/core';
 import { callScopeStorage } from '../call-scope.js';
 import { CANCELLED_TEXT, MAX_OUTPUT_BYTES } from '../shared.js';
 import { normalizeNewlines, truncateLines } from '../text.js';
@@ -475,6 +475,68 @@ export function runIdentityEnv(ctx: ToolContext): Record<string, string | undefi
       : {}),
     ...(ctx.run_id !== undefined && ctx.run_id !== '' ? { VESSEL_RUN_ID: ctx.run_id } : {}),
   };
+}
+
+// ── PII env 注入（q-pii-security-g4g6g7 G4，修法 B）──────────────────
+//
+// 管道 3.5 bash 分支把 command 里的句柄换成 `${VESSEL_PII_n}` 引用，真值挂在
+// args sidecar（BASH_PII_ENV_ARG）。这里取出后经 spawn env 通道注入子进程：
+// 同步 / async POSIX 路 = spawnBash extraEnv（WSL 启动器自动 WSLENV 登记）；
+// async Windows WMI 路 = 命令脚本 export 行（cmd.exe `set` 传播会丢含双引号/换行
+// 的值、% 会被展开 —— 任意真值不可靠，脚本内 POSIX 单引号包裹逐字节安全）。
+// bash 参数展开结果不重扫元字符 ⇒ 真值含 $()/反引号/引号不再构成命令注入。
+
+/**
+ * 读取管道注入的 PII env sidecar。只认 `VESSEL_PII_<digits>` 键 + 字符串值
+ * （防借 sidecar 注入 PATH / LD_PRELOAD 等任意 env）；形状非法一律忽略。
+ */
+export function readBashPiiEnvArg(
+  args: Record<string, unknown>,
+): Record<string, string> | undefined {
+  const raw = args[BASH_PII_ENV_ARG];
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value !== 'string' || !/^VESSEL_PII_\d+$/.test(key)) continue;
+    out[key] = value;
+    count += 1;
+  }
+  return count > 0 ? out : undefined;
+}
+
+/** PII env 引用形（${VESSEL_PII_n} / $VESSEL_PII_n 两形都认） */
+const PII_ENV_REF = /\$\{?VESSEL_PII_\d+/;
+
+/**
+ * 单引号上下文告警（用户已裁接受 fail-visible 回归）：单引号内 env 引用不展开，
+ * 字面引用会原样传给外部系统（认证显式失败）。检测命中 ⇒ 结果末尾追加一行提示
+ * 改双引号 / 无引号上下文。bash 单引号内无转义 ⇒ `'[^']*'` 是精确跨度；
+ * 不配对引号保守跳过（宁可漏报）。
+ */
+export function bashPiiSingleQuoteWarning(command: string): string | undefined {
+  for (const match of command.matchAll(/'[^']*'/g)) {
+    if (PII_ENV_REF.test(match[0])) {
+      return (
+        '⚠ 检测到单引号内的 PII env 引用（${VESSEL_PII_n}）——单引号不展开变量，' +
+        '引用会按字面传给命令（外部系统认证会显式失败）。' +
+        '请把句柄放在双引号或无引号上下文（约定见 docs/architecture/pii-redaction.md）。'
+      );
+    }
+  }
+  return undefined;
+}
+
+/**
+ * WMI fileBased 路的 env 注入：命令脚本头部的 export 行（POSIX 单引号包裹，
+ * 撇号按 '\'' 拼接 —— shellSingleQuote 单源）。内层 bash source 脚本时直接得到
+ * 真值 env，不经 cmd.exe set / WSLENV，任意字节安全。
+ */
+export function piiEnvExportLines(env: Record<string, string> | undefined): string {
+  if (env === undefined) return '';
+  return Object.entries(env)
+    .map(([key, value]) => `export ${key}=${shellSingleQuote(value)}`)
+    .join('\n');
 }
 
 /** 启动 bash（WSL 启动器时传输走 buildBashTransport）；返回类型交给 Bun.spawn 推导（手写 Subprocess 泛型参数极易踩错） */
