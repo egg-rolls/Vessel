@@ -1,8 +1,8 @@
 ---
 title: 消息与运行时 API
 kind: current
-triggers: [RunOptions, messages, injection, agent runtime, context, at-path, skills, 运行时接口, 消息组装, 注入, 运行选项, 技能, 附件路径]
-paths: [packages/core/src/runtime/runtime.ts, packages/core/src/runtime/index.ts, packages/core/src/runtime/tool-result-gate.ts, packages/core/src/types/run.ts, packages/core/src/types/context.ts, packages/core/src/types/plugin.ts, packages/core/src/types/provider.ts, packages/core/src/types/event.ts, packages/core/src/types/lease.ts, packages/core/src/types/limits.ts, packages/core/src/types/run-journal.ts, packages/core/src/types/run-record-store.ts, packages/core/src/types/session.ts, packages/core/src/types/vision.ts, packages/core/src/types/env-cadence.ts, src/runtime/model-registry-wiring.ts, src/runtime/reasoning.ts, src/config/vision-settings.ts]
+triggers: [RunOptions, messages, injection, agent runtime, context, at-path, skills, 运行时接口, 消息组装, 注入, 运行选项, 技能, 附件路径, User-Agent, request-extras]
+paths: [packages/core/src/runtime/runtime.ts, packages/core/src/runtime/index.ts, packages/core/src/runtime/tool-result-gate.ts, packages/core/src/types/run.ts, packages/core/src/types/context.ts, packages/core/src/types/plugin.ts, packages/core/src/types/provider.ts, packages/core/src/provider/request-extras.ts, packages/core/src/types/event.ts, packages/core/src/types/lease.ts, packages/core/src/types/limits.ts, packages/core/src/types/run-journal.ts, packages/core/src/types/run-record-store.ts, packages/core/src/types/session.ts, packages/core/src/types/vision.ts, packages/core/src/types/env-cadence.ts, src/runtime/model-registry-wiring.ts, src/runtime/reasoning.ts, src/config/vision-settings.ts]
 ---
 
 # 消息与运行时 API
@@ -100,7 +100,7 @@ interface ExecutionUnitOptions {
 
 **工具结果附件回执（块 P2）**：`runtime/tool-attachment.ts` 公开导出 `attachToolImages` / `attachToolBlocks`（handler 在 ctx 登记 image refs / typed blocks，严格形状校验、坏条目静默丢）→ 管道认领（`takeToolAttachments`）→ loop 在本批工具结果全部写回后按 type 分条 surfaced 为带 refs / 统一信封 / fence 的 user 消息（既有注入通道）；handler 签名不变，工具零感知。信封 / fence / type 注册表协议见 [blocks](blocks.md)。
 
-**请求 extras（q-thinking-plugin）**：`ChatRequest.extra_headers` / `extra_params`（additive）由 BeforeLlm hook 的 `HookResult.requestExtras` 注入、EU 原样透传，**只有适配器读**；合并闸 `provider/request-extras.ts`：危险头（Authorization 等）与 core 保留键（model/messages/tools/stream/…）丢弃 + 告警，值必须 JSON 可序列化；缺省 / 空 ⇒ 请求逐字节不变。`LLMProvider.providerName?`（可选身份，装配注册名 / registry protocol）由 EU 填进 `HookContext.providerName`，缺省消费方按 model 名启发式降级。
+**请求 extras（q-thinking-plugin）**：`ChatRequest.extra_headers` / `extra_params`（additive）由 BeforeLlm hook 的 `HookResult.requestExtras` 注入、EU 原样透传，**只有适配器读**；合并闸 `provider/request-extras.ts`：危险头（Authorization、user-agent 等）与 core 保留键（model/messages/tools/stream/…）丢弃 + 告警，值必须 JSON 可序列化；缺省 / 空 ⇒ 合并闸返回 base 原对象（请求体逐字节不变）。**传输身份 UA 归 core 单源（q-harness-user-agent）**：`vesselUserAgent()`（request-extras.ts）返回 `Vessel/<version>`（大小写定死；版本读 packages/core/package.json 同步镜像，scripts/version.ts --check 门禁锁与根一致，根仍是唯一版本源；读取失败回退 0.0.0，UA 恒有值），7 个 LLM 请求路径 base 头各注入一行（core providers.ts 4 fetch 点 + model-registry connectivity 2 点 + tui setup-wizard 1 点）——这是**有意的全局头变更（头集合 +1）**，「缺省逐字节不变」契约针对合并闸行为与请求体，不覆盖此 base 头新增；user-agent 入 RESERVED_HEADERS（同 anthropic-version 判据，防 hook 漂移）。`LLMProvider.providerName?`（可选身份，装配注册名 / registry protocol）由 EU 填进 `HookContext.providerName`，缺省消费方按 model 名启发式降级。
 
 run 级状态收敛在 `Run`（`runId` / `sessionId` / `branch` / 计时 / `stats` / `workingContext`）。`run()` / `resumeRun()` 共用 `activeRun` 槽位并在首个 await 前同步占位；已有 active run 抛 `RunAlreadyRunningError`。公开 `RunnableAgent.resumeRun?(runId)` 仍是门面签名，per-session 门面负责 `runStore.load` 后调 `EU.resumeRun(record)`。
 
