@@ -1196,8 +1196,6 @@ export const messages: Record<keyof typeof zhMessages, string> = {
 
   // Async bash job placeholder callback card (q-async-bash-viz)
   'inbox.asyncJob.running': 'Running',
-  'inbox.asyncJob.done': 'Done',
-  'inbox.asyncJob.failed': 'Failed',
   'inbox.asyncJob.input': 'Input',
   'inbox.asyncJob.output': 'Output',
 

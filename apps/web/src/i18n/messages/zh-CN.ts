@@ -1140,8 +1140,6 @@ export const messages = {
 
   // 异步 bash 作业占位回调卡（q-async-bash-viz）
   'inbox.asyncJob.running': '运行中',
-  'inbox.asyncJob.done': '已完成',
-  'inbox.asyncJob.failed': '失败',
   'inbox.asyncJob.input': '输入',
   'inbox.asyncJob.output': '输出',
 
