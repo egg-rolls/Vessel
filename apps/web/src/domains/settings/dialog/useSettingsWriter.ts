@@ -30,9 +30,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** 写面不可用 = 方法级信号（q-manifest-first P0，E1 D4 口径）：
+ * 旧 gateway 无方法 → method_not_found/method_not_allowed；未注入 writer →
+ * not_supported（serve config.set / plugins.config.set 实际发射码）。
+ * 资源 not_found 不再触发 writeUnavailable——那是业务错误，走 saveFailed。 */
 function isUnavailable(error: unknown): boolean {
   const code = (error as { code?: unknown }).code;
-  return code === 'not_found' || code === 'method_not_allowed';
+  return (
+    code === 'method_not_found' || code === 'method_not_allowed' || code === 'not_supported'
+  );
 }
 
 /** 表单值 → config.set value；非法返回 undefined（布尔/整数/枚举/非空字符串校验）。 */
