@@ -6080,6 +6080,11 @@ export class AgentServiceImpl implements AgentService {
             ...(activeConversationId !== undefined
               ? { conversation_id: activeConversationId }
               : { conversation_id: conversationId }),
+            // 附件引用随重建带回（q-restore-consumed-distress-refs）：丢了 refs 等于把
+            // 带图消息降级成纯文本（与 trackInbox / restoreConsumedUnread 同口径）。
+            ...(stored.refs !== undefined && stored.refs.length > 0 ? { refs: stored.refs } : {}),
+            // 求救标记随重建带回：重投的求救 run 再失败不级联（防循环位不丢）。
+            ...(stored.distress === true ? { distress: true as const } : {}),
             // RPC correlation 随重建带回：重投的 run 仍带 run.started.triggered_by。
             ...(stored.triggered_by !== undefined ? { triggered_by: stored.triggered_by } : {}),
           });
@@ -6201,6 +6206,9 @@ export class AgentServiceImpl implements AgentService {
         // 附件引用随还原一并带回：这条之后由模型自己 read，丢了 refs 等于把带图
         // 消息降级成纯文本（与 trackInbox 同口径）。
         ...(message.refs !== undefined && message.refs.length > 0 ? { refs: message.refs } : {}),
+        // 求救标记随还原一并带回（与 trackInbox 同口径，q-restore-consumed-distress-refs）：
+        // 重投的求救 run 再失败不级联，防循环位跨重投不丢。
+        ...(message.distress === true ? { distress: true as const } : {}),
         // RPC correlation 随还原一并带回（与 trackInbox 同口径）：重落盘不丢 correlation。
         ...(message.triggered_by !== undefined ? { triggered_by: message.triggered_by } : {}),
       },
