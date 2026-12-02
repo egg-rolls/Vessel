@@ -1,8 +1,9 @@
 /**
  * 壳自动更新 —— 分平台诚实口径（lead-release-prep 会签硬条件）：
  *
- * - **Win**：Squirrel.Windows（electron-builder squirrel.windows target）+
- *   Electron 内置 autoUpdater。**未签名可工作**（Squirrel.Windows 不强制签名）。
+ * - **Win**：Squirrel.Windows（electron-builder `squirrel` target，26 起独立模块
+ *   electron-builder-squirrel-windows）+ Electron 内置 autoUpdater。**未签名可工作**
+ *   （Squirrel.Windows 不强制签名）。
  *   feed = update.electronjs.org（public repo + GitHub Releases 免费服务，
  *   probe §6 已实证 egg-rolls/Vessel public）；它按平台过滤资产，npm release
  *   （只有 latest.json）不会干扰桌面 feed。启动检查 + 每 10 分钟复查，

@@ -206,14 +206,15 @@ export class ShellGateway extends EventEmitter {
 
   /** interactions.list hydration：pending 集合与 webui interactionStore 同口径（status=pending）。 */
   private async hydratePending(gen: number): Promise<void> {
-    const result = await this.rpc<{ items?: unknown[] }>(
+    // 结果键 = interactions（methods/interactions.ts result_schema，非 items）。
+    const result = await this.rpc<{ interactions?: unknown[] }>(
       `/nodes/${this.nodeId}/v1/rpc`,
       'interactions.list',
       { status: 'pending', limit: 500 },
     );
     if (gen !== this.generation) return;
     this.pending.clear();
-    for (const raw of result.items ?? []) {
+    for (const raw of result.interactions ?? []) {
       const item = asRecord(raw);
       const kind = item.kind;
       const requestId = asString(item.request_id);

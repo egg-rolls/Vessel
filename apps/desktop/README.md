@@ -9,6 +9,10 @@ Electron 壳，**架构 A**：顶层窗口加载 gateway 托管的 webui（`load
 
 ## 开发
 
+`workspaces: []` 是刻意声明：本包是**独立 workspace 根**（不在 root workspaces，
+独立 lock，同 apps/web 先例）——electron-builder 26 的 workspace-root 探测据此
+停在本包，不会误把仓根生产依赖收集进壳（壳零运行时依赖）。
+
 ```bash
 cd apps/desktop
 npm install          # 独立包（不在 root workspaces，同 apps/web 先例）

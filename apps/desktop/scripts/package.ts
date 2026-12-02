@@ -2,8 +2,12 @@
  * 壳打包入口：版本单源注入 + electron-builder 三平台 target。
  *
  * 版本单源（brief 硬约束，禁第二版本源）：读仓库根 package.json version，
- * 经 extraMetadata.version 注入打包产物——apps/desktop/package.json 的
- * 0.0.0 只是 npm 安装占位，不进发布物。
+ * 经 CLI `--config.extraMetadata.version` 注入打包产物——apps/desktop/package.json
+ * 的 0.0.0 只是 npm 安装占位，不进发布物。
+ *
+ * electron-builder 经 **node 子进程**跑 CLI（不在 bun 进程内跑库）：
+ * node-tar 在 bun 运行时下解压 toolset 会静默丢文件（icons-bundle 4 文件只落 2，
+ * 本地实证），node 下正常。这是运行时兼容规避，不是功能降级。
  *
  * 用法：bun run scripts/package.ts [--win|--mac|--linux]（缺省 = 当前平台）。
  * mac dmg 只能在 macOS 构建；Win/Linux 产物本地可实证，mac 候 CI【待测】。
@@ -11,10 +15,9 @@
  * @module @vessel-agent/desktop/scripts/package
  */
 
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { Arch, build, Platform } from 'electron-builder';
-import { parse } from 'yaml';
 import { buildMain } from './build';
 import { generateIcons } from './generate-icons';
 
@@ -32,51 +35,54 @@ function rootVersion(): string {
   return version;
 }
 
-function targetsFor(argv: string[]): Map<Platform, Map<Arch, string[]>> {
+function platformFlags(argv: string[]): string[] {
   const wantWin = argv.includes('--win');
   const wantMac = argv.includes('--mac');
   const wantLinux = argv.includes('--linux');
   const none = !wantWin && !wantMac && !wantLinux;
-  const targets = new Map<Platform, Map<Arch, string[]>>();
-  if (wantWin || (none && process.platform === 'win32')) {
-    targets.set(Platform.WINDOWS, Platform.WINDOWS.createTarget('squirrel.windows', Arch.x64));
-  }
-  if (wantMac || (none && process.platform === 'darwin')) {
-    targets.set(Platform.MAC, Platform.MAC.createTarget('dmg', Arch.arm64, Arch.x64));
-  }
-  if (wantLinux || (none && process.platform === 'linux')) {
-    targets.set(Platform.LINUX, Platform.LINUX.createTarget('AppImage', Arch.x64));
-  }
-  return targets;
+  const flags: string[] = [];
+  if (wantWin || (none && process.platform === 'win32')) flags.push('--win');
+  if (wantMac || (none && process.platform === 'darwin')) flags.push('--mac');
+  if (wantLinux || (none && process.platform === 'linux')) flags.push('--linux');
+  return flags;
 }
 
-async function main(): Promise<void> {
+function main(): void {
   const version = rootVersion();
   console.log(`[desktop] packaging version ${version} (single source: root package.json)`);
   buildMain();
   generateIcons();
 
-  const config = parse(readFileSync(join(packageRoot, 'electron-builder.yml'), 'utf8')) as Record<
-    string,
-    unknown
-  >;
-  config.extraMetadata = { version };
-
-  const targets = targetsFor(process.argv.slice(2));
-  if (targets.size === 0) {
+  const flags = platformFlags(process.argv.slice(2));
+  if (flags.length === 0) {
     throw new Error('no targets selected');
   }
-  const outputs = await build({ config, targets, publish: 'never' });
-
-  console.log('[desktop] artifacts:');
-  for (const file of outputs) {
-    const size = statSync(file).size;
-    console.log(`  ${file} (${size} bytes)`);
+  const cli = join(packageRoot, 'node_modules', 'electron-builder', 'cli.js');
+  const args = [
+    cli,
+    ...flags,
+    '--config',
+    'electron-builder.yml',
+    `--config.extraMetadata.version=${version}`,
+    '--publish',
+    'never',
+  ];
+  console.log(`[desktop] node ${args.join(' ')}`);
+  const result = spawnSync('node', args, { cwd: packageRoot, stdio: 'inherit' });
+  if (result.status !== 0) {
+    throw new Error(`electron-builder failed with exit code ${result.status}`);
   }
+
   const outDir = join(packageRoot, 'out');
+  console.log('[desktop] artifacts:');
   for (const name of readdirSync(outDir)) {
-    console.log(`  out/${name}`);
+    const full = join(outDir, name);
+    if (statSync(full).isFile()) {
+      console.log(`  out/${name} (${statSync(full).size} bytes)`);
+    } else {
+      console.log(`  out/${name}/`);
+    }
   }
 }
 
-void main();
+main();

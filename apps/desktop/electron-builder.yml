@@ -1,7 +1,8 @@
 # Vessel 桌面壳打包配置（electron-builder）。
 #
 # 三平台 target（brief 验收项）：
-# - Win：squirrel.windows（未签名可工作；配 Electron 内置 autoUpdater，
+# - Win：squirrel（Squirrel.Windows，electron-builder 26 拆出独立模块
+#   electron-builder-squirrel-windows；未签名可工作；配 Electron 内置 autoUpdater，
 #   feed = update.electronjs.org，见 src/main/updater.ts 诚实口径）
 # - mac：dmg（arm64 + x64；未签名 identity:null，Squirrel.Mac 硬不可行 ⇒
 #   检查新版降级，见 updater.ts）
@@ -26,7 +27,7 @@ publish: null
 
 win:
   target:
-    - target: squirrel.windows
+    - target: squirrel
       arch:
         - x64
   icon: resources/icon.png
@@ -34,6 +35,8 @@ win:
 squirrelWindows:
   # Squirrel.Windows 安装态应用名（%LocalAppData%\<name>）；与 feed 资产命名一致。
   name: vessel-desktop
+  # 安装时快捷方式图标 URL（Squirrel 硬要求）：仓内公开品牌资产单源。
+  iconUrl: https://raw.githubusercontent.com/egg-rolls/Vessel/main/assets/favicon.ico
 
 mac:
   target:
@@ -57,5 +60,6 @@ linux:
   category: Development
   icon: resources/icon.png
   desktop:
-    Name: Vessel
-    Comment: Vessel desktop shell — loads the gateway-hosted web console
+    entry:
+      Name: Vessel
+      Comment: Vessel desktop shell — loads the gateway-hosted web console

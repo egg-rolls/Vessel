@@ -7,7 +7,14 @@
  * @module @vessel-agent/desktop/main/menu
  */
 
-import { app, type BrowserWindow, Menu, type MenuItemConstructorOptions, shell } from 'electron';
+import {
+  app,
+  type BrowserWindow,
+  dialog,
+  Menu,
+  type MenuItemConstructorOptions,
+  shell,
+} from 'electron';
 import { focusAndNavigate } from './window';
 
 const REPO_URL = 'https://github.com/egg-rolls/Vessel';
@@ -117,8 +124,12 @@ export function buildAppMenu(win: BrowserWindow, actions: MenuActions): Menu {
               {
                 label: '关于 Vessel',
                 click: () => {
-                  // 非 mac 没有原生 about 面板；版本读数走 dialog（index.ts 注入）。
-                  actions.showConnectionSettings();
+                  void dialog.showMessageBox({
+                    type: 'info',
+                    title: '关于 Vessel',
+                    message: 'Vessel 桌面版',
+                    detail: `版本 ${app.getVersion()}（壳原生面；Web 控制台随 gateway 更新）\nhttps://github.com/egg-rolls/Vessel`,
+                  });
                 },
               },
             ]
