@@ -8596,8 +8596,15 @@ export class AgentServiceImpl implements AgentService {
    * - 所有来源的写（人类 runs.start / 直接投递 与 agents.dispatch / agents.send）⇒
    *   只落 durable inbox，返回 deferred(draining)（q-inbox-ux-fix：不再拒绝人类输入 ——
    *   拒绝会让 UI 显示「未发送」且刷新后正文丢失；排队则持久化，node 回来自动重投）。
+   *   q-drain-presence-strict-reject：strict gone 正投也不例外 —— gone 是进程内可恢复
+   *   冷态（非死亡），drain 窗同走 fence 排队（排队 ≠ resume：不 spawn、不起 run；重启后
+   *   recoverPendingInputs 照常重投，零新注入路径 I5）；窗外 strict 语义一字不动
+   *   （ADR-091 §8 及其 drain 窗例外 Addendum）。
    *   没有 durable inbox / 启动嘱托 ⇒ 仍抛 node_draining（RPC 侧映射成可重试的
    *   gateway_restarting）；
+   * - urgent（interrupt）保持拒：drain 窗无可抢占对象，排队会把即刻抢占语义静默降级；
+   *   拒码 node_draining（同上映射；旧码 member_closed 语义失真，D3 已修）；
+   * - 退役 body 边缘仍拒（session_not_runnable：rotate/close 中间态，语义另域，R1 不动）；
    * - 队列里不再起新轮（既有 draining 行为，见 submitMessage）。
    *
    * 幂等：重复调用只回报当前状态，不重复做任何事（退出期间连收信号是常态）。

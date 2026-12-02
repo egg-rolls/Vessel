@@ -268,3 +268,30 @@ tags: [agent, body, presence, membership, dispatch, snapshot, node-identity, ses
 - `body` / `BodyEntry` / `AgentBodyRecord` / `PersistedBodyRecord` → `BindingRecord`；`MemberRecord` → `AgentRecord`。
 - BindingRecord **不存活跃 lease**，lease 由 LeaseService 动态颁发。
 - `body_id` 在 Stage 1a 作为过渡 wire 字段保留，目标以 `session_id` 为准。
+
+## Addendum（q-drain-presence-strict-reject：drain 窗 strict 正投排队例外）
+
+> 2026-12-02，只追加。上文决策 8（strict `send` 不变）与 0.26 canonical owner 传输 Addendum
+> 的 `send` 成功条目形状保留原文；drain 窗例外与 deferred 诚实度以本条为准。
+> 探针报告：docs/dev/reports/q-drain-presence-strict-reject-probe.md（外层仓）。
+
+- **drain 窗 strict gone 正投 = 排队（deferred draining），不是拒**：`beginDrain` 打开后，
+  strict 正投（wire `agents.send` / CLI `agent send` / legacy `reply`）对 `presence === 'gone'`
+  且非 `left` / `closed` 的目标不再回 `member_stale`，与 `dispatch` 正投完全同语义走 admit
+  的 fence 排队段：只落 durable inbox（held pending）+ 返回 `deferred(draining)`。
+  **排队 ≠ resume**：不 spawn、不起 run、不改 presence —— 决策 8「strict 不 resume gone」
+  契约保。论据：gone = 进程内可恢复冷态（重启 / stale），永久死亡由 `left` / `closed` 表达
+  （仍先拒 `member_closed`）；重启后 `recoverPendingInputs` 既有链路照常重投
+  （`reuse_message_id` 幂等，唯一消费者规则 I5 不破，零新注入路径）。
+  **drain 窗外 strict 语义一字不动**（gone → `member_stale`）。
+- **urgent（interrupt）drain 窗保持拒**：即刻抢占语义在 drain 窗无可抢占对象，排队会静默
+  降级成普通输入。拒码从 `member_closed` 改 `node_draining`（注册表既有映射
+  `gateway_restarting`，可重试）——成员并未 closed，旧码语义失真。gone / live 目标同拒。
+- **退役 body 边缘仍拒**：只剩退役 body 的冷成员在 drain 窗仍 `session_not_runnable`
+  （conflict）——rotate / close 中间态语义另域，不随本例外排队。
+- **`send` 成功条目 additive 第三分支（D4 诚实度）**：admit 回 `status: 'deferred'` 时
+  sendOne 不再回 `{ ok: true, queued: true, … }`，改回
+  `{ ok: true, deferred: true, message_id, state, reason?, retry_after_ms? }`
+  （`reason` / `retry_after_ms` 与 `AdmitResult` 同口径随带，不另立默认）。
+  `queued` / `notified` 两分支形状不变。调用方**不要重发**（重发就是两份）：正文已落盘，
+  恢复链路接管。`reply`（legacy，零外部调用方）随批同款 gone 闸例外，结果形状不动。
