@@ -39,7 +39,7 @@ vessel node reload --scope config                # 单 node
 | `auto_prune` | `applyAutoPrune` 喂活配置引用 + **reschedule 立即重排**挂起定时器（enabled/interval/olderThan/dryRun 全活生效；enabled=false 只跳过趟、链不断） |
 | `env_injection` | live resolver：cadence/channel 每次发射实时求值，热改即时生效（不靠重注册） |
 | `observability.log` | 启动应用 + config-watch 热应用（差异行进 runtime.notice） |
-| permission 规则 / 插件工具面 / MCP | 独立 scope（`permission` / `tools` / `mcp`），由装配注入 applier；MCP 有控制面时才注册 |
+| permission 规则 / 插件工具面 / MCP | 独立 scope（`permission` / `tools` / `mcp`），由装配注入 applier；MCP 有控制面时才注册。MCP engine 模式走 `McpEngineShell.configure` 全量对账：`mcp_servers` 的 command/args/url/env/enabled 变更、**新增 server**、移除都热生效（worker diff：不变保留连接 / 变化重建 / 新增建连 / 移除关连接）；配置无变化零动作。library 模式（无 engine shell）仅 enabled 旗标热生效，新增 server 报 `requires restart (not loaded)` |
 
 - **缺省模型热应用的守门**：比较与写入用**缺省身份**（ref + wire 分离，`DefaultModelIdentity`）；
   `previewDefaultModel` 按运行期同口径解析新配置缺省身份，解析不出 / `ModelRefError` ⇒ 变化域进
@@ -52,7 +52,8 @@ vessel node reload --scope config                # 单 node
 `provider`（不含 model 的传输面）/ `agent`（含 `agent.model` / `agent.cwd` / `team_member_limit`）/
 TLS / token / port / `gateway.web_dist` / `vision` 预算 / `context.tool_result_whitelist` /
 `context.composition_record` / engine 双开关等构造期键。`plugins` scope 只清扫描缓存，
-**新增/移除插件仍需重启**。
+**新增/移除插件仍需重启**。启动时 `mcp_servers` 为空 ⇒ 不建 MCP 控制面（mcp scope 不注册），
+首次添加 server 需重启；已有控制面后新增/变更走 configure 对账热生效（见上表）。
 
 ## 平台层 restart（handoff）
 

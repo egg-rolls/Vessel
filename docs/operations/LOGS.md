@@ -23,6 +23,7 @@ paths: [src/gateway/web-dist.ts, src/cli/commands/gateway/gateway-command.ts, sr
 ### 1.1 日志级别与颜色（日志中枢）
 
 - 行格式（pretty，vite 式单行）：`时间 LVL 事件名(列宽24) key=value...`，如 `12:03:41 WRN gateway.ws.closed node=Soulkiller who=upstream code=1011 dur=202s`。无 `[vessel]` 前缀；json 格式（`format: json` / `VESSEL_LOG_JSON=1`）为单行 `{time, level, event, ...fields}`（机器接口）。
+- 字段截断（pretty）：文本类（`reason` 等）上限 60 字；路径类（`log` / `dir`）200 字；**`error` 缺省走路径类 200**（错误正文常带完整诊断目标路径，如 spawn ENOENT 的 `uv_spawn '<path>'`，60 字会切掉一半；`EVENT_FIELDS` 显式钉 `kind:'text'` 的事件除外）。全量原值始终在 json 逃生阀。
 - 级别：`observability.log.level`（debug|info|warn|error，缺省 info）+ `modules`（事件名前缀→级别，最长前缀匹配）。优先级：`VESSEL_DEBUG` > `VESSEL_LOG_LEVEL` > `VESSEL_RUN_TIMING=1`（仅 run.* 强制）> config > 默认。热应用：改 config 不重启即生效，差异行进 `runtime.notice`。
 - 颜色：`color` auto/always/never；`NO_COLOR`（任意值）/ `TERM=dumb` 优先关闭，`FORCE_COLOR` 非 0 强制开；auto 看 `stderr.isTTY`（daemon 落盘天然无 ANSI）。`COLORTERM=truecolor/24bit` 上 24bit，否则 16 色。配色表见宪法第十四条。
 - 时间：`time` auto/none/clock/iso；auto = TTY 用 clock（HH:MM:SS）、落盘用 iso。

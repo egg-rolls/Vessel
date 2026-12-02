@@ -51,7 +51,7 @@ interface PluginHost {
 
 **能力插件**（in-process）能注册什么：**工具**（`registerTool`）、**Provider**（`registerProvider`）、**Guardrail**（`registerGuardrail`）、**Hook**（`registerHook`）；还可经 `Plugin.rpc` 暴露 in-process RPC——与 child 共用同一个 `PluginRpcRegistry` / canonical 名 `plugin.<id>.<name>` / DTO 校验（装配层 install 后经 `plugin-host/manager.ts:registerInProcess` 登记；声明 `contributes.rpc` 却无 handler ⇒ fail-closed `plugin_manifest_invalid`）。**体验插件**（独立子进程）不直接注册 core 类型，经 DTO 桥提供 pages / rpc / events / panels；子进程是隔离与生命周期边界，**不是安全沙箱**（[ADR-099](../adr/ADR-099-plugin-contribution-surfaces-and-trust.md)）。
 
-**MCP**：`@vessel-agent/mcp-client` 是**插件**，不是 core 模块。配置 `mcp_servers` 后由 asm 装配层构造；工具经 `PluginHost.registerTool` 进入语言空间。stdio 与 HTTP（Streamable HTTP）两种传输；工具名默认 `mcp__<server>__<tool>`；权限默认 `ask`；单 server 失败不影响其他 server（ADR-039）。
+**MCP**：`@vessel-agent/mcp-client` 是**插件**，不是 core 模块。配置 `mcp_servers` 后由 asm 装配层构造；工具经 `PluginHost.registerTool` 进入语言空间。stdio 与 HTTP（Streamable HTTP）两种传输；工具名默认 `mcp__<server>__<tool>`；权限默认 `ask`；单 server 失败不影响其他 server（ADR-039）。stdio `command` 有存在性预检（`config-validate.ts` 单实现，host/engine 共用）：路径形态查 existsSync，裸名按 PATH 解析；Windows `.cmd`/`.bat` shim（npm 全局命令常见形态）在 `shell:false` spawn 下不可执行，预检直接标 failed 并给可操作错误（指路 bundle node.exe 直注或绝对 `.exe`），不留给 spawn 秒死 ENOENT。热应用生效面见 [config-reload](../operations/config-reload.md)。
 
 <a id="discovery"></a>
 
