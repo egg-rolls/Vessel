@@ -1,7 +1,7 @@
 ---
 title: 桌面壳（Electron，架构 A）
 kind: current
-triggers: [desktop, electron, 桌面, 壳, shell, tray, 托盘, auto-update, 自动更新, safeStorage, 连接设置, Squirrel, AppImage, dmg, 未签名, desktop.yml, vesselDesktop, preload]
+triggers: [desktop, electron, 桌面, 壳, shell, tray, 托盘, auto-update, 自动更新, 更新检查通知, safeStorage, 连接设置, Squirrel, AppImage, dmg, 未签名, desktop.yml, vesselDesktop, preload]
 paths: [apps/desktop/**, .github/workflows/desktop.yml]
 ---
 
@@ -18,9 +18,9 @@ paths: [apps/desktop/**, .github/workflows/desktop.yml]
   CSP（含 `frame-ancestors 'none'`，auth.ts:619 ⇒ 只能顶层窗口，禁 iframe 套壳）、
   cookie/CSRF、插件 iframe 的 node origin 扩展全部原样。
 - **壳只拥有原生面增量**：窗口管理（bounds 记忆）/原生菜单/tray（pending 计数）/
-  OS 通知桥/连接设置页/auto-update。这些是 webui 没有的面，不是第二套 UI。
+  OS 通知桥/连接设置页/更新检查通知。这些是 webui 没有的面，不是第二套 UI。
 - **双轴更新解耦**：webui 随 gateway 部署即时更新（build stamp 机制原样，
-  useOutdatedBuild）；壳 auto-update 只更新原生面。两轴版本各自单源。
+  useOutdatedBuild）；壳更新只更新原生面（检查通知+手动下载）。两轴版本各自单源。
 - **独立包**：apps/desktop 不在 root workspaces（同 apps/web 先例，独立
   package-lock.json）；root package.json / release.yml（npm 链）零改动。
 - **壳自有连接设置页**（`src/renderer/connection.html`，file://）：gateway 未配置/
@@ -69,13 +69,18 @@ sessionStorage 自管）、mobile Web Push 并存多路消费，**不合并**（
   即恢复 mac 持久（存储/加解密路径已在位）。
 - 壳不另立桌面凭据体系：webui 页面内 bootstrap/session 单源自管，壳不碰。
 
-## auto-update（分平台诚实口径，lead-release-prep 会签硬条件）
+## 更新检查通知（三平台统一，用户裁 A；P1 验收「更新检查通知闭环」）
 
-| 平台 | 机制 | 口径 |
-|---|---|---|
-| Windows | Squirrel.Windows（electron-builder `squirrel` target + 独立模块 electron-builder-squirrel-windows）+ Electron 内置 autoUpdater；feed = update.electronjs.org/egg-rolls/Vessel（public repo 免费服务，按平台过滤资产 ⇒ npm release 的 latest.json 不干扰） | **未签名可工作**；启动 + 每 10min 检查，下载完成弹窗重启。feed 闭环【待 desktop-v* 首个 release 实证】 |
-| macOS 未签名 | Squirrel.Mac **硬不可行**（官方签名硬要求）⇒ 降级「检查新版 → 引导手动下载」（GitHub Releases API 过滤 desktop-v* tag，semver 比较） | 启动 + 每 6h（API 限流）+ 手动；签名裁毕 additive 恢复 Squirrel.Mac |
-| Linux | Electron 无内置 auto-update ⇒ 同 mac 检查新版降级（AppImageUpdate 集成候后续卡） | 同上 |
+**三平台统一「检查新版 → 引导手动下载」**，单源 `updater.ts:checkViaReleases`
+（GitHub Releases API 过滤 desktop-v* tag + semver 比较）：启动 + 每 6h
+（未认证 API 60 次/小时/IP 限流）+ 菜单手动检查；发现新版弹窗引导前往
+GitHub Releases 手动下载。各平台无自动更新的原因：
+
+| 平台 | 自动更新不可行原因 |
+|---|---|
+| Windows | update.electronjs.org feed **结构性不可达**（release lead 官方源实证 BLOCKER）：服务端 updates.ts:416 跳过一切 prerelease release，且 tag 须裸 semver——desktop-v* tag + beta prerelease 旗标双杀。原 Squirrel autoUpdater 路已移除；squirrel/nupkg/RELEASES 包装产物保留无害（stable 线签名裁毕可复 feed，不预建） |
+| macOS 未签名 | Squirrel.Mac **硬不可行**（官方签名硬要求）；签名裁毕 additive 恢复候另裁 |
+| Linux | Electron 无内置 auto-update（AppImageUpdate 集成候后续卡） |
 
 版本比较 `updater.ts:compareVersions`（prerelease < 正式版，semver 核心口径，零第三方依赖）。
 
@@ -88,8 +93,9 @@ sessionStorage 自管）、mobile Web Push 并存多路消费，**不合并**（
   apps/desktop/package.json 的 0.0.0 只是 npm 安装占位（禁第二版本源）。
 - **品牌单源**：仓库根 assets/Vessel.svg → `scripts/generate-icons.ts`（resvg）渲染
   1024 PNG → electron-builder 派生 ico/icns（与 webui publicDir 同源）。
-- **资产命名空间 desktop-***（artifactName `desktop-${version}-${os}-${arch}.${ext}`；
-  Squirrel feed 文件 RELEASES/*.nupkg 随包），禁撞 npm latest.json feed。
+- **资产命名空间 desktop-***（artifactName `desktop-${version}-${os}-${arch}.${ext}`，
+  Win exe 覆写 `desktop-${version}-win32.${ext}` 平台标识对齐 Squirrel feed 资产名
+  规则；Squirrel feed 文件 RELEASES/*.nupkg 随包保留无害），禁撞 npm latest.json feed。
 - **独立管线 `.github/workflows/desktop.yml`**：desktop-v* tag / workflow_dispatch
   独立 trigger（失败域隔离，不污染 npm release run）；verify 闸核 tag 版本 ≡ 根版本；
   三平台 matrix（windows/macos/ubuntu runner）；tag push → GitHub Release，
