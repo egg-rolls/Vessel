@@ -2,7 +2,7 @@
 title: PII 遮蔽与句柄 vault（单源规则 / 通道清单 / 保护优先级政策）
 kind: current
 triggers: [pii, redaction, 遮蔽, 脱敏, 句柄, handle, vault, guardrail-pii, secret, api key, 保护优先级, reveal, 误报]
-paths: [packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/types.ts, packages/core/src/pii/reveal.ts, packages/core/src/pii/notice.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-result-gate.ts, packages/core/src/runtime/permission-policy.ts, packages/core/src/observability/trace-redactor.ts, plugins/security/guardrail-pii/src/rules.ts, plugins/security/guardrail-pii/src/index.ts, packages/agent/src/inbox.ts, plugins/tools/basic-tools/src/tools/bash.ts, plugins/tools/basic-tools/src/tools/bash-exec.ts, plugins/tools/basic-tools/src/tools/bash-async.ts, plugins/tools/basic-tools/src/background-jobs.ts, packages/serve/src/interactions-registry.ts]
+paths: [packages/core/src/pii/rules.ts, packages/core/src/pii/vault.ts, packages/core/src/pii/types.ts, packages/core/src/pii/reveal.ts, packages/core/src/pii/notice.ts, packages/core/src/runtime/tool-pipeline.ts, packages/core/src/runtime/execution-unit.ts, packages/core/src/runtime/tool-result-gate.ts, packages/core/src/runtime/permission-policy.ts, packages/core/src/observability/trace-redactor.ts, plugins/security/guardrail-pii/src/rules.ts, plugins/security/guardrail-pii/src/index.ts, plugins/security/redact-secrets/src/rules.ts, plugins/security/redact-secrets/src/config-write-guard.ts, packages/config/src/secrets.ts, packages/agent/src/inbox.ts, plugins/tools/basic-tools/src/tools/bash.ts, plugins/tools/basic-tools/src/tools/bash-exec.ts, plugins/tools/basic-tools/src/tools/bash-async.ts, plugins/tools/basic-tools/src/background-jobs.ts, packages/serve/src/interactions-registry.ts]
 ---
 
 # PII 遮蔽与句柄 vault
@@ -145,6 +145,35 @@ bash 对参数展开的结果**不再重扫元字符** ⇒ 真值含 `$()` / 反
 - **错误文本零真值**：reveal 解不开时错误只许占位符形状（`«pii:<id>»`）；
   非占位符入参一律渲染 `<invalid-handle>`，绝不回显任意字符串（与
   `vault.substitute` 错误白名单同口径，堵真值泄漏进 tool error ⇒ 模型上下文）。
+
+## mask vs handle 可逆性差异与 config 写面 fail-closed（q-config-mask-write-guard）
+
+仓内并存**两套遮蔽系统**，可逆性不同，不得混同：
+
+| 系统 | 形态 | 可逆性 | 产出点 |
+|---|---|---|---|
+| core vault 句柄 | `«pii:<id>»` | **可逆**：stage 3.5 deref-at-execution 还原真值（解不开整调用 fail-closed） | append 闸 / 落盘派生副本 `vault.protect` |
+| redact-secrets 字面 mask | `sk-***REDACTED***` 等 `***…***` 族 | **不可逆**：真值已毁形，vault 无法接管（mask 不匹配 secret 形状），deref 只认句柄不还原 mask | ToolResult/Output guardrail（`plugins/security/redact-secrets/src/rules.ts` 单源） |
+| redactConfig 标记 | `<set>` / `<unset>` | **不可逆**：只表示「已设置/未设置」，不含值 | config.get 读面（`packages/config/src/secrets.ts` `secretMarker`） |
+
+**config round-trip 腐蚀风险**（probe 定谳，docs/dev/reports/q-config-secret-mask-roundtrip-probe.md）：
+raw config 读（read/bash）的真 key 被 redact-secrets ToolResult 遮成字面 mask 进模型
+上下文 → 模型经 **write/edit 工具直接文件写**回 config 时原样携带占位符 → 落盘腐蚀
+`provider.api_key`（provider 以占位符为 key 发请求 ⇒ 401）。时序上 ToolResult mask
+在 append 闸**之前**毁形，vault 接管不到；stage 3.5 只还原句柄，mask 直通落盘。
+
+**写面 fail-closed 口径**（修复 A，`plugins/security/redact-secrets/src/config-write-guard.ts`，
+redact-secrets additive ToolCall stage，产出方自守 round-trip）：
+
+- **拒**：write/edit 目标为 config 文件（`getUserConfigPath()` 单源含 VESSEL_USER_CONFIG
+  覆盖 + `.vessel/config.yaml` 形态 + 项目层 `vessel.yaml`）**且** secret 字段
+  （`isSensitiveKey` 单源）值命中已知遮蔽占位符——rules.ts replacement 派生的
+  `***REDACTED***` 族 + `secretMarker` 的 `<set>`/`<unset>`。宁可失败，不把占位符落盘毁 key。
+- **不拒 `«pii:»` 句柄**：有效句柄 3.5 deref 还原真值属合法写；无效句柄 3.5 已
+  fail-closed，写面不重复实体。真值写 / 非 secret 字段 / 非 config 路径同放行（双条件收窄防误拒）。
+- 只堵写面；读面仍返回不可逆 mask（模型仍见占位符）。根治方向（读面可逆句柄化，
+  redact-secrets ↔ vault.protect 顺序/单源收敛）候裁，见 probe 报告 §5 推荐 B。
+- 关联教训 L-064：write/edit 直接文件写绕过 config.set RPC ⇒ 写归属须靠 WAL 追。
 
 ## 误报核对工作流（P2 文档化，零代码）
 

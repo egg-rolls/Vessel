@@ -2,7 +2,7 @@
 title: 配置模型
 kind: current
 triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef]
-paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts]
+paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts]
 ---
 
 # 配置模型
@@ -111,3 +111,23 @@ evals / feishu / metrics / observability 全缺省时：CLI eval 不可用、不
   用户可见热生效面 / requires_restart 清单见 [operations/config-reload](../operations/config-reload.md)。
 - **permission-store 写锁**：权限规则读写改用 config 包 `readUserConfigRoot` / `writeUserConfigRoot`，写统一包
   `withConfigLock`（与 `config.set` 同一把跨进程单写锁，读改写整体在锁内）；API async，读侧不加锁（原子 rename）。
+
+## secret 遮蔽态写回风险与写面 fail-closed（q-config-mask-write-guard）
+
+secret 字段读面有**两种不可逆遮蔽态**，写回时均不得落盘：
+
+- `config.get`（本地+网络面）经 `redactConfig`（`secrets.ts`）返回 `<set>`/`<unset>` 标记；
+- raw 文件读（read/bash）经 redact-secrets ToolResult guardrail 遮成字面 mask（`sk-***REDACTED***` 族）。
+
+**写面缺口**（probe 定谳）：`provider.api_key` 不在 `SETTABLE_KEYS` 白名单，`config.set`
+写不了它；仓内无 config.save 全量写 RPC。实际腐蚀写面 = **write/edit 工具直接文件写**
+（L-064 同族：绕过 config.set RPC ⇒ 写归属不可追，须靠 WAL 追）。模型把读到的遮蔽态
+原样写回 ⇒ 占位符落盘腐蚀 key ⇒ provider 401。
+
+**写面 fail-closed**（修复 A）：redact-secrets additive ToolCall guardrail
+（`config-write-guard.ts`）对「config 文件目标 + secret 字段（`isSensitiveKey` 单源）值命中
+已知遮蔽占位符（rules.ts replacement 派生 mask 族 + `<set>`/`<unset>`）」的 write/edit
+拒写；**`«pii:»` 句柄不拒**（stage 3.5 deref 还原真值属合法写）。config 文件判定复用
+`getUserConfigPath()`（含 VESSEL_USER_CONFIG 覆盖）+ `.vessel/config.yaml` 形态 +
+项目层 `vessel.yaml`。可逆性差异与通道细节见 [pii-redaction](pii-redaction.md)
+「mask vs handle 可逆性差异」节；归因链见 docs/dev/reports/q-config-secret-mask-roundtrip-probe.md。
