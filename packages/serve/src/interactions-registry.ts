@@ -11,7 +11,7 @@
  * @module @vessel-agent/serve/interactions-registry
  */
 
-import type { EventStream, RunEvent } from '@vessel-agent/core';
+import { type EventStream, getPiiVault, type RunEvent } from '@vessel-agent/core';
 import {
   InteractionsStore,
   type StoredInteraction,
@@ -490,11 +490,27 @@ export function createInteractionsRegistry(
   let persistTimer: ReturnType<typeof setTimeout> | undefined;
   const PERSIST_DEBOUNCE_MS = 50;
 
+  /**
+   * G7（q-pii-security-g4g6g7）：落盘派生副本遮蔽（G2/G3 persistData 同模式）。
+   * 只遮 permission 记录的 input；**活内存（interactionRecords / pendingPermissions）
+   * 真值不动**——人批的是真实参数（3.5 替换刻意在权限判定前）。ask 的 input = questions
+   * （planAskAnswers 功能消费）、notify 的 input = 人读通知正文，均不遮。
+   * 恢复路不重建活卡审批流（无 live pending 的 respondPermission ⇒ run_ended；
+   * 重启 hydrate 的 permission pending ⇒ orphaned，仅展示）⇒ 遮蔽安全（architect 定谳）。
+   * 句柄跨重启 dead handle 展示可接受；无 sessionId 降级直掩码（fail-closed，inbox 同口径）。
+   */
+  function persistedCopy(record: StoredInteraction): StoredInteraction {
+    if ((record.kind ?? 'permission') !== 'permission') return record;
+    return { ...record, input: getPiiVault().protectDeep(record.input, record.session_id) };
+  }
+
   /** 立即把当前内存快照排进串行链（debounce 到期 / 需要必写时调用）。 */
   function persistNow(): void {
     const store = interactionsStore;
     if (!store) return;
-    const records = [...interactionRecords.values()].sort((a, b) => a.created_at - b.created_at);
+    const records = [...interactionRecords.values()]
+      .sort((a, b) => a.created_at - b.created_at)
+      .map(persistedCopy);
     const next = persistChain
       .catch(() => undefined) // benign: 只等链排空；前次写失败已经 store.persist_failed logEvent 可见。
       .then(() => store.save(singleTenantId, records))
@@ -1007,6 +1023,9 @@ export function createInteractionsRegistry(
           tool: pending.tool,
           input: pending.input,
           created_at: pending.ts,
+          // G7：兜底构造也带 session_id（live pending 有）——落盘副本遮蔽有作用域，
+          // 不必降级直掩码。
+          ...(pending.session_id !== undefined ? { session_id: pending.session_id } : {}),
         }),
         status: 'answered',
         answer: {
