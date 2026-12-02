@@ -30,6 +30,7 @@ import { SubscriptionStore } from './store.js';
 import type { TeamLogPort } from './team-log.js';
 import { createSubscribeTool } from './tool.js';
 
+export { agentSubscriptionKey, isValidAgentTarget } from './agent.js';
 export { AUTO_SUBSCRIBE_HOOK, createAutoSubscribeHook } from './auto-sub.js';
 export {
   type DocSubscriptionConfig,
@@ -59,11 +60,17 @@ export {
   isValidHealthTarget,
   readHealthSnapshot,
 } from './health.js';
-export { type BeforeLlmHookDeps, createBeforeLlmHook, MAX_FILE_BYTES } from './hook.js';
+export {
+  type BeforeLlmHookDeps,
+  createBeforeLlmHook,
+  evaluateTargetDeath,
+  MAX_FILE_BYTES,
+} from './hook.js';
 export {
   BUS_SUBSCRIPTION_SCOPES,
   type BusSubscriptionScope,
   busSubscriptionKey,
+  ENV_SCOPES,
   IMPLICIT_TARGET_ALL,
   implicitSubscriptionKey,
   isValidBusScope,
@@ -100,6 +107,7 @@ export {
   scriptFlightKey,
   scriptSubscriptionKey,
 } from './script.js';
+export { agentSource, fileSource, healthSource } from './sources.js';
 export {
   type ChangeOrigin,
   emptyState,
@@ -109,6 +117,7 @@ export {
   type SubscriptionEntry,
   SubscriptionStore,
   subscriptionId,
+  tierOf,
 } from './store.js';
 export {
   describeTeamLogRev,
@@ -123,8 +132,10 @@ export {
   type AddOutcome,
   autoSubscribePath,
   createSubscribeTool,
+  disarmRemovedScripts,
   liveConfigOf,
   MAX_SUBSCRIBE_BYTES,
+  parseBulkFilter,
   prepareAgentEntry,
   prepareEntry,
   prepareHealthEntry,
@@ -132,6 +143,8 @@ export {
   prepareTeamLogEntry,
   readSubscribePath,
   removeSubscriptionEntry,
+  runBulkRemove,
+  type SubscriptionBulkOutcome,
   type SubscribeToolDeps,
 } from './tool.js';
 

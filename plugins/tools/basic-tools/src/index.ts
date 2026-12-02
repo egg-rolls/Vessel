@@ -123,7 +123,7 @@ export {
 } from './tools/bash.js';
 export { adoptBackgroundJobs, type BackgroundJobAdoptResult } from './tools/bash-async.js';
 export { DEFAULT_READ_LIMIT } from './tools/read.js';
-export { createWriteCoordNoticeHook, WRITE_COORD_NOTICE_HOOK } from './write-coord.js';
+export { createWriteCoordNoticeHook, ENV_SCOPES, WRITE_COORD_NOTICE_HOOK } from './write-coord.js';
 
 // ── 插件导出 ──────────────────────────────────────
 
