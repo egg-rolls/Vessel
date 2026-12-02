@@ -12,6 +12,7 @@ import {
   createAgentTool,
   createMemberExecutionHost,
 } from '@vessel-agent/agent';
+import { drainWebToolsWarnings } from '@vessel-agent/web-tools';
 import { loadConfig } from '../../packages/config/src/index';
 import {
   assertToolNameLegality,
@@ -20,7 +21,6 @@ import {
   Runtime,
   TOOL_NAME_ALIASES,
 } from '../../packages/core/src/index';
-import { drainWebToolsWarnings } from '../../plugins/tools/web-tools/src/index';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import {

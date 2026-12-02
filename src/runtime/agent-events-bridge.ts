@@ -12,11 +12,8 @@
  * @module vessel/agent-events-bridge
  */
 
+import type { AgentRegistryState, FriendSpawnEvent } from '@vessel-agent/doc-subscription';
 import type { AgentService } from '../../packages/agent/src/index';
-import type {
-  AgentRegistryState,
-  FriendSpawnEvent,
-} from '../../plugins/context/doc-subscription/src/index';
 
 type Listener = (event: FriendSpawnEvent) => void;
 

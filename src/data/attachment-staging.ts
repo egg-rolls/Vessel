@@ -28,6 +28,13 @@
 
 import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import {
+  buildPathBoundary,
+  canonicalPath,
+  evaluatePath,
+  type PathBoundary,
+  parseBasicToolsConfig,
+} from '@vessel-agent/basic-tools';
 import type { VesselConfig } from '../../packages/config/src/index';
 import {
   attachmentStagingRoot,
@@ -48,13 +55,6 @@ import type {
   AttachmentStager,
 } from '../../packages/serve/src/index';
 import { ATTACHMENT_PREVIEW_MAX_BYTES } from '../../packages/serve/src/index';
-import {
-  buildPathBoundary,
-  canonicalPath,
-  evaluatePath,
-  type PathBoundary,
-  parseBasicToolsConfig,
-} from '../../plugins/tools/basic-tools/src/index';
 import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin-config';
 import { resolveAgentCwd } from './path-resolution';
 

@@ -12,9 +12,9 @@
  * @module vessel/team-log-bridge
  */
 
+import type { TeamLogPort } from '@vessel-agent/doc-subscription';
 import type { AgentService } from '../../packages/agent/src/index';
 import { teamLogPath } from '../../packages/agent/src/team-store';
-import type { TeamLogPort } from '../../plugins/context/doc-subscription/src/team-log';
 
 let bound: { service: AgentService; dataDir: string; tenantId: string } | undefined;
 

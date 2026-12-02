@@ -54,13 +54,13 @@
 
 import { readdir, readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { parseDocSubscriptionConfig } from '@vessel-agent/doc-subscription';
 import {
   DATA_DIR_CLI_MARKER_ENV,
   loadConfig,
   type VesselConfig,
 } from '../../packages/config/src/index';
 import { atomicWrite, type Logger, withDeadline } from '../../packages/core/src/index';
-import { parseDocSubscriptionConfig } from '../../plugins/context/doc-subscription/src/index';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { resolveFederationOptions } from '../federation/federation-config';

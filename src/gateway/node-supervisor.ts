@@ -22,6 +22,7 @@
 
 import { mkdir, open, readdir, readFile, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
+import { killBackgroundJobsForExit } from '@vessel-agent/basic-tools';
 import {
   DATA_DIR_CLI_MARKER_ENV,
   loadConfig,
@@ -29,7 +30,6 @@ import {
   type VesselConfig,
 } from '@vessel-agent/config';
 import { atomicWrite, withDeadline } from '@vessel-agent/core';
-import { killBackgroundJobsForExit } from '../../plugins/tools/basic-tools/src/index';
 import { readHubLockFile } from '../hub/runtime';
 import { SAFEPOINT_BUDGET_MS } from '../node/node-drain';
 import { effectiveNodeToken } from '../node/token-derive';

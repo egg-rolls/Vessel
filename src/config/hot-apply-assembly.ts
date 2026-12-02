@@ -13,6 +13,7 @@
  * @module vessel/hot-apply-assembly
  */
 
+import { BUS_SUBSCRIPTION_SCOPES } from '@vessel-agent/doc-subscription';
 import {
   type EnvInjectionConfig,
   finestCadence,
@@ -30,7 +31,6 @@ import type {
   ToolDefinition,
 } from '../../packages/core/src/index';
 import { MemoryPluginHost } from '../../packages/core/src/index';
-import { BUS_SUBSCRIPTION_SCOPES } from '../../plugins/context/doc-subscription/src/implicit';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import {

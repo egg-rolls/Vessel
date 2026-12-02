@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { killBackgroundJobsForExit } from '@vessel-agent/basic-tools';
 import {
   type ConfigValidationError,
   checkPlatformTokenConflict,
@@ -38,7 +39,6 @@ import {
   type ShutdownStepEmit,
   startPlatformGateway,
 } from '../../../../packages/serve/src/index';
-import { killBackgroundJobsForExit } from '../../../../plugins/tools/basic-tools/src/index';
 import { formatConfigErrors } from '../../../config/config-error-format';
 import { expandHome, resolveDataDir } from '../../../data/data-paths';
 import { gatewayLogPath, startGatewayDaemon } from '../../../gateway/daemon';

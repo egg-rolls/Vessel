@@ -9,6 +9,8 @@
  */
 
 import type { AgentService, MemberStatus, TeamDeclaration } from '@vessel-agent/agent';
+import { adoptBackgroundJobs, configureBackgroundJobsDataDir } from '@vessel-agent/basic-tools';
+import { parseDocSubscriptionConfig, SubscriptionStore } from '@vessel-agent/doc-subscription';
 import type { EngineClient } from '@vessel-agent/engine-client';
 import { resolveEnvCadence, type VesselConfig } from '../../packages/config/src/index';
 import {
@@ -18,14 +20,6 @@ import {
   sameRestartMarker,
 } from '../../packages/core/src/index';
 import type { ResumeAfterRestart } from '../../packages/core/src/types/session';
-import {
-  parseDocSubscriptionConfig,
-  SubscriptionStore,
-} from '../../plugins/context/doc-subscription/src/index';
-import {
-  adoptBackgroundJobs,
-  configureBackgroundJobsDataDir,
-} from '../../plugins/tools/basic-tools/src/index';
 import { createAgentControl } from '../agent/agent-control';
 import { type AgentOwnerServer, startAgentOwnerServer } from '../agent/agent-owner-server';
 import { createAgentServiceWiring } from '../agent/agent-service-wiring';

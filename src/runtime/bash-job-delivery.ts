@@ -23,8 +23,6 @@
  * 于是 `from` 可以用真正的运行期身份 —— 起这条作业的那个成员 —— 不再借归属者。
  */
 
-import type { AgentService } from '../../packages/agent/src/index';
-import type { Logger } from '../../packages/core/src/index';
 import {
   type AsyncBashCompletion,
   type AsyncBashJobStart,
@@ -32,7 +30,9 @@ import {
   registerAsyncBashCompletionSink,
   registerAsyncBashMuteGate,
   registerAsyncBashStartSink,
-} from '../../plugins/tools/basic-tools/src/index';
+} from '@vessel-agent/basic-tools';
+import type { AgentService } from '../../packages/agent/src/index';
+import type { Logger } from '../../packages/core/src/index';
 import { isSubscriptionMuted } from './subscription-mute-bridge';
 
 /**

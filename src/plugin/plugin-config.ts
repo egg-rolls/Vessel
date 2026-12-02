@@ -10,6 +10,8 @@
  */
 
 import * as path from 'node:path';
+import { ENV_SCOPES as BASIC_TOOLS_ENV_SCOPES } from '@vessel-agent/basic-tools';
+import { ENV_SCOPES as DOC_SUBSCRIPTION_ENV_SCOPES } from '@vessel-agent/doc-subscription';
 import {
   type EnvInjectionConfig,
   type GuardrailConfig,
@@ -30,8 +32,6 @@ import type {
   PluginHost,
   PluginInitContext,
 } from '../../packages/core/src/index';
-import { ENV_SCOPES as DOC_SUBSCRIPTION_ENV_SCOPES } from '../../plugins/context/doc-subscription/src/implicit';
-import { ENV_SCOPES as BASIC_TOOLS_ENV_SCOPES } from '../../plugins/tools/basic-tools/src/write-coord';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { agentEventsPort } from '../runtime/agent-events-bridge';

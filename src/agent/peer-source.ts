@@ -18,10 +18,7 @@ import type {
   SourceModule,
   TargetResolution,
 } from '@vessel-agent/core';
-import {
-  agentSubscriptionKey,
-  isValidAgentTarget,
-} from '../../plugins/context/doc-subscription/src/agent';
+import { agentSubscriptionKey, isValidAgentTarget } from '@vessel-agent/doc-subscription';
 import { formatNoticeLine } from '../runtime/runtime-notice-hook';
 import { buildPeerNotice, type PeerStopChange } from './peer-notices';
 

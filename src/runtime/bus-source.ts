@@ -19,10 +19,7 @@ import type {
   SourceModule,
   TargetResolution,
 } from '@vessel-agent/core';
-import {
-  busSubscriptionKey,
-  isValidBusScope,
-} from '../../plugins/context/doc-subscription/src/implicit';
+import { busSubscriptionKey, isValidBusScope } from '@vessel-agent/doc-subscription';
 import { type FormattableNotice, formatNotices } from './runtime-notice-hook';
 
 /**

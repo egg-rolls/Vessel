@@ -29,12 +29,12 @@
 
 import { mkdir, readdir, readFile, rename, rm, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
-import type { VesselConfig } from '../../packages/config/src/index';
-import { atomicWrite, type Logger } from '../../packages/core/src/index';
 import {
   LEGACY_DEFAULT_STATE_DIR,
   parseDocSubscriptionConfig,
-} from '../../plugins/context/doc-subscription/src/index';
+} from '@vessel-agent/doc-subscription';
+import type { VesselConfig } from '../../packages/config/src/index';
+import { atomicWrite, type Logger } from '../../packages/core/src/index';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin-config';

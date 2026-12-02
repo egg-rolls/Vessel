@@ -17,11 +17,8 @@
  * @module vessel/thinking-agent-bridge
  */
 
+import { isLevel, type ThinkingAgentPort } from '@vessel-agent/thinking-intensity';
 import type { AgentService } from '../../packages/agent/src/index';
-import {
-  isLevel,
-  type ThinkingAgentPort,
-} from '../../plugins/context/thinking-intensity/src/index';
 
 let bound: AgentService | undefined;
 

@@ -27,16 +27,16 @@
  */
 
 import * as path from 'node:path';
-import type { VesselConfig } from '../../packages/config/src/index';
-import type { MessageRef } from '../../packages/core/src/index';
-import { ingestImageRefs } from '../../packages/core/src/index';
 import {
   buildPathBoundary,
   canonicalPath,
   evaluatePath,
   type PathBoundary,
   parseBasicToolsConfig,
-} from '../../plugins/tools/basic-tools/src/index';
+} from '@vessel-agent/basic-tools';
+import type { VesselConfig } from '../../packages/config/src/index';
+import type { MessageRef } from '../../packages/core/src/index';
+import { ingestImageRefs } from '../../packages/core/src/index';
 import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin-config';
 import { resolveAgentCwd } from './path-resolution';
 

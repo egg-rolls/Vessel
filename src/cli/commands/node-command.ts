@@ -13,6 +13,7 @@
  */
 
 import * as path from 'node:path';
+import { killBackgroundJobsForExit } from '@vessel-agent/basic-tools';
 import {
   DATA_DIR_CLI_MARKER_ENV,
   loadConfig,
@@ -20,7 +21,6 @@ import {
   type VesselConfig,
 } from '../../../packages/config/src/index';
 import { formatEventLine } from '../../../packages/serve/src/index';
-import { killBackgroundJobsForExit } from '../../../plugins/tools/basic-tools/src/index';
 import { expandHome, resolveDataDir } from '../../data/data-paths';
 import { gatewayLogPath, startGatewayDaemon } from '../../gateway/daemon';
 import { loadNodeRegistry } from '../../gateway/node-registry';

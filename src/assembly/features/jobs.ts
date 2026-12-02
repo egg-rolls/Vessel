@@ -10,10 +10,7 @@
  * serve 只出形状。两函数是进程级纯读口（无活值定格问题，ADR-107 决策 4 天然满足）。
  */
 
-import {
-  listAsyncBashJobs,
-  readAsyncBashJobLogTail,
-} from '../../../plugins/tools/basic-tools/src/index';
+import { listAsyncBashJobs, readAsyncBashJobLogTail } from '@vessel-agent/basic-tools';
 import type { AssemblyFeature } from '../feature';
 
 export const jobsFeature: AssemblyFeature = {

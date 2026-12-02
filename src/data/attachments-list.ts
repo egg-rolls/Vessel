@@ -21,6 +21,13 @@ import type { Dirent } from 'node:fs';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import {
+  buildPathBoundary,
+  canonicalPath,
+  evaluatePath,
+  type PathBoundary,
+  parseBasicToolsConfig,
+} from '@vessel-agent/basic-tools';
 import type { VesselConfig } from '../../packages/config/src/index';
 import { attachmentStagingRoot } from '../../packages/core/src/index';
 import type {
@@ -29,13 +36,6 @@ import type {
   AttachmentListRequest,
   AttachmentListResult,
 } from '../../packages/serve/src/index';
-import {
-  buildPathBoundary,
-  canonicalPath,
-  evaluatePath,
-  type PathBoundary,
-  parseBasicToolsConfig,
-} from '../../plugins/tools/basic-tools/src/index';
 import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin-config';
 import { resolveAgentCwd } from './path-resolution';
 

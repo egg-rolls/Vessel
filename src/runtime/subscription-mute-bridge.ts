@@ -18,13 +18,13 @@
  * @module vessel/subscription-mute-bridge
  */
 
-import type { AgentService } from '../../packages/agent/src/index';
 import {
   mutedKeysOf,
+  type SubscribeToolDeps,
   type SubscriptionMutePort,
-} from '../../plugins/context/doc-subscription/src/mute';
-import type { SubscriptionStore } from '../../plugins/context/doc-subscription/src/store';
-import type { SubscribeToolDeps } from '../../plugins/context/doc-subscription/src/tool';
+  type SubscriptionStore,
+} from '@vessel-agent/doc-subscription';
+import type { AgentService } from '../../packages/agent/src/index';
 
 /** session → muted 键集合（只记 muted=true 条目；无条目 = 默认开，D3） */
 const mirror = new Map<string, ReadonlySet<string>>();

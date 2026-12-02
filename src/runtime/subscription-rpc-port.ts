@@ -26,6 +26,42 @@
  * @module vessel/subscription-rpc-port
  */
 
+import {
+  type AddOutcome,
+  agentSource,
+  agentSubscriptionKey,
+  BUS_SUBSCRIPTION_SCOPES,
+  busSubscriptionKey,
+  disarmRemovedScripts,
+  evaluateTargetDeath,
+  fileSource,
+  healthSource,
+  implicitSubscriptionKey,
+  isValidAgentTarget,
+  isValidBusScope,
+  isValidImplicitTarget,
+  isValidScriptName,
+  isValidTeamLogTarget,
+  liveConfigOf,
+  parseBulkFilter,
+  prepareAgentEntry,
+  prepareEntry,
+  prepareHealthEntry,
+  prepareScriptEntry,
+  prepareTeamLogEntry,
+  removeSubscriptionEntry,
+  runBulkRemove,
+  scriptFlightKey,
+  scriptSubscriptionKey,
+  type SessionSubscriptionState,
+  SOURCE_LEVEL_IMPLICIT_SOURCES,
+  type SubscribeToolDeps,
+  type SubscriptionBulkOutcome,
+  type SubscriptionEntry,
+  subscriptionId,
+  teamLogSubscriptionKey,
+  tierOf,
+} from '@vessel-agent/doc-subscription';
 import { RpcError } from '@vessel-agent/serve';
 import type { VesselConfig } from '../../packages/config/src/index';
 import type { AgentControlLike } from '../../packages/serve/src/agent-control';
@@ -41,52 +77,6 @@ import type {
   SubscriptionRemoveResult,
 } from '../../packages/serve/src/gateway/methods/subscription';
 import type { TeamControlLike } from '../../packages/serve/src/team-control';
-import {
-  agentSubscriptionKey,
-  isValidAgentTarget,
-} from '../../plugins/context/doc-subscription/src/agent';
-import { isValidScriptName } from '../../plugins/context/doc-subscription/src/config';
-import { evaluateTargetDeath } from '../../plugins/context/doc-subscription/src/hook';
-import {
-  BUS_SUBSCRIPTION_SCOPES,
-  busSubscriptionKey,
-  implicitSubscriptionKey,
-  isValidBusScope,
-  isValidImplicitTarget,
-  isValidTeamLogTarget,
-  SOURCE_LEVEL_IMPLICIT_SOURCES,
-  teamLogSubscriptionKey,
-} from '../../plugins/context/doc-subscription/src/implicit';
-import {
-  scriptFlightKey,
-  scriptSubscriptionKey,
-} from '../../plugins/context/doc-subscription/src/script';
-import {
-  agentSource,
-  fileSource,
-  healthSource,
-} from '../../plugins/context/doc-subscription/src/sources';
-import {
-  type SessionSubscriptionState,
-  type SubscriptionEntry,
-  subscriptionId,
-  tierOf,
-} from '../../plugins/context/doc-subscription/src/store';
-import {
-  type AddOutcome,
-  disarmRemovedScripts,
-  liveConfigOf,
-  parseBulkFilter,
-  prepareAgentEntry,
-  prepareEntry,
-  prepareHealthEntry,
-  prepareScriptEntry,
-  prepareTeamLogEntry,
-  removeSubscriptionEntry,
-  runBulkRemove,
-  type SubscribeToolDeps,
-  type SubscriptionBulkOutcome,
-} from '../../plugins/context/doc-subscription/src/tool';
 import { loadNodeRegistry, synthesizeImplicitNode } from '../gateway/node-registry';
 import { agentEventsPort } from './agent-events-bridge';
 import { attachedSubscriptionControl, attachedSubscriptionStore } from './subscription-mute-bridge';

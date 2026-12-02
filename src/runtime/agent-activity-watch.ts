@@ -22,10 +22,10 @@
 
 import { readdir, readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { parseDocSubscriptionConfig } from '@vessel-agent/doc-subscription';
 import type { AgentEvent, AgentService, MemberStatus } from '../../packages/agent/src/index';
 import type { VesselConfig } from '../../packages/config/src/index';
 import { atomicWrite, type EventStream, type Logger } from '../../packages/core/src/index';
-import { parseDocSubscriptionConfig } from '../../plugins/context/doc-subscription/src/index';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin-config';
