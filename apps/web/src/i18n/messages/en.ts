@@ -2213,7 +2213,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'gateway.lifecycle.stopped': 'Gateway has stopped',
   'gateway.lifecycle.error': 'Gateway stop/restart failed',
   'gateway.lifecycle.unconfirmed': 'No recovery confirmation after restart',
-  'gateway.lifecycle.unconfirmedHint': 'The gateway may have failed to start. Please check and retry.',
+  'gateway.lifecycle.unconfirmedHint':
+    'The gateway may have failed to start. Please check and retry.',
   'gateway.platform.tokenRequired':
     'Platform token required: /platform/rpc returned 401. Enter the platform token in connection settings.',
   'gateway.platform.noNodes': 'The platform gateway returned no nodes.',

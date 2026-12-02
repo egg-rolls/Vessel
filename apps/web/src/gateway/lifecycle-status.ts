@@ -103,9 +103,7 @@ export function parseLifecycleNotice(type: string, data: unknown): LifecycleNoti
     kind,
     summary: trimmedString(record.summary),
     detail:
-      kind === 'error'
-        ? (trimmedString(record.error) ?? details[0] ?? null)
-        : (details[0] ?? null),
+      kind === 'error' ? (trimmedString(record.error) ?? details[0] ?? null) : (details[0] ?? null),
     nodeId: trimmedString(record.node_id),
     startedAt,
     serverPhase: trimmedString(record.phase),

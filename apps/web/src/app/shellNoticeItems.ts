@@ -184,7 +184,7 @@ function lifecycleNoticeItem(
       id,
       tone: 'error',
       text: unconfirmed ? t('gateway.lifecycle.unconfirmed') : t('gateway.lifecycle.error'),
-      hint: unconfirmed ? t('gateway.lifecycle.unconfirmedHint') : lifecycle.detail ?? undefined,
+      hint: unconfirmed ? t('gateway.lifecycle.unconfirmedHint') : (lifecycle.detail ?? undefined),
       ...(input.onDismissLifecycle !== undefined ? { onDismiss: input.onDismissLifecycle } : {}),
     };
   }
