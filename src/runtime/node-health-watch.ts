@@ -434,7 +434,7 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
       nodeId: options.nodeId,
       env: options.env ?? process.env,
       // B1：读活容器当前值——热应用原子替换后下一 tick re-resolve 即拾新。
-    ...(options.secrets !== undefined ? { secrets: options.secrets.current } : {}),
+      ...(options.secrets !== undefined ? { secrets: options.secrets.current } : {}),
     });
     if (!federation.peers.some((peer) => peer.nodeId === target)) return local;
     // probeFederationTarget 的地址解析对 bare id 天然容忍（at=-1 ⇒ nodeId=整串、
