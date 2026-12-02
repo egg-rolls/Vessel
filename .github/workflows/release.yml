@@ -96,9 +96,32 @@ jobs:
           npm ci
           npm run build
 
-      # tarball 内容 / 包名 / 内部版本 / 安装解析：原 release-dry-run / smoke-install
-      # 脚本已按宪法删除，对应两步已从本 workflow 移除（q-release-script）；
-      # 发布前按 RELEASE.md §2.1 / §2.2 清单人工核对。
+      # 安装解析闸（q-release-install-gate-a1，用户裁合宪 ask 0aeafd32）：
+      # 发布集全量 + 根包逐包 pack（复用 publish-set.ts / pack-for-publish.ts 三闸）
+      # → 临时工程 npm install 全部本地 tarball（不触 registry 未发布版）→ 跑产品
+      # 入口。判定者 = 产品自身运行时 exit code（宪法 04:15 让错误炸出来），零断言
+      # 零新脚本文件；任一步非 0 即 verify 红，publish-npm（needs verify）零包发出。
+      # 防 beta.2 类越界 import 缺陷复发（宪法 15.7）；只验装得上 + 起得来，功能
+      # 验证仍归 canary / 用户终验。tarball 落 OS 临时目录，runner job 毕即清。
+      - name: Install resolution gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t publish_lines < <(bun run scripts/publish-set.ts)
+          if [ "${#publish_lines[@]}" -eq 0 ]; then
+            echo "publish set is empty" >&2
+            exit 1
+          fi
+          tarballs=()
+          for line in "${publish_lines[@]}"; do
+            IFS=$'\t' read -r dir _ <<< "$line"
+            tarballs+=("$(bun run scripts/pack-for-publish.ts "$dir")")
+          done
+          tarballs+=("$(bun run scripts/pack-for-publish.ts .)")
+          proj=$(mktemp -d)
+          npm install --prefix "$proj" --no-audit --no-fund "${tarballs[@]}"
+          "$proj/node_modules/.bin/vessel" --version
+          VESSEL_MOCK=1 "$proj/node_modules/.bin/vessel" --tools
 
   # ── 质量检查（发布前最后一道防线）───────────────
   quality:
