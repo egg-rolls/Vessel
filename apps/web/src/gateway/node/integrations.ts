@@ -17,7 +17,6 @@ import type {
   HealthResponse,
   McpServerStatus,
   McpServersResponse,
-  MetricsResponse,
   MetricsSnapshot,
   PluginListItem,
   ToolInfo,
@@ -25,7 +24,6 @@ import type {
   ToolPolicy,
   ToolPolicyResult,
 } from '../types';
-import { canFallbackToRest } from './rpc';
 import { SubscriptionsClient } from './subscriptions';
 
 export abstract class IntegrationsClient extends SubscriptionsClient {
@@ -48,14 +46,10 @@ export abstract class IntegrationsClient extends SubscriptionsClient {
     return body.tools ?? [];
   }
 
-  /** 唯一的传输路径：`params` 缺省 = 节点口径（与不传 `agent_id` 的请求逐字节一致）。 */
+  /** 唯一的传输路径：`params` 缺省 = 节点口径（与不传 `agent_id` 的请求逐字节一致）。
+   * q-manifest-first P2①：WS legacy `tools.list` 回退已删（闭兼容窗口，混版 fail-loud）。 */
   private async listToolsRaw(params?: { agent_id: string }): Promise<ToolListResponse> {
-    try {
-      return await this.rpc<ToolListResponse>('tools.list', params);
-    } catch (error) {
-      if (!canFallbackToRest(error)) throw error;
-      return await this.request<ToolListResponse>('tools.list', params);
-    }
+    return this.rpc<ToolListResponse>('tools.list', params);
   }
 
   getCapabilities(): Promise<CapabilityManifest> {
@@ -64,17 +58,12 @@ export abstract class IntegrationsClient extends SubscriptionsClient {
 
   /**
    * `plugins.list`：只读渲染所需字段。`contributions` 是 additive（CONTRACT-0.43
-   * §2.7），旧 gateway / 能力插件不返回时按空贡献处理。
+   * §2.7），能力插件不返回时按空贡献处理。
+   * q-manifest-first P2①：WS legacy 回退已删（闭兼容窗口，混版 fail-loud）。
    */
   async listPlugins(): Promise<PluginListItem[]> {
-    try {
-      const body = await this.rpc<{ plugins?: PluginListItem[] }>('plugins.list', {});
-      return body.plugins ?? [];
-    } catch (error) {
-      if (!canFallbackToRest(error)) throw error;
-      const body = await this.request<{ plugins?: PluginListItem[] }>('plugins.list');
-      return body.plugins ?? [];
-    }
+    const body = await this.rpc<{ plugins?: PluginListItem[] }>('plugins.list', {});
+    return body.plugins ?? [];
   }
 
   async getConfig(): Promise<ConfigResponse> {
@@ -149,24 +138,15 @@ export abstract class IntegrationsClient extends SubscriptionsClient {
     return this.rpc<HealthResponse>('health.get');
   }
 
-  /** metrics：优先 canonical `metrics.get`（可带 source），旧 gateway 回退 REST。 */
+  /** metrics：canonical `metrics.get`（可带 source）。
+   * q-manifest-first P2①：REST `/v1/metrics` 回退已删（闭兼容窗口，混版 fail-loud）。 */
   async getMetricsSnapshot(source: 'live' | 'trace' = 'live'): Promise<{
     metrics: MetricsSnapshot;
     source: 'live' | 'trace';
   }> {
-    try {
-      const body = await this.rpc<{ metrics: MetricsSnapshot; source: 'live' | 'trace' }>(
-        'metrics.get',
-        { source },
-      );
-      return body;
-    } catch (error) {
-      if (source === 'live' && canFallbackToRest(error)) {
-        const body = await this.httpJson<MetricsResponse>('/v1/metrics');
-        return { metrics: body.metrics, source: 'live' };
-      }
-      throw error;
-    }
+    return this.rpc<{ metrics: MetricsSnapshot; source: 'live' | 'trace' }>('metrics.get', {
+      source,
+    });
   }
 
   resetMetrics(): Promise<{ ok: boolean }> {
@@ -181,42 +161,26 @@ export abstract class IntegrationsClient extends SubscriptionsClient {
     return this.rpc<EvalRunResponse>('evals.run', { suite }).then((body) => body.report);
   }
 
-  /** MCP server 连接状态快照：canonical `mcp.list` 优先，旧 gateway 回退 REST。 */
+  /** MCP server 连接状态快照：canonical `mcp.list`。
+   * q-manifest-first P2①：REST 回退已删（闭兼容窗口，混版 fail-loud）。 */
   async listMcpServers(): Promise<McpServerStatus[]> {
-    try {
-      const body = await this.rpc<McpServersResponse>('mcp.list', {});
-      return body.servers ?? [];
-    } catch (error) {
-      if (!canFallbackToRest(error)) throw error;
-      const body = await this.httpJson<McpServersResponse>('/v1/mcp/servers');
-      return body.servers ?? [];
-    }
+    const body = await this.rpc<McpServersResponse>('mcp.list', {});
+    return body.servers ?? [];
   }
 
   async getMetrics(source: 'live' | 'trace' = 'live'): Promise<MetricsSnapshot> {
     return (await this.getMetricsSnapshot(source)).metrics;
   }
 
+  /** q-manifest-first P2①：REST 回退已删（闭兼容窗口，混版 fail-loud）。 */
   async getFeishuStatus(): Promise<FeishuStatus> {
-    try {
-      const body = await this.rpc<FeishuResponse>('feishu.status', {});
-      return body.channel;
-    } catch (error) {
-      if (!canFallbackToRest(error)) throw error;
-      const body = await this.httpJson<FeishuResponse>('/v1/channels/feishu');
-      return body.channel;
-    }
+    const body = await this.rpc<FeishuResponse>('feishu.status', {});
+    return body.channel;
   }
 
+  /** q-manifest-first P2①：REST 回退已删（闭兼容窗口，混版 fail-loud）。 */
   async getLatestEval(suite: string): Promise<EvalReport> {
-    try {
-      const body = await this.rpc<EvalReportResponse>('evals.latest', { suite });
-      return body.report;
-    } catch (error) {
-      if (!canFallbackToRest(error)) throw error;
-      const query = new URLSearchParams({ suite });
-      const body = await this.httpJson<EvalReportResponse>(`/v1/evals/latest?${query.toString()}`);
-      return body.report;
-    }
+    const body = await this.rpc<EvalReportResponse>('evals.latest', { suite });
+    return body.report;
   }
 }
