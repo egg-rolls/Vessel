@@ -18,7 +18,29 @@
  * @module @vessel-agent/core/provider/request-extras
  */
 
+import { readFileSync } from 'node:fs';
+
 import { writeStderrNotice } from '../log-hub.js';
+
+/**
+ * Vessel 传输身份 UA 单源（q-harness-user-agent）：`Vessel/<version>`，大小写定死。
+ * 版本读 packages/core/package.json 同步镜像——scripts/version.ts 写模式同步 +
+ * `--check` 门禁锁与根一致，根 package.json 仍是唯一版本源（宪法 15.5）。
+ * core 不可反向 import app 层 readPackageVersion，就地同款三行模式。
+ * 不加平台注释（litellm 两环解析均丢弃，纯增字节零收益）。
+ */
+export function vesselUserAgent(): string {
+  try {
+    const raw = readFileSync(new URL('../../package.json', import.meta.url), 'utf-8');
+    const pkg = JSON.parse(raw) as { version?: unknown };
+    const version =
+      typeof pkg.version === 'string' && pkg.version.length > 0 ? pkg.version : '0.0.0';
+    return `Vessel/${version}`;
+  } catch {
+    // benign: 镜像读取失败回退 0.0.0——UA 恒有值不发空（readPackageVersion 同款兜底）。
+    return 'Vessel/0.0.0';
+  }
+}
 
 /** 危险头 denylist（小写比较）：认证 / 传输 framing / 协议版本钉死。 */
 export const RESERVED_HEADERS: readonly string[] = [
@@ -38,6 +60,7 @@ export const RESERVED_HEADERS: readonly string[] = [
   'proxy-authorization',
   'content-type', // 必须保持 application/json
   'anthropic-version', // 适配器钉死 2023-06-01，不允许插件漂移协议版本
+  'user-agent', // 传输身份归 core 单源（vesselUserAgent），同 anthropic-version 判据防 hook 漂移
 ];
 
 /** core 保留 body 键（OpenAI 兼容）：请求形状的所有权属于 core，插件不得覆盖。 */

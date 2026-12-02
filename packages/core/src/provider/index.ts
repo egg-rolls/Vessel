@@ -16,4 +16,5 @@ export {
   RESERVED_BODY_KEYS_ANTHROPIC,
   RESERVED_BODY_KEYS_OPENAI,
   RESERVED_HEADERS,
+  vesselUserAgent,
 } from './request-extras.js';

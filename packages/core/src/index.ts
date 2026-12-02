@@ -261,6 +261,8 @@ export {
   // model-registry 两面重构 §10.2：param.extra 写前校验按 provider 的 reserved 集拒绝。
   RESERVED_BODY_KEYS_ANTHROPIC,
   RESERVED_BODY_KEYS_OPENAI,
+  // q-harness-user-agent：LLM 端点辅助路（connectivity/wizard）同身份取用。
+  vesselUserAgent,
 } from './provider/index.js';
 // 运行时
 export {
