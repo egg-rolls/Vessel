@@ -106,15 +106,15 @@ export interface TraceErrorLike {
   message: string;
 }
 
-/** trace 未启用/无记录：展示解释态而不是可重试错误。 */
+/** trace 未启用/无记录：展示解释态而不是可重试错误。
+ * q-manifest-first P0（E1 D4 口径）：只认方法级信号——旧 gateway 无方法 →
+ * method_not_found/method_not_allowed；读端口未装配 → not_supported
+ * （serve observability.ts:143 实际发射码）。资源 not_found 与 message 子串
+ * 不再触发（旧子串 'trace reader is not available' 与服务端现消息不符，死漂移）。 */
 export function isTraceUnavailable(error: TraceErrorLike): boolean {
-  const message = error.message.toLowerCase();
   return (
-    error.code === 'not_found' ||
+    error.code === 'method_not_found' ||
     error.code === 'method_not_allowed' ||
-    message.includes('trace reader is not available') ||
-    message.includes('method_not_allowed') ||
-    message.includes('not_found') ||
-    message.includes('not available')
+    error.code === 'not_supported'
   );
 }
