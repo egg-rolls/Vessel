@@ -11,18 +11,17 @@ import type {
   MessageRef,
   ResumeRunResponse,
   RunEvent,
-  RunResponse,
   RunStartResult,
   RunStatus,
   RunsResponse,
 } from '../types';
-import { canFallbackToLegacyRuns } from './rpc';
 import { SessionsClient } from './sessions';
 
 export abstract class RunsClient extends SessionsClient {
   /**
-   * 提交 run：优先 0.5 canonical RPC `runs.start`（带 tenant + quota），
-   * 旧 gateway 不支持时回退 WS legacy `run.submit`。
+   * 提交 run：canonical RPC `runs.start`（带 tenant + quota）。
+   * q-manifest-first P2①（main endorse 闭兼容窗口）：WS legacy `run.submit`
+   * 回退已删——legacy 丢 agent 维度/附件（契约 §3 明禁的静默错投），混版 fail-loud。
    */
   /**
    * 0.27：`runs.start` 解析 session → agent/body 后回填 `agent_id` / `session_id`。
@@ -34,7 +33,7 @@ export abstract class RunsClient extends SessionsClient {
    *
    * 0.52：`refs` 是这一轮的附件引用（只有路径）。服务端在准入前判边界，
    * 越界 / deny 目录直接 `invalid_params`（`details.reason` 是稳定码）。
-   * 空数组与不传等价（旧 gateway 会忽略多余字段前的行为不变）。
+   * 空数组与不传等价。
    */
   async submitRun(
     input: string,
@@ -48,48 +47,21 @@ export abstract class RunsClient extends SessionsClient {
       ...(agentId ? { agent_id: agentId } : {}),
       ...(refs !== undefined && refs.length > 0 ? { refs } : {}),
     };
-    try {
-      return await this.rpc<RunStartResult>('runs.start', params);
-    } catch (error) {
-      // 带 `agentId` 时**不能**回退：legacy `run.submit` 没有 agent 维度，丢掉了
-      // `agent_id` 就会落到 `main` 上长出第二具 body（契约 §3 明禁，且是静默的）。
-      // 带 `refs` 时同理：legacy 没有 refs 字段，回退等于把附件悄悄丢了（用户以为
-      // 附上了，模型却看不到）。两种情况都让用户看到真实原因。
-      if (agentId) throw error;
-      if (refs !== undefined && refs.length > 0) throw error;
-      if (!canFallbackToLegacyRuns(error)) throw error;
-      return this.request<RunStartResult>('run.submit', {
-        input,
-        ...(sessionId ? { session_id: sessionId } : {}),
-      });
-    }
+    return this.rpc<RunStartResult>('runs.start', params);
   }
 
   async cancelRun(runId: string): Promise<{ cancelled: boolean }> {
-    try {
-      return await this.rpc<{ cancelled: boolean }>('runs.cancel', { run_id: runId });
-    } catch (error) {
-      if (!canFallbackToLegacyRuns(error)) throw error;
-      return this.request('run.cancel', { run_id: runId });
-    }
-  }
-
-  getRun(runId: string): Promise<RunStatus> {
-    return this.request('run.get', { run_id: runId });
+    return this.rpc<{ cancelled: boolean }>('runs.cancel', { run_id: runId });
   }
 
   /**
-   * 查询 run 状态：canonical `runs.get` 优先，旧 gateway 回退 WS legacy `run.get`。
+   * 查询 run 状态：canonical `runs.get`。
    * 排队卡片用它轮询 queue_position；不新增服务端方法。
+   * q-manifest-first P2①：WS legacy `run.get` 回退已删（闭兼容窗口，混版 fail-loud）。
    */
   async getRunStatus(runId: string): Promise<RunStatus> {
-    try {
-      const body = await this.rpc<{ run: RunStatus }>('runs.get', { run_id: runId });
-      return body.run;
-    } catch (error) {
-      if (!canFallbackToLegacyRuns(error)) throw error;
-      return this.request<RunStatus>('run.get', { run_id: runId });
-    }
+    const body = await this.rpc<{ run: RunStatus }>('runs.get', { run_id: runId });
+    return body.run;
   }
 
   /** 当前 gateway 进程内的 live runs（内存，无分页）。 */
@@ -101,28 +73,19 @@ export abstract class RunsClient extends SessionsClient {
     return body.runs ?? [];
   }
 
-  /** canonical runs.get；失败时回退 legacy WS run.get（旧 gateway）。 */
-  async getRunCanonical(runId: string): Promise<RunStatus> {
-    try {
-      const body = await this.rpc<RunResponse>('runs.get', { run_id: runId });
-      return body.run;
-    } catch (error) {
-      if (!canFallbackToLegacyRuns(error)) throw error;
-      return this.request<RunStatus>('run.get', { run_id: runId });
-    }
+  /** canonical runs.get（getRunStatus 别名，保留调用方兼容；F6 同形重复收敛为单实现）。 */
+  getRunCanonical(runId: string): Promise<RunStatus> {
+    return this.getRunStatus(runId);
   }
 
   /**
-   * 恢复可恢复运行：canonical `runs.resume` 优先；旧 gateway 回退 durable REST。
+   * 恢复可恢复运行：canonical `runs.resume`。
    * `conflict`（含 legacy_code=run_already_running）视为已在恢复，由调用方处理。
+   * q-manifest-first P2①：durable REST 回退已删（闭兼容窗口，混版 fail-loud）；
+   * durable 面本身（listDurableRuns/resumeDurableRun）是现行方法，不动。
    */
   async resumeRun(runId: string): Promise<ResumeRunResponse> {
-    try {
-      return await this.rpc<ResumeRunResponse>('runs.resume', { run_id: runId });
-    } catch (error) {
-      if (!canFallbackToLegacyRuns(error)) throw error;
-      return this.resumeDurableRun(runId);
-    }
+    return this.rpc<ResumeRunResponse>('runs.resume', { run_id: runId });
   }
 
   /** 读取事件记录（trace）；limit ≤500，升序返回。 */
