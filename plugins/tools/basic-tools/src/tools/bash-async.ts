@@ -1523,12 +1523,21 @@ async function finalizeAdoptedBackgroundJob(record: BackgroundJobRecord): Promis
   } catch {
     // benign: 旧管道路无此文件
   }
-  let tail = '';
+  // G8 落盘后遮蔽：adopted 收口同口径——read 全文 → protectDeep → writeToolOutput 遮蔽投影；
+  // in-context tail 取遮蔽后全文的尾部（raw 留内部诊断，不广告模型）。
+  let raw = '';
   try {
-    tail = readFileSync(record.logPath, 'utf-8').slice(-4000);
+    raw = readFileSync(record.logPath, 'utf-8');
   } catch {
-    // 日志读不到：通知里只留路径
+    // 日志读不到：通知里只留预览
   }
+  const masked = getPiiVault().protectDeep(raw, record.sessionId);
+  const tail = masked.slice(-4000);
+  const projection = await writeToolOutput({
+    tool: 'bash-async',
+    body: raw,
+    ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
+  });
   const elapsed = Math.max(0, Math.round((finishedAt - record.createdAt) / 1000));
   const outcome =
     exitCode !== null
@@ -1538,8 +1547,8 @@ async function finalizeAdoptedBackgroundJob(record: BackgroundJobRecord): Promis
     `[runtime] bash job ${record.jobId} finished — survived host restart; exit observed by re-attach watcher · ${outcome} · ${elapsed}s`,
     `${ASYNC_NOTICE_DETAIL_MARK}cmd: ${oneLineText(record.command)}`,
     `${ASYNC_NOTICE_DETAIL_MARK}cwd: ${record.cwd}`,
-    `${ASYNC_NOTICE_DETAIL_MARK}log: ${record.logPath}`,
-    `${ASYNC_NOTICE_DETAIL_MARK}log tail:`,
+    `${ASYNC_NOTICE_DETAIL_MARK}full output (masked): ${projection ?? 'write failed (write unavailable)'}`,
+    `${ASYNC_NOTICE_DETAIL_MARK}log tail (masked):`,
     tail,
   ].join('\n');
   const noticeJob: AsyncNoticeJob = {
