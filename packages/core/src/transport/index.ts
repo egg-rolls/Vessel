@@ -4,3 +4,4 @@
  */
 
 export { InProcessTransport, type InProcessTransportOptions } from './in-process.js';
+export { NODE_ID_RE, TEAM_ID_RE } from './wire-ids.js';

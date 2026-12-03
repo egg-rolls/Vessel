@@ -39,6 +39,7 @@ export {
   type DeclareProjectionInput,
   declareProjection,
   diffRequestSequence,
+  ENV_CARD_DETAIL_MARK,
   effectiveToolResultWhitelist,
   estimateMessagesTokens,
   estimateMessageTokens,
@@ -463,6 +464,8 @@ export {
   sidecarPathOf,
   writeSidecar,
 } from './storage/metadata-sidecar.js';
+// dataDir 相等判定单源（L3-04 契约叶 / L1-N3：resolve + win32 fold 权威形）
+export { sameDataDir } from './storage/same-data-dir.js';
 // tenant id 校验与单公司根布局（0.49 T5：旧布局解析已删除）
 export {
   assertTenantId,
@@ -474,8 +477,13 @@ export {
 } from './tenant/index.js';
 // 0.64：可取消的截止时间（替代 `AbortSignal.timeout()` —— bun 1.3.9 上它可能不触发）。
 export { type Deadline, startDeadline, withDeadline } from './timeout.js';
-// Transport（0.2 R3a-core：进程内实现）
-export { InProcessTransport, type InProcessTransportOptions } from './transport/index.js';
+// Transport（0.2 R3a-core：进程内实现）+ 线格式 id 语法单源（L3-04 契约叶）
+export {
+  InProcessTransport,
+  type InProcessTransportOptions,
+  NODE_ID_RE,
+  TEAM_ID_RE,
+} from './transport/index.js';
 // 类型定义
 export * from './types/index.js';
 // 视觉基座的机制（0.56）：内容寻址 blob（写一次永不重写）+ 上传即落 + 请求期计划。

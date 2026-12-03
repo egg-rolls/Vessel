@@ -107,6 +107,7 @@ export {
   renderSystemRevisionNotice,
   renderToolSurfaceNotice,
 } from './context-notice.js';
+export { ENV_CARD_DETAIL_MARK } from './env-card-wire.js';
 export {
   MODEL_CHANGE_DETAIL_MARK,
   modelChangeAlreadyAnnounced,
