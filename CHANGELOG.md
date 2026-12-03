@@ -14,6 +14,8 @@
 
 > 自 beta.4 以来 179 提交（feat 51 / fix 63〔含 5 条 fix(web)! 内部 breaking〕/ docs 45 / style 14 / refactor 2 / build 2 / ci 1 / assets 1），冻结点 81923518（main 终裁显式定死=2fc6b56a 已验面+用户 png 资产批）：双安全 fix（obs2 never 安全地板 + FAIL-2 mcp-write-ask 绕过）+ 安全批 G4/G6/G7 + fed-health-retry + config 备份保护 + lifecycle 通知面 + desktop Electron 壳 P1 + Vela 五态 + SWR 批 3 + manifest-first 收口 + inbox-flat + **用户亲改 vela mascot 资产×8（裁 B b49202ec）**。canary 窗 #3 双安全 fix 增量验闭环 PASS（FAIL-2 五面红绿 cards=0→1 asked 铁证 + obs2 七面 union 活体 + fed-health-retry 误报复现验）。
 
+> **desktop-v2.3.0-beta.5 产物 scope 注记**：desktop tag 重指 46a93c81（=npm beta.5 freeze a7734e5b 面 + migration/avatar 双批 + ci 修 a5615ded〔desktop.yml on-main 闸全量 fetch 根治〕+ wave2② 6b4a08a8 + avatar IPv6 pin 修复 46a93c81〔canary 复验 CONNECT 目标反转铁证 PASS〕）；**npm tag 面 a7734e5b 不变**（registry 31/31 published 面=freeze scope，desktop 产物含上述后 merge 批，诚实枚举）。
+
 ### Fixed
 - **obs2 never 安全地板（q-never-auto-approve-safety-floor，高 severity）**：mergeNeverAutoApprove union 纯函数 + 三消费点接入（resolveRuntimePermission / 成员 wiring / raw-effective 分离 guard）+ neverScopedHit 派生单源 + restrictPermissions scoped-aware——显式 never_auto_approve 替换 DEFAULT 不再静默丢安全键（pii_reveal 人批绕过堵死）。
 - **FAIL-2 mcp-write-ask runtime 绕过（q-mcp-write-ask-runtime-bypass，高 severity）**：mcp.set-server write→ask 方法级权限 + hitsNeverScoped vessel-meta 增补 + caller 归属注入（provenance）+ 注入两表面（local-rpc-surface + cli 网络面）+ gateway 写逻辑单源（validateMcpServer 形状闸）——never 键在位不再直执零卡。
