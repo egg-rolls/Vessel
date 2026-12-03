@@ -552,8 +552,16 @@ async function finalizeFileBasedJob(job: AsyncBashJob): Promise<void> {
   try {
     output = await readFile(job.logPath, 'utf-8');
   } catch {
-    // 日志读不到：通知里只留路径
+    // 日志读不到：通知里只留预览
   }
+  // G8 落盘后遮蔽：model-facing 边界 read 全文 → protectDeep → writeToolOutput 遮蔽投影
+  // （与 sync bash 同径；全文遮蔽无 chunk 边界泄漏）。raw 留内部诊断（0600，不广告模型）。
+  const masked = getPiiVault().protectDeep(output, job.sessionId);
+  const projection = await writeToolOutput({
+    tool: 'bash-async',
+    body: output,
+    ...(job.sessionId !== undefined ? { sessionId: job.sessionId } : {}),
+  });
   const elapsed = Math.max(0, Math.round((job.finishedAt - job.startedAt) / 1000));
   const outcome = job.timedOut
     ? `timed out after ${job.timeoutMs}ms`
@@ -562,14 +570,14 @@ async function finalizeFileBasedJob(job: AsyncBashJob): Promise<void> {
     `[runtime] bash job ${job.id} finished — ${outcome} · ${elapsed}s`,
     `${ASYNC_NOTICE_DETAIL_MARK}cmd: ${oneLineText(job.command)}`,
     `${ASYNC_NOTICE_DETAIL_MARK}cwd: ${job.cwd}`,
-    `${ASYNC_NOTICE_DETAIL_MARK}log: ${job.logPath} (full output; stdout/stderr interleaved)`,
-    `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail; the log path has all of it):`,
+    `${ASYNC_NOTICE_DETAIL_MARK}full output (masked): ${projection ?? 'write failed (write unavailable)'}`,
+    `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail):`,
   ].join('\n');
-  const cut = cutToTokenBudget(output, MAX_ASYNC_PREVIEW_TOKENS);
+  const cut = cutToTokenBudget(masked, MAX_ASYNC_PREVIEW_TOKENS);
   const preview =
-    cut.omittedChars === 0 ? output : `${cut.head}\n${omitMarker(cut, job.logPath)}\n${cut.tail}`;
+    cut.omittedChars === 0 ? masked : `${cut.head}\n${omitMarker(cut, projection)}\n${cut.tail}`;
   job.notice = (
-    await boundToolResult(`${head}\n${preview}`, { persist: async () => job.logPath })
+    await boundToolResult(`${head}\n${preview}`, { persist: async () => projection })
   ).content;
   await deliverAsyncNotice(job, job.notice, exitCode, job.logPath);
   const failed = job.timedOut || job.sweptBy !== undefined || (exitCode !== null && exitCode !== 0);
@@ -644,18 +652,26 @@ function detachFileBasedJob(job: AsyncBashJob): void {
     const outcome = alreadyExited
       ? `timed out after ${job.timeoutMs}ms · process already exited (exit ${exitedMatch?.[1] ?? job.exitCode ?? 'unknown'}) before timeout`
       : `timed out after ${job.timeoutMs}ms · process left running (kill_on_timeout=false)`;
+    // G8 落盘后遮蔽（裁②遮蔽快照）：detach 全文投影；后续 live 输出入内部 raw（0600），
+    // 投影是超时时刻快照——再读需刷新投影（不广告 raw，模型无从 read 真值）。
+    const masked = getPiiVault().protectDeep(output, job.sessionId);
+    const projection = await writeToolOutput({
+      tool: 'bash-async',
+      body: output,
+      ...(job.sessionId !== undefined ? { sessionId: job.sessionId } : {}),
+    });
     const head = [
       `[runtime] bash job ${job.id} finished — ${outcome} · ${elapsed}s`,
       `${ASYNC_NOTICE_DETAIL_MARK}cmd: ${oneLineText(job.command)}`,
       `${ASYNC_NOTICE_DETAIL_MARK}cwd: ${job.cwd}`,
-      `${ASYNC_NOTICE_DETAIL_MARK}log: ${job.logPath} (${alreadyExited ? 'process already exited' : 'live output keeps appending'})`,
-      `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail at timeout; the log path has all of it):`,
+      `${ASYNC_NOTICE_DETAIL_MARK}full output (masked snapshot at timeout): ${projection ?? 'write failed (write unavailable)'}`,
+      `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail at timeout):`,
     ].join('\n');
-    const cut = cutToTokenBudget(output, MAX_ASYNC_PREVIEW_TOKENS);
+    const cut = cutToTokenBudget(masked, MAX_ASYNC_PREVIEW_TOKENS);
     const preview =
-      cut.omittedChars === 0 ? output : `${cut.head}\n${omitMarker(cut, job.logPath)}\n${cut.tail}`;
+      cut.omittedChars === 0 ? masked : `${cut.head}\n${omitMarker(cut, projection)}\n${cut.tail}`;
     job.notice = (
-      await boundToolResult(`${head}\n${preview}`, { persist: async () => job.logPath })
+      await boundToolResult(`${head}\n${preview}`, { persist: async () => projection })
     ).content;
     await deliverAsyncNotice(job, job.notice, null, job.logPath);
     emitBashJobFact(job, 'bash.job.failed', {
@@ -669,7 +685,7 @@ function detachFileBasedJob(job: AsyncBashJob): void {
     });
     pruneAsyncJobs();
   })().catch(() => {
-    job.notice = `[runtime] bash job ${job.id} timed out after ${job.timeoutMs}ms; process left running, but its output could not be collected. See ${job.logPath}.`;
+    job.notice = `[runtime] bash job ${job.id} timed out after ${job.timeoutMs}ms; process left running, but its output could not be collected.`;
     void deliverAsyncNotice(job, job.notice, null, job.logPath);
     pruneAsyncJobs();
   });
@@ -1005,7 +1021,7 @@ export async function startAsyncBash(options: {
   // 通知正文，从不回写卡片），时间线徽标也停在「等待异步任务」。
   void finalizeAsyncBash(job).catch(() => {
     job.finishedAt = Date.now();
-    job.notice = `[runtime] bash job ${id} finished, but its output could not be collected. See ${logPath}.`;
+    job.notice = `[runtime] bash job ${id} finished, but its output could not be collected.`;
     void deliverAsyncNotice(job, job.notice, job.exitCode ?? null, logPath);
     emitBashJobFact(job, 'bash.job.failed', {
       status: 'failed',
@@ -1239,7 +1255,7 @@ function detachAsyncJob(job: AsyncBashJob): void {
     pruneAsyncJobs();
   })().catch(() => {
     appender.open();
-    job.notice = `[runtime] bash job ${job.id} timed out after ${job.timeoutMs}ms; process left running, but its output could not be collected. See ${job.logPath}.`;
+    job.notice = `[runtime] bash job ${job.id} timed out after ${job.timeoutMs}ms; process left running, but its output could not be collected.`;
     // q-async-job-reconcile：兜底同样走唤醒出口回写占位卡（否则恒 running）+ 时间线事实。
     void deliverAsyncNotice(job, job.notice, null, job.logPath);
     emitBashJobFact(job, 'bash.job.failed', {
