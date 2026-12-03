@@ -40,6 +40,49 @@ import * as path from 'node:path';
 export type ConfigBackupSource = 'writer' | 'watch' | 'init';
 
 /**
+ * 写归属分级（q-config-backup-3f-hardening ③-e，L-064② 完整兑现，additive）。
+ *
+ * **启发式永不冒充确证**（probe A3）：confidence 三档——
+ * - `authoritative`：写者身份是装配层已知事实（RPC caller / 本进程 CLI/init/migration）；
+ * - `heuristic`：舰队工具事件时间窗关联的**疑似**归属（多候选全列，不挑一个冒充确证）；
+ * - `unknown`：舰队外直写，无 OS 审计时物理不可追（诚实态，绝不猜）。
+ *
+ * kind 语义：`rpc` = S1 writer 单源路径（caller 字段缺省 = 身份未注入，人类 RPC 或
+ * 未记录路径）；`member-tool` = 疑似舰队成员工具直写；`unknown-external` = 写者未知；
+ * `init`/`cli`/`migration`/`plugin` = 本进程直写 / CLI 命令 / 模型迁移 / 插件工具写路径。
+ *
+ * 隐私边界（probe §2.4）：只记 agent/session/runId + 工具名，**绝不记 bash 命令全文/
+ * 参数值**（可能含 secret，isSensitiveKey 同精神）。
+ *
+ * **③-f 收编预告（L-019 互核注记）**：后续批信封改造（.enc.json 单文件）将把本形状
+ * 原样收编进信封 meta——字段名/分级词在此冻结，③-f 不得另立第二套归属形状。
+ */
+export interface ConfigBackupAttribution {
+  kind: 'rpc' | 'member-tool' | 'unknown-external' | 'init' | 'cli' | 'migration' | 'plugin';
+  confidence: 'authoritative' | 'heuristic' | 'unknown';
+  /** RPC caller / 疑似写者的 agent 持久身份 id。 */
+  agent?: string;
+  /** RPC caller / 疑似写者的 body/session id。 */
+  session?: string;
+  /** 疑似写者的 run id（heuristic 关联证据）。 */
+  runId?: string;
+  /** 疑似写者使用的工具名（write/edit/bash；heuristic 关联证据）。 */
+  tool?: string;
+  /** 关联时间窗（毫秒）；heuristic 专用，供事后复核窗口口径。 */
+  windowMs?: number;
+  /**
+   * 多候选全列（probe A3：并发写窗口不挑一个冒充确证）。存在时本条 attribution 是
+   * 「疑似候选集」摘要，逐候选明细在此；消费方措辞必须带「疑似」分级词。
+   */
+  candidates?: Array<{ agent?: string; session?: string; runId?: string; tool?: string }>;
+  /**
+   * 事件回看窗被轮转覆盖不全（L-041 长驻缓冲非历史）：true = 窗口起点早于缓冲最旧
+   * 事件，零候选的 unknown 是「证据不全的未知」而非「确证无舰队内写者」。诚实降级注记。
+   */
+  windowDegraded?: boolean;
+}
+
+/**
  * 保留份数（③-b measure-first，2026-12-02 实测定终值 N=20）：生产 config 3187B，
  * node-Soulkiller.log 2026-11-09→12-02 共 164 趟 config.watch.applied ≈ 7 次/天
  * ⇒ 20 份 ≈ 3 天保留窗，磁盘上限 ≈ 20×(3.2KB+meta) ≈ 70KB（占用极小，维持初值）。
@@ -58,6 +101,12 @@ export interface ConfigBackupOptions {
   retention?: number;
   /** meta 附加说明（如 watch 侧 'startup-baseline' / 'pre-apply'）。 */
   note?: string;
+  /**
+   * 写归属（③-e additive）：装配层注入；缺省 = meta 不落 attribution 字段
+   * （旧调用点零回归）。**meta.pid 语义注记**：pid 恒 = 落备份的进程，非直写者
+   * （S2 watch 侧 pid = gateway 进程，真实写者见 attribution；派生记录，impl :48）。
+   */
+  attribution?: ConfigBackupAttribution;
 }
 
 export interface ConfigBackupResult {
@@ -134,12 +183,18 @@ export async function backupConfigBytes(
     const snapshotPath = path.join(dir, `${base}.yaml`);
     const metaPath = path.join(dir, `${base}.meta.json`);
     const meta = {
+      // pid = 落备份的进程（非直写者；写归属见 attribution，③-e 语义注记）。
       pid: process.pid,
       ts: now.toISOString(),
       source,
       sha256: createHash('sha256').update(bytes, 'utf-8').digest('hex'),
       configPath: target,
       ...(options.note !== undefined ? { note: options.note } : {}),
+      // ③-e additive：写归属分级（缺省不落字段，旧快照形状零回归）。
+      // 失败语义分层（main 硬约束 b，architect ①-d 裁同精神）：meta 落盘属快照保护
+      // 核心——写失败随 backupFailed fail-loud 拒写；attribution **解析**失败是增强层
+      // 缺口，装配层降级为「无 attribution + 响亮日志」，绝不因归属解析失败拒写。
+      ...(options.attribution !== undefined ? { attribution: options.attribution } : {}),
     };
     const tmpSuffix = `.tmp-${process.pid}-${Date.now()}`;
     const snapshotTmp = `${snapshotPath}${tmpSuffix}`;

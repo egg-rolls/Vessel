@@ -60,6 +60,7 @@ export {
   backupConfigFile,
   CONFIG_BACKUP_DIRNAME,
   CONFIG_BACKUP_RETENTION,
+  type ConfigBackupAttribution,
   type ConfigBackupOptions,
   type ConfigBackupResult,
   type ConfigBackupSource,
@@ -248,7 +249,11 @@ export {
   validateTeamPolicy,
 } from './team-policy.js';
 export * from './types.js';
-export { readUserConfigRoot, writeUserConfigRoot } from './user-config.js';
+export {
+  readUserConfigRoot,
+  writeUserConfigRoot,
+  type WriteUserConfigOptions,
+} from './user-config.js';
 export { deepMerge } from './utils.js';
 export {
   allowedOriginError,

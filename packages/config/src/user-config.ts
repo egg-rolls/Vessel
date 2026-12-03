@@ -22,7 +22,7 @@ import {
   stringify as stringifyYaml,
   type YAMLMap,
 } from 'yaml';
-import { backupConfigFile } from './config-backup.js';
+import { type ConfigBackupAttribution, backupConfigFile } from './config-backup.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -140,10 +140,22 @@ async function renderPreservingComments(
   return doc.toString({ lineWidth: 0 });
 }
 
+/** writeUserConfigRoot 选项（③-e additive；缺省零回归）。 */
+export interface WriteUserConfigOptions {
+  /**
+   * 写归属（L-064② 完整兑现）：缺省 = S1 writer 单源路径的 kind 级确证
+   * `{kind:'rpc', confidence:'authoritative'}`（caller 字段缺省 = 身份未注入，
+   * 人类 RPC 或未记录路径，诚实不猜）。CLI / migration / plugin 等非 RPC 调用点
+   * **必须显式另标 kind**（probe ②-a：kind 另标，勿冒充 RPC caller）。
+   */
+  attribution?: ConfigBackupAttribution;
+}
+
 /** 原子写入（同目录临时文件 + rename）；保留文件其它内容与既有 YAML 注释 */
 export async function writeUserConfigRoot(
   configPath: string,
   root: Record<string, unknown>,
+  options: WriteUserConfigOptions = {},
 ): Promise<void> {
   // 绝对路径化（D-3）：UI project 层经 config.set scope=project 传入相对路径
   // （loadConfig 缺省 'vessel.yaml'），dirname 得 '.'，Windows 上 mkdir('.')
@@ -155,7 +167,9 @@ export async function writeUserConfigRoot(
   // 锁内读旧字节 → 落 config-backups/ 快照 → 写新，竞态安全；一处覆盖全部
   // RPC 写调用点。新建（ENOENT）无旧可备；备份失败抛 config_backup_failed
   // 拒写（fail-loud，③-a）——绝不静默跳过保护。
-  await backupConfigFile(target, 'writer');
+  await backupConfigFile(target, 'writer', {
+    attribution: options.attribution ?? { kind: 'rpc', confidence: 'authoritative' },
+  });
   const body =
     (await renderPreservingComments(target, root)) ?? stringifyYaml(root, { lineWidth: 0 });
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
