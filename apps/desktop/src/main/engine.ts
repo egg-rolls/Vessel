@@ -31,6 +31,8 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { type EngineConfig, loadEngineConfig } from './engine-config';
+// N1 判活单源镜像叶（L1-N5：bootTime 防线，防漂移闸注记见叶模块）。
+import { isLiveOwnedRecord } from './engine-identity';
 
 /** 状态机（probe §3.2）：adopted = 健康但非壳 spawn（只连接不拥有）。 */
 export type EnginePhase = 'absent' | 'starting' | 'running' | 'adopted' | 'stopping' | 'error';
@@ -114,16 +116,6 @@ function parsePidRecord(raw: unknown): PidRecord | null {
   return { pid, startedAt: Date.parse(started_at), host, port, version };
 }
 
-/** isProcessAlive 镜像（pid.ts:138-146：EPERM = 活着但非本用户）。 */
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
 /** sameHostName 镜像（pid.ts:580-582：win32 大小写不敏感）。 */
 function sameHostName(left: string, right: string): boolean {
   return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
@@ -176,8 +168,9 @@ export async function probeEngine(config: EngineConfig): Promise<EngineProbe> {
 
   const record = parsePidRecord(readJsonFile(join(config.dataDir, 'platform.pid')));
   if (record !== null) {
-    if (!isProcessAlive(record.pid)) {
-      return { state: 'stale', record, reason: 'pid-dead' };
+    // N1 单源派生（L1-N5）：pid 存活 + bootTime 防线（pre-boot stale 不判活）。
+    if (!isLiveOwnedRecord({ pid: record.pid, started_at: record.startedAt })) {
+      return { state: 'stale', record, reason: 'pid-dead-or-pre-boot' };
     }
     const healthy = await probePlatformHealth(record.port);
     if (healthy) return { state: 'running', record };
@@ -192,7 +185,11 @@ export async function probeEngine(config: EngineConfig): Promise<EngineProbe> {
   const lockPid = typeof lock?.pid === 'number' && Number.isInteger(lock.pid) ? lock.pid : 0;
   const lockStarted = typeof lock?.started_at === 'number' ? lock.started_at : 0;
   if (lockPid > 0) {
-    if (!isProcessAlive(lockPid)) return { state: 'stale', reason: 'lock-pid-dead' };
+    // N1 单源派生（L1-N5）：lock 判活同带 bootTime 防线（started 缺失=0 ⇒
+    // pre-boot ⇒ stale，判据只收紧不放松）。
+    if (!isLiveOwnedRecord({ pid: lockPid, started_at: lockStarted })) {
+      return { state: 'stale', reason: 'lock-pid-dead-or-pre-boot' };
+    }
     const age = Date.now() - lockStarted;
     if (age >= 0 && age <= STARTING_GRACE_MS) {
       return { state: 'starting', reason: 'no-pid-record' };
