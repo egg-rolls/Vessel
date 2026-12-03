@@ -58,6 +58,28 @@ function isSet(value: unknown): boolean {
   return typeof value === 'string' && value !== '' && value !== '<unset>';
 }
 
+/**
+ * ①-f 消费点 5：注册凭证存在性判定。config.get 脱敏快照只含 models 元数据
+ * （凭证值永不在 config）——此处判注册链是否配置（default → 条目 → 凭证元数据）；
+ * 信封值在库与否由 CLI doctor 判定（hasBootRegistryKey），web 不冒充该证据。
+ */
+function registeredKeyPresent(root: Record<string, unknown>): boolean {
+  const models = asRecord(root.models);
+  const entries = asRecord(models?.entries);
+  const credentials = asRecord(models?.credentials);
+  if (!models || !entries || !credentials) return false;
+  const def = nonEmpty(models.default);
+  if (def === undefined) return false;
+  let key = def;
+  if (!Object.hasOwn(entries, def)) {
+    const aliasTarget = Object.entries(entries).find(([, entry]) => asRecord(entry)?.alias === def);
+    if (aliasTarget === undefined) return false;
+    key = aliasTarget[0];
+  }
+  const cid = nonEmpty(asRecord(entries[key])?.credential);
+  return cid !== undefined && asRecord(credentials[cid]) !== undefined;
+}
+
 function setMarker(value: boolean): string {
   return t(value ? 'observe.diagnostics.doctor.set' : 'observe.diagnostics.doctor.unset');
 }
@@ -103,15 +125,19 @@ export function buildDoctorChecks(input: DoctorCheckInput): DoctorCheck[] {
     });
   } else {
     const provider = asRecord(configRoot.provider);
-    const keySet = isSet(provider?.apiKey) || isSet(configRoot.apiKey);
+    const legacySet = isSet(provider?.apiKey) || isSet(configRoot.apiKey);
+    // ①-f：迁移后 legacy 明文休眠，注册链是活跃路径——存在性判定改读注册凭证。
+    const registered = !legacySet && registeredKeyPresent(configRoot);
+    const keySet = legacySet || registered;
     checks.push({
       name: 'provider',
       status: keySet ? 'ok' : 'fail',
       source: 'config.get',
       detail: t('observe.diagnostics.doctor.provider.detail', {
-        provider: nonEmpty(provider?.name) ?? '—',
-        model: nonEmpty(provider?.model) ?? '—',
-        key: setMarker(keySet),
+        provider: nonEmpty(provider?.name) ?? (registered ? 'registry' : '—'),
+        model:
+          nonEmpty(provider?.model) ?? nonEmpty(asRecord(configRoot.models)?.default) ?? '—',
+        key: registered ? t('observe.diagnostics.doctor.registered') : setMarker(keySet),
       }),
     });
   }

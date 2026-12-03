@@ -749,6 +749,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'observe.diagnostics.doctor.pending': 'Waiting for data',
   'observe.diagnostics.doctor.set': '<set>',
   'observe.diagnostics.doctor.unset': '<unset>',
+  'observe.diagnostics.doctor.registered': '<registered>',
   'observe.diagnostics.doctor.config.detail': 'user={user} · project={project}',
   'observe.diagnostics.doctor.config.unverified':
     'Config validation errors/warnings are not exposed by gateway RPC; run a self-check on the machine hosting the app',

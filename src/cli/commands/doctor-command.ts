@@ -59,6 +59,7 @@ import { assertUniqueFeishuAppIds, type FeishuTenantConfig } from '../../plugin/
 import { declarativePluginEntries } from '../../plugin/plugin-config';
 import { PluginLoader } from '../../plugin/plugin-loader';
 import { resolvePluginSelection, warnExternalPluginsOnce } from '../../plugin/plugin-selection';
+import { hasBootRegistryKey, legacyPresentFromSources } from '../../runtime/model-registry-wiring';
 import { guardListenerInheritance } from '../../shared/socket-inherit-guard.js';
 import { readPackageVersion } from '../../shared/version';
 import type { DoctorCommandArgs } from '../args';
@@ -253,10 +254,22 @@ export async function doctorCommand(options: DoctorOptions): Promise<DoctorComma
   });
 
   const key = resolveEffectiveApiKey(config, env);
+  // ①-f 消费点 5：存在性判定适配注册凭证（迁移后 legacy 明文休眠，注册腿是活跃
+  // 路径；hasBootRegistryKey 与启动闸同源选路，只查存在性不解密）。
+  let registryKey = false;
+  let registryError: string | undefined;
+  try {
+    registryKey = hasBootRegistryKey(config, dataDir, legacyPresentFromSources(loaded.sources));
+  } catch (error) {
+    registryError = error instanceof Error ? error.message : String(error);
+  }
+  const keyState = key ? '<set>' : registryKey ? '<registered>' : '<unset>';
   checks.push({
     name: 'provider',
-    status: key ? 'ok' : 'fail',
-    message: `${config.provider?.name ?? 'openai'} / ${config.provider?.model ?? '<no model>'} / api key ${key ? '<set>' : '<unset>'}`,
+    status: key || registryKey ? 'ok' : 'fail',
+    message: `${config.provider?.name ?? 'registry'} / ${config.provider?.model ?? config.models?.default ?? '<no model>'} / api key ${keyState}${
+      registryError !== undefined ? ` (registry check failed: ${registryError})` : ''
+    }`,
   });
 
   const dataStatus = writeTargetStatus(dataDir);

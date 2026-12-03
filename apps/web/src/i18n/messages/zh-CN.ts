@@ -722,6 +722,7 @@ export const messages = {
   'observe.diagnostics.doctor.pending': '等待数据',
   'observe.diagnostics.doctor.set': '<set>',
   'observe.diagnostics.doctor.unset': '<unset>',
+  'observe.diagnostics.doctor.registered': '<registered>',
   'observe.diagnostics.doctor.config.detail': 'user={user} · project={project}',
   'observe.diagnostics.doctor.config.unverified':
     'gateway RPC 不下发配置校验错误/警告；在应用所在的机器上跑一次自检可看到',
