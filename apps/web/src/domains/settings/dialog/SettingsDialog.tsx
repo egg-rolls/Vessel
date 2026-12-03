@@ -39,6 +39,7 @@ import { usePluginContributions } from '../../plugins/usePluginContributions';
 import { type CategoryNode, CategoryTree } from './CategoryTree';
 import { ConnectionSection } from './ConnectionSection';
 import { DesignLabSection } from './DesignLabSection';
+import { EngineSection } from './EngineSection';
 import { SettingRow } from './SettingRow';
 import { SettingsSearchBar } from './SettingsSearchBar';
 import { readLocalSetting, useSettingsWriter } from './useSettingsWriter';
@@ -378,6 +379,9 @@ export function SettingsDialog({
   const renderView = (def: SettingDef) => {
     if (def.view === 'connection') {
       return <ConnectionSection onOpenGateway={() => onNavigate({ domain: 'gateway' })} />;
+    }
+    if (def.view === 'engine') {
+      return <EngineSection />;
     }
     if (def.view === 'advancedConfig') {
       return (

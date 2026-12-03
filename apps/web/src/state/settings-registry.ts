@@ -51,7 +51,7 @@ export interface SettingDef {
   fallback?: string;
   source: SettingSource;
   /** view 型：渲染自定义子视图而非控件。 */
-  view?: 'designLab' | 'connection' | 'advancedConfig';
+  view?: 'designLab' | 'connection' | 'advancedConfig' | 'engine';
   /** 只读（环境变量覆盖 / 旧 gateway 无写面 / map 型键 / 说明行）。 */
   readOnly?: boolean;
   /** 只读但可重置（local.nav.groups：[全部展开]）。 */
@@ -77,6 +77,8 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
   { id: 'runtime', titleKey: 'settings.category.runtime', order: 30 },
   { id: 'logs', titleKey: 'settings.category.logs', order: 40 },
   { id: 'connection', titleKey: 'settings.category.connection', order: 50 },
+  // 引擎节（桌面壳专属，bridge 闸；浏览器态无 view.engine 项 ⇒ 分类不显）。
+  { id: 'engine', titleKey: 'settings.category.engine', order: 55 },
   { id: 'advancedConfig', titleKey: 'settings.category.advancedConfig', order: 60 },
   { id: 'extensions', titleKey: 'settings.category.extensions', order: 70 },
 ];
@@ -641,6 +643,19 @@ export const VIEW_SETTINGS: readonly SettingDef[] = [
     keywords: ['gateway', '连接', 'connection', '节点', '版本'],
   },
   {
+    // 引擎节（§2.5，桌面壳专属）：mergeSettings 桥闸——浏览器态不入注册表。
+    id: 'view.engine',
+    key: 'view.engine',
+    scope: 'local',
+    type: 'view',
+    view: 'engine',
+    source: 'core',
+    titleKey: 'settings.item.view.engine.title',
+    descriptionKey: 'settings.item.view.engine.desc',
+    category: 'engine',
+    keywords: ['engine', '引擎', 'sidecar', '启动', '停止', '诊断'],
+  },
+  {
     id: 'view.advancedConfig',
     key: 'view.advancedConfig',
     scope: 'user',
@@ -654,9 +669,12 @@ export const VIEW_SETTINGS: readonly SettingDef[] = [
   },
 ];
 
-/** 注册表合并：核心 + 本地 + view + 插件域（S3）。插件项 category 固定 extensions。 */
+/** 注册表合并：核心 + 本地 + view + 插件域（S3）。插件项 category 固定 extensions。
+ *  引擎 view 项桥闸（§2.5 桌面专属）：浏览器态无 vesselDesktop ⇒ 不入注册表。 */
 export function mergeSettings(pluginDefs: readonly SettingDef[] = []): readonly SettingDef[] {
-  return [...CORE_SETTINGS, ...LOCAL_SETTINGS, ...VIEW_SETTINGS, ...pluginDefs];
+  const shell = typeof window !== 'undefined' && window.vesselDesktop !== undefined;
+  const views = VIEW_SETTINGS.filter((def) => def.view !== 'engine' || shell);
+  return [...CORE_SETTINGS, ...LOCAL_SETTINGS, ...views, ...pluginDefs];
 }
 
 /**

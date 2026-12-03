@@ -1,5 +1,6 @@
 import { type Ref, useEffect, useState } from 'react';
 import { ResizeHandle } from '../components/ResizeHandle';
+import { StatusChip, StatusGlyph } from '../components/StatusChip';
 import { IconButton } from '../components/Tooltip';
 import { cn } from '../components/ui/cn';
 import { PluginPanelList } from '../domains/plugins/PluginPanels';
@@ -10,11 +11,31 @@ import { NavGroup } from './NavGroup';
 import type { PrimaryDomain } from './nav';
 import { buildNavModel } from './nav-model';
 import type { Route } from './router';
+import { useDesktopShell, useEngineState } from './use-desktop-shell';
 import { useNavStatus } from './useNavStatus';
 import type { PaneResizeApi } from './usePaneResize';
 
 const EXPANDED_GROUPS_KEY = 'vessel.nav.expanded-groups';
 const LEGACY_COLLAPSED_GROUPS_KEY = 'vessel.nav.collapsed-groups';
+
+/** D-B ambient chip：引擎 phase → StatusKind 字形/tone + 人话 label key（S5：
+ *  技术 phase 名仅诊断折叠可见，chip 文案 i18n 人话单源）。 */
+const ENGINE_CHIP_STATUS: Record<string, string> = {
+  running: 'connected',
+  adopted: 'connected',
+  starting: 'running',
+  stopping: 'cancelling',
+  error: 'failed',
+  absent: 'disconnected',
+};
+const ENGINE_CHIP_LABEL: Record<string, string> = {
+  running: 'engine.chip.running',
+  adopted: 'engine.chip.running',
+  starting: 'engine.chip.starting',
+  stopping: 'engine.chip.stopping',
+  error: 'engine.chip.error',
+  absent: 'engine.chip.stopped',
+};
 
 /**
  * 分区开合缓存（sidebar-restructure 设计 D1）：存**展开集**，语义反转。
@@ -115,6 +136,9 @@ export function DomainNav({
   const drawer = mode === 'drawer';
   const collapsed = mode === 'collapsed' || mode === 'rail';
   const showLabels = !collapsed;
+  // D-B ambient 引擎 chip（冻结规范 §2.4）：仅壳态（bridge 闸），浏览器态不渲染。
+  const { shell } = useDesktopShell();
+  const engineState = useEngineState();
   const showCollapseToggle = mode === 'expanded' || mode === 'collapsed';
   const collapseLabel = collapsed ? t('nav.expandNav') : t('nav.collapseNav');
   const drawerA11y = drawer ? { role: 'dialog' as const, 'aria-modal': open } : {};
@@ -228,6 +252,38 @@ export function DomainNav({
           />
         )}
       </div>
+      {/* D-B ambient 引擎 chip（§2.4）：侧栏底部 quiet 位（Docker Engine running
+          同构位），仅壳态；点击开设置引擎节；异常不阻断 webui（只读投影）。 */}
+      {shell && engineState !== undefined && (
+        <div
+          className={cn(
+            'flex flex-none items-center px-2.5 py-2',
+            collapsed && 'justify-center px-2',
+          )}
+        >
+          <button
+            type="button"
+            className="min-w-0 max-w-full rounded-full bg-transparent p-0 text-left"
+            title={t('engine.chip.openSettings')}
+            aria-label={t('engine.chip.openSettings')}
+            onClick={() =>
+              navigate({ domain: 'settings', focusKey: 'view.engine', category: 'engine' })
+            }
+          >
+            {collapsed ? (
+              <StatusGlyph
+                status={ENGINE_CHIP_STATUS[engineState.phase]}
+                label={t(ENGINE_CHIP_LABEL[engineState.phase] ?? 'engine.chip.stopped')}
+              />
+            ) : (
+              <StatusChip
+                status={ENGINE_CHIP_STATUS[engineState.phase]}
+                label={t(ENGINE_CHIP_LABEL[engineState.phase] ?? 'engine.chip.stopped')}
+              />
+            )}
+          </button>
+        </div>
+      )}
       {mode === 'expanded' && !panes.disabled('nav') && (
         <ResizeHandle
           pane="nav"

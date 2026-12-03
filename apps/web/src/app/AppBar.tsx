@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { WEB_BUILD } from '../build-info';
 import { Tooltip } from '../components/Tooltip';
 import { agentsListHash, agentTargetHash } from '../domains/agents/agent-url';
@@ -10,6 +10,7 @@ import { Breadcrumb } from './Breadcrumb';
 import { LanguageToggle } from './LanguageToggle';
 import { type BreadcrumbSegment, routeBreadcrumbSegments } from './nav';
 import type { Route } from './router';
+import { useDesktopShell } from './use-desktop-shell';
 
 export function AppBar({
   route,
@@ -32,6 +33,8 @@ export function AppBar({
   center?: ReactNode;
 }) {
   useLocale();
+  // 壳态判定（D-A additive 闸；浏览器态 shell=false ⇒ 附加面零生效）。
+  const { shell, platform } = useDesktopShell();
   // 节点展示名（问题3）：节点详情面包屑显示名字而非 node id；拿不到退 nodeKey 原文。
   const nodeNames = useNodeNames();
   // agent 深链不在壳层 Route 里：面包屑补出「智能体 › <名字>」，全段可点击。
@@ -62,7 +65,29 @@ export function AppBar({
       : null;
 
   return (
-    <header className="flex h-[var(--appbar-h)] flex-none items-center gap-3 bg-surface px-5 max-compact:gap-2 max-compact:px-3">
+    <header
+      className="flex h-[var(--appbar-h)] flex-none items-center gap-3 bg-surface px-5 max-compact:gap-2 max-compact:px-3"
+      // D-A additive（冻结规范 §2.2）：壳态 AppBar 即标题栏单带——根 drag +
+      // 交互子 no-drag 岛（desktop-shell.css）+ 平台内衬（G3 裁：W3C WCO
+      // env(titlebar-area-*) 优先，固定 mac 72px / Win/Linux 138px 兜底）。
+      // 浏览器态无 bridge ⇒ 无属性无 inline ⇒ 逐字不变（架构 A 回归判据）。
+      {...(shell
+        ? {
+            'data-desktop-shell': 'true',
+            'data-shell-platform': platform,
+            style: {
+              WebkitAppRegion: 'drag',
+              ...(platform === 'darwin' ? { paddingLeft: 'env(titlebar-area-x, 72px)' } : {}),
+              ...(platform === 'win32' || platform === 'linux'
+                ? {
+                    paddingRight:
+                      'calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)))',
+                  }
+                : {}),
+            } as CSSProperties,
+          }
+        : {})}
+    >
       {drawerToggle && (
         <Tooltip label={drawerToggle.label}>
           <button

@@ -21,6 +21,7 @@
 @import "./styles/tokens.css" layer(legacy);
 @import "./styles/base.css" layer(legacy);
 @import "./styles/layout.css" layer(legacy);
+@import "./styles/desktop-shell.css" layer(legacy);
 @import "./styles/components/controls.css" layer(legacy);
 @import "./styles/components/surfaces.css" layer(legacy);
 @import "./styles/components/feedback.css" layer(legacy);
