@@ -1220,11 +1220,19 @@ function detachAsyncJob(job: AsyncBashJob): void {
       lineGate: false,
       processLeftRunning: true,
     });
-    const cut = cutToTokenBudget(full, MAX_ASYNC_PREVIEW_TOKENS);
+    // G8 落盘后遮蔽（裁②遮蔽快照）：detach 全文投影；后续 live 输出入内部 raw（0600），
+    // 投影是超时时刻快照——再读需刷新投影（不广告 raw，模型无从 read 真值）。
+    const masked = getPiiVault().protectDeep(full, job.sessionId);
+    const projection = await writeToolOutput({
+      tool: 'bash-async',
+      body: full,
+      ...(job.sessionId !== undefined ? { sessionId: job.sessionId } : {}),
+    });
+    const cut = cutToTokenBudget(masked, MAX_ASYNC_PREVIEW_TOKENS);
     const preview =
       cut.omittedChars === 0
-        ? full
-        : `${cut.head}\n${omitMarker(cut, saved ?? job.logPath)}\n${cut.tail}`;
+        ? masked
+        : `${cut.head}\n${omitMarker(cut, projection)}\n${cut.tail}`;
     const elapsed = Math.max(
       0,
       Math.round(((job.finishedAt ?? Date.now()) - job.startedAt) / 1000),
@@ -1233,12 +1241,12 @@ function detachAsyncJob(job: AsyncBashJob): void {
       `[runtime] bash job ${job.id} finished — timed out after ${job.timeoutMs}ms · process left running (kill_on_timeout=false) · ${elapsed}s`,
       `${ASYNC_NOTICE_DETAIL_MARK}cmd: ${oneLineText(job.command)}`,
       `${ASYNC_NOTICE_DETAIL_MARK}cwd: ${job.cwd}`,
-      `${ASYNC_NOTICE_DETAIL_MARK}log: ${saved ?? job.logPath} (snapshot at timeout; live output keeps appending)`,
-      `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail at timeout; the log path has all of it):`,
+      `${ASYNC_NOTICE_DETAIL_MARK}full output (masked snapshot at timeout): ${projection ?? 'write failed (write unavailable)'}`,
+      `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail at timeout):`,
     ].join('\n');
     job.notice = (
       await boundToolResult(`${head}\n${preview}`, {
-        persist: async () => saved ?? job.logPath,
+        persist: async () => projection,
       })
     ).content;
     await deliverAsyncNotice(job, job.notice, null, saved ?? job.logPath);
@@ -1331,11 +1339,19 @@ async function finalizeAsyncBash(job: AsyncBashJob): Promise<void> {
     cancelled: false,
     lineGate: false,
   });
-  const cut = cutToTokenBudget(full, MAX_ASYNC_PREVIEW_TOKENS);
+  // G8 落盘后遮蔽：model-facing 边界全文 → protectDeep → writeToolOutput 遮蔽投影
+  // （与 sync bash 同径；全文遮蔽无 chunk 边界泄漏）。raw 快照留内部诊断（0600，不广告）。
+  const masked = getPiiVault().protectDeep(full, job.sessionId);
+  const projection = await writeToolOutput({
+    tool: 'bash-async',
+    body: full,
+    ...(job.sessionId !== undefined ? { sessionId: job.sessionId } : {}),
+  });
+  const cut = cutToTokenBudget(masked, MAX_ASYNC_PREVIEW_TOKENS);
   const preview =
     cut.omittedChars === 0
-      ? full
-      : `${cut.head}\n${omitMarker(cut, saved ?? job.logPath)}\n${cut.tail}`;
+      ? masked
+      : `${cut.head}\n${omitMarker(cut, projection)}\n${cut.tail}`;
 
   const elapsed = Math.max(0, Math.round((job.finishedAt - job.startedAt) / 1000));
   const outcome = job.timedOut
@@ -1347,8 +1363,8 @@ async function finalizeAsyncBash(job: AsyncBashJob): Promise<void> {
     `[runtime] bash job ${job.id} finished — ${outcome} · ${elapsed}s`,
     `${ASYNC_NOTICE_DETAIL_MARK}cmd: ${oneLineText(job.command)}`,
     `${ASYNC_NOTICE_DETAIL_MARK}cwd: ${job.cwd}`,
-    `${ASYNC_NOTICE_DETAIL_MARK}log: ${saved ?? job.logPath} (stdout ${Buffer.byteLength(stdout)} B · stderr ${Buffer.byteLength(stderr)} B${truncated ? ` · output over ${MAX_PERSIST_BYTES} B was dropped` : ''})`,
-    `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail; the log path has all of it):`,
+    `${ASYNC_NOTICE_DETAIL_MARK}full output (masked): ${projection ?? 'write failed (write unavailable)'} (stdout ${Buffer.byteLength(stdout)} B · stderr ${Buffer.byteLength(stderr)} B${truncated ? ` · output over ${MAX_PERSIST_BYTES} B was dropped` : ''})`,
+    `${ASYNC_NOTICE_DETAIL_MARK}output (head/tail):`,
   ].join('\n');
 
   // 出口闸：与其它工具结果同一个（≤ 16k token；超了先落盘再头 30% / 尾 70% 裁切）。
@@ -1356,7 +1372,7 @@ async function finalizeAsyncBash(job: AsyncBashJob): Promise<void> {
   // 不登记幂等回执 —— 它不会经过 loop 的闸。
   job.notice = (
     await boundToolResult(`${head}\n${preview}`, {
-      persist: async () => saved ?? job.logPath,
+      persist: async () => projection,
     })
   ).content;
 
