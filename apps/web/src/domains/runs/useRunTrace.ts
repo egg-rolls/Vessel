@@ -9,7 +9,14 @@ import { useToast } from '../../components/ToastProvider';
 import { useConnection, useEventSnapshot } from '../../gateway/ConnectionProvider';
 import type { DurableRunSummary, RunEvent, RunStatus } from '../../gateway/types';
 import { t } from '../../i18n';
-import { mergeRunEvents, nextSinceSeq, traceRunId } from '../../state/run-detail';
+import { loadedManifest, manifestMissingMethod } from '../../state/capabilities';
+import {
+  mergeRunEvents,
+  nextSinceSeq,
+  TRACE_EVENTS_METHOD,
+  traceRunId,
+} from '../../state/run-detail';
+import { useConfigStore } from '../../stores/configStore';
 
 const EVENT_PAGE_SIZE = 500;
 
@@ -66,6 +73,25 @@ export function useRunTrace(
     const generation = traceGeneration.current;
     setTraceLoading(true);
     setTraceError(null);
+    // q-manifest-wave2 P1-2：manifest 可得且无 events.list ⇒ 解释态，免注定失败的
+    // RPC（合成方法级错误码，与服务端 method_not_found 同语义；ask-channel 离线表
+    // 合成先例）。manifest 不可得 ⇒ 现态错误码回退；方法在但读端口未装配仍走
+    // not_supported 回退路（isTraceUnavailable 判定不变）。
+    if (
+      manifestMissingMethod(
+        loadedManifest(useConfigStore.getState().capabilities),
+        TRACE_EVENTS_METHOD,
+      )
+    ) {
+      setTrace([]);
+      setHasMore(false);
+      setTraceError({
+        code: 'method_not_found',
+        message: `${TRACE_EVENTS_METHOD} is not available on this gateway`,
+      });
+      setTraceLoading(false);
+      return;
+    }
     try {
       const events = await client.readEvents({ run_id: coreRunId, limit: EVENT_PAGE_SIZE });
       if (generation !== traceGeneration.current) return;

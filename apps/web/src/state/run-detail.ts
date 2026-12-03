@@ -106,6 +106,11 @@ export interface TraceErrorLike {
   message: string;
 }
 
+/** trace 回放的 RPC 方法名（client.readEvents 的唯一传输，gateway/node/runs.ts）。
+ * q-manifest-wave2 P1-2：manifest 存在性预检用；方法在清单内仍可能运行时
+ * not_supported（读端口未装配），错误码回退路保留。 */
+export const TRACE_EVENTS_METHOD = 'events.list';
+
 /** trace 未启用/无记录：展示解释态而不是可重试错误。
  * q-manifest-first P0（E1 D4 口径）：只认方法级信号——旧 gateway 无方法 →
  * method_not_found/method_not_allowed；读端口未装配 → not_supported
