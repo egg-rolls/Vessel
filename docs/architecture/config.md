@@ -122,6 +122,7 @@ gateway.* 变更须 restart/reload 生效，且 `gateway reload` 不重载 node 
   （`hot-apply-appliers.ts`，q-env-notice-dedup P3）：那是「配置已热应用」的审计事实，归 config
   语义；工具面变更本身（名字 + description）由 EU tools 卡专职，摘要不再冠 `tools:` 重复回答。O7 直写竞态加固：`config.set` 写盘同步 trigger 已应用一遍，同一次写入迟到的 fs.watch 事件去重，不双应用。
   **空差异如实通知**（q-config-edit-bypass）：所有 scope applier 都报空差异、但配置内容确实变了（`ui.*` / `envInjection` 非 cadence 字段等无专属差异行的键）时，装配层报 `config: hot-applied (changed: <顶层键>)`（`changedConfigKeys`，与 `diffRestartFields` 同 `stableValue` 口径），不发无内容的 `reloaded` 致「未生效 / 被旁路」误读；内容未变（回声）保留旧 `reloaded` 兜底。agent edit/write 直写 config 无独立预应用 hook——唯一热应用入口就是 config-watch，直写经正常 `fs.watch` 路径应用。
+- **感知单源（L1-06）**：用户 `config.yaml` 变更感知单源 = config-watch（唯一热应用管线，O7 稳定闸 / O6 指纹去重 / S2 备份 / 危险分类 / notice）；插件发现根感知 = plugin-watch（`plugin-watch.ts` 只监听 project / user 插件根，**不再监听用户 config**，原 configPaths 选项已删）。`plugins.*` 变更由 apply 闭包在 `reloadWithSummaries`（permission/tools apply）**之后**按 `stableValue(before.plugins)` vs 活配置 diff 驱动共享 reloader（单飞合并 + trailing 保序：apply 路有效 reload 趟恒晚于 permission/tools apply，读 post-apply 活配置）；摘要行并入 notice，失败折摘要不阻断（同 scope 隔离语义）。显式 RPC（`config.set` / `plugins.reload` / `gateway.reload scope=plugins` 仍仅缓存失效）语义不变。
 - **scope → applier 注入表**（`gateway-reload-wiring.ts`）：`config` / `plugins` 内建；
   `permission` / `tools` / `mcp` 由装配注入（只注册真实存在的 applier）。请求未注册 scope →
   `unknown reload scope`；单 scope 抛错不中断其余（失败写进该 scope 摘要）。applier 返回差异摘要行。
@@ -269,10 +270,11 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
   规则防御性读 typed 面（现态无 live 触发面，诚实不缺位）。
   **before 基线语义（q-3f-danger-snapshot 修）**：装配层 before = 本 watch 链**上次消费
   内容的深快照**（`lastConsumedConfig`，sanitizeConfigForSnapshot 单源，apply 趟成功后
-  推进），**不是 apply 时的 liveConfig 引用**——plugin-watch 同监听用户 config 且其
-  pluginsReload 先行 reloadVesselConfig，config-watch 稳定闸使其 apply 恒晚到，引用捕获
-  会拿到已被推进的新内容 ⇒ before≡after ⇒ dangers 恒空（canary live 零触发根因）；
-  RPC 写路径（setToolPolicy）回声趟前同步重赋值 liveConfig 同型。q-config-edit-bypass
+  推进），**不是 apply 时的 liveConfig 引用**——RPC 写路径（config.set / setToolPolicy /
+  plugins.reload）会在回声趟前同步重赋值 liveConfig，引用捕获会拿到已被推进的新内容
+  ⇒ before≡after ⇒ dangers 恒空；深快照基线对任何先行推进 / 原地 mutate 免疫（合法
+  结构件）。L1-06 B2：原 plugin-watch 同监听用户 config 的双 watcher 竞态根已结构消
+  （configPaths 删，感知单源 = config-watch）。q-config-edit-bypass
   的 changedConfigKeys 同基线消费（空差异但内容真变了判定同受保护）。
 - **诚实边界**：只护机制部署后的写；部署前已丢失的字节不可恢复。**加密不防同用户活体
   攻击者（T4）**：root-secret 与备份目录同用户 ACL——防的是副本/离线/异子树泄漏（T1/T2），
