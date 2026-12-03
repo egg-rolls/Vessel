@@ -227,6 +227,13 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
   演进评审，只助未来快照不追溯）随信封演进捆绑非独开（architect 反过度设计裁；修法「解密候选加
   快照字节 data_dir」鸡生蛋不可行——restore 时快照是密文 dataDirFromBytes 解析不了，meta 无
   dataDir 字段）。
+- **数据根权威族级口径（L3-N4 我域裁：维持语义分工，不强统一单源）**：数据根选取族服务不同
+  语义＝**有意分工非 dual-truth 缺陷**：`resolveBackupRootFile` **env-first**（加密侧隔离运行时
+  权威，`VESSEL_DATA_DIR` 树外即隔离意图）／`collectBackupRoots` **解密候选对称覆盖**（env+config
+  两布局，exact-rootFp 选根）／`migrationDataDir`+`resolveDataDir` **config-first**（用户配置持久
+  权威，迁移/CLI 场景）。强统一单源须跨层重构（`packages/config`↔`src/data` 依赖方向障碍，
+  architect 反过度设计裁不独开）；N4 注释勘误已落 `d638a051`（migrationDataDir config-first 与
+  本函数 env-first 优先级反转，非「同口径」）。时变漂移缺口＝条件项 registry L3-03 pursued。
 - **纪律（L-064①）**：`config-backups/` 属**基线保护件**，卫生清理不得删（与 reports/ 基线副本
   同纪律）。
 - **写归属 attribution（q-config-backup-3f-hardening ③-e，L-064② 完整兑现）**：meta additive
