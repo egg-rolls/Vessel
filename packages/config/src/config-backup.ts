@@ -335,12 +335,14 @@ export async function readConfigBackupBytes(
 ): Promise<string> {
   const target = path.resolve(configPath);
   const dir = path.join(path.dirname(target), CONFIG_BACKUP_DIRNAME);
-  if (path.dirname(path.resolve(file)) !== dir || sha8OfFileName(path.basename(file)) === undefined) {
+  // 入参可以是文件名（listing.file）或绝对路径；相对路径一律按备份目录解析，
+  // 越界（../ 逃逸 / 异目录绝对路径）拒绝。
+  const filePath = path.isAbsolute(file) ? path.resolve(file) : path.join(dir, file);
+  if (path.dirname(filePath) !== dir || sha8OfFileName(path.basename(filePath)) === undefined) {
     throw new Error(`config_backup_restore_failed: not a snapshot of ${target}: ${file}`);
   }
-  const filePath = path.join(dir, path.basename(file));
   const raw = await readFile(filePath, 'utf-8');
-  if (BACKUP_ENC_PATTERN.test(path.basename(file))) {
+  if (BACKUP_ENC_PATTERN.test(path.basename(filePath))) {
     const envelope = parseConfigBackupEnvelope(raw);
     return decryptConfigBackup(envelope, collectBackupRoots(target, dataDir));
   }
