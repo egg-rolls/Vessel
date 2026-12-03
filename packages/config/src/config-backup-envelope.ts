@@ -252,9 +252,13 @@ export function ensureBackupRoot(configPath: string, bytes: string): Buffer {
 }
 
 /**
- * 收集解密候选根（restore 用）：显式 dataDir + configDir 两布局候选，各自的
- * 当前 root + `.history` 归档，按指纹去重。读不到的候选跳过（best-effort：
- * 解密侧按 rootFp 精确选根，无匹配会响亮报错，不在此掩盖）。
+ * 收集解密候选根（restore 用）：env VESSEL_DATA_DIR + 显式 dataDir + configDir
+ * 两布局候选，各自的当前 root + `.history` 归档，按指纹去重。读不到的候选跳过
+ * （best-effort：解密侧按 rootFp 精确选根，无匹配会响亮报错，不在此掩盖）。
+ *
+ * env 候选对称加密侧 resolveBackupRootFile 的 env-first（隔离意图）：env≠config
+ * dataDir 分歧时加密用 env root 包裹，候选集不含 env root 则 rootFp 永不匹配
+ * ⇒ 快照不可解密（保护核心失效）。候选扩 env 不改加密侧选取语义。
  */
 export function collectBackupRoots(configPath: string, dataDir?: string): Buffer[] {
   const configDir = path.dirname(path.resolve(configPath));
@@ -264,6 +268,10 @@ export function collectBackupRoots(configPath: string, dataDir?: string): Buffer
   ]);
   if (dataDir !== undefined && dataDir.trim() !== '') {
     files.add(rootSecretPath(path.resolve(expandHomePath(dataDir))));
+  }
+  const envDataDir = (process.env.VESSEL_DATA_DIR ?? '').trim();
+  if (envDataDir !== '') {
+    files.add(rootSecretPath(path.resolve(expandHomePath(envDataDir))));
   }
   const byFp = new Map<string, Buffer>();
   for (const file of files) {
