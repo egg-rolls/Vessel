@@ -36,6 +36,7 @@ import type {
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { agentEventsPort } from '../runtime/agent-events-bridge';
+import { directoryPort } from '../runtime/directory-bridge';
 import { subscriptionMutePort } from '../runtime/subscription-mute-bridge';
 import { teamLogPort } from '../runtime/team-log-bridge';
 import { thinkingAgentPort } from '../runtime/thinking-agent-bridge';
@@ -308,6 +309,8 @@ export function buildPluginConfigMap(
     agentEvents: agentEventsPort,
     mutePort: subscriptionMutePort,
     teamLog: teamLogPort,
+    // directory 源端口（F3 D1）：晚绑定 bridge 同范式（teamLog 同口径）。
+    directory: directoryPort,
   };
   // thinking agent 级端口（q-thinking-agent-level-b2）：晚绑定 bridge 同范式——
   // install 时插件拿端口（形状守卫），wiring 后 bindThinkingAgentService 接上真实

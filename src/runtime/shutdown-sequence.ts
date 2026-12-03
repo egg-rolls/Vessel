@@ -36,6 +36,7 @@ import type { EngineSupervisor } from '../tools-engine/supervisor';
 import type { AgentActivityWatch } from './agent-activity-watch';
 import { unbindAgentEventsService } from './agent-events-bridge';
 import type { BootstrapResult } from './bootstrap-types';
+import { unbindDirectory } from './directory-bridge';
 import type { NodeHealthWatch } from './node-health-watch';
 import { unbindSubscriptionMute } from './subscription-mute-bridge';
 import { unbindTeamLog } from './team-log-bridge';
@@ -331,6 +332,12 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
     // q-sub-unify-p2 M6：team-log 端口桥断链（best-effort）。
     try {
       unbindTeamLog();
+    } catch {
+      // 断链是 best-effort
+    }
+    // F3 D1：directory 端口桥断链（best-effort，teamLog 同口径）。
+    try {
+      unbindDirectory();
     } catch {
       // 断链是 best-effort
     }

@@ -54,6 +54,7 @@ import { registerBashJobDelivery } from './bash-job-delivery';
 import { resolveDefaultTeamAnchor, resolveDefaultTeamWorkspace } from './bootstrap-connect';
 import type { BootstrapResult } from './bootstrap-types';
 import { busSource } from './bus-source';
+import { bindDirectoryService } from './directory-bridge';
 import { createNodeHealthWatch, type NodeHealthWatch } from './node-health-watch';
 import { createRuntimeNoticeBus, type RuntimeNoticeBus } from './runtime-notice';
 import { isSubscriptionMuted, warmSubscriptionMuteMirror } from './subscription-mute-bridge';
@@ -460,6 +461,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
   // q-sub-unify-p2 M6：team-log 端口桥接上真实 service / dataDir / tenantId
   // （install 时插件已拿端口；canRead fail-closed 只订本 team）。
   bindTeamLogService(wiring.service, ctx.dataDir, ctx.tenantId);
+  // F3 D1：directory 端口桥接上真实 service / dataDir / 活配置（bindTeamLogService 同位）
+  // ——snapshot 组合 nodes 注册表 + roster（viewer canView + present 过滤）+ peers 配置面。
+  bindDirectoryService(wiring.service, ctx.dataDir, () => liveConfigRef.current);
   // q-thinking-agent-level-b2：thinking agent 级端口桥接上真实 service（同范式）——
   // 插件读/写 agent 记录 thinkingLevel 单源（sessionLevels 已退役，零副本）。
   bindThinkingAgentService(wiring.service);
