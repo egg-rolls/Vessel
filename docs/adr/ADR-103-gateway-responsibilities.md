@@ -141,3 +141,13 @@ stop 报告 :1656/:1686 + 广 CLI 族 node-command/hub-command/fleet ps/restart/
 核 0.58 代理语义是否同「反代会话数据」concern（决策 2 禁的是会话数据反代/缓冲降级，代理若为出站/联邦控制面则不同 concern），
 据实修订前提或明确边界。本 Addendum 不预设结论，仅诚实注记偏离候 owner 裁。
 
+**4. 票据×credentials 降级关系注记（决策 4 票据机制现态偏离，L1-02a，重锚 `serve/platform/rpc.ts:205-227`，owner reconcile）**
+
+决策 4「浏览器拿到的必须是票据，不是 token」（§决策 4：8642 签发短时节点票据 TTL 60s / `aud=node_id` / 单次使用 / 绑定 Origin，浏览器凭票据访问 8644；迁移约束「票据上线后 `platform.nodes.credentials` 必须停止返回 token 原文」）与 0.58 现态存在偏离——**票据机制被替代路径消解**：
+- 0.58 代理接管 browser→node 数据面（`/nodes/<node_id>/` 前缀，代理默认 ON），浏览器不再直连 8644 拿 node 凭据。
+- `platform.nodes.credentials`（`serve/platform/rpc.ts:205-227`）**代理开启时降级为 CLI / 本地自动化专用**：必须出示平台 token（`mode === 'token'`），回环 socket 不再构成理由（`proxyEnabled || !unconfiguredLoopback` ⇒ 非 token 客户端 401 `platform_token_required`）。注释明示「代理已开启，浏览器不需要也不应该拿 node token——数据面请走 `/nodes/<node_id>/` 前缀」。
+- ⇒ 决策 4 迁移约束的**目标**（浏览器不拿长期 node 凭据，关掉「钥匙下发浏览器」冲突）已由**代理路径达成**（浏览器走代理数据面 + credentials 代理 ON 降级 CLI 专用），**票据机制本身（8642 签短时票据）未实施但目标被替代路径消解**。无代理部署（`gateway.proxy_nodes: false`）保持逐字旧行为（含 0.55.1「未配置 token ⇒ 回环放行」迁移安全）。
+- **owner 确认转 accepted 时须 reconcile**：核决策 4 票据机制是否仍需要（代理路径已消解浏览器凭据冲突，票据或为冗余新增面），据实修订决策 4 或明确「代理 ON 降级 / 无代理旧形态」边界。本注记不预设结论，仅诚实注记现态偏离候 owner 裁（同 §3 D1 风格）。
+
+**5. status 转正候 owner（L1-02b）**：本 ADR status=proposed，转 accepted 属 acceptance 批准（owner/main 裁，architect-steward 不自转正——角色③不批准）。现态精化注记（§1-4）已备 reconcile 材料；owner 确认转 accepted 时须 reconcile §3 D1 不反代前提 + §4 票据机制替代消解两处现态偏离，据实修订前提/决策或明确边界后转正。
+
