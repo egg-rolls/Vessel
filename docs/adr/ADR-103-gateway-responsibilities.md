@@ -151,3 +151,25 @@ stop 报告 :1656/:1686 + 广 CLI 族 node-command/hub-command/fleet ps/restart/
 
 **5. status 转正候 owner（L1-02b）**：本 ADR status=proposed，转 accepted 属 acceptance 批准（owner/main 裁，architect-steward 不自转正——角色③不批准）。现态精化注记（§1-4）已备 reconcile 材料；owner 确认转 accepted 时须 reconcile §3 D1 不反代前提 + §4 票据机制替代消解两处现态偏离，据实修订前提/决策或明确边界后转正。
 
+## Reconcile（2026-12-03，architect-steward 据实修订，main 裁转正前置）
+
+> main 裁（L1-02b 转正前置）：候 architect reconcile §3 D1 + §4 两处现态偏离据实修订毕→main 裁转正 accepted。本节据实修订前提/决策并明确边界（proposed 稿 acceptance 前修订，Addendum :116 nuance；非结论推翻，乃 proposed 前提随 0.58 现态演进之写实）。原前提/决策文本不删（宪法 10.5 历史追加），以本 Reconcile 为准。**转正批准仍归 main（角色③不批准）**。
+
+**R1. 上下文前提「Gateway 不反代 Node——UI 直连 8644」据实修订（D1，0.58 代理默认 ON）**
+
+- **现态**（topology.md:26/56-58 亲核）：node 数据面**默认经平台代理** `/nodes/:nodeId/**`（HTTP+WS），平台把 Authorization 覆写为 node token，**node token 不出网关**；`gateway.proxyNodes: false` 显式回退直连（老路径，node token 交回浏览器）。默认 ON 证据 `gateway-command.ts`（`proxyNodes !== false`）。
+- **前提修订**：原「Gateway 不反代 Node——UI 直连 8644」→「**Gateway 默认流式透明代理 node 数据面（node token 不出网关），proxyNodes:false 显式回退直连**」。
+- **决策 2「不反代会话数据」精化（核心禁令仍守，非推翻）**：决策 2 原文预留「若将来必须反代（P3 之后才谈），必须**流式透明**：SSE 原样透传，禁事件流降级轮询、禁 gateway 落缓冲区，任何『先收全再转发』一律否决」。0.58 代理**满足此流式透明条件**：WS 代理（`proxy-ws.ts`）自打心跳 + 双端有界水位（backpressure flow control，**非「先收全再转发」缓冲区**），HTTP+WS 原样透传；代理策略唯一来源 `proxy-config.ts`（目标只来自注册表 / 路径·方法·RPC 白名单 fail-closed：`/v1/local/**`、`/v1/federation/**`、进程生死方法永远拒绝 / 每项上限 `DEFAULT_PLATFORM_PROXY_LIMITS` / 鉴权共用 `dataGate`）。⇒ **决策 2 核心禁令（禁缓冲降级 / 先收全再转发）仍守**；流式透明反代是决策 2 预留的解禁条件，0.58 已实施满足，非违背。决策 2 精化为：「**禁缓冲降级 / 先收全再转发；流式透明反代允许（0.58 代理默认 ON 满足条件）；不拥有会话数据（代理流式转发不落会话 / 消息 / 不做迁移校验和）仍守**」。
+- **明确边界**：代理白名单 fail-closed（`/v1/local/**`、`/v1/federation/**`、`gateway.shutdown` 等进程生死方法拒绝）；目标地址只来自注册表（客户端只提供 node_id）；鉴权与 `/platform/rpc` 共用 dataGate；有界水位是瞬态 flow control 非持久缓冲；Gateway 不拥有公司 runtime 数据（决策 2「不拥有会话数据」不变）。proxyNodes:false 老路径逐字旧行为保留（含 0.55.1 未配置 token 回环放行迁移安全）。
+
+**R2. 决策 4 票据机制据实修订（票据面默认路径退役，老路径保留条件成文）**
+
+- **现态**：代理默认 ON 路径下浏览器走 `/nodes/:nodeId/**` 数据面，平台代注入 node token，**node token 不出网关**——浏览器只需平台 token，never sees node 凭据；credentials 代理 ON 降级 CLI 专用（`rpc.ts:205-227`）。
+- **决策 4 目标已更彻底达成**：决策 4「浏览器拿票据不是 token」的目标（关「钥匙下发浏览器」冲突、钥匙不出服务端）由代理路径**更彻底达成**——node token 完全不出网关（比短时票据给浏览器更严：票据仍是 node 凭据交浏览器，代理是 node 凭据永不出网关）。
+- **决策 4 修订（票据面退役 / 保留条件）**：
+  - **默认代理路径（proxyNodes ON）：票据机制退役**——浏览器不需任何 node 凭据（票据或 token），8642 签短时票据成为**冗余新增面**（反过度 / 宪法 10 勿增实体），不实施。决策 4「浏览器拿票据」→「**浏览器走平台代理数据面，node token 不出网关，浏览器只持平台 token**」。
+  - **proxyNodes:false 老路径（显式回退）：保留条件成文**——浏览器直连 node 需 node 凭据，credentials 返回 token 原文（已知冲突，老路径逐字旧行为保留）；票据面**若未来实施**可关老路径冲突（短时票据替代 token 原文），但老路径是显式回退非默认、票据未实施，**保留为老路径可选增强非默认必需**。迁移约束「票据上线后 credentials 停止返回 token 原文」→「**代理 ON credentials 降级 CLI 专用（已落）；老路径 credentials 返回 token 原文为保留回退已知冲突，票据若实施则老路径改返回票据**」。
+- **明确边界**：票据面退役仅指默认代理路径；老路径票据保留条件成文（可选增强）；node token 不出网关是默认路径硬边界（代理覆写 Authorization）；credentials 降级 CLI 专用（代理 ON）已落 `rpc.ts:205-227`。
+
+**R3. reconcile 毕报 main 裁转正**：本节据实修订前提（R1）/ 决策（R2）并明确边界毕，§3 D1 + §4 票据两处现态偏离 reconcile 完成。**报 main 裁转正 accepted**（角色③不批准，转正批准归 main）；main 裁毕 backend-arch 录 registry L1-02b 闭。
+
