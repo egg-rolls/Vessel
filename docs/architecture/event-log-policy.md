@@ -2,7 +2,7 @@
 title: 会话事件日志落盘口径
 kind: current
 triggers: [event log, llm.request, stream summary, persist, resume, projection, ttft, chunk_count, 事件, 事件日志, 事件流, 落盘, 落盘策略, 裁剪, 回放, 体积上界, 投影, timeline, wal, 瞬时 chunk, legacy_session_unsupported, 旧格式, events.ndjson]
-paths: [packages/core/src/timeline/writer.ts, packages/core/src/timeline/blocks.ts, packages/core/src/timeline/legacy-format.ts, packages/core/src/runtime/run-journal.ts, packages/core/src/runtime/execution-unit.ts, apps/web/src/state/events.ts, apps/web/src/state/event-visibility.ts, src/session/timeline-session-log.ts]
+paths: [packages/core/src/timeline/writer.ts, packages/core/src/timeline/index.ts, packages/core/src/timeline/blocks.ts, packages/core/src/timeline/legacy-format.ts, packages/core/src/runtime/run-journal.ts, packages/core/src/runtime/execution-unit.ts, apps/web/src/state/events.ts, apps/web/src/state/event-visibility.ts, src/session/timeline-session-log.ts]
 ---
 
 # 会话事件日志落盘口径
@@ -70,7 +70,7 @@ paths: [packages/core/src/timeline/writer.ts, packages/core/src/timeline/blocks.
 
 | 路径 | 何时 | 读什么 |
 |---|---|---|
-| 增量（缺省，`tryIncrementalRecovery`） | 每次 open | `timeline.idx` 打底（`loadIndexSnapshot`，32 MiB 预算）+ `wal.log` / 归档 / `timeline.manifest` **尾窗**（`wal.readNdjsonTail`，首窗 256 KiB、上限 4 MiB，可从尾部展开）+ 只解**最后一个块** + `holes.ndjson` 全读 |
+| 增量（缺省，`tryIncrementalRecovery`） | 每次 open | `timeline.idx` 打底（`loadIndexSnapshot`，32 MiB 预算 + **跨文件一致性守卫**：`max(各 run end_seq) == session.last_seq`，对不上 ⇒ `undefined` 退全量，E-N1-FU）+ `wal.log` / 归档 / `timeline.manifest` **尾窗**（`wal.readNdjsonTail`，首窗 256 KiB、上限 4 MiB，可从尾部展开）+ 只解**最后一个块** + `holes.ndjson` 全读 |
 | 全量（`fullRecovery`） | 增量路径任何一条自洽检查不成立 | 老路径一条判定不改；它同时是**显式修复入口** |
 
 同一份盘上状态、before/after 各 3 次交错跑：**4484 ms → 87.6 ms**（中位，约 −98%，51×），`heads` 逐字段一致（`wal_head` / `timeline_head` / `published_head` / `holes` / `tainted`）。
