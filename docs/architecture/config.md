@@ -188,7 +188,10 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
   **helper 内串行队列**（模块级 promise 链按目录串行，防并发 index.lock；S1 锁内只落密文，
   commit 入队异步不拉长锁持有）。**N=20 修剪退役，全历史保留**（密文 ≈9MB/年外推
   【待测：长期实跑回填】；git 历史不可变 vs 修剪张力消解）。跨进程 index.lock 竞争 ⇒
-  降级不重试（下一份快照再试）。
+  降级不重试（下一份快照再试）。**降级快照历史有界缺口（OBS-2 by-design，architect 裁条件项成文）**：
+  E 形降级落盘的密文快照永留 git 历史外（不重试设计，下一份再试只覆盖新份）；密文在盘
+  restore 仍可消费，该份 git 历史缺口为有界诚实边界，非保护核心失效（密文落盘保护核心
+  fail-loud 拒写另层，勿混）。
 - **三 seam**：S1 writer 主层 = `writeUserConfigRoot` 锁内读旧字节→快照→写新（覆盖全部 RPC 写
   调用点）；S2 watch 兜底层 = `startConfigWatch` 启动基线快照 + 每趟 apply 成功/回声消费推进
   lastRaw 前落**内存前版**（watcher 读到已是写后字节，护外部直写）；S3 = `config init --force`
@@ -209,6 +212,17 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
   `restore <selector>`）⇒ 写回本身又落写前快照，恢复动作可追溯。当前文件与选版字节逐字
   相同 ⇒ 诚实 no-op（unchanged，dedup 不变量）。写回是 YAML 对象级语义恢复（writer 注释
   保留对账），非逐字节复刻。
+- **备份根选取对称 + 时变漂移诚实边界（q-config-backup-root-symmetry 0fe31ba7 + architect 裁条件项）**：
+  解密候选 `collectBackupRoots` 已加 env `VESSEL_DATA_DIR` root 候选，对称加密侧 env-first
+  （N1 env 分歧稳态修毕，派生式逐字同形单源 15.5，隔离语义保；canary 分歧态 restore 解密≡原字节
+  五案 PASS★）。**时变 data_dir 漂移态（registry L3-03 条件项 pursued，非 N1 同触发）**：加密侧
+  第 2 优先＝快照字节 data_dir，解密候选用**当前** config dataDir——备份后 config data_dir 变更
+  （快照时≠当前且 env 未设）⇒候选不含快照时 root⇒fail-loud 快照不可解密（窄条件合取，代码读
+  发现非活体事故）。**恢复路**＝restore 前设 `VESSEL_DATA_DIR`=快照时 data_dir（env 候选覆盖）
+  或临时回退 config data_dir 至旧值。真修须信封 meta additive dataDir 设计批（L-019 冻结形状
+  演进评审，只助未来快照不追溯）随信封演进捆绑非独开（architect 反过度设计裁；修法「解密候选加
+  快照字节 data_dir」鸡生蛋不可行——restore 时快照是密文 dataDirFromBytes 解析不了，meta 无
+  dataDir 字段）。
 - **纪律（L-064①）**：`config-backups/` 属**基线保护件**，卫生清理不得删（与 reports/ 基线副本
   同纪律）。
 - **写归属 attribution（q-config-backup-3f-hardening ③-e，L-064② 完整兑现）**：meta additive

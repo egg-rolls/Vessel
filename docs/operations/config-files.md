@@ -116,6 +116,12 @@ security: {}                      # root_secret_env 可选；不配就用 <data_
 - 写回是 **YAML 对象级语义恢复**（writer 注释保留对账），非逐字节复刻：快照版本的
   注释/键序不保证原样（保留的是当前文件的注释）。
 - 解密失败（root 轮换且旧根未归档 / 信封篡改损坏）fail-loud exit 1，不静默回落。
+- **data_dir 漂移态恢复路（时变诚实边界，registry L3-03 条件项 pursued）**：备份后 config
+  `data_dir` 变更（快照时≠当前且 `VESSEL_DATA_DIR` 未设）⇒解密候选不含快照时 root⇒
+  fail-loud「no root matches」。**恢复**＝restore 前设 `VESSEL_DATA_DIR`=快照时 data_dir，
+  或临时回退 config `data_dir` 至旧值（解密候选已对称加密侧 env-first，
+  q-config-backup-root-symmetry 0fe31ba7；真修须信封 meta additive dataDir 设计批随信封
+  演进捆绑，architect 反过度设计裁条件项）。详见 [config 架构](../architecture/config.md) 备份根选取段。
 - 目标随 `--user-config` / `VESSEL_USER_CONFIG`（隔离舰队随各自根，不触生产）。
 - **密钥迁移回滚载体（①-f S-i）**：`vessel config migrate-secrets` 不另建 .bak——写前
   密文快照即回滚载体（`restore --at <迁移前快照>`；诚实注记：回滚 = 明文回来）；
