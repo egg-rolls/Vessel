@@ -94,6 +94,8 @@ export const zhCN = {
   'help.cmd.configExplain': '解释单个配置键：逐层值与谁赢（配置溯源）',
   'help.cmd.configRestore':
     '列出/恢复配置备份快照（密文信封 + git 全历史；--list 查看，--at 选版写回）',
+  'help.cmd.configMigrateSecrets':
+    '明文 api_key 链迁信封（注册形；--dry-run 只读盘点，TTY 确认或 --yes，值零回显）',
   'help.cmd.configSet':
     '写入用户配置（ui.language / ui.showReasoning / ui.statusBars / ui.verbosity / ui.showInternalEvents / ui.errorLevel / ui.askUser / observability.showProcessErrors / agent.cwd）',
   'help.cmd.pluginList': '列出仓库/用户/项目/node_modules 插件',

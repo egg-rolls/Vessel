@@ -103,6 +103,8 @@ export const en: Record<MessageKey, string> = {
   'help.cmd.configExplain': 'explain one key: per-layer values and which layer wins',
   'help.cmd.configRestore':
     'list/restore config backup snapshots (encrypted envelopes + full git history; --list to view, --at to write back)',
+  'help.cmd.configMigrateSecrets':
+    'migrate plaintext api_key chain into the credential envelope (registered form; --dry-run read-only inventory, TTY confirm or --yes, zero value echo)',
   'help.cmd.configSet':
     'write a user setting (ui.language, ui.showReasoning, ui.statusBars, ui.verbosity, ui.showInternalEvents, ui.errorLevel, ui.askUser, observability.showProcessErrors, agent.cwd)',
   'help.cmd.pluginList': 'list repo/user/project/node_modules plugins',
