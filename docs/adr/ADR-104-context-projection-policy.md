@@ -227,9 +227,29 @@ owning assistant）。归档对象 = **被丢弃前缀里的 `role === 'tool'` �
    换模式只能换会话。
 2. **集合每 run 起点重算是正常行为，不是违规**。一个 run 的工具循环会发很多次 LLM 请求，它们共用
    同一份集合；下一个 run 起点按当时的 messages 重算，集合变大是预期结果（新产生的旧结果是新事实）。
-   违规只有一种：**run 内**（同一次 run 的多次请求之间）集合变了。
+   违规只有一种：**run 内**（同一次 run 的多次请求之间）集合变了。**（★2026-12-02 修订：context-slim 候选 A 增补 run 内滞回重冻结——「run 内集合绝对不变」放宽为「run 内滞回稳定」，偶发重冻结一次到位非逐请求，见下方修订注记节。）**
 3. **`plan_hash` 的恒定范围是 run**（不是段、不是会话）。下游门禁/告警按 run 作界：run 内两次请求
-   hash 不同 ⇒ 红；跨 run hash 不同 ⇒ 正常。
+   hash 不同 ⇒ 红；跨 run hash 不同 ⇒ 正常。**（★2026-12-02 修订：plan_hash 恒定范围改为「run 内滞回稳定」——重冻结点 hash 变是预期非违规，门禁须按 context.cleared_tool_result 重冻结事件识别，重冻结间 hash 稳定；逐请求 hash 变仍红。见下方修订注记节。）**
+
+#### 2.4.1 修订注记（2026-12-02，context-slim run 内滞回重冻结，main 裁 A endorse，architect-steward 维护）
+
+**触发**：q-context-slim probe 实证——段冻结占位机制在单 run 会话全程不触发（段起点窗口空⇒ids_count=0⇒run 内 280 条工具结果全原文每轮重发，run1 累计上传 190MB）。既有机制五件套齐全单源（M1 源头闸/M2 段起点占位 plan/M3 冻结视图/M4 占位格式/M5 白名单/M6 段压缩），**缺口纯在 run 内触发时机**（M2/M6 只段起点判定，单 run 无第二段起点）。main 裁候选 A（run 内滞回重冻结）endorse，forge ede24e3f 实施。
+
+**语义扩（本 ADR 核心条款放宽）**：
+- §2.4 结论 2「run 内集合绝对不变」→「**run 内滞回稳定**」：请求构建路径检查保留 tool_results 体积，超触发线（复用 M6 `TOOL_RESULT_VOLUME_THRESHOLD_RATIO=0.20`，**est 口径钉死**，est/ub 差 ~1.5× 混用提前/滞后触发 L-019）且距上次冻结 ≥N 条新结果（滞回防抖）⇒重跑一次 `planClearedToolResults`（K 放大 run 内口径 50 起步）→过滤白名单→覆盖 `segmentClearPlans`→发既有 trim 卡 + `context.cleared_tool_result` 事件。此后前缀重新稳定直到下次触线。
+- §2.4 结论 3「plan_hash 恒定范围 run」→「**run 内滞回稳定**」：重冻结点 hash 变是预期（非违规），下游门禁/告警须按 `context.cleared_tool_result` 重冻结事件识别重冻结点，**重冻结间 hash 稳定**；**逐请求 hash 变仍红**（旧病灶保留禁）。
+- R4d（archive 卡 ≤1 条/run）：run 内滞回重冻结可追加 trim 卡（每次重冻结一条，滞回 N 防抖非逐请求）；落盘 append-only 不变量不动（占位仍视图副本，落盘历史一字不改）。
+- §0 事实表 / §1 背景 / §2.4 粒度表「run 起点冻结，run 内不重选」增补：**run 起点 + run 内滞回重冻结**（偶发一次到位）。
+
+**与 ADR-104 前缀缓存冻结理由核心一致**：本 ADR 冻结理由=前缀缓存稳定性，**禁的是「逐请求重算」**（0.51 及以前每请求重算⇒第 11 条起每轮多清一条⇒prefix cache 全丢，§1.2 表 20 次断裂）。候选 A 滞回重冻结**非逐请求重算**——偶发一次到位（长 run 预期 1-3 次），每次重冻结一次缓存失效但随后回热 >95%（生产隐式缓存命中 99.81% run1 真值）。**核心（禁逐请求/保前缀稳定）保留，只放宽「段内绝对不改」→「段内滞回稳定」**。
+
+**推理质量保全（设计期硬约束）**：近期 K=50 完整保留（≈活跃工作集）；远期占位可重取（读类 read/grep/codegraph/bash 真相源磁盘，占位含 name+summary+行数）；白名单 M5 保留（inbox/agent read 抗 trim 沟通连续性，走同一 filterWhitelistedToolResults 不绕过）；run 内无摘要兜底⇒读回路径须可用（archive_notice readback availability 判据先例）。
+
+**复用单源 15.5 零新实体**：复用 M2 plan/M3 freeze+view/M4 占位/M5 白名单/trim 卡事件全链，只扩触发时机；**不做逐请求动态占位/第二套摘要器/LRU 缓存层**（违 M3 冻结理由 + 15.5，L-019 两套同语义机制互相抵消 0.29 压缩重复计数事故先例）。
+
+**参数【待测】**：触发线 0.20（est 口径）/K=50 run 内口径/滞回 N 间隔——观测批先行校准（measure-first），cache_read 比值曲线验重冻结后回热 >95%（不回升=前缀不稳 A 需回退）。
+
+**状态注记**：本 ADR status=proposed，本修订注记为 proposed 期内语义增补（main 裁 A endorse）；落盘契约字段（§2.1）零变更，append-only 不变量不动。
 
 #### 2.5 模式可跨会话混用（2026-11-15 用户裁定）
 
