@@ -11,6 +11,7 @@
  */
 
 import { fileURLToPath } from 'node:url';
+import { createMcpPlugin } from '@vessel-agent/mcp-client';
 import {
   createRunJournalFactory,
   ExecutionUnit,
@@ -20,7 +21,6 @@ import {
   MemorySessionStore,
   MemoryWorkingContext,
 } from '../packages/core/src/index';
-import { createMcpPlugin } from '@vessel-agent/mcp-client';
 
 /** 与 vessel.yaml 的 `mcp_servers.demo` 等价（snake→camel 之后） */
 const mcpServers = [

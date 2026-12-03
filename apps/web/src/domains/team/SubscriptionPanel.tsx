@@ -118,9 +118,7 @@ export function SubscriptionPanel({
     // 免无效 RPC（发现面永不阻断注册表视图——注册表已先落地）。仅当前连接节点
     // 可预检（client 身份闸）；远端节点 / manifest 不可得 ⇒ 现态 RPC + benign 降级。
     const manifest =
-      client === currentClient
-        ? loadedManifest(useConfigStore.getState().capabilities)
-        : undefined;
+      client === currentClient ? loadedManifest(useConfigStore.getState().capabilities) : undefined;
     if (manifestMissingMethod(manifest, 'subscription.catalog')) {
       setCatalog(null);
       setCatalogDegraded(true);
