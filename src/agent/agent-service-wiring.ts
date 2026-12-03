@@ -58,6 +58,14 @@ import type {
 import { createContextRatioSource, withLiveContextRatio } from '../session/context-ratio-source';
 import { createTeamHumanDelivery } from './team-human-delivery';
 
+/**
+ * V8（L2-06 写放大治理）：roster 快照 schedule 合并窗。缺省 0 时每调即整份+备份
+ * 落盘（MB/s 写放大）；1000ms 窗内 N 次 schedule 只落最后一次。崩溃窗 ≤1s 可接受：
+ * registry（members.json）才是权威，快照仅加速恢复；graceful 退出经 flushSnapshot
+ * 强制落盘零丢失（设计稿 backend-arch-v8-roster-snapshot-throttle.md，main 裁①1000②命名常量）。
+ */
+const ROSTER_SNAPSHOT_THROTTLE_MS = 1000;
+
 export interface AgentServiceWiringOptions {
   /**
    * 本机 node id：唯一的 nodeId 来源是 bootstrap 的 `resolveNodeIdentity()`，
@@ -552,7 +560,7 @@ export async function createAgentServiceWiring(
     ...(options.deleteSessionData !== undefined
       ? { deleteSessionData: options.deleteSessionData }
       : {}),
-    snapshot: { enabled: true },
+    snapshot: { enabled: true, throttleMs: ROSTER_SNAPSHOT_THROTTLE_MS },
     ...(options.peerStops !== undefined ? { peerStops: options.peerStops } : {}),
     // q-distress-message 顶层 fallback：成员收件人皆无/皆投不进时，求救写面向人类的
     // 本机 Team 日志（复用 0.27 createTeamHumanDelivery，to=['human']、零 dispatch）。
