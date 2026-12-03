@@ -33,6 +33,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
@@ -95,33 +96,55 @@ export function stageSidecar(): void {
 
   console.log('[sidecar] enumerating publish set (single source: scripts/publish-set.ts)');
   const publishOut = run('bun', [join(repoRoot, 'scripts', 'publish-set.ts')], repoRoot);
-  const dirs = publishOut
+  const entries = publishOut
     .split(/\r?\n/)
     .filter((line) => line.trim() !== '')
-    .map((line) => line.split('\t')[0]);
-  if (dirs.length === 0) throw new Error('publish set is empty');
+    .map((line) => {
+      const [dir, name] = line.split('\t');
+      return { dir, name };
+    });
+  if (entries.length === 0) throw new Error('publish set is empty');
 
-  console.log(`[sidecar] packing ${dirs.length + 1} tarballs (scripts/pack-for-publish.ts)`);
-  const tarballs: string[] = [];
+  console.log(`[sidecar] packing ${entries.length + 1} tarballs (scripts/pack-for-publish.ts)`);
+  rmSync(stagingDir, { recursive: true, force: true });
+  const tarballDir = join(stagingDir, '.tarballs');
+  mkdirSync(tarballDir, { recursive: true });
+  const localTarballs: Array<{ name: string; file: string }> = [];
   try {
-    for (const dir of [...dirs, '.']) {
+    for (const { dir, name } of [...entries, { dir: '.', name: 'vessel-agent' }]) {
       const tgz = run('bun', [join(repoRoot, 'scripts', 'pack-for-publish.ts'), dir], repoRoot)
         .trim()
         .split(/\r?\n/)
         .pop();
       if (tgz === undefined || tgz === '') throw new Error(`pack produced no tarball for ${dir}`);
-      tarballs.push(tgz);
+      // tarball 移入 staging/.tarballs（安装期本地引用；装毕删，node_modules 已物化）。
+      const file = basename(tgz);
+      copyFileSync(tgz, join(tarballDir, file));
+      rmSync(resolve(tgz, '..'), { recursive: true, force: true });
+      localTarballs.push({ name, file });
     }
 
-    rmSync(stagingDir, { recursive: true, force: true });
-    mkdirSync(stagingDir, { recursive: true });
-    console.log('[sidecar] npm install local tarballs (release.yml install-gate shape)');
-    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    run(npm, ['install', '--prefix', stagingDir, '--no-audit', '--no-fund', ...tarballs], repoRoot);
-  } finally {
-    for (const tgz of tarballs) {
-      rmSync(resolve(tgz, '..'), { recursive: true, force: true });
+    // 安装形态（release.yml 安装解析闸意图：纯本地 tarball，不触 registry）：
+    // bun pm pack 按 bun.lock 改写 workspace:*——lock 与 manifest 版本漂移时
+    // 改写出的精确旧版会令 npm 从 registry 拉旧子包（基线实证 beta.4 vs beta.5）。
+    // overrides 强制全部 workspace 子包解析到本地 tarball（file: 协议，装时物化），
+    // 保证 sidecar 纯由当前源码构建；漂移本身归发布线 lock-sync 裁定（终报上报）。
+    const overrides: Record<string, string> = {};
+    const dependencies: Record<string, string> = {};
+    for (const { name, file } of localTarballs) {
+      const spec = `file:./.tarballs/${file}`;
+      overrides[name] = spec;
+      if (name === 'vessel-agent') dependencies[name] = spec;
     }
+    writeFileSync(
+      join(stagingDir, 'package.json'),
+      `${JSON.stringify({ name: 'vessel-sidecar-staging', private: true, dependencies, overrides }, null, 2)}\n`,
+    );
+    console.log('[sidecar] npm install local tarballs (overrides force local resolution)');
+    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    run(npm, ['install', '--prefix', stagingDir, '--no-audit', '--no-fund'], repoRoot);
+  } finally {
+    rmSync(tarballDir, { recursive: true, force: true });
   }
 
   // bun 二进制入 staging（平台可执行名）。

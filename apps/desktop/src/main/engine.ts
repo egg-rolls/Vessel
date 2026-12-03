@@ -238,7 +238,9 @@ class OutputTail {
   text(): string {
     return this.buffer.trimEnd();
   }
-} // ── EngineSupervisor（生命周期编排：检测/adopt/spawn/健康/崩溃重启/退出清理）──
+}
+
+// ── EngineSupervisor（生命周期编排：检测/adopt/spawn/健康/崩溃重启/退出清理）──
 
 const RESTART_BASE_MS = 2_000;
 const RESTART_MAX_MS = 30_000;
@@ -433,7 +435,9 @@ export class EngineSupervisor extends EventEmitter {
     if (this.probeTimer === undefined) {
       this.probeTimer = setInterval(() => void this.probeTick(), this.probeIntervalMs);
     }
-  } // ── 内部 ──
+  }
+
+  // ── 内部 ──
 
   private setPhase(phase: EnginePhase, error?: string): void {
     this.phase = phase;
