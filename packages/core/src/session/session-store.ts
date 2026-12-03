@@ -206,26 +206,38 @@ export function compareSessionInfo(a: SessionInfo, b: SessionInfo): number {
 
 /**
  * 内存 SessionStore 实现
- * 用于测试和开发，生产环境应使用文件或数据库存储
+ * 用于开发和 --connect 形状占位，生产环境应使用文件或数据库存储。
+ * 语义出口与 file/sqlite parity（L3-N1）：load 过共享叶 normalizeResumeAfterRestart
+ * 归一化 resume marker + 返回深快照；save 深快照入储——load/save 隔离免疫
+ * 对齐 file/sqlite 序列化语义。深快照用 structuredClone（保 undefined 可选字段，
+ * Memory 存 typed 对象无序列化需求，不走 JSON 往返）。
  */
 export class MemorySessionStore implements SessionStore {
   private sessions: Map<string, SessionState> = new Map();
 
   /**
-   * 加载会话状态
+   * 加载会话状态：返回 structuredClone 深快照（调用方 mutate 不污染存储，
+   * 对齐 file/sqlite 序列化免疫），resume marker 过共享归一化叶
+   * normalizeResumeAfterRestart（半条/非法标记整条丢弃，与 file/sqlite 同口径）。
    * @param sessionId 会话 ID
-   * @returns 会话状态或 null
+   * @returns 会话状态深快照或 null
    */
   async load(sessionId: string): Promise<SessionState | null> {
-    return this.sessions.get(sessionId) ?? null;
+    const stored = this.sessions.get(sessionId);
+    if (stored === undefined) return null;
+    return {
+      ...structuredClone(stored),
+      resume_after_restart: normalizeResumeAfterRestart(stored.resume_after_restart),
+    };
   }
 
   /**
-   * 保存会话状态
+   * 保存会话状态：structuredClone 深快照入储（save 后调用方 mutate messages
+   * 等嵌套结构不污染存储；浅拷贝 {...state} 只隔离顶层，数组仍共享引用）。
    * @param state 会话状态
    */
   async save(state: SessionState): Promise<void> {
-    this.sessions.set(state.session_id, { ...state });
+    this.sessions.set(state.session_id, structuredClone(state));
   }
 
   /**
