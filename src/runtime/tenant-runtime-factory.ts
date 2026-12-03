@@ -324,7 +324,7 @@ export interface TenantRuntimeBundle {
   /**
    * 0.54 A：会话 timeline 双写旁路（ADR-105 §11）。
    *
-   * 缺省（`timeline.dual_write` 关 / 没有事件日志）⇒ 字段不存在 ⇒
+   * 缺省（没有事件日志 / memory 后端，即 writesEventLog=false）⇒ 字段不存在 ⇒
    * `sessions.get.event_cursor` **不带** timeline 四字段（不报假零）。
    */
   timelineDualWrite?: TimelineDualWrite;
@@ -819,12 +819,13 @@ export async function buildTenantRuntime(
   // 0.54 B（ADR-105 §3 I2 端到端）：timeline 写入开启时，旧链路的广播**降级为发送缓冲**。
   //
   // 顺序有讲究：闸门必须在 `events` 第一次被交出去之前包好，否则早退的订阅者会拿到
-  // 未受控的流。显式 `dual_write: false`（0.54 cutover 起不再是默认）⇒ 不建闸门、不包流。
+  // 未受控的流。R1 E-N2：闸门与写者**同一判据** `writesEventLog`（dualWrite 键已删，
+  // 显式写它的安装由 config 校验启动 fail-loud 拒收）——部分 timeline 块（如只调
+  // chunkFlushMs）不再让闸门缺席 ⇒ 双发 / I2 旁路消除。
   const timelineOptions = config.timeline ?? DEFAULT_TIMELINE_OPTIONS;
   const writesEventLog = options.writeTrace === true && backend !== 'memory';
-  // 只有「真会装双写端口」时才装闸门：没有事件日志 / memory 后端 / 开关关 ⇒ 一个都不建。
-  const dualWriteActive = writesEventLog && timelineOptions.dualWrite === true;
-  const broadcastGate: TimelineLegacyBroadcastGate | undefined = dualWriteActive
+  // 只有「真会装双写端口」时才装闸门：没有事件日志 / memory 后端 ⇒ 一个都不建。
+  const broadcastGate: TimelineLegacyBroadcastGate | undefined = writesEventLog
     ? createTimelineLegacyBroadcastGate({ logger })
     : undefined;
   const rawEvents = createEventStream(config);
@@ -879,20 +880,15 @@ export async function buildTenantRuntime(
   // （旧格式会话 = `legacy_session_unsupported`，见 `timeline/legacy-format.ts`），
   // `SessionEventLog` 这份实现也不存在了。所以装配层没有任何旧日志对象可建。
   //
-  // `timeline.dual_write` 开关同样没有意义：时间线是**唯一**落盘口，关掉它就是关掉
-  // 整个事件的持久化。显式写 `false` 的安装会拿到一条警告（不是静默降级）。
-  if (writesEventLog && timelineOptions.dualWrite === false) {
-    logger.warn('timeline.dual_write=false is ignored (timeline is the only durable event sink)', {
-      tenant_id: tenantId,
-    });
-  }
+  // `timeline.dual_write` 键已随 R1 E-N2 删除：时间线是**唯一**落盘口，没有「关」的
+  // 状态。显式写它的安装由 config 校验在启动时 fail-loud 拒收（validateTimeline，
+  // readFrom 已删键同先例），装配层不再需要 warn「ignored」。
   // 0.54（ADR-105 §3 I2）：`onPublish` 是**唯一的对外发布出口** —— 写者在 WAL/块
   // fsync 之后才回调它，所以「UI 能看见的事件」的可见性由 timeline 的持久化决定。
   // `publicationGate` 把那条广播扣成发送缓冲：写者 fsync 之后才放行给 UI。
   const timelineDualWrite: TimelineDualWrite | undefined = writesEventLog
     ? createTimelineDualWrite({
         sessionsDir: tenantPaths.sessions_dir,
-        dualWrite: true,
         ...(timelineOptions.chunkFlushMs !== undefined
           ? { chunkFlushMs: timelineOptions.chunkFlushMs }
           : {}),

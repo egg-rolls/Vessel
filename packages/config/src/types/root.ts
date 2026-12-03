@@ -65,8 +65,9 @@ export interface VesselConfig {
   /** trace 配置；缺省消费 DEFAULT_TRACE_OPTIONS */
   trace?: TraceConfig;
   /**
-   * 0.54：会话 timeline（ADR-105）；缺省消费 DEFAULT_TIMELINE_OPTIONS
-   * （`dualWrite: true` = 双写默认开；显式 `false` 才退回旧链路）。
+   * 0.54：会话 timeline（ADR-105）；缺省消费 DEFAULT_TIMELINE_OPTIONS。
+   * 唯一持久化出口：写不写由装配层 writesEventLog 单判据决定（dual_write 键已删，
+   * 显式写它启动 fail-loud 拒收）。
    */
   timeline?: TimelineConfig;
   provider?: ProviderConfig;

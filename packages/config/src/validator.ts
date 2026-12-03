@@ -167,17 +167,25 @@ function validateTrace(trace: TraceConfig, errors: ConfigValidationError[]): voi
 /**
  * 校验 timeline 块（0.54 A，ADR-105 §11）。
  *
- * `dualWrite` 只收布尔：写成 `"false"` 字符串会让「开关关」变成「开关开」，
- * 那是本单最不能出的错（ADR-105 要求开关关时旧链路逐字节不变）。
+ * `dualWrite` 已随 R1 E-N2 删除：timeline 是会话事件的**唯一持久化出口**，「写不写」
+ * 由装配层 `writesEventLog` 单判据决定。显式写它（无论 true/false）启动 fail-loud
+ * 拒收 —— 与 `readFrom` 已删键同先例同口径（静默收会让人以为开关还在）。
  */
 function validateTimeline(timeline: TimelineConfig, errors: ConfigValidationError[]): void {
-  const { dualWrite, chunkFlushMs, archiveIntervalMs } = timeline;
+  const { chunkFlushMs, archiveIntervalMs } = timeline;
 
-  if (dualWrite !== undefined && typeof dualWrite !== 'boolean') {
+  // R1 E-N2（宪法 10.5，pre-1.0 无兼容层）：`timeline.dual_write` 已删除。旧配置**必须**
+  // 在启动时 fail loud，不许静默忽略 —— timeline 是唯一持久化出口，没有「关」的状态；
+  // 删键即可（写不写由装配层 writesEventLog 决定：trace 写意图 + 非 memory 后端）。
+  // （未知键的通用校验也会报，但那句 "Did you mean ...?" 不说明为什么消失；这里给原因。）
+  const removedDualWrite = (timeline as { dualWrite?: unknown }).dualWrite;
+  if (removedDualWrite !== undefined) {
     errors.push({
       path: 'timeline.dualWrite',
-      message: 'timeline.dualWrite must be a boolean',
-      value: dualWrite,
+      message:
+        'timeline.dual_write was removed (R1): the timeline is the only durable event sink ' +
+        '(delete the key; writes are governed by trace write intent, not a config switch)',
+      value: removedDualWrite,
     });
   }
   if (
@@ -1116,7 +1124,8 @@ export function validateConfig(config: VesselConfig): ConfigValidationResult {
     }
   }
 
-  // 校验 0.54 A timeline（双写开关；缺省 = 关，消费 DEFAULT_TIMELINE_OPTIONS）
+  // 校验 0.54 A timeline（调参块；缺省消费 DEFAULT_TIMELINE_OPTIONS。dual_write 键已删，
+  // 显式写它由 validateTimeline fail-loud 拒收；写不写由装配层 writesEventLog 单判据决定）
   if (config.timeline !== undefined) {
     if (!isPlainObject(config.timeline)) {
       errors.push({ path: 'timeline', message: 'timeline must be an object' });

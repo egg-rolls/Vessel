@@ -189,7 +189,7 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
     'chromaDark',
   ],
   trace: ['enabled', 'level', 'retentionDays', 'maxRuns', 'maxBytes', 'includeStreamChunks'],
-  timeline: ['dualWrite', 'chunkFlushMs', 'archiveIntervalMs'],
+  timeline: ['chunkFlushMs', 'archiveIntervalMs'],
   // 0.56：视觉（kill switch / 预算 / 精度 / 预处理 / blob 生命周期 / GC 定时）。
   // 加进 KNOWN_BLOCK_KEYS 之前这里是个洞：`vision:` 段写什么都无人校验（错拼的键
   // 静默不生效）。现在至少「不认识的键」会在启动时报出来。

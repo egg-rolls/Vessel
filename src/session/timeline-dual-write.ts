@@ -14,9 +14,9 @@
  *
  * | # | 纪律 | 落点 |
  * | --- | --- | --- |
- * | 1 | 开关关 ⇒ 旁路**一次都不调**（不是「调了再丢弃」） | 装配层：`dual_write: false` 时**不装**端口（`createTimelineDualWrite` 仍可构造，但 `record` 直接返回） |
+ * | 1 | 不装端口 ⇒ 旁路**一次都不调**（不是「调了再丢弃」） | 装配层：`writesEventLog=false`（无 trace 写意图 / memory 后端）时**不装**端口；装了端口就恒写（R1 E-N2：dualWrite 开关已删，timeline 是唯一持久化出口） |
  * | 2 | 新链路任何失败 ⇒ 只记指标/日志 | `record()` / `endRun()` 返回 void，内部 `catch` 全吞；writer 打不开就把该会话标成 broken，不再重试 |
- * | 3 | 不改旧链路语义（**开关关**时） | `dual_write: false` ⇒ 本模块不装闸门、不传 `publish`、不碰事件流；开关开时旧链路广播降级为发送缓冲（见下节），落盘与 seq 语义仍逐字节不变 |
+ * | 3 | 不改旧链路语义（**不装端口**时） | `writesEventLog=false` ⇒ 本模块不装闸门、不传 `publish`、不碰事件流；装端口时旧链路广播降级为发送缓冲（见下节），落盘与 seq 语义仍逐字节不变 |
  * | 4 | 归档不上 publish 路径、失败只影响空间回收 | 归档（`timeline_head` 推进）走会话级串行队列 fire-and-forget：`record()` 只 `maybeArchive()` 派发，永不 await；失败 ⇒ `timeline_head` 冻结、`wal_head` 照常、**不写洞**、标 `tainted` |
  *
  * ## 旧格式会话（0.54 之前）：0.55 起**不支持**，也不再有 adopt 边界
@@ -60,8 +60,8 @@
  * | `createTimelineLegacyBroadcastGate()` | 把**旧链路的广播**扣成发送缓冲：事件先入队，等 fsync 之后的 `settle()` 才放出；没被双写认领的（`context.changed` / `run.checkpoint` / `plugin.*` 这类不进 timeline 的事件）在**同一 tick 的微任务**里直通 | 写者打不开 / append 失败 ⇒ 立刻放出（旧链路行为不变）；超时（{@link DEFAULT_BROADCAST_HOLD_TIMEOUT_MS}）兜底放出；退出时 `flushAll()` |
  * | `publishedSeqs` 水位 | 每条 seq 只发一次（写入侧重开、块封块、重复回调都不许让同一条事件到 UI 两次） | —— |
  *
- * **开关关时这三件全不存在**：装配层不建闸门、不包事件流、不传 `onPublish`，写者也没有
- * `publish` ⇒ 旧链路就是唯一发布者，行为与 0.53 逐字节相同（这是默认安装路径）。
+ * **不装端口时（writesEventLog=false）这三件全不存在**：装配层不建闸门、不包事件流、不传
+ * `onPublish`，写者也没有 `publish` ⇒ 旧链路就是唯一发布者（memory 后端 / 只读执行面）。
  *
  * ## 读面：`heads()` / `readPage()` / `onPublish()`（serve 的三个时间线端口）
  *
@@ -289,8 +289,6 @@ export interface TimelineDualWriteStats {
 export interface TimelineDualWriteOptions {
   /** 会话目录根（`<dataDir>/sessions`）。 */
   sessionsDir: string;
-  /** 开关；`false` ⇒ 本对象所有方法都是空操作（装配层还会选择根本不装端口）。 */
-  dualWrite: boolean;
   /** chunk 空闲封块间隔；缺省 150（写入侧还会 clamp 到 1..1000）。 */
   chunkFlushMs?: number;
   /**
@@ -340,8 +338,6 @@ export interface TimelineDualWriteOptions {
 
 /** 对外面（装配层 + 门禁 + `sessions.get.event_cursor`）暴露的双写句柄。 */
 export interface TimelineDualWrite {
-  /** 开关（`false` 时 `record` / `endRun` 都是空操作）。 */
-  readonly enabled: boolean;
   /** 指标快照（副本；调用方随便改）。 */
   stats(): TimelineDualWriteStats;
   /**
@@ -847,11 +843,10 @@ const HEADS_CACHE_LIMIT = 256;
 /**
  * 创建一个 tenant 的双写旁路。
  *
- * `dualWrite: false` 时不产生任何磁盘副作用、`record()` 直接返回 —— 这是「开关关」那
- * 一侧的第二道保险（第一道在装配层：根本不把端口交给 `RunJournal`）。
+ * R1 E-N2：构造即启用（dualWrite 开关已删）——「装不装」由装配层 `writesEventLog`
+ * 单判据决定：不装端口 ⇒ 旁路一次都不调；装了 ⇒ timeline 是唯一持久化出口，恒写。
  */
 export function createTimelineDualWrite(options: TimelineDualWriteOptions): TimelineDualWrite {
-  const enabled = options.dualWrite === true;
   const chunkFlushMs = options.chunkFlushMs ?? CHUNK_FLUSH_MS;
   const now = options.now ?? (() => Date.now());
   const archiveIntervalMs = (() => {
@@ -1107,7 +1102,6 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
    *    fsync，坏的只是通知通道，绝不能让写者回滚或让 append 失败。
    */
   function deliverPublication(sessionId: string, record: TimelineRecord): void {
-    if (!enabled) return;
     try {
       const last = publishedSeqs.get(sessionId) ?? 0;
       if (record.seq <= last) {
@@ -1193,7 +1187,6 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
       durable?: boolean;
     },
   ): Promise<SessionEventRecord> {
-    if (!enabled) throw new TimelineError('timeline_write_failed', 'timeline is not configured');
     if (sessionId.length === 0) {
       throw new TimelineError('timeline_write_failed', 'session_id must be non-empty');
     }
@@ -1237,7 +1230,6 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
     }[],
   ): Promise<SessionEventRecord[]> {
     if (inputs.length === 0) return [];
-    if (!enabled) throw new TimelineError('timeline_write_failed', 'timeline is not configured');
     for (const input of inputs) {
       if (!shouldWrite({ run_id: input.run_id, type: input.type, ts: input.ts })) {
         throw new TimelineError(
@@ -1285,7 +1277,6 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
   }
 
   function record(sessionId: string, event: TimelineDualWriteEvent): void {
-    if (!enabled) return;
     try {
       if (sessionId.length === 0 || !shouldWrite(event)) return;
       // 同步认领「刚刚被旧链路广播的那一条」（`RunJournal` 是 publish 之后立刻调 record 的）：
@@ -1387,7 +1378,7 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
 
   /** 周期保底计时器（`unref`：它只是空间回收，不是进程活着的理由）。 */
   function ensureArchiveTimer(): void {
-    if (!enabled || archiveIntervalMs <= 0 || archiveTimer !== undefined) return;
+    if (archiveIntervalMs <= 0 || archiveTimer !== undefined) return;
     if (writers.size === 0) return;
     archiveTimer = setInterval(() => {
       for (const sessionId of [...writers.keys()]) maybeArchive(sessionId, 'periodic');
@@ -1420,7 +1411,7 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
     sessionId: string,
     trigger: Exclude<TimelineArchiveTrigger, 'explicit'>,
   ): void {
-    if (!enabled || sessionId.length === 0) return;
+    if (sessionId.length === 0) return;
     try {
       const state = archiveStateOf(sessionId);
       if (state.inFlight > 0) return;
@@ -1473,7 +1464,7 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
     state.inFlight += 1;
     try {
       const pending = writers.get(sessionId);
-      // 没有 writer（新进程 / 只读面 / 编译期开关关）：没有可归档的内存 writer。
+      // 没有 writer（新进程 / 只读面 / 装配层未装端口）：没有可归档的内存 writer。
       // 磁盘上的 `timeline_head` 由 `heads()` 的磁盘口径给出，不需要这里补。
       if (pending === undefined) return;
       const writer = await pending;
@@ -1539,7 +1530,7 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
   }
 
   async function archiveSession(sessionId: string): Promise<void> {
-    if (!enabled || sessionId.length === 0) return;
+    if (sessionId.length === 0) return;
     try {
       const state = archiveStateOf(sessionId);
       // 显式调用刷新节流起点（避免与紧随其后的自动归档重复做同一件事）。
@@ -1562,7 +1553,6 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
   }
 
   async function finishRun(sessionId: string, runId: string): Promise<void> {
-    if (!enabled) return;
     const key = `${sessionId}\u0000${runId}`;
     if (finishedRuns.has(key)) return;
     finishedRuns.add(key);
@@ -1577,7 +1567,6 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
   }
 
   function endRun(sessionId: string, runId: string): void {
-    if (!enabled) return;
     try {
       void finishRun(sessionId, runId).catch((error: unknown) => {
         counters.failed += 1;
@@ -1638,7 +1627,7 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
   }
 
   function installExitFlush(target: NodeJS.Process = process): void {
-    if (!enabled || exitFlushInstalled) return;
+    if (exitFlushInstalled) return;
     exitFlushInstalled = true;
     try {
       target.once('beforeExit', () => {
@@ -1651,9 +1640,6 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
   }
 
   async function heads(sessionId: string): Promise<TimelineHeadsView | undefined> {
-    // 开关关 ⇒ **四个字段一起缺省**（哪怕磁盘上留着上次开启时写的 timeline）：
-    // 「有没有 timeline」不能由旧数据决定，否则关掉开关后 UI 还在报新链路的两指针。
-    if (!enabled) return undefined;
     if (sessionId.length === 0) return undefined;
     const pending = writers.get(sessionId);
     if (pending !== undefined) {
@@ -1752,7 +1738,6 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
     sessionId: string,
     query: TimelinePageQuery,
   ): Promise<readonly TimelinePageEvent[]> {
-    if (!enabled) return [];
     if (sessionId.length === 0) return [];
     const after = Number.isFinite(query.afterSeq) ? Math.max(0, Math.floor(query.afterSeq)) : 0;
     const until =
@@ -1823,7 +1808,6 @@ export function createTimelineDualWrite(options: TimelineDualWriteOptions): Time
   }
 
   return {
-    enabled,
     stats: () => ({ ...counters }),
     record,
     appendFact,
