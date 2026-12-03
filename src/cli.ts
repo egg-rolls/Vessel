@@ -87,6 +87,12 @@ import { ui } from './cli/output';
 import { parseBySpec } from './cli/parse-engine';
 import { DISPATCH_ENTRIES } from './cli/project';
 import { buildCliConfigOverrides } from './config/cli-overrides';
+import { correlateConfigWrite, describeAttribution } from './config/config-attribution';
+import {
+  classifyDangerousChanges,
+  type DangerousChange,
+  dangerNoticeScope,
+} from './config/config-danger';
 import { sanitizeConfigForSnapshot } from './config/config-snapshot';
 import {
   type ConfigWatchHandle,
@@ -94,12 +100,6 @@ import {
   toConfigReloadOutcome,
 } from './config/config-watch';
 import { createWrittenConfigApplier } from './config/config-write-apply';
-import { correlateConfigWrite, describeAttribution } from './config/config-attribution';
-import {
-  classifyDangerousChanges,
-  type DangerousChange,
-  dangerNoticeScope,
-} from './config/config-danger';
 import {
   applyRegistrations,
   createMcpApplier,
@@ -1651,7 +1651,11 @@ async function runWithConfig(result: BootstrapResult) {
       detectedAt: number;
     }): Promise<ConfigBackupAttribution | undefined> => {
       // RPC 回声拦截：writer 单缝自写标记（authoritative），先于事件关联。
-      const selfWrite = takeRecentConfigWrite(info.configPath, SELF_WRITE_WINDOW_MS, info.detectedAt);
+      const selfWrite = takeRecentConfigWrite(
+        info.configPath,
+        SELF_WRITE_WINDOW_MS,
+        info.detectedAt,
+      );
       if (selfWrite !== undefined) return selfWrite;
       // 舰队工具事件关联（heuristic）；mtime 读不到用检测时刻兜底（诚实降级）。
       let mtimeMs: number | undefined;

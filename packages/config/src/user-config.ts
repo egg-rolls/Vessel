@@ -22,7 +22,7 @@ import {
   stringify as stringifyYaml,
   type YAMLMap,
 } from 'yaml';
-import { type ConfigBackupAttribution, backupConfigFile } from './config-backup.js';
+import { backupConfigFile, type ConfigBackupAttribution } from './config-backup.js';
 import { recordConfigWrite } from './config-write-context.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {

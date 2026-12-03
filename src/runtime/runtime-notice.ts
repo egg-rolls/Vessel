@@ -258,7 +258,11 @@ export function createRuntimeNoticeBus(options: RuntimeNoticeBusOptions = {}): R
   };
 
   /** publish / publishSafety 共享入队体（契约形状裁剪 + 环形保留 + 广播）。 */
-  const enqueue = (input: RuntimeNotice, target: RuntimeNoticeTarget | undefined, safety: boolean): number => {
+  const enqueue = (
+    input: RuntimeNotice,
+    target: RuntimeNoticeTarget | undefined,
+    safety: boolean,
+  ): number => {
     const notice = normalizeNotice(input);
     const ts = now();
     const id = nextId;

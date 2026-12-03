@@ -252,8 +252,8 @@ export {
 export * from './types.js';
 export {
   readUserConfigRoot,
-  writeUserConfigRoot,
   type WriteUserConfigOptions,
+  writeUserConfigRoot,
 } from './user-config.js';
 export { deepMerge } from './utils.js';
 export {

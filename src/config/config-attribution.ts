@@ -183,7 +183,11 @@ export function describeAttribution(attribution: ConfigBackupAttribution): strin
   }
   if (attribution.kind === 'member-tool') {
     const fmt = (c: { session?: string; runId?: string; tool?: string }): string =>
-      [c.tool ?? 'tool', c.session !== undefined ? `session ${c.session}` : undefined, c.runId !== undefined ? `run ${c.runId}` : undefined]
+      [
+        c.tool ?? 'tool',
+        c.session !== undefined ? `session ${c.session}` : undefined,
+        c.runId !== undefined ? `run ${c.runId}` : undefined,
+      ]
         .filter((part) => part !== undefined)
         .join(', ');
     if (attribution.candidates !== undefined && attribution.candidates.length > 0) {

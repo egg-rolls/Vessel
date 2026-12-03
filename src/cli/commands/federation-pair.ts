@@ -313,15 +313,19 @@ export async function joinCommand(
   // 5. 自动写 peer 配置（token_secret:true；两侧 team 不同名时映射 localTeamId）。
   const target = getUserConfigPath();
   try {
-    await upsertPeerEntry(target, {
-      nodeId: remoteNodeId,
-      teamId: remoteTeamId,
-      url: targetUrl,
-      tokenSecret: true,
-      direction: 'both',
-      ...(remoteTeamId !== command.teamId ? { localTeamId: command.teamId } : {}),
-      allowDirectory: command.allowDirectory,
-    }, { attribution: { kind: 'cli', confidence: 'authoritative' } });
+    await upsertPeerEntry(
+      target,
+      {
+        nodeId: remoteNodeId,
+        teamId: remoteTeamId,
+        url: targetUrl,
+        tokenSecret: true,
+        direction: 'both',
+        ...(remoteTeamId !== command.teamId ? { localTeamId: command.teamId } : {}),
+        allowDirectory: command.allowDirectory,
+      },
+      { attribution: { kind: 'cli', confidence: 'authoritative' } },
+    );
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     return failure(

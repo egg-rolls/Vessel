@@ -21,10 +21,7 @@
  * @module vessel/config-danger
  */
 
-import {
-  isSensitiveKey,
-  type VesselConfig,
-} from '../../packages/config/src/index';
+import { isSensitiveKey, type VesselConfig } from '../../packages/config/src/index';
 import { stableValue } from '../gateway/gateway-reload-wiring';
 import { DEFAULT_NEVER_AUTO_APPROVE } from './permission-defaults';
 
@@ -139,11 +136,7 @@ function classifyPermission(
 // ── R4：敏感键值变更/新增（isSensitiveKey 单源；只报键路径绝不回显值） ──
 
 /** 递归收集 isSensitiveKey 命中键的 (路径, stableValue)；*Env 由单源自身排除。 */
-function collectSensitiveLeaves(
-  value: unknown,
-  prefix: string,
-  out: Map<string, string>,
-): void {
+function collectSensitiveLeaves(value: unknown, prefix: string, out: Map<string, string>): void {
   if (Array.isArray(value)) {
     value.forEach((item, index) => {
       collectSensitiveLeaves(item, `${prefix}[${index}]`, out);
@@ -210,12 +203,8 @@ function classifyFederation(
       detail: `federation.enabled flipped to ${afterFed?.enabled === true} (outbound trust topology)`,
     });
   }
-  const beforePeers = new Map(
-    (beforeFed?.peers ?? []).map((peer) => [peerIdentity(peer), peer]),
-  );
-  const afterPeers = new Map(
-    (afterFed?.peers ?? []).map((peer) => [peerIdentity(peer), peer]),
-  );
+  const beforePeers = new Map((beforeFed?.peers ?? []).map((peer) => [peerIdentity(peer), peer]));
+  const afterPeers = new Map((afterFed?.peers ?? []).map((peer) => [peerIdentity(peer), peer]));
   for (const [identity, peer] of afterPeers) {
     const old = beforePeers.get(identity);
     if (old === undefined) {
@@ -251,11 +240,7 @@ function classifyFederation(
 
 const MCP_SPAWN_FIELDS = ['command', 'args', 'url', 'env'] as const;
 
-function classifyMcp(
-  before: VesselConfig,
-  after: VesselConfig,
-  changes: DangerousChange[],
-): void {
+function classifyMcp(before: VesselConfig, after: VesselConfig, changes: DangerousChange[]): void {
   const beforeServers = before.mcpServers ?? {};
   const afterServers = after.mcpServers ?? {};
   for (const name of new Set([...Object.keys(beforeServers), ...Object.keys(afterServers)])) {
@@ -266,7 +251,8 @@ function classifyMcp(
         rule: 'R6',
         keyPath: `mcp_servers.${name}`,
         severity: 'high',
-        detail: 'mcp server added (arbitrary executable spawn surface; direct write bypasses RPC permission)',
+        detail:
+          'mcp server added (arbitrary executable spawn surface; direct write bypasses RPC permission)',
       });
       continue;
     }

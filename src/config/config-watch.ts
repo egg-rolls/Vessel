@@ -47,7 +47,7 @@
 import { type FSWatcher, watch } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
-import { type ConfigBackupAttribution, backupConfigBytes } from '../../packages/config/src/index';
+import { backupConfigBytes, type ConfigBackupAttribution } from '../../packages/config/src/index';
 import type { Logger } from '../../packages/core/src/index';
 import type { RuntimeNotice } from '../runtime/runtime-notice';
 
@@ -276,7 +276,11 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
           });
         } catch (error) {
           const detail = error instanceof Error ? error.message : String(error);
-          options.logger?.warn('config.watch.attribution_failed', { path: target, note, error: detail });
+          options.logger?.warn('config.watch.attribution_failed', {
+            path: target,
+            note,
+            error: detail,
+          });
         }
       }
       await backupConfigBytes(target, bytes, 'watch', {
