@@ -27,6 +27,10 @@ paths: [apps/desktop/**, .github/workflows/desktop.yml]
   gateway 的高级面（B1 起降级为引擎状态页的折叠区入口，不再是首屏墙）。
 - **壳自有引擎状态页**（`src/renderer/engine.html`，file://，B1）：auto-onboarding
   首屏——引擎状态机投影 + 启动/停止/重启 + 日志尾 + 手动连接折叠区。
+  **壳自有页脚本是 classic script 非模块（IIFE）**：tsc CJS `exports` boilerplate
+  在浏览器未定义（B1 live 验实证，P1 connection.js 同症潜伏修复）；renderer 类型
+  经 `renderer/bridge.d.ts` ambient 全局单源（preload 同消费）。设计纠偏后本页
+  将并入设置页（候设计规范冻结）。
 
 ## 引擎 supervisor（B1 auto-onboarding，Docker Desktop 类比）
 
@@ -184,6 +188,13 @@ GitHub Releases 手动下载。各平台无自动更新的原因：
 - **B1（本叶，auto-onboarding）**：引擎 supervisor + IPC 控制面 + sidecar S1 捆绑 +
   引擎状态页首屏 + 两模式 adopt + 首启零输入墙（上述「引擎 supervisor」节）。
   单独交付即达「安装即用」MVP；B2-B4（WebUI 平台管理面）是高级增量，不阻塞 B1。
+  - **B1 设计纠偏（用户宪法 0 产品裁，main 转达）**：启动即见 webui 无墙 /
+    frameless 无边框 / 引擎管理归设置页（非启动必经）/ 禁破图 / 主表面禁 raw
+    技术 dump（诊断归折叠面）/ 设计语言延续 webui tokens（mint/neutral，禁塑料
+    边框盒）。**UI/启动流视觉面 gated 候 frontend-ux 竞品调研→设计规范冻结**
+    （q-uiux-competitive-research）；engine/packaging/sidecar 逻辑面不受影响。
+    当前引擎状态页首屏是冻结前现态，规范冻结后 against 重做（每 UI 批 merge
+    前用户视觉验收 gate）。
 - **P2（不在本批）**：文件路径拖拽桥（webUtils.getPathForFile，拓扑闸：仅 node 与
   桌面同机有意义）/全局快捷键/vessel:// 深链/开机自启/多窗口/webui additive 引擎桥消费。
 - **候裁**：S2 bun compile 单二进制（候 B1 体积/启动实测另裁）；mac 签名预算。
