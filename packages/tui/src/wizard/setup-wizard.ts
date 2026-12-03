@@ -13,10 +13,14 @@
  */
 
 import * as readline from 'node:readline';
-import type { ConfigValidationError, ProviderConfig, UserConfig } from '@vessel-agent/config';
+import type { ConfigValidationError, ModelsConfig, ProviderConfig, UserConfig } from '@vessel-agent/config';
 import {
+  credentialToYaml,
+  entryToYaml,
   getUserConfigPath,
+  preserveConfigMapKeys,
   readUserConfigRoot,
+  snakeToCamel,
   validateModels,
   withConfigLock,
   writeUserConfigRoot,
@@ -82,36 +86,48 @@ async function writeRegisteredConfig(
   const configPath = getUserConfigPath();
   await withConfigLock(configPath, async () => {
     const root = await readUserConfigRoot(configPath);
-    const existingModels = isRecord(root.models) ? root.models : {};
-    const existingCredentials = isRecord(existingModels.credentials)
-      ? existingModels.credentials
-      : {};
-    const existingEntries = isRecord(existingModels.entries) ? existingModels.entries : {};
-    const nextModels = {
-      ...existingModels,
+    // 既有 models snake→camel（map 键保留：凭证 id / 条目键 / env 名）。
+    const existing = snakeToCamel<{ models?: ModelsConfig }>(
+      { models: root.models },
+      { preserveKey: preserveConfigMapKeys },
+    ).models ?? {};
+    const nextModels: ModelsConfig = {
+      ...existing,
       default: model,
       credentials: {
-        ...existingCredentials,
-        [credentialId]: { base_url: baseUrl },
+        ...existing.credentials,
+        [credentialId]: { baseUrl },
       },
       entries: {
-        ...existingEntries,
+        ...existing.entries,
         [model]: { credential: credentialId, provider: providerName },
       },
     };
-    // 写前预校验（fail-fast；信封值已落 = store-only 孤儿，既有容忍语义）。
+    // 写前预校验（camelCase 口径，fail-fast；信封值已落 = store-only 孤儿，既有容忍语义）。
     const errors: ConfigValidationError[] = [];
-    validateModels(nextModels, undefined, errors);
+    validateModels(nextModels as unknown as Record<string, unknown>, undefined, errors);
     if (errors.length > 0) {
       throw new Error(
         `setup wizard: invalid registered config: ${errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`,
       );
     }
+    // camelCase → snake_case 磁盘形状（credentialToYaml / entryToYaml 单源）。
     const nextRoot = { ...root };
     delete nextRoot.provider;
     delete nextRoot.api_key;
     delete nextRoot.apiKey;
-    nextRoot.models = nextModels;
+    nextRoot.models = {
+      default: model,
+      credentials: Object.fromEntries(
+        Object.entries(nextModels.credentials ?? {}).map(([id, cred]) => [
+          id,
+          credentialToYaml(cred),
+        ]),
+      ),
+      entries: Object.fromEntries(
+        Object.entries(nextModels.entries ?? {}).map(([id, entry]) => [id, entryToYaml(entry)]),
+      ),
+    };
     await writeUserConfigRoot(configPath, nextRoot, {
       attribution: { kind: 'cli', confidence: 'authoritative' },
       note: 'setup-wizard',

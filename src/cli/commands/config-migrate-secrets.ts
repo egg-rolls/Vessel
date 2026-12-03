@@ -160,6 +160,14 @@ export async function configMigrateSecretsCommand(
     return fail(1, `migrate-secrets: ${messageOf(error)}`);
   }
   const credentialId = dedupId ?? options.credentialId ?? `legacy-${providerName}`;
+  // 去重命中优先于显式 --credential-id（零新录值不变量）；诚实注记不静默忽略。
+  const idNotes: string[] =
+    dedupId !== undefined && options.credentialId !== undefined && options.credentialId !== dedupId
+      ? [
+          `--credential-id "${options.credentialId}" ignored: dedup fast path hit existing ` +
+            `credential "${dedupId}" (zero new value recording)`,
+        ]
+      : [];
   if (!CREDENTIAL_ID_PATTERN.test(credentialId)) {
     return fail(
       2,
@@ -208,7 +216,7 @@ export async function configMigrateSecretsCommand(
       undecryptableCredentials: undecryptable,
       entryKey: transform.entryKey ?? null,
       defaultRef: transform.models.default ?? null,
-      notes: transform.notes,
+      notes: [...transform.notes, ...idNotes],
     };
     if (options.json) {
       return { exitCode: 0, stdout: JSON.stringify(payload, null, 2), stderr: '' };
@@ -218,7 +226,7 @@ export async function configMigrateSecretsCommand(
     );
     lines.push(`  entry: ${transform.entryKey ?? '(existing default kept)'}`);
     lines.push(`  models.default: ${transform.models.default ?? '(unchanged)'}`);
-    for (const note of transform.notes) lines.push(`  note: ${note}`);
+    for (const note of [...transform.notes, ...idNotes]) lines.push(`  note: ${note}`);
     if (undecryptable > 0) {
       lines.push(`  note: ${undecryptable} credential(s) undecryptable (D10 rotation; re-record)`);
     }
@@ -257,7 +265,7 @@ export async function configMigrateSecretsCommand(
     deduplicated: dedupId !== undefined,
     valueRecorded: false,
     ...(transform.entryKey !== undefined ? { entryKey: transform.entryKey } : {}),
-    notes: [...transform.notes],
+    notes: [...transform.notes, ...idNotes],
     pinsRewritten: [],
     pinsFailed: [],
     errors: [],
