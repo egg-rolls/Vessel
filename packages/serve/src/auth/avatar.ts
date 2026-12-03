@@ -453,7 +453,8 @@ export class AvatarService {
     if (!this.pinResolved) return { ok: true, requestUrl: raw, headers };
     const pin = (records[0] as AvatarResolveAddress).address;
     const pinned = new URL(raw);
-    pinned.hostname = pin; // IPv6 自动加方括号；port/path/query 原样
+    // WHATWG hostname setter 对裸 IPv6（含冒号）静默 no-op，必须自行加方括号；IPv4 原样。
+    pinned.hostname = pin.includes(':') ? `[${pin}]` : pin; // port/path/query 原样
     return {
       ok: true,
       requestUrl: pinned.href,
