@@ -199,6 +199,7 @@ export const zhCN = {
   'flag.list': '列出全部备份快照（config restore）',
   'flag.at': '按时间戳前缀或 sha8 选版恢复（config restore）',
   'flag.dryRun': '只列出将做的改动，不写入',
+  'flag.credentialId': '新录凭证 id（config migrate-secrets；缺省 legacy-<provider>，去重命中用既有 id）',
   'flag.apply': '真正执行（缺省 dry-run）',
   'flag.interactive': '进入交互选择（需要 TTY）',
   'flag.allNodes': '聚合所有配置节点',
@@ -350,6 +351,16 @@ export const zhCN = {
   'config.set.invalidNumber': '{key} 必须是 [{min}, {max}] 内的整数',
   'config.set.invalidNudge': 'emptyResponse.nudge 必须是非空字符串',
   'config.set.failed': '写入用户配置失败：{detail}',
+  // q-config-secret-source-envelope ①-f：migrate-secrets（值零回显纪律）
+  'config.migrateSecrets.noop': '无明文 api_key 链键（provider.api_key / api_key）；无需迁移（幂等 no-op）',
+  'config.migrateSecrets.dryRunHeader': 'migrate-secrets 只读盘点（--dry-run，值零输出）：',
+  'config.migrateSecrets.confirmKey': '迁移 {path} → {action}（凭证 {id}）？',
+  'config.migrateSecrets.cancelled': '已取消；config 零改动',
+  'config.migrateSecrets.done': '已迁移：凭证 {id}（去重命中={dedup}），条目 {entry}；明文键已删除',
+  'config.migrateSecrets.rollbackHint':
+    '回滚：vessel config restore --list / --at <迁移前快照>（诚实注记：回滚=明文回来）；信封孤儿值用 vessel model credential-remove 清理',
+  'config.migrateSecrets.pins': 'agent pin 改写：{count} 条',
+  'config.migrateSecrets.reportPath': '报告：{path}',
 
   // ── update ──
   'update.invalidChannel':

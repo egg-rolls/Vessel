@@ -216,6 +216,12 @@ export const FLAG_DEFS = {
     help: 'flag.at',
   },
   '--dry-run': { flag: '--dry-run', value: { kind: 'boolean' }, help: 'flag.dryRun' },
+  // q-config-secret-source-envelope ①-f：config migrate-secrets --credential-id
+  '--credential-id': {
+    flag: '--credential-id',
+    value: { kind: 'string', placeholder: '<id>' },
+    help: 'flag.credentialId',
+  },
   '--apply': { flag: '--apply', value: { kind: 'boolean' }, help: 'flag.apply' },
   '--interactive': { flag: '--interactive', value: { kind: 'boolean' }, help: 'flag.interactive' },
   '--all-nodes': { flag: '--all-nodes', value: { kind: 'boolean' }, help: 'flag.allNodes' },

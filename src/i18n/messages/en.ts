@@ -217,6 +217,8 @@ export const en: Record<MessageKey, string> = {
   'flag.list': 'list all backup snapshots (config restore)',
   'flag.at': 'restore a snapshot by timestamp prefix or sha8 (config restore)',
   'flag.dryRun': 'only list pending changes, write nothing',
+  'flag.credentialId':
+    'credential id for a newly recorded value (config migrate-secrets; default legacy-<provider>, dedup hit reuses the existing id)',
   'flag.apply': 'actually apply (dry-run by default)',
   'flag.interactive': 'interactive selection (requires a TTY)',
   'flag.allNodes': 'aggregate every configured node',
@@ -376,6 +378,19 @@ export const en: Record<MessageKey, string> = {
   'config.set.invalidNumber': '{key} must be an integer in [{min}, {max}]',
   'config.set.invalidNudge': 'emptyResponse.nudge must be a non-empty string',
   'config.set.failed': 'Failed to write user config: {detail}',
+  // q-config-secret-source-envelope ①-f: migrate-secrets (zero value echo discipline)
+  'config.migrateSecrets.noop':
+    'no plaintext api_key chain keys (provider.api_key / api_key); nothing to migrate (idempotent no-op)',
+  'config.migrateSecrets.dryRunHeader':
+    'migrate-secrets read-only inventory (--dry-run, zero value output):',
+  'config.migrateSecrets.confirmKey': 'migrate {path} -> {action} (credential {id})?',
+  'config.migrateSecrets.cancelled': 'cancelled; config untouched',
+  'config.migrateSecrets.done':
+    'migrated: credential {id} (dedup hit={dedup}), entry {entry}; plaintext keys removed',
+  'config.migrateSecrets.rollbackHint':
+    'rollback: vessel config restore --list / --at <pre-migration snapshot> (honest note: rollback brings the plaintext back); clean up orphan envelope values with vessel model credential-remove',
+  'config.migrateSecrets.pins': 'agent pins rewritten: {count}',
+  'config.migrateSecrets.reportPath': 'report: {path}',
 
   // ── update ──
   'update.invalidChannel':

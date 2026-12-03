@@ -21,7 +21,7 @@ export const CONFIG_SCHEMA: readonly CommandSpec[] = [
     summary: 'help.group.config',
     positional: '<sub>',
     positionalErrors: {
-      missing: 'Missing config subcommand (path|init|show|set|explain|restore)',
+      missing: 'Missing config subcommand (path|init|show|set|explain|restore|migrate-secrets)',
       extra: (token) => `Unknown config subcommand: ${token}`,
     },
     validate: (p) =>
@@ -201,6 +201,32 @@ export const CONFIG_SCHEMA: readonly CommandSpec[] = [
             await configRestoreCommand({
               list: parsed.flags['--list'],
               at: parsed.flags['--at'],
+              json: parsed.flags['--json'],
+            }),
+          ),
+      };
+    },
+  }),
+  // q-config-secret-source-envelope ①-f：migrate-secrets 归 config 子命令族容器
+  //（L-051 同域论证：密钥形状迁移是 config 文件生命周期面，与 restore 同域）。
+  defineCommand({
+    path: ['config', 'migrate-secrets'],
+    surface: 'one-shot',
+    flags: ['--dry-run', '--yes', '--credential-id', '--json'],
+    positionalErrors: {
+      extra: (token) => `Unknown argument for config migrate-secrets: ${token}`,
+    },
+    unknownFlagError: unknownFor('config migrate-secrets'),
+    load: async () => {
+      const { configMigrateSecretsCommand } = await import('../commands/config-migrate-secrets');
+      const { printCommandResult } = await import('../command-support');
+      return {
+        run: async (parsed) =>
+          printCommandResult(
+            await configMigrateSecretsCommand({
+              dryRun: parsed.flags['--dry-run'],
+              yes: parsed.flags['--yes'],
+              credentialId: parsed.flags['--credential-id'],
               json: parsed.flags['--json'],
             }),
           ),
