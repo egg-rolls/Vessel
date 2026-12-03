@@ -9,7 +9,7 @@
  * （装配经静音镜像桥 attach 的同一实例，per-session 串行链单写者）；serve 只出形状与稳定码。
  * 缺省（装配未注入 subscription 端口）= handler 返回 not_supported（jobs 同先例）。
  *
- * add/remove 单条只收显式源（file/health/script/agent/team-log）；隐式源（inbox/bash-job/bus）
+ * add/remove 单条只收显式源（file/health/script/agent/team-log/directory）；隐式源（inbox/bash-job/bus）
  * 增删走 mute/unmute（语义已裁：remove=静音，冻结稿 §4.4）。remove 无单目标 ⇒ bulk 过滤
  * （隐式账本条目逐条 mute 幂等，永不真删）；prune = dead-only 一键清（§14，write→ask 同 remove）。
  * catalog 是可订目标目录
@@ -135,6 +135,17 @@ export interface CatalogTeamRow {
 }
 
 /**
+ * catalog directory 发现行（F3 D1，additive）：单目标 '*' + 成员面 counts
+ * （nodes 注册表 / present 成员 / federation.peers 配置；不含 liveness）。
+ */
+export interface CatalogDirectoryRow {
+  target: string;
+  nodes: number;
+  agents: number;
+  peers: number;
+}
+
+/**
  * catalog 结果形状（L-073 表层：只读元数据，有界投影；不载订阅正文/事件全文）。
  * truncated=true ⇒ agents/teams 超上限被截断（roster 分页先例）。
  */
@@ -144,6 +155,8 @@ export interface SubscriptionCatalogResult {
   nodes: CatalogNodeRow[];
   agents: CatalogAgentRow[];
   teams: CatalogTeamRow[];
+  /** F3 D1 additive：directory 发现行（旧 port 无此字段兼容，不入 required） */
+  directory?: CatalogDirectoryRow;
   file: { allowed_roots: string[] };
   truncated: boolean;
 }
@@ -212,8 +225,12 @@ const muteParamsSchema = {
   required: ['agent_id', 'source'],
   properties: {
     agent_id: { type: 'string', minLength: 1 },
-    // q-subscription-control：source enum 统一补 team-log（显式源静音同 agent 先例）。
-    source: { type: 'string', enum: ['inbox', 'bash-job', 'bus', 'agent', 'team-log'] },
+    // q-subscription-control：source enum 统一补 team-log（显式源静音同 agent 先例）；
+    // F3 D1 补 directory（第五显式源同型）。
+    source: {
+      type: 'string',
+      enum: ['inbox', 'bash-job', 'bus', 'agent', 'team-log', 'directory'],
+    },
     target: { type: 'string' },
   },
 } as const;
@@ -224,7 +241,10 @@ const explicitParamsSchema = {
   required: ['agent_id', 'source', 'target'],
   properties: {
     agent_id: { type: 'string', minLength: 1 },
-    source: { type: 'string', enum: ['file', 'health', 'script', 'agent', 'team-log'] },
+    source: {
+      type: 'string',
+      enum: ['file', 'health', 'script', 'agent', 'team-log', 'directory'],
+    },
     target: { type: 'string', minLength: 1 },
   },
 } as const;
@@ -252,7 +272,17 @@ const removeResultSchema = {
 const bulkFilterProps = {
   source: {
     type: 'string',
-    enum: ['file', 'health', 'script', 'agent', 'inbox', 'bash-job', 'bus', 'team-log'],
+    enum: [
+      'file',
+      'health',
+      'script',
+      'agent',
+      'inbox',
+      'bash-job',
+      'bus',
+      'team-log',
+      'directory',
+    ],
   },
   tier: { type: 'string', enum: ['auto', 'persistent'] },
   prefix: { type: 'string' },
@@ -341,6 +371,17 @@ const catalogResultSchema = {
         type: 'object',
         required: ['team_id', 'name'],
         properties: { team_id: { type: 'string' }, name: { type: 'string' } },
+      },
+    },
+    // F3 D1 additive：directory 发现行（不入 required，旧 port 无此字段兼容）。
+    directory: {
+      type: 'object',
+      required: ['target', 'nodes', 'agents', 'peers'],
+      properties: {
+        target: { type: 'string' },
+        nodes: { type: 'number' },
+        agents: { type: 'number' },
+        peers: { type: 'number' },
       },
     },
     file: {

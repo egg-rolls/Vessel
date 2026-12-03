@@ -32,6 +32,8 @@ import {
   agentSubscriptionKey,
   BUS_SUBSCRIPTION_SCOPES,
   busSubscriptionKey,
+  directorySource,
+  directorySubscriptionKey,
   disarmRemovedScripts,
   evaluateTargetDeath,
   fileSource,
@@ -39,12 +41,14 @@ import {
   implicitSubscriptionKey,
   isValidAgentTarget,
   isValidBusScope,
+  isValidDirectoryTarget,
   isValidImplicitTarget,
   isValidScriptName,
   isValidTeamLogTarget,
   liveConfigOf,
   parseBulkFilter,
   prepareAgentEntry,
+  prepareDirectoryEntry,
   prepareEntry,
   prepareHealthEntry,
   prepareScriptEntry,
@@ -151,11 +155,19 @@ function resolveKey(source: string, target: string | undefined): string {
     }
     return teamLogSubscriptionKey(target);
   }
+  if (source === 'directory') {
+    // F3 D1：单目标 '*'（缺省即 '*'，与工具面 add 同口径）。
+    const resolved = target ?? '*';
+    if (!isValidDirectoryTarget(resolved)) {
+      throw new RpcError('invalid_params', 'source:directory target must be "*"', { target });
+    }
+    return directorySubscriptionKey();
+  }
   throw new RpcError('invalid_params', `unsupported source: ${source}`, { source });
 }
 
 /** 显式源集合（add/remove 只收这些；隐式源增删走 mute/unmute）。 */
-const EXPLICIT_SOURCES = ['file', 'health', 'script', 'agent', 'team-log'] as const;
+const EXPLICIT_SOURCES = ['file', 'health', 'script', 'agent', 'team-log', 'directory'] as const;
 type ExplicitSource = (typeof EXPLICIT_SOURCES)[number];
 
 function isExplicitSource(source: string): source is ExplicitSource {
@@ -186,6 +198,18 @@ async function resolveExplicitKey(
       throw new RpcError('invalid_params', 'source:script invalid_name', { target });
     }
     return scriptSubscriptionKey(trimmed);
+  }
+  if (source === 'directory') {
+    // F3 D1：facade resolveTarget 单源（空 target 归一 '*'，与工具面同口径；
+    // ctx 与校验无关——resolveTarget 不消费 detect 上下文，占位 sessionId 即可）。
+    const trimmed = target.trim();
+    const resolution = await directorySource.resolveTarget(trimmed === '' ? '*' : trimmed, {
+      sessionId: '',
+    });
+    if (!resolution.ok) {
+      throw new RpcError('invalid_params', `source:directory ${resolution.error}`, { target });
+    }
+    return resolution.key;
   }
   // file/health/agent facade 的 TContext = BeforeLlmHookDeps（与 SubscribeToolDeps 同形）；
   // file 校验段读活 config（与工具面 liveConfigOf 同口径）。
@@ -316,7 +340,9 @@ export function createSubscriptionRpcPort(
                   source as SubscriptionEntry['source'],
                   source === 'bus' || source === 'agent' || source === 'team-log'
                     ? (target ?? '')
-                    : '*',
+                    : source === 'directory'
+                      ? (target ?? '*')
+                      : '*',
                 );
           return state;
         },
@@ -338,7 +364,7 @@ export function createSubscriptionRpcPort(
         (state) => {
           const existing = state.subscriptions[key];
           if (existing === undefined || existing.muted !== true) return undefined;
-          if (source === 'agent' || source === 'team-log') {
+          if (source === 'agent' || source === 'team-log' || source === 'directory') {
             // 纯隐式空条目（无 friend / 无观察游标）⇒ 删除恢复静息态；否则清 muted 保留。
             if (
               existing.origin === 'implicit' &&
@@ -380,6 +406,10 @@ export function createSubscriptionRpcPort(
       if (source === 'team-log' && teamLogPort === undefined) {
         throw new RpcError('not_supported', 'team-log port is not wired');
       }
+      const directoryPort = deps.directory;
+      if (source === 'directory' && directoryPort === undefined) {
+        throw new RpcError('not_supported', 'directory port is not wired');
+      }
       const updated = await store.mutate(
         sessionId,
         async (state) => {
@@ -393,6 +423,12 @@ export function createSubscriptionRpcPort(
             outcome = prepareScriptEntry(target, liveConfig, existing);
           } else if (source === 'agent') {
             outcome = await prepareAgentEntry(target, effectiveDeps, existing);
+          } else if (source === 'directory') {
+            // 上方已守卫 directory 端口在位（闭包内再核一次，免非空断言）。
+            if (directoryPort === undefined) {
+              throw new RpcError('not_supported', 'directory port is not wired');
+            }
+            outcome = await prepareDirectoryEntry(target, directoryPort, sessionId, existing);
           } else {
             // 上方已守卫 team-log 端口在位（闭包内再核一次，免非空断言）。
             if (teamLogPort === undefined) {
@@ -573,12 +609,17 @@ export function createSubscriptionRpcPort(
         name: team.name,
       }));
       // file 边界提示（不枚举文件系统，L-073）。
+      // directory 发现行（F3 D1，additive）：单目标 '*' + counts（成员面=present 过滤，
+      // 与源快照同口径；peers=config 公开面计数，无凭据）。
+      const presentAgents = members.filter((member) => member.membership === 'present').length;
+      const peerCount = (catalogContext.liveConfig().federation?.peers ?? []).length;
       return {
         implicit,
         scripts,
         nodes,
         agents,
         teams,
+        directory: { target: '*', nodes: nodes.length, agents: presentAgents, peers: peerCount },
         file: { allowed_roots: live.allowedRoots },
         truncated,
       };

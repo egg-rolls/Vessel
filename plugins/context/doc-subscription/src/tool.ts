@@ -33,6 +33,12 @@ import {
 } from './agent.js';
 import { type DocSubscriptionConfig, isValidScriptName, resolveInput } from './config.js';
 import { unifiedDiff } from './diff.js';
+import {
+  type DirectoryPort,
+  describeDirectoryRev,
+  directoryMemberIds,
+  membershipSignature,
+} from './directory.js';
 import type { AgentRegistryState } from './friend-edges.js';
 import {
   describeHealthRev,
@@ -45,8 +51,10 @@ import { evaluateTargetDeath, observeEntry, type TargetDeathKind } from './hook.
 import {
   BUS_SUBSCRIPTION_SCOPES,
   busSubscriptionKey,
+  directorySubscriptionKey,
   implicitSubscriptionKey,
   isValidBusScope,
+  isValidDirectoryTarget,
   isValidImplicitTarget,
   isValidTeamLogTarget,
   SOURCE_LEVEL_IMPLICIT_SOURCES,
@@ -85,6 +93,8 @@ export interface SubscribeToolDeps {
   runner?: ScriptRunner;
   /** team-log 源端口（q-sub-unify-p2 M6，装配注入）；缺省 ⇒ 不可订（fail-closed） */
   teamLog?: TeamLogPort;
+  /** directory 源端口（F3 D1，装配注入）；缺省 ⇒ 不可订（fail-closed） */
+  directory?: DirectoryPort;
   /**
    * 注册态读（q-subscription-lifecycle B3 N2，装配经 agentEvents 端口注入）：
    * S3 remove / §14 prune 的死亡事实单源 evaluateTargetDeath 消费（registry-missing
@@ -320,7 +330,7 @@ export function removeSubscriptionEntry(
 
 /** bulk remove / prune 过滤器（设计 §14：组合选条目；缺省全不过滤 = 裸全清，须 confirm 闸）。 */
 export interface SubscriptionBulkFilter {
-  /** 源类型（file/agent/health/script/team-log/inbox/bash-job/bus） */
+  /** 源类型（file/agent/health/script/team-log/directory/inbox/bash-job/bus） */
   source?: string;
   /** tier（auto/persistent，origin 派生投影） */
   tier?: 'auto' | 'persistent';
@@ -441,9 +451,10 @@ export function parseBulkFilter(args: Record<string, unknown>): SubscriptionBulk
       source !== 'inbox' &&
       source !== 'bash-job' &&
       source !== 'bus' &&
-      source !== 'team-log'
+      source !== 'team-log' &&
+      source !== 'directory'
     ) {
-      return '错误：source 必须是 file / health / script / agent / inbox / bash-job / bus / team-log。';
+      return '错误：source 必须是 file / health / script / agent / inbox / bash-job / bus / team-log / directory。';
     }
     filter.source = source;
   }
@@ -593,6 +604,15 @@ function formatList(state: SessionSubscriptionState): string {
       const marks = entry.muted === true ? ' muted' : '';
       lines.push(
         `  ${entry.path} id=${entry.id} source=team-log rev=${describeTeamLogRev(entry.rev)}${marks} ${changeLabel} ${tierLabel}`,
+      );
+      continue;
+    }
+    // directory 条目（F3 D1，additive）：signature 游标 + 成员集基准计数展示行。
+    if (entry.source === 'directory') {
+      const marks = entry.muted === true ? ' muted' : '';
+      const memberCount = entry.members?.length ?? 0;
+      lines.push(
+        `  ${entry.path} id=${entry.id} source=directory rev=${describeDirectoryRev(entry.rev)} members=${memberCount}${marks} ${changeLabel} ${tierLabel}`,
       );
       continue;
     }
@@ -915,6 +935,47 @@ export async function prepareTeamLogEntry(
   };
 }
 
+/**
+ * 校验并构造 directory 条目（F3 D1；q-subscription-control 同范式导出：
+ * 控制面 RPC add 复用，与工具面同口径单源）。单目标 '*'；add 设基线 = 当前成员集
+ * signature + members（订阅时的状态不出卡）；重复 add 保留已有游标。
+ * 端口缺省 / 快照不可得 ⇒ directory_unavailable（fail-closed 不可订）。
+ */
+export async function prepareDirectoryEntry(
+  input: string,
+  port: DirectoryPort,
+  sessionId: string,
+  existing: SubscriptionEntry | undefined,
+): Promise<AddOutcome> {
+  const trimmed = input.trim();
+  const target = trimmed === '' ? '*' : trimmed;
+  if (!isValidDirectoryTarget(target)) return { input, reason: 'invalid_directory_target' };
+  const snapshot = await port.snapshot(sessionId);
+  if (snapshot === undefined) return { input: target, reason: 'directory_unavailable' };
+  const baseline = membershipSignature(snapshot);
+  const members = directoryMemberIds(snapshot);
+  const key = directorySubscriptionKey();
+  return {
+    input: target,
+    entry: {
+      id: subscriptionId(key),
+      path: target,
+      input: target,
+      source: 'directory',
+      rev: existing?.rev ?? baseline,
+      notified_rev: existing?.notified_rev ?? baseline,
+      seen_rev: existing?.seen_rev ?? '',
+      size: 0,
+      mtime_ms: existing?.mtime_ms ?? 0,
+      notified_at: existing?.notified_at ?? 0,
+      seen_at: existing?.seen_at ?? 0,
+      origin: existing?.origin ?? 'manual',
+      reads: [],
+      members: existing?.members ?? members,
+    },
+  };
+}
+
 /** 解析 health add 的输入目标列表（node + nodes，保持顺序） */
 function collectNodeInputs(args: Record<string, unknown>): string[] {
   const inputs: string[] = [];
@@ -1163,6 +1224,71 @@ async function inspectTeamLog(
   const output =
     `<subscription-inspect teamlog="${escapeXmlAttr(entry.path)}" id="${escapeXmlAttr(entry.id)}" ` +
     `entries="${observation.entries.length}">\n${body}\n</subscription-inspect>`;
+  state.subscriptions[key] = { ...entry, seen_rev: entry.rev, seen_at: now };
+  return { output, changed: true };
+}
+
+/**
+ * directory inspect（F3 D1）：宿主快照有界投影（counts + 每类 ≤50 行元数据，L-073），
+ * 只推进 seen_rev 读标记，不动 notified_rev 通知游标。端口缺省 / 快照不可得 ⇒ 无观察。
+ * 事实=membership/topology，不含 liveness（①双源红线：无 state/presence/reachability 字段）。
+ */
+async function inspectDirectory(
+  state: SessionSubscriptionState,
+  args: Record<string, unknown>,
+  deps: SubscribeToolDeps,
+  sessionId: string,
+  now: number,
+): Promise<InspectOutcome> {
+  const id = typeof args.id === 'string' && args.id.trim() !== '' ? args.id.trim() : undefined;
+  const key =
+    id !== undefined
+      ? Object.keys(state.subscriptions).find((k) => state.subscriptions[k]?.id === id)
+      : directorySubscriptionKey();
+  const entry = key !== undefined ? state.subscriptions[key] : undefined;
+  if (key === undefined || entry === undefined || entry.source !== 'directory') {
+    return { output: 'not_found: inspect 需要已订阅的 directory 或 id。', changed: false };
+  }
+  let snapshot: Awaited<ReturnType<DirectoryPort['snapshot']>>;
+  try {
+    snapshot = await deps.directory?.snapshot(sessionId);
+  } catch {
+    snapshot = undefined;
+  }
+  if (snapshot === undefined) {
+    return { output: 'no observation: directory 端口 / 快照不可用。', changed: false };
+  }
+  const ROW_CAP = 50;
+  const lines: string[] = [];
+  const pushRows = <T>(rows: readonly T[], render: (row: T) => string, label: string): void => {
+    for (const row of rows.slice(0, ROW_CAP)) lines.push(`  ${render(row)}`);
+    if (rows.length > ROW_CAP) lines.push(`  … ${rows.length - ROW_CAP} more ${label} (truncated)`);
+  };
+  pushRows(
+    snapshot.nodes,
+    (node) =>
+      `<node node_id="${escapeXmlAttr(node.node_id)}" name="${escapeXmlAttr(node.name)}" />`,
+    'nodes',
+  );
+  pushRows(
+    snapshot.agents,
+    (agent) =>
+      `<agent agent_id="${escapeXmlAttr(agent.agent_id)}"` +
+      `${agent.team_id !== undefined ? ` team_id="${escapeXmlAttr(agent.team_id)}"` : ''}` +
+      `${agent.role !== undefined ? ` role="${escapeXmlAttr(agent.role)}"` : ''} />`,
+    'agents',
+  );
+  pushRows(
+    snapshot.peers,
+    (peer) =>
+      `<peer node_id="${escapeXmlAttr(peer.node_id)}" team_id="${escapeXmlAttr(peer.team_id)}" />`,
+    'peers',
+  );
+  const body = lines.length > 0 ? lines.join('\n') : '  (empty membership)';
+  const output =
+    `<subscription-inspect directory="${escapeXmlAttr(entry.path)}" id="${escapeXmlAttr(entry.id)}" ` +
+    `rev="${membershipSignature(snapshot)}" nodes="${snapshot.nodes.length}" ` +
+    `agents="${snapshot.agents.length}" peers="${snapshot.peers.length}">\n${body}\n</subscription-inspect>`;
   state.subscriptions[key] = { ...entry, seen_rev: entry.rev, seen_at: now };
   return { output, changed: true };
 }
@@ -1427,6 +1553,10 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
       'agent_id or a federation address <principal>@<node_id>:<team_id>; state/presence flips, ' +
       'role changes and run completions produce an agent notice, inspect returns the activity ' +
       'snapshot (private members never produce snapshots). ' +
+      'source:"directory" subscribes the local membership/topology directory (single target "*", ' +
+      'the default): nodes registry entries, visible member roster and federation peers config; ' +
+      'added/removed ids produce a directory notice, inspect returns the membership snapshot ' +
+      '(membership facts only — liveness stays with the health source; private members never appear). ' +
       'use remove to clear subscriptions you no longer need (e.g. when switching tasks); ' +
       'remove on a dead target (deleted file / closed agent / agent confirmed missing from the ' +
       'registry) truly deletes it (including friend ' +
@@ -1445,11 +1575,24 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         },
         source: {
           type: 'string',
-          enum: ['file', 'health', 'script', 'agent', 'inbox', 'bash-job', 'bus', 'team-log'],
+          enum: [
+            'file',
+            'health',
+            'script',
+            'agent',
+            'inbox',
+            'bash-job',
+            'bus',
+            'team-log',
+            'directory',
+          ],
           description:
             'Subscription source type (default file). inbox/bash-job/bus are implicit fixed-push ' +
             'sources (default on): remove = mute reminders, add = unmute. bus target = scope word ' +
-            '(config/permission/tools/mcp/update); inbox/bash-job target = "*".',
+            '(config/permission/tools/mcp/update); inbox/bash-job target = "*". ' +
+            'directory = local membership/topology (single target "*", the default): nodes ' +
+            'registry / member roster / federation peers config; added/removed ids produce a ' +
+            'directory notice (no liveness — that is the health source).',
         },
         path: { type: 'string', description: 'Single file path (add / remove / inspect)' },
         paths: {
@@ -1470,7 +1613,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         target: {
           type: 'string',
           description:
-            'Single agent target (source:agent add / remove / inspect): local agent_id or <principal>@<node_id>:<team_id>',
+            'Single agent target (source:agent add / remove / inspect): local agent_id or <principal>@<node_id>:<team_id>; source:directory single target "*" (default)',
         },
         targets: {
           type: 'array',
@@ -1556,9 +1699,11 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
               ? await inspectAgent(state, args, effectiveDeps, Date.now())
               : inspectSource === 'team-log'
                 ? await inspectTeamLog(state, args, effectiveDeps, sessionId, Date.now())
-                : inspectSource === 'script'
-                  ? inspectScript(state, args, effectiveDeps, config, Date.now())
-                  : await inspectSubscription(state, args, effectiveDeps, Date.now());
+                : inspectSource === 'directory' || args.source === 'directory'
+                  ? await inspectDirectory(state, args, effectiveDeps, sessionId, Date.now())
+                  : inspectSource === 'script'
+                    ? inspectScript(state, args, effectiveDeps, config, Date.now())
+                    : await inspectSubscription(state, args, effectiveDeps, Date.now());
         if (outcome.changed) {
           try {
             await deps.store.save(state);
@@ -1570,6 +1715,20 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
       }
 
       if (action === 'remove') {
+        // F3 D1：directory 显式订阅 ⇒ remove 删除条目（单目标 '*'；id 路径走 formatRemove）。
+        if (args.source === 'directory') {
+          const key = directorySubscriptionKey();
+          if (state.subscriptions[key] === undefined) {
+            return `not_found: ${key}`;
+          }
+          delete state.subscriptions[key];
+          try {
+            await deps.store.save(state);
+          } catch {
+            return '错误：保存订阅状态失败。';
+          }
+          return `removed: ${key}`;
+        }
         // q-sub-unify-p2 M6：team-log 显式订阅 ⇒ remove 删除条目（P1 语义；id 路径走 formatRemove）。
         if (args.source === 'team-log' && typeof args.target === 'string') {
           const raw = args.target.trim();
@@ -1674,9 +1833,10 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         source !== 'inbox' &&
         source !== 'bash-job' &&
         source !== 'bus' &&
-        source !== 'team-log'
+        source !== 'team-log' &&
+        source !== 'directory'
       ) {
-        return '错误：source 必须是 file / health / script / agent / inbox / bash-job / bus / team-log。';
+        return '错误：source 必须是 file / health / script / agent / inbox / bash-job / bus / team-log / directory。';
       }
 
       // q-sub-unify-p2 M6：team-log 活动订阅（显式条目，offset 游标；canRead fail-closed
@@ -1728,6 +1888,31 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
           for (const item of rejected) lines.push(`  ${item.reason}: ${item.input}`);
         }
         return lines.join('\n');
+      }
+
+      // F3 D1：directory 成员/拓扑订阅（显式条目，signature 游标；单目标 '*'，
+      // target 缺省即 '*'；端口缺省 ⇒ 不可订）。add 设基线 = 当前成员集指纹（不补历史）。
+      if (source === 'directory') {
+        const port = deps.directory;
+        if (port === undefined) return '错误：directory 端口未装配，无法订阅。';
+        const raw =
+          typeof args.target === 'string' && args.target.trim() !== '' ? args.target.trim() : '*';
+        const key = directorySubscriptionKey();
+        const outcome = await prepareDirectoryEntry(raw, port, sessionId, state.subscriptions[key]);
+        if (outcome.entry === undefined) {
+          return `rejected: ${outcome.reason ?? 'invalid'}: ${outcome.input}`;
+        }
+        state.subscriptions[key] = outcome.entry;
+        try {
+          await deps.store.save(state);
+        } catch {
+          return '错误：保存订阅状态失败。';
+        }
+        return (
+          `added 1:\n  ${outcome.entry.path} (directory)\n` +
+          'Membership changes (nodes / members / federation peers) will produce a short notice; ' +
+          'use action "inspect" to view the membership snapshot.'
+        );
       }
 
       // q-sub-unify-p2 M5（§4.4）：隐式源 add = 清 muted（复订；lazy D3——解静音

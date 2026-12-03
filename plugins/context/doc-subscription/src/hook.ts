@@ -331,7 +331,7 @@ export type TargetDeathKind = 'deleted' | 'closed' | 'delisted' | 'missing';
  *   （B3 §6.1，仅本机目标——远端联邦地址本机 registry 必然无记录，判死会误杀远端订阅，
  *   D7 候 P3）；快照缺失 / 读失败 / private fail-closed / 注册态读失败 ⇒ 不判死。
  * - script：live allowlist 无此名 ⇒ 'delisted'（除名 = 用户撤了命令信任，不可再订）。
- * - health down ≠ 死（节点重启瞬态）；team-log / 隐式账本（inbox/bash-job/bus）无死亡判据 ⇒ undefined。
+ * - health down ≠ 死（节点重启瞬态）；team-log / directory / 隐式账本（inbox/bash-job/bus）无死亡判据 ⇒ undefined。
  */
 export async function evaluateTargetDeath(
   entry: SubscriptionEntry,

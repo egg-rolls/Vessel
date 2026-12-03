@@ -155,6 +155,7 @@ export {
   MAX_SUBSCRIBE_BYTES,
   parseBulkFilter,
   prepareAgentEntry,
+  prepareDirectoryEntry,
   prepareEntry,
   prepareHealthEntry,
   prepareScriptEntry,
