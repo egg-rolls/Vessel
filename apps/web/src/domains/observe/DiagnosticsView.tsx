@@ -26,6 +26,7 @@ import type {
   SchedulerRunSummary,
 } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
+import { loadedManifest, manifestMissingMethod } from '../../state/capabilities';
 import { diagnosticEntries, includesDiagnostics, runtimeQueueRows } from '../../state/diagnostics';
 import { resourceData, useResource } from '../../state/useResource';
 import { resolveShowProcessErrors, resolveUiVisibility } from '../../state/visibility';
@@ -139,7 +140,10 @@ export function DiagnosticsView() {
   const sourcesError = sources.status === 'error' ? sources : null;
   // q-manifest-first P0（E1 D4 口径）：只认方法级信号；资源 not_found 不再
   // 冒充「能力不可用」（config.sources 未注入读端口发射 not_supported）。
+  // q-manifest-wave2 P1-2：manifest 可得且无 config.sources ⇒ 直接解释态（免等
+  // 错误到达）；不可得 ⇒ 错误码回退不变。读端口未注入的 not_supported 仍由回退兜住。
   const sourcesUnavailable =
+    manifestMissingMethod(loadedManifest(capabilities), 'config.sources') ||
     sourcesError?.code === 'method_not_found' ||
     sourcesError?.code === 'method_not_allowed' ||
     sourcesError?.code === 'not_supported';
