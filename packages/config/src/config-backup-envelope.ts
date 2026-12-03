@@ -216,7 +216,9 @@ function dataDirFromBytes(bytes: string): string | undefined {
  * 三 seam 消费点不传 dataDir——单源红利，派生规则在此收口）：
  *
  * 1. env `VESSEL_DATA_DIR`（本进程数据根，隔离舰队/gateway 权威信号；
- *    model-migration.ts migrationDataDir 同口径）；
+ *    注意 model-migration.ts migrationDataDir 实为 config-first〔root.data_dir ?? env〕，
+ *    与本函数 env-first 优先级反转——N4 注释勘误，非「同口径」；解密候选 collectBackupRoots
+ *    已对称扩 env root 候选〔q-config-backup-root-symmetry〕保隔离语义）；
  * 2. 快照字节里的 `data_dir`（自定义数据根，best-effort）；
  * 3. `<configDir>/root-secret` 存在（隔离布局：config 就在 dataDir 内）；
  * 4. `<configDir>/data/root-secret` 存在（生产缺省布局）；
