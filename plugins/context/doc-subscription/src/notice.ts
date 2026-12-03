@@ -291,6 +291,30 @@ export function formatTeamLogNotice(
   return [`team-log: ${total} new entries in ${teamId}`, ...details].join('\n');
 }
 
+/** directory 明细里的调用提示（英文：面向模型，与其它运行时上下文同口径）。 */
+const DIRECTORY_INSPECT_HINT =
+  'Call subscribe with action "inspect" and the id to view the membership snapshot.';
+
+/**
+ * 一批成员/拓扑变更 → 一条 directory 通知正文（首行 `directory: N membership changes`，
+ * 之后每行 `  · +node:xxx / -agent:yyy`）。照抄 formatTeamLogNotice 骨架（F3 D1）：
+ * 裸 scope 前缀，无方括号；行预算同口径：元数据 ≤8 + 溢出概括 + inspect 提示 + 首行 ≤ 11 行。
+ *
+ * `lines` 是已经格式化好的 diff 行（hook 组装：`+<kind>:<id>` / `-<kind>:<id>`，
+ * added node 可带 name 后缀）；`total` 是实际变更总数（可以大于 lines.length）。
+ * 事实边界=membership/topology，不含 liveness（①双源红线）。
+ */
+export function formatDirectoryNotice(lines: readonly string[], total: number): string {
+  const kept = lines.slice(0, SUBSCRIPTION_NOTICE_DETAILS_MAX);
+  const dropped = total - kept.length;
+  const details = kept.map((line) => `${SUBSCRIPTION_NOTICE_DETAIL_MARK}${line}`);
+  if (dropped > 0) {
+    details.push(`${SUBSCRIPTION_NOTICE_DETAIL_MARK}… and ${dropped} more`);
+  }
+  details.push(`${SUBSCRIPTION_NOTICE_DETAIL_MARK}${DIRECTORY_INSPECT_HINT}`);
+  return [`${DIRECTORY_NOTICE_SCOPE}: ${total} membership changes`, ...details].join('\n');
+}
+
 /** 一个脚本变化的通知素材（hook 组装；线格式交给 formatScriptNotice） */
 export interface ScriptNoticeEntry {
   /** 订阅名（单脚本摘要用） */

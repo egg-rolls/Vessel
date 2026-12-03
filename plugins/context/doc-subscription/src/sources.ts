@@ -11,6 +11,8 @@
  * - health: resolveTarget=isValidHealthTarget；detect=observeHealthEntry；format=formatHealthNotice。
  * - script: resolveTarget=isValidScriptName；detect=processScriptEntry（drain）；
  *   format=formatScriptNotice（TChange=ScriptNoticeEntry 富素材）。
+ * - directory（F3 D1 第五显式源）: resolveTarget=isValidDirectoryTarget（单目标 '*'）；
+ *   detect=observeDirectoryEntry（signature 游标）；format=formatDirectoryNotice。
  *
  * 预算说明：format 的 budget 参数是契约形状；现态行/明细预算由 notice.ts 常量
  * 强制（SUBSCRIPTION_NOTICE_MAX_LINES / DETAILS_MAX），facade 不另立预算。
@@ -25,6 +27,7 @@ import type {
 } from '@vessel-agent/core';
 import { agentSubscriptionKey, isValidAgentTarget } from './agent.js';
 import { type DocSubscriptionConfig, isValidScriptName, resolveInput } from './config.js';
+import { type DirectoryPort, observeDirectoryEntry } from './directory.js';
 import { healthSubscriptionKey, isValidHealthTarget } from './health.js';
 import {
   type BeforeLlmHookDeps,
@@ -34,9 +37,12 @@ import {
   processScriptEntry,
   type ScriptProcessOutcome,
 } from './hook.js';
+import { directorySubscriptionKey, isValidDirectoryTarget } from './implicit.js';
 import {
   AGENT_NOTICE_SCOPE,
+  DIRECTORY_NOTICE_SCOPE,
   formatAgentNotice,
+  formatDirectoryNotice,
   formatHealthNotice,
   formatScriptNotice,
   formatSubscriptionNotice,
@@ -170,10 +176,44 @@ export const agentSource: SourceModule<SubscriptionEntry, BeforeLlmHookDeps> = {
 };
 
 /**
+ * directory 源 facade（F3 D1，第五显式源）：纯委托 observeDirectoryEntry /
+ * formatDirectoryNotice（team-log M6 同型新增，契约内非新系统）。
+ * detect 上下文携 sessionId + 端口（ScriptDetectContext 先例：宿主快照按 session
+ * 视角过滤，BeforeLlmHookDeps 无 sessionId 字段）。
+ */
+export interface DirectoryDetectContext {
+  sessionId: string;
+  directory?: DirectoryPort;
+}
+
+export const directorySource: SourceModule<SubscriptionEntry, DirectoryDetectContext> = {
+  source: DIRECTORY_NOTICE_SCOPE,
+  resolveTarget(input: string): TargetResolution {
+    const trimmed = input.trim();
+    const target = trimmed === '' ? '*' : trimmed;
+    if (!isValidDirectoryTarget(target)) return { ok: false, error: 'invalid_target' };
+    return { ok: true, key: directorySubscriptionKey(), target };
+  },
+  async detect(entry, ctx) {
+    const observed = await observeDirectoryEntry(entry, ctx.directory, ctx.sessionId);
+    if (observed === undefined) return undefined;
+    return { rev: observed.rev, material: observed };
+  },
+  cursor: { kind: 'signature', sentinels: [''] },
+  format(changes: readonly string[], _budget: NoticeBudget): NoticePayload {
+    return {
+      scope: DIRECTORY_NOTICE_SCOPE,
+      content: formatDirectoryNotice(changes, changes.length),
+    };
+  },
+  delivery: 'ambient',
+};
+
+/**
  * 装配期断言（模块加载即跑，非测试形态）：facade 契约不变量。
  * 违反即 throw —— 装配失败可见，不静默降级。
  */
-for (const mod of [fileSource, healthSource, scriptSource, agentSource]) {
+for (const mod of [fileSource, healthSource, scriptSource, agentSource, directorySource]) {
   if (mod.delivery !== 'ambient') {
     throw new Error(`source-module invariant: ${mod.source} must be ambient in P1`);
   }
