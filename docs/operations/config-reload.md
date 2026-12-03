@@ -18,6 +18,9 @@ vessel gateway reload [--scope config,plugins]   # 平台层热更新
 vessel node reload --scope config                # 单 node
 ```
 
+- 热应用面=node 进程限定：config-watch 只装配在 node/serve 进程；platform 进程的
+  gateway.* 变更须 restart/reload 生效，且 `gateway reload` 不重载 node registry
+  （nodes.json 变更须 gateway restart）。
 - TUI `/reload` 只重载配置文件并刷新 provider 信息，**不重扫插件目录**；新增插件需重启进程
   （与 `gateway.reload` 的 reloadConfig 同源）。
 - `config-watch`（`fs.watch` 用户配置）：写入抖动 debounce 合并；校验通过后应用，差异行按行首
@@ -89,7 +92,8 @@ TLS / token / port / `gateway.web_dist` / `vision` 预算 / `context.tool_result
 ## 平台层 restart（handoff）
 
 `gateway restart` 是平台层重启：旧 Gateway 退出时**不终止**自己 spawn 的 node/hub，新 Gateway
-按 `gateway.pid` 三元组 / hub lock adopt 接管，在跑的 run 不中断。保留语义经
+按判活/身份判定单源 `isLiveOwnedRecord`（pid 存活 + started_at 非本次 boot 前）/ hub lock
+adopt 接管，在跑的 run 不中断。保留语义经
 `<dataDir>/platform-handoff[-<instance>].json`（TTL 120s，消费即删）传递。`stop` 缺省真停
 （连 node/hub）；`stop --keep-nodes` 只停平台层；`restart --no-keep-nodes` 冷重启（升级二进制后
 让 node 换新代码）。node 行末尾 `(adopted)` = 接管来的进程。详见 [GATEWAY](GATEWAY.md)。

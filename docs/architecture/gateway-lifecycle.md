@@ -23,7 +23,7 @@ Node API 与本地 Hub **拉起来**；平台**不拥有**它们的生命周期�
 | 动作 | gateway（平台层） | registry 里 `auto_start` 的 node | hub | 前端 |
 |---|---|---|---|---|
 | `vessel gateway start` | 起；**已活则不重起**（already_running 分支核 node：全 up 真早退；有 down 经 `gateway.nodes.respawn` 只重拉 down node，平台 pid 不变） | 未运行则拉起；已运行则 **adopt**（判据单源 `pid.ts:isLiveOwnedRecord`：pid 存活 + `started_at` 非本次 boot 前——断电 PID 复用的 stale record 判死走 spawn；`node_id` 不符不 adopt 不杀，标 failed） | 起 / adopt（hub lock 同判据） | 可访问 |
-| `vessel gateway restart` | 重启（**恒平台-only**） | **不动**（adopt 回来，仍跑旧代码） | 不动 | 短暂中断 |
+| `vessel gateway restart` | 重启（**恒平台-only**） | **不动**（adopt 回来，仍跑旧代码：adopted node 持原 spawn 时刻的 env 快照与代码，env 在 spawn 时注入，platform 重启换 env 不传导给已 adopt 的 node；拾新 env/新代码须 `vessel restart [node]`（drain-to-quiesce）） | 不动 | 短暂中断 |
 | `vessel gateway stop` | 停 | **不动**（继续跑） | 不动 | 不可访问 |
 | `vessel gateway stop --stop-nodes` | 停 | **停掉本机注册并属于本机的**（归属复核） | 停 | 停 |
 | `vessel stop`（舰队级） | 停 | **停掉归属可复核的**（manifest 三元复核） | 停（manifest 内） | 不可访问 |
@@ -42,7 +42,7 @@ Node API 与本地 Hub **拉起来**；平台**不拥有**它们的生命周期�
 - **`--force` = 唯一非正常退出路径**：终止前快照在跑 run → 强杀（POSIX SIGKILL；Windows 无条件 `taskkill /T /F` 整棵子树）→ 停止方代打 `stop.forced` 审计（abnormal_exit / runs_cut）并持久化进目标实例日志（O7）。force 仍做归属复核——升级的是等待策略，不是归属判据。
 - **quiesce 后有界兜底（DR15-1）**：quiesce 后 30s 进程未自死 → force + `stop.forced` 审计（`reason=quiesce_exit_timeout`，此时已无 live run，runs_cut 恒 0）。quiesce 推断要求**阳性证据**：采样成功 0 live run，或专属连接拒绝（监听已闭 ⟹ drain 毕）；401 / 超时 / 其它失败不计入强杀时钟。**候 run 段不限时是红线**：采样到 live run > 0 即重置时钟。
 - 优雅受理失败（老版本无 `gateway.shutdown` / 网络）→ 回退强杀 + `node.drain.skipped` 审计持久化。停止凭据以目标 node 自身 config/dataDir 为权威（进程内 spec token 优先）。
-- **stop-nodes 意图 marker（q-handoff-stop-nodes-race）**：真停（`--stop-nodes` / 舰队级 stop/restart）的 drain 窗口内 node/hub 仍活、`gateway.pid` 三元组 / hub lock 的 adopt 判据全绿，但它们已被判死——并发 `gateway start` / `gateway restart`（平台-only handoff）此刻 adopt 会接管即将被杀的 node/hub（adopted node 的看门狗还会违背停意重 spawn）。停止方在 drain **前**写 `<dataDir>/platform-stop-nodes[-<instance>].json`（记停止方 pid），drain 毕（无论成败）清除；启动方（daemon 父进程 spawn 前 / 前台 adopt/spawn 判定前）见有效 marker 就**候 drain 毕再 adopt/spawn**（等待必须在 daemon spawn 之前：父进程 waitMs 预算会杀还没写 PID 的子进程）。有效性 = 停止方进程仍活着（drain 候 run 段不限时，故不设固定 TTL）；停止方已死 = 残留，启动方顺手清掉继续。与 handoff marker 互为反向意图，同样不进契约、不改 adopt 判据本身（`src/gateway/stop-nodes-marker.ts`）。
+- **stop-nodes 意图 marker（q-handoff-stop-nodes-race）**：真停（`--stop-nodes` / 舰队级 stop/restart）的 drain 窗口内 node/hub 仍活、判活/身份判定单源 `isLiveOwnedRecord`（pid 存活 + started_at 非本次 boot 前）/ hub lock 的 adopt 判据全绿，但它们已被判死——并发 `gateway start` / `gateway restart`（平台-only handoff）此刻 adopt 会接管即将被杀的 node/hub（adopted node 的看门狗还会违背停意重 spawn）。停止方在 drain **前**写 `<dataDir>/platform-stop-nodes[-<instance>].json`（记停止方 pid），drain 毕（无论成败）清除；启动方（daemon 父进程 spawn 前 / 前台 adopt/spawn 判定前）见有效 marker 就**候 drain 毕再 adopt/spawn**（等待必须在 daemon spawn 之前：父进程 waitMs 预算会杀还没写 PID 的子进程）。有效性 = 停止方进程仍活着（drain 候 run 段不限时，故不设固定 TTL）；停止方已死 = 残留，启动方顺手清掉继续。与 handoff marker 互为反向意图，同样不进契约、不改 adopt 判据本身（`src/gateway/stop-nodes-marker.ts`）。
 - **respawn 唯 explicit start（q-start-semantics）**：平台活但 node down 时，`gateway start` 的 already_running 分支经 `/platform/rpc gateway.nodes.respawn`（六闸复用 `gateway.shutdown` 形状：未注入 not_found 零表面 / params 空对象 / 非回环须 `gateway.remote_respawn` opt-in + 已配置密钥反代 / token 恒要求；**同步等 report**，非 defer）触活 daemon 跑 `NodeSupervisor.respawn(specs)` 薄包装 = marker 闸（守卫①，双闸同族）+ 重置 settlePromise + `begin`+`settle`（claim 单源判据 `isLiveOwnedRecord`：活 adopt、down spawn；spawn 分支停摘旧看门狗按新 pid 重臂）。**并发重入合并**（B1：单 in-flight promise，防两 CLI start 交错双 spawn）；本进程已在停止（stopping/noRestart）⇒ 拒绝。只 spawn down node：不触 platform 锁/pid、不杀平台；restart 平台-only 路径不经 respawn（两路径不相交）；watchdog 不自动 respawn 干净停止（守卫③）。活 node 重跑 begin 的 ready→adopted 重分类 benign（皆 up、manifest/stop 所有权不变）。
 - **托管 node 不独立 restart**（提示 `vessel restart` / `gateway restart`），避免与平台 supervisor 的 respawn 打架。
 - **自重启 = 预约受理 + detached 编排者**（`vessel restart --self` / `gateway.restart` RPC）：写 continuation 标记 + handoff 文件（TTL 10min）→ spawn 编排者 → 立即返回「正在重启」；编排者等触发者 run 终态（有界，缺省 120s，超时撤销不重启）后 stop/start。RPC 契约、Windows WMI 干净父系 spawn 与启动健康确认见 [gateway-rpc](gateway-rpc.md) 的 `gateway.restart` 条。
@@ -62,6 +62,7 @@ Node API 与本地 Hub **拉起来**；平台**不拥有**它们的生命周期�
 
 - `gateway.supervise.enabled` 缺省**关**：探活分不清「僵死」与「过载」，宁可让过载自己缓过来；外部 systemd / k8s 已做同一件事时也不必开。
 - 显式开启后由**父进程**探活 node 子进程 `/health`（子进程主线程停摆时进程内定时器全停，只有父进程能推进）：2s 周期 / 2s 超时 / 连续 3 次失败判僵死 → SIGKILL → 重新 spawn；退避 1s→60s，连续 5 次探活成功退出退避；每小时重启上限 5，超限停手报错。stop/restart 期间、未就绪节点不探活（看门狗在 stop 时**先停**，不论 keep）。
+- watchdog 只覆盖被监督 node 族；本地 hub 崩溃不自动 respawn（node 出站退避重连兜底，hub 须手工 hub start 或 gateway restart 拉起）。
 - 状态落盘 `<dataDir>/platform-watchdog[-<instance>].json`；`gateway status` 显示最近探活与重启计数。
 
 ## 分段启动与错误域隔离

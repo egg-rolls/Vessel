@@ -1,8 +1,8 @@
 /**
  * 平台层 handoff（0.52）：`gateway restart`（缺省）与 `gateway stop --keep-nodes`
  * 不终止本平台进程 spawn 的 node（与 hub），让新平台启动时按**既有 adopt 判据**
- * 接管（`node-supervisor.ts` 的 `gateway.pid` 三元组 / hub lock），从而「改平台层 /
- * Web / registry」不打断节点上在跑的 run。
+ * 接管（判活/身份判定单源 `pid.ts:isLiveOwnedRecord`：pid 存活 + started_at 非本次
+ * boot 前 / hub lock），从而「改平台层 / Web / registry」不打断节点上在跑的 run。
  *
  * 为什么需要 marker：被终止的旧平台进程跑着旧代码，它无法从 argv / env 得知
  * 「这一次要保留」，而它的 shutdown 分支原本无条件 `supervisor.stop()`。所以交接

@@ -3868,7 +3868,8 @@ export async function runPlatformGatewayForeground(
       // 而不是下次发现 dist 半新半旧却查不到痕迹。
       interruptWebBuild(lastStopSignal ?? 'SIGTERM');
       // handoff（0.52）：停止方在发终止信号**之前**写了 marker ⇒ 这次退出只交出平台层，
-      // 自己 spawn 的 node/hub 原样留着，等新平台按 `gateway.pid` 三元组 / hub lock 接管；
+      // 自己 spawn 的 node/hub 原样留着，等新平台按判活/身份判定单源 isLiveOwnedRecord
+      // （pid 存活 + started_at 非本次 boot 前）/ hub lock 接管；
       // 没有 marker（Ctrl-C、`gateway stop`、外部 SIGTERM）就照旧连子进程一起停。
       handoffKept = await consumeHandoffMarker(dataDir, instance, process.pid).catch(() => false);
       if (handoffKept) {

@@ -1,7 +1,8 @@
 /**
  * stop-nodes 意图 marker（q-handoff-stop-nodes-race）：`gateway stop --stop-nodes` /
  * `vessel stop` / `vessel restart` 的 drain 窗口内，manifest 里的 node/hub 仍活着、
- * `gateway.pid` 三元组 / hub lock 的 adopt 判据全绿——但它们已被判死。并发的
+ * 判活/身份判定单源 `isLiveOwnedRecord`（pid 存活 + started_at 非本次 boot 前）/
+ * hub lock 的 adopt 判据全绿——但它们已被判死。并发的
  * `gateway start` / `gateway restart`（平台-only handoff）若此刻 adopt，会接管
  * 即将被停止方杀掉的子进程（adopted node 的看门狗还会违背停意重 spawn）。
  *
@@ -16,6 +17,10 @@
  * 启动方顺手清掉残留继续启动。已知边界：停止方 pid 被无关进程复用时 marker 会
  * 误判有效（与 handoff marker 的 pid 判据同族暴露面；停止方被杀后复用到同一 pid
  * 的概率极低，且杀停止方本身就是放弃本次 stop）。
+ *
+ * 已知边界（闸后 TOCTOU 窗）：marker 在启动方闸检查之后才出现时，begin/claim
+ * 仍可能 adopt 即将被杀的 node/hub；缓解 = 杀方向三元复核照杀 + failed/exited
+ * 可见态 + watchdog 守卫③ + marker 闸 respawn 阻违背停意重 spawn。
  *
  * 边界：marker 只是本进程族的运行时状态，不进契约、不改 adopt 判据本身、不改
  * `gateway.pid` / hub lock 的写法与语义；无 marker 时行为与既有逐字一致。

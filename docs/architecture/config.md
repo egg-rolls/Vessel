@@ -113,6 +113,10 @@ evals / feishu / metrics / observability 全缺省时：CLI eval 不可用、不
 
 ## hot-apply 机制
 
+热应用面=node 进程限定：config-watch 只装配在 node/serve 进程；platform 进程的
+gateway.* 变更须 restart/reload 生效，且 `gateway reload` 不重载 node registry
+（nodes.json 变更须 gateway restart）。
+
 - **config-watch**（`config-watch.ts`）：`fs.watch` 用户配置，写入抖动 debounce 合并；校验通过后应用，差异行按行首
   scope token 分组、每组独立一条 notice（无前缀行归 config 兜底组）。**注册面摘要行冠 `config:`**
   （`hot-apply-appliers.ts`，q-env-notice-dedup P3）：那是「配置已热应用」的审计事实，归 config
