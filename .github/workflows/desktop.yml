@@ -41,7 +41,11 @@ jobs:
         if: github.event_name == 'push'
         shell: bash
         run: |
-          git fetch origin main --depth=1
+          # Full fetch (no --depth=1): a shallow origin/main ref lacks parent history,
+          # so merge-base --is-ancestor cannot prove tag commits behind main tip
+          # (bump-then-merge discipline advances main past every release tag).
+          # Root cause of run 47040904125 verify failure; checkout already fetch-depth:0.
+          git fetch origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
       - name: Extract and verify version (single source = root package.json)
