@@ -48,6 +48,18 @@ function writeBuildStamp(): Plugin {
   return {
     name: 'vessel-build-stamp',
     apply: 'build',
+    // 品牌资产（publicDir 直拷，无内容哈希）的引用加构建戳 query：浏览器本地
+    // HTTP 缓存里的旧条目（修长 max-age 前的响应）不会因服务端改 no-cache 而
+    // 失效，只有换新 URL 才能绕过。stamp 与 bundle 内 `WEB_BUILD.builtAt` 同源
+    // （同一个 STAMP，经 define 注入），AppBar 的 `/Vessel.svg?v=` 与此处一致。
+    // dev 不注入（apply:'build'）：vite dev 无长缓存，不需要 bust。
+    transformIndexHtml(html) {
+      const v = encodeURIComponent(STAMP.builtAt);
+      return html.replace(
+        /href="\/(Vessel\.svg|favicon\.ico|apple-touch-icon\.png)"/g,
+        `href="/$1?v=${v}"`,
+      );
+    },
     closeBundle() {
       const outDir = join(__dirname, 'dist');
       mkdirSync(outDir, { recursive: true });

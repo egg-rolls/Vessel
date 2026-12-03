@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { WEB_BUILD } from '../build-info';
 import { Tooltip } from '../components/Tooltip';
 import { agentsListHash, agentTargetHash } from '../domains/agents/agent-url';
 import { useAgentBreadcrumb } from '../domains/agents/useAgentBreadcrumb';
@@ -78,7 +79,10 @@ export function AppBar({
         </Tooltip>
       )}
       <img
-        src="/Vessel.svg"
+        // publicDir 直拷品牌资产无内容哈希；旧浏览器 HTTP 缓存（修长 max-age 前）
+        // 不会因服务端改 no-cache 而失效。带构建戳 query：每次构建换新 URL 即绕过
+        // 旧缓存条目。stamp 与 index.html favicon 同源（vite STAMP，见 vite.config.ts）。
+        src={`/Vessel.svg?v=${encodeURIComponent(WEB_BUILD.builtAt)}`}
         alt=""
         aria-hidden="true"
         className="h-6 w-auto flex-none max-compact:h-5"
