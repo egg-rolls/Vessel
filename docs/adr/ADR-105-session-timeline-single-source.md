@@ -434,6 +434,16 @@ timeline.idx/type.idx        # type 索引（可重建，§5）
 - **chunk-slim 豁免条款（79d10acf，§3 owner 裁定 2 偏离闭环）**：瞬时 chunk（`tool_call_delta`/`finish`）**不占 seq 不落盘**，与 §3 owner 裁定 2「所有事件（含 chunk）先写 WAL 再进 timeline」偏离。此系**已裁实施**（架构叶 `docs/architecture/event-log-policy.md:36` 承载）非违规；缺的是 ADR 侧 errata 闭环，本节追加豁免：**瞬时 chunk 豁免 seq/WAL 落盘**（流式增量瞬时态，非持久事件），`llm.stream.chunk` 仍全留存（wal.blocks）。历史 §3 原文不删，以本豁免为准。
 - **fail-open 语义显式定性（现态成文，非新裁）**：`publicationGate` fail-open（扣太久/写者坏⇒放行）与 §3 I1「append 失败事件被丢弃」存在张力——放行 ⇒ **UI 可见但盘无**，该缺口由 `holes.ndjson` 洞登记声明（append-only、crc32），**A4 对称差读法覆盖**（UI 见过集合 = timeline ∖ 洞 ∖ 未发布尾部）。fail-open 是可用性优先的现态行为（宁可 UI 多见不可静默卡死），洞声明保证可读性事实诚实，非正确性漏洞。本节成文显式定性，消 §11.1 未明言之张力。
 
+### 11.3 R4 存储瘦身修订（2026-12-03，用户裁豁免 94e03461+082d0c31，main 授权设计/ADR 修订先行；architect-steward 执笔，宪法 10.5 追加不改原文）
+
+> 用户准 a/b/d（probe §3，94e03461）+ ③d 终态年龄闸推荐准（082d0c31）；R4 全候裁点①②③④裁毕（设计稿 `backend-arch-r4-storage-slimming.md` §8）。本节据实成文硬不变量修订（15.5 用户裁豁免）；**实施远期**（候 canary batch PASS + R2/R3 序 + dry-run 授权窗），本节成文裁定 + 豁免 + 条件，**非授权即实施**。原 §10/§11.1/§4 硬不变量原文不删（历史），以本修订为准（实施期生效）。
+
+- **§10 第 5 项「本文不授权任何 timeline 删除」用户豁免**（:326）：用户裁 94e03461+082d0c31 豁免 ⇒ **授权 a 回收（timeline.ndjson 纯复制）+ b 块裁剪（run 完成后 wal.blocks 增量块）**。原硬不变量「timeline 归档段回收需独立 ADR」由本修订 + R4 设计稿承载（用户裁豁免 15.5）。**条件**：a 回收径 a2（见下）；b 块裁剪候重放语义独立 ADR 论证（live replay 不依赖已完成 run 增量块之论证毕方实施，最高风险不混 reasoning 小批）。
+- **§11.1「归档是复制不是搬移」a2 真搬移修订**（:355）：a 回收径裁① **a2 归档真搬移 + WAL 前缀截断**（合 I3 原意「归档失败不影响正确性只影响空间回收」:149，timeline 主存储架构不变）。**wal_head 崩溃恢复语义保**：wal.log 恒覆盖 1..wal_head ⊇ timeline_head，A2/A3（:274-275 timeline_head<wal_head 窗口 / 归档失败 wal_head 已前进）语义不变；WAL 前缀截断仅截已归档真搬移段（wal_head≥timeline_head 保），实施期 canary 复验崩溃恢复。备选 a1 删 timeline.ndjson 读回落 wal.log 反转架构不取。
+- **§4 块永不重写修订**（:190 chunk 块只写一次永不重写）：b 块裁剪修订——**run 完成后裁 wal.blocks 增量块（llm.stream.chunk），保留组装 llm.response（wal.log 已含完整响应）**；块「永不重写」指活 run 流式期块不可变（封块即 fsync），run 完成后增量块裁剪非「重写」乃回收（组装响应回放不依赖增量块）。**条件（最高风险）**：live replay/subscribe 不依赖已完成 run 增量块之论证须独立 ADR（候裁点②），论证毕方实施；reasoning_content 丢弃小批先行（风险低，project-messages:127-128 恒写，思维链非回放必需，EU stripReasoning 只请求视图不落盘）。chunk-slim 豁免（§11.2 瞬时 chunk 不占 seq）不变。
+- **prune 硬不变量 d 终态年龄闸修订**（`prune-wiring.ts:8-12`「没有归档/没有停用一律不删」）：d 裁③ **终态年龄闸 30 天 + 永久成员会话须用户显式准删**——增终态（completed/cancelled/failed）+ 超保留窗（30 天）候选，即便 agent 未 closed 可回收；**running/interrupted 守卫不变**（活会话不删）。**条件（destructive 诚实边界）**：先 dry-run 只读量化报可释放量 → 永久成员逐删用户显式准 → reinstate 复活窗评估（永久成员历史丢失影响复活）；不可逆删除须用户裁保留窗 + 是否允许删永久成员会话。复用既有 prune/autoPrune 管线增一类候选（勿新造 prune 系统宪法 10）。
+- **实施序 + 条件（候裁点④）**：实施候 R2/R3 序 + canary batch PASS + dry-run 授权窗（main 波收口边界裁防证伪批上叠加）；批次建议 b-reasoning 先行 → a 回收（本修订毕）→ b 块裁剪（重放论证毕）→ d 终态年龄闸（dry-run + 永久成员逐删用户准）。registry L2-04 随实施升状态。**关键解耦诚实注记（E-N3 overclaim 族教训锚）**：sweep 启动读放大只 stat 壳 + 侧车不读 timeline（session-liveness:295）⇒ a/b 瘦身不治启动慢（c sweep 侧车已实现非本批）；messages 三存用户裁维持（投影可重建 D3 未准瘦身）。
+
 ### 12. 关联
 
 - 判据与三边界（今天的形态）：[session-replay.md](../architecture/session-replay.md) §3
