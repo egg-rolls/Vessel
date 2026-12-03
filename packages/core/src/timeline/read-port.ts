@@ -250,12 +250,7 @@ export class TimelineEventLog {
    */
   async lastSeq(sessionId: string): Promise<number | undefined> {
     await this.settled(sessionId);
-    const dir = this.sessionDir(sessionId);
-    const [factSeq, blockSeq] = await Promise.all([
-      lastWalFactSeq(join(dir, TIMELINE_LAYOUT.walLog)),
-      lastBlockSeq(dir),
-    ]);
-    const max = Math.max(factSeq, blockSeq);
+    const max = await lastDurableSeq(this.sessionDir(sessionId));
     return max > 0 ? max : undefined;
   }
 
@@ -579,4 +574,18 @@ async function lastBlockSeq(sessionDir: string): Promise<number> {
   // 0.57：只需要「块里最大的 seq」这一个数 —— 走帧头就够（不解析载荷），而且块尾可能是
   // **事实标记帧**（区间里最后一条是事实），所以必须连标记一起看。
   return summarizeChunkBlock(buffer).coveredLast ?? 0;
+}
+
+/**
+ * 磁盘 durable 头 seq（E-N1-FU 新鲜度闸门原语）：`wal.log` 最后一条事实行与最后一个块
+ * 尾帧取 max。与 {@link TimelineEventLog.lastSeq} 同一口径（O(64 KiB) 有界尾读，不读索引
+ * 也不读整份），但**不经 settle**——供读侧拿索引快照与磁盘 durable 头做新鲜度比对
+ * （两者同为磁盘态）。读不出 ⇒ 0（空会话 / 文件缺失）。
+ */
+export async function lastDurableSeq(sessionDir: string): Promise<number> {
+  const [factSeq, blockSeq] = await Promise.all([
+    lastWalFactSeq(join(sessionDir, TIMELINE_LAYOUT.walLog)),
+    lastBlockSeq(sessionDir),
+  ]);
+  return Math.max(factSeq, blockSeq);
 }
