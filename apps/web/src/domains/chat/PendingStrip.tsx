@@ -54,13 +54,12 @@
  * 宽度与消息列表同宽同内边距：它渲染在 `.content-stage` 里（与转录区同一个容器），
  * 外层用 `.conversation-scroll` 同款内衬，内层用同款 `--chat-content-w` 列宽 + 居中。
  *
- * **三态展示（用户裁定）**：`collapsed` 只留 badge 计数（卡头那行按钮），不画卡片；
- * `default`（缺省）显示前 `previewCount` 组（缺省 3，数量可配置），其余折叠成
- * 「展开全部（还有 N 条）」；`expanded` 给完整列表，高度上限 + 滚动。卡头按钮在
- * 「badge ↔ 卡片」之间开合，footer 按钮在「默认 ↔ 全部」之间开合。开合走 `.motion-collapse`
- * grid 过渡（§7，防突兀），本身是纯展示状态，唯一的附加触发：**展开（collapsed→非 collapsed）
- * 重读一次盘**（D-5/R4：用户主动要看真相，展开是有意义读）。同源折叠组（「N 条」）与三态
- * 无关，各自独立开合。
+ * **全平铺单层级（q-inbox-flat-hierarchy 用户裁定）**：所有消息按时间序（ts 升序）
+ * 平铺，每条各自一张完整卡 —— 零分组头、零「N 条」同源折叠、零预览截断。
+ * 条带两态：`collapsed` 只留 badge 计数（卡头那行按钮），不画卡片；`expanded`（缺省）
+ * 给完整列表，高度上限 + 滚动。卡头按钮在「badge ↔ 全部卡片」之间开合，走
+ * `.motion-collapse` grid 过渡（§7，防突兀），本身是纯展示状态，唯一的附加触发：
+ * **展开（collapsed→expanded）重读一次盘**（D-5/R4：用户主动要看真相，展开是有意义读）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRefreshSignal } from '../../app/refresh';
@@ -85,12 +84,9 @@ import {
 import type { PendingSend } from './pending-sends';
 import {
   canUnhold,
-  groupSenderName,
   HUMAN_SOURCE,
   type PendingStripEntry,
-  type PendingStripGroup,
   type PendingStripMode,
-  PREVIEW_COUNT,
   pendingIdentityOf,
   pendingStripView,
 } from './pending-strip';
@@ -108,19 +104,17 @@ import { QueuedNotice, type QueuedSubmission } from './StreamItems';
  * - 没有 `from_name` ⇒ **短 id**（8 位 + `…`）—— 绝不再把完整 UUID 摆到卡头。
  * - 空 `from` ⇒ 不给身份，卡头回到「胶囊 + 摘要」两段。
  *
- * 这里只补两处本层才知道的东西：i18n 的人类文案、以及**同源折叠组的兜底显示名**
- * （`fallbackName`：组头恰好是没名字的老条目时，用组里同名发送者的名字，不让组头退回短 id）。
+ * 这里只补本层才知道的东西：i18n 的人类 / 固定标签文案。
  *
  * 冒号由 `QueuedNotice` 补（卡面统一 `<身份>: <说的话>`），这里只给纯身份。
  */
-function identityOf(entry: PendingStripEntry, fallbackName?: string): string | undefined {
+function identityOf(entry: PendingStripEntry): string | undefined {
   return pendingIdentityOf(entry, {
     humanLabel: t('chat.pending.identity.human'),
     askLabel: t('chat.pending.identity.ask'),
     bashLabel: t('chat.pending.identity.bash'),
     systemLabel: t('chat.pending.identity.system'),
     agentLabel: (name) => t('chat.pending.identity.agent', { name }),
-    ...(fallbackName !== undefined ? { fallbackName } : {}),
   });
 }
 
@@ -163,17 +157,17 @@ function withEntryStatus(
 }
 
 /**
- * 一行待处理项：时间线同款排队卡（现在只在条带里用）+ 可选的「N 条」折叠按钮。
+ * 一行待处理项：时间线同款排队卡（现在只在条带里用）。全平铺单层级
+ * （q-inbox-flat-hierarchy）：每条消息各自是一张完整的卡，零分组头、零折叠按钮。
  *
  * **身份在卡内**：`QueuedNotice` 的 `identity` → 卡头 `meta` 槽（「等待中」胶囊之后），
  * 卡外不再有 `human` 标签，所以这里也没有「标签 + 卡」那一层横向 flex —— 一行就是一张
  * 满宽的卡。卡片样式不在这里复制：圆点 / amber 带 / 胶囊 / 图标键全在 `QueuedNotice`
- * 里。同源折叠组只有**组头**带 `fold`（「N 条」开合），展开后的每一条都各自是一张完整
- * 的卡 —— 折叠只影响展示。
+ * 里。
  *
  * **写操作按来源分档**：human 源三颗（收回编辑 / 取消排队 / 我已处理），非 human 源一颗
  * 「取消 hold 留档」（`onUnhold`，`canUnhold` 判定：非 human + 当前 held）。判定留在这一个
- * 地方，展开后的每一条与组头走同一条路径，不会出现「组头能撤、组内不能」这种分裂。
+ * 地方，每一行走同一条路径，不会出现「这条能撤、那条不能」这种分裂。
  * 例外（q-bash-inbox-integrate）：**已返回的异步作业**（done/failed，`claimable`）不是
  * human 源也给「我已处理」—— 服务端 claim 对它放行（running 才跳过），用户侧收口与
  * 同步消息同语义；取消 / 编辑仍只给 human（作业结果没有「收回输入框」的语义）。
@@ -189,7 +183,6 @@ function PendingRow({
   onClaim,
   onUnhold,
   onRetry,
-  fold,
   entering = false,
   fullText,
   peekFailed,
@@ -226,8 +219,6 @@ function PendingRow({
    * 同一个 pending id），而服务端条目上的重试会变成「同一个服务端 id 再投一次」，语义不同。
    */
   onRetry?: (id: string) => void;
-  /** 组头才传：组内条数、开合状态与切换。 */
-  fold?: { count: number; open: boolean; onToggle: () => void };
   /** 入场动画（§7）：调用方按 `useEnteringItemKeys` 判定，透传 QueuedNotice → StreamCard。 */
   entering?: boolean;
   /** 全文 / peek 失败 / 展开通知（q-inbox-expand-dual）：透传 QueuedNotice，判定在宿主。 */
@@ -239,32 +230,20 @@ function PendingRow({
   // 而是把消息退回可读 unread）；已返回的异步作业（claimable）额外给 claim 那一颗。
   // `undefined` = 没给（`QueuedNotice` 把缺省当成「不给这颗键」，不画空槽）。
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <QueuedNotice
-        item={item}
-        identity={identity}
-        entering={entering}
-        fullText={fullText}
-        peekFailed={peekFailed}
-        onExpand={onExpand}
-        onCancel={human ? onCancel : undefined}
-        onEdit={human ? onEdit : undefined}
-        onClaim={human || claimable ? onClaim : undefined}
-        onUnhold={onUnhold}
-        onRetry={human ? onRetry : undefined}
-        {...(label !== undefined ? { label } : {})}
-      />
-      {fold && (
-        <button
-          type="button"
-          className="bg-transparent self-start font-mono text-2xs text-faint hover:text-ink"
-          onClick={fold.onToggle}
-          aria-expanded={fold.open}
-        >
-          {t('chat.pending.sameSource', { count: fold.count })}
-        </button>
-      )}
-    </div>
+    <QueuedNotice
+      item={item}
+      identity={identity}
+      entering={entering}
+      fullText={fullText}
+      peekFailed={peekFailed}
+      onExpand={onExpand}
+      onCancel={human ? onCancel : undefined}
+      onEdit={human ? onEdit : undefined}
+      onClaim={human || claimable ? onClaim : undefined}
+      onUnhold={onUnhold}
+      onRetry={human ? onRetry : undefined}
+      {...(label !== undefined ? { label } : {})}
+    />
   );
 }
 
@@ -365,14 +344,6 @@ export function deferReasonText(reason: string | undefined): string {
   return t('chat.pendingSend.deferred.other');
 }
 
-/** 组内条目 → 条带行。对不上的（理论上不会发生）直接跳过：不渲染半张卡。 */
-function rowsOf(group: PendingStripGroup, byId: ReadonlyMap<string, StripRow>): StripRow[] {
-  return group.entries.flatMap((entry) => {
-    const row = byId.get(entry.message_id);
-    return row === undefined ? [] : [row];
-  });
-}
-
 export function PendingStrip({
   sessionId,
   agentId,
@@ -387,7 +358,6 @@ export function PendingStrip({
   onDismissPending,
   onReconcile,
   onAttachMessage,
-  previewCount = PREVIEW_COUNT,
 }: {
   /** 当前会话（`selectedId`）：写操作判据与客户端 pending 对账的归属（取数已是 agent 级）。 */
   sessionId: string | null;
@@ -468,11 +438,6 @@ export function PendingStrip({
    * 缺省 = 宿主没有 pending store（设计预览），不升级。
    */
   onAttachMessage?: (pendingId: string, messageId: string) => void;
-  /**
-   * 默认态展示的组数（用户裁定「默认 3 条，数量可配置」）；缺省 {@link PREVIEW_COUNT}。
-   * 展开态不受它限制（完整列表 + 限高滚动）。
-   */
-  previewCount?: number;
 }) {
   const toast = useToast();
   /** 服务端最近一次读数；带归属会话，切会话时旧响应不会串到新会话上。 */
@@ -481,14 +446,13 @@ export function PendingStrip({
   const [cancelling, setCancelling] = useState<ReadonlySet<string>>(new Set());
   /** 本地重读触发器：写操作后（成功/失败都重读对齐，R5/§4.5）+ 展开（R4）+ 回可见（R2）+ 全局刷新（R3）。 */
   const [reloadTick, setReloadTick] = useState(0);
-  /** 同源折叠组的展开状态（只影响展示：组内条目各自仍是真实的待处理条目）。 */
-  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
   /**
-   * 条带三态（用户裁定）：收起 = 只 badge；默认 = 前 previewCount 组；展开 = 全部 + 限高滚动。
-   * 本地展示状态；切会话不重置（它是用户的查看偏好，不是会话数据）。
-   * collapsed→非 collapsed 附加一次重读（D-5/R4，见卡头按钮），其余开合不触发 RPC。
+   * 条带两态（q-inbox-flat-hierarchy 用户裁定）：收起 = 只 badge；展开 = 全部条目
+   * 平铺 + 限高滚动（零分组、零预览截断）。本地展示状态；切会话不重置（它是用户的
+   * 查看偏好，不是会话数据）。collapsed→expanded 附加一次重读（D-5/R4，见卡头按钮），
+   * 收起不触发 RPC。
    */
-  const [mode, setMode] = useState<PendingStripMode>('default');
+  const [mode, setMode] = useState<PendingStripMode>('expanded');
 
   /**
    * 全文缓存（q-inbox-expand-dual）：message_id → { peek 时的 summary 口径, 全文 }。
@@ -620,7 +584,7 @@ export function PendingStrip({
   }, [entries, pendings, sentMessageIds, cancelling]);
 
   // 仍在跑的异步作业占位行（q-async-bash-viz）：沉底专属卡，科技蓝脉冲。
-  // 与通用排队行同一份 claimed/sent 过滤（一条消息只有一行），但不参与同源折叠分组。
+  // 与通用排队行同一份 claimed/sent 过滤（一条消息只有一行），沉底专属卡不参与平铺排序。
   // done/failed 已分流回通用行（rows）—— 这里只剩 running，天然不可认领。
   const jobRows = useMemo(() => {
     const claimed = claimedEntryIds(pendings, entries);
@@ -647,27 +611,10 @@ export function PendingStrip({
   }, []);
   useRefreshSignal(useCallback(() => setReloadTick((value) => value + 1), []));
 
-  // 展开态给全部组（slice 上界取 MAX_SAFE_INTEGER = 不裁）；默认态按 previewCount 裁。
-  const view = useMemo(
-    () =>
-      pendingStripView(
-        rows.map((row) => row.entry),
-        mode === 'expanded' ? Number.MAX_SAFE_INTEGER : previewCount,
-      ),
-    [rows, mode, previewCount],
-  );
+  // 全平铺（q-inbox-flat-hierarchy）：时间序完整列表，零分组零截断。
+  const view = useMemo(() => pendingStripView(rows.map((row) => row.entry)), [rows]);
   /** 条目 id → 条带行（`QueuedNotice` 要吃 `QueuedSubmission`，动作还要认出客户端那条）。 */
   const byId = useMemo(() => new Map(rows.map((row) => [row.entry.message_id, row])), [rows]);
-
-  /** 折叠组开合：纯本地状态，不触发任何 RPC。 */
-  const toggleGroup = (key: string) => {
-    setExpandedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
 
   /**
    * 展开取全文（q-inbox-expand-dual）：`agents.inbox{ message_ids }` 只读 peek，
@@ -1175,16 +1122,17 @@ export function PendingStrip({
           `.conversation-scroll > *` 的 `--chat-content-w` 列宽 + 居中。 */}
       <div className="px-[var(--content-pad-inline)]">
         <div className="mx-auto flex max-w-[var(--chat-content-w,860px)] flex-col">
-          {/* 卡头 = badge + 三态开关：点击在「只 badge ↔ 卡片」之间开合（用户裁定）。
+          {/* 卡头 = badge + 两态开关：点击在「只 badge ↔ 全部卡片」之间开合
+              （q-inbox-flat-hierarchy：展开即全量平铺，无预览中间档）。
               chevron 与 StreamCard 同形：收起指右，展开旋转 90° 指下。
-              展开（collapsed→非 collapsed）附加一次重读（D-5/R4：用户主动要看真相）；
+              展开（collapsed→expanded）附加一次重读（D-5/R4：用户主动要看真相）；
               收起仍是纯展示。reloadTick 并入读 effect，250ms debounce 不变。 */}
           <button
             type="button"
             className="bg-transparent m-0 flex items-center gap-1 self-start font-mono text-2xs tracking-wide text-faint hover:text-ink"
             onClick={() => {
               if (mode === 'collapsed') setReloadTick((value) => value + 1);
-              setMode((prev) => (prev === 'collapsed' ? 'default' : 'collapsed'));
+              setMode((prev) => (prev === 'collapsed' ? 'expanded' : 'collapsed'));
             }}
             aria-expanded={mode !== 'collapsed'}
           >
@@ -1195,7 +1143,7 @@ export function PendingStrip({
             {label}
           </button>
 
-          {/* 三态开合（§7）：`.motion-collapse` grid 0fr→1fr 自管过渡（motion.css ②，
+          {/* 两态开合（§7）：`.motion-collapse` grid 0fr→1fr 自管过渡（motion.css ②，
               本批是第一个使用点），替代条件渲染瞬切。卡节点常驻不重建 —— 开合不重播
               entering。收起时 inert 摘掉焦点 / 交互（调用方责任，motion 契约）。
               q-inbox-ux-fix：grid 直接子项（被裁的那层）**自身不能带 padding** ——
@@ -1211,72 +1159,34 @@ export function PendingStrip({
           >
             <div>
               <div className="pt-1.5">
-                <div className={mode === 'expanded' ? 'max-h-[40vh] overflow-y-auto' : undefined}>
+                {/* 全平铺单层级（q-inbox-flat-hierarchy）：时间序逐条各一张完整卡，
+                    零分组头、零「N 条」折叠、零嵌套展开层。写操作按各自的条目 id 与来源判定。 */}
+                <div className="max-h-[40vh] overflow-y-auto">
                   <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                    {view.preview.map((group) => {
-                      // 组头 + 其余：`head` 取不到就整组跳过（不渲染半张卡）。
-                      const [head, ...rest] = rowsOf(group, byId);
-                      if (head === undefined) return null;
-                      const folded = group.entries.length > 1;
-                      const open = folded && expandedGroups.has(group.key);
-                      const fold = folded
-                        ? {
-                            count: group.entries.length,
-                            open,
-                            onToggle: () => toggleGroup(group.key),
-                          }
-                        : undefined;
-                      // 组内条目同源（`from` 相同），所以显示名只需算一次：组里任一条有名字，
-                      // 组头与展开后的每一条都用它 —— 同一张卡的不同行不该出现两种身份写法。
-                      const senderName = groupSenderName(group);
+                    {view.ordered.map((entry) => {
+                      // 行对不上（理论上不会发生）直接跳过：不渲染半张卡。
+                      const row = byId.get(entry.message_id);
+                      if (row === undefined) return null;
                       return (
-                        <li key={group.key} className="flex flex-col gap-1.5">
+                        <li key={entry.message_id} className="min-w-0">
                           <PendingRow
-                            item={head.item}
-                            identity={identityOf(head.entry, senderName)}
-                            entering={isEntering(head.entry.message_id)}
-                            {...expandPropsOf(head)}
-                            human={head.entry.from === HUMAN_SOURCE}
-                            claimable={head.entry.async_job !== undefined}
-                            {...(labelOf(head) !== undefined ? { label: labelOf(head) } : {})}
+                            item={row.item}
+                            identity={identityOf(row.entry)}
+                            entering={isEntering(row.entry.message_id)}
+                            {...expandPropsOf(row)}
+                            human={row.entry.from === HUMAN_SOURCE}
+                            claimable={row.entry.async_job !== undefined}
+                            {...(labelOf(row) !== undefined ? { label: labelOf(row) } : {})}
                             onCancel={cancelRow}
-                            onEdit={editOf(head)}
-                            onClaim={claimOf(head)}
+                            onEdit={editOf(row)}
+                            onClaim={claimOf(row)}
                             onUnhold={
-                              head.pending === undefined && canUnhold(head.entry)
+                              row.pending === undefined && canUnhold(row.entry)
                                 ? unholdRow
                                 : undefined
                             }
-                            onRetry={retryOf(head)}
-                            fold={fold}
+                            onRetry={retryOf(row)}
                           />
-                          {/* 展开后逐条列出：仍是那些待处理条目，写操作按各自的条目 id 与来源判定。 */}
-                          {open && (
-                            <ul className="m-0 flex list-none flex-col gap-1.5 border-l border-line pl-2">
-                              {rest.map((row) => (
-                                <li key={row.entry.message_id}>
-                                  <PendingRow
-                                    item={row.item}
-                                    identity={identityOf(row.entry, senderName)}
-                                    entering={isEntering(row.entry.message_id)}
-                                    {...expandPropsOf(row)}
-                                    human={row.entry.from === HUMAN_SOURCE}
-                                    claimable={row.entry.async_job !== undefined}
-                                    {...(labelOf(row) !== undefined ? { label: labelOf(row) } : {})}
-                                    onCancel={cancelRow}
-                                    onEdit={editOf(row)}
-                                    onClaim={claimOf(row)}
-                                    onUnhold={
-                                      row.pending === undefined && canUnhold(row.entry)
-                                        ? unholdRow
-                                        : undefined
-                                    }
-                                    onRetry={retryOf(row)}
-                                  />
-                                </li>
-                              ))}
-                            </ul>
-                          )}
                         </li>
                       );
                     })}
@@ -1284,7 +1194,7 @@ export function PendingStrip({
                 </div>
               </div>
               {/* 仍在跑的异步作业占位卡沉底（q-async-bash-viz，kind 无关）：AsyncJobCard 按
-                  kind 分派（bash 输入/输出两块 / ask 未来问题卡），不参与同源折叠，随条带开合。
+                  kind 分派（bash 输入/输出两块 / ask 未来问题卡），沉底不参与平铺排序，随条带开合。
                   running 不可消费 ⇒ 无认领键；done/failed 已走上方通用行路径（同步卡功能）。 */}
               {jobRows.length > 0 && (
                 <div className="mt-1.5 flex flex-col gap-1.5">
@@ -1296,26 +1206,6 @@ export function PendingStrip({
             </div>
           </div>
 
-          {/* 默认态：其余条目折叠成一颗「展开全部」；展开态：一颗「收起」回到默认。
-              都是纯展示切换，不触发 RPC。mt-1.5 补回列间距（列 gap 已让位给 grid 开合）。 */}
-          {mode === 'default' && view.hidden > 0 && (
-            <button
-              type="button"
-              className="bg-transparent m-0 mt-1.5 self-start font-mono text-2xs text-faint hover:text-ink"
-              onClick={() => setMode('expanded')}
-            >
-              {t('chat.pending.expandAll', { count: view.hidden })}
-            </button>
-          )}
-          {mode === 'expanded' && (
-            <button
-              type="button"
-              className="bg-transparent m-0 mt-1.5 self-start font-mono text-2xs text-faint hover:text-ink"
-              onClick={() => setMode('default')}
-            >
-              {t('chat.pending.collapseList')}
-            </button>
-          )}
         </div>
       </div>
     </section>
