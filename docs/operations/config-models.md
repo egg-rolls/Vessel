@@ -87,5 +87,9 @@ vessel model test [<entry>] [--credential <id>]     # 连通性测试
 `default_provider` / `default_model` / `providers.<name>.{apiKey,baseUrl,model}` 仅兼容。
 同层并存时新版生效；只有 legacy 键时映射为 `provider:` 形状继续生效。已注册 provider 缺
 `model` → 启动失败（`provider_invalid`），不回退全局默认。密钥统一走 `api_key_env` / `apiKey`，
-不写 `${VAR}` 插值。provider 传输层重试**没有配置键**（core 常量 `DEFAULT_PROVIDER_RETRY_POLICY`，
+不写 `${VAR}` 插值。**①-f 源头根治方向**（q-config-secret-source-envelope）：首启向导
+保存已改注册形 + 信封（不再写 `provider.api_key` 明文）；存量明文经
+`vessel config migrate-secrets` 显式迁移（provider 块整块注册形化，见
+[config-secrets](config-secrets.md)「源头明文迁信封」节）；`provider.api_key` 兼容面
+代码保留（休眠），手工编辑仍合法（用户层语义不变）。provider 传输层重试**没有配置键**（core 常量 `DEFAULT_PROVIDER_RETRY_POLICY`，
 嵌入方经 `ExecutionUnitOptions.retry` 覆写；见 [runtime-loop](../architecture/runtime-loop.md#loop)）。

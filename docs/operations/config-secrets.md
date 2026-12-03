@@ -1,8 +1,8 @@
 ---
 title: 密钥与令牌
 kind: current
-triggers: [密钥, 令牌, token, root-secret, 根密钥, 派生, _env, api_key_env, env_file, secrets, proxy_secret, 反代密钥, token rotate, 401, VESSEL_API_KEY]
-paths: [packages/config/src/secrets.ts, packages/config/src/root-secret.ts, packages/config/src/env-file.ts, src/node/token-derive.ts, src/cli/commands/token-command.ts]
+triggers: [密钥, 令牌, token, root-secret, 根密钥, 派生, _env, api_key_env, env_file, secrets, proxy_secret, 反代密钥, token rotate, 401, VESSEL_API_KEY, migrate-secrets, 明文迁移, 信封, credentials.json]
+paths: [packages/config/src/secrets.ts, packages/config/src/root-secret.ts, packages/config/src/env-file.ts, packages/config/src/secret-migration.ts, src/node/token-derive.ts, src/cli/commands/token-command.ts, src/cli/commands/config-migrate-secrets.ts]
 ---
 
 # 密钥与令牌
@@ -54,6 +54,38 @@ vessel node token [--print]             # 本机 node 自己该用的 token
 
 Platform Gateway token 独立，只读 `gateway.token` / `gateway.token_env`，不与 node token 互相回退。
 principal 由 token 决定：`node.token` → admin；`node.tokens` 按条目 `role`；回环无 token → admin。
+
+## 源头明文迁信封（`vessel config migrate-secrets`，①-f）
+
+`provider.api_key` / 顶层 `api_key` 的**存量明文**可经显式 CLI 迁入 credentials.json
+信封（与 `vessel model credential-set` 同一 CredentialStore、同一 root-secret 派生
+`vessel:credentials` key，**不造第二套密码系**）：
+
+```bash
+vessel config migrate-secrets --dry-run     # 只读盘点：键路径 + 动作 + 去重布尔（值零输出）
+vessel config migrate-secrets               # TTY 逐键 y/N 确认；非 TTY 必须 --yes（fail-closed）
+vessel config migrate-secrets --credential-id my-key   # 新录凭证 id（缺省 legacy-<provider>）
+```
+
+- **去重快路径**：明文与既有信封条目解密值逐字节相等 ⇒ 直接引用该 id，**零新录值**
+  （生产实证形：provider.api_key 与 arco-lite 同钥）；异值 ⇒ 新录（先落信封值后删
+  config 明文，M1；信封写失败 config 零改动）。
+- **注册形迁移（S-f=A 整块退役）**：legacy provider 块整块变换为 models.entries /
+  credentials / default（端点/协议/模型取自块内非 secret 字段；promptCache/temperature/
+  maxTokens 搬入 entry.param；timeoutMs 无注册形等价 ⇒ 报告诚实注记）；agent v5 显式
+  pin 同批改写（rewriteAgentPins）。迁移后 legacy 解析链休眠（`resolveEffectiveApiKey`
+  兼容面代码零改动，DECISION-020 §R1.2）；未改写的 legacy 透传 pin 请求期 fail-loud
+  （ModelRefError），doctor `model_pins` 悬空判定在案。
+- **写盘纪律**：经 S1 writer（写锁 + 写前密文快照 + attribution kind:'migration'）；
+  写前预校验 fail-fast；幂等（无明文键 no-op，重跑去重命中只补引用）。
+- **回滚**：`vessel config restore --at <迁移前快照>`（不另建 .bak；**诚实注记：回滚 =
+  明文回来**）；信封孤儿值 `vessel model credential-remove` 清理。
+- **值纪律**：值从 config 读入内存 → CredentialStore.set；argv / 输出 / 日志 / 报告
+  （`<dataDir>/secret-migration.json`）绝不回显。
+- **摄入侧根治（S-g）**：首启向导保存改信封 + 注册形（不再 Bun.write 明文）；
+  `config.set` 用户层明文写仍合法（②-d R4 告警在案，写侧拦截候用户裁另批）。
+- **诚实边界**：同用户活体不防（root-secret 同 ACL）；D10 root 轮换后信封值需重录；
+  env_file 内容明文不在本迁移保护域（S-j 维持注记不扩）。
 
 ## `env_file`：密钥放文件、配置只写路径
 

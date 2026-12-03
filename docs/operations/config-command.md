@@ -1,8 +1,8 @@
 ---
 title: CLI 配置命令与 config.set
 kind: current
-triggers: [config path, config init, config show, config set, config explain, config restore, config.get, config.set, config.sources, 白名单, 溯源, sources, 写配置, settable, ui-settings, 备份恢复]
-paths: [src/cli/commands/config-command.ts, src/config/ui-settings.ts, src/gateway/gateway-config-control.ts, packages/config/src/explain.ts]
+triggers: [config path, config init, config show, config set, config explain, config restore, config migrate-secrets, config.get, config.set, config.sources, 白名单, 溯源, sources, 写配置, settable, ui-settings, 备份恢复, 密钥迁移, 信封]
+paths: [src/cli/commands/config-command.ts, src/cli/commands/config-migrate-secrets.ts, src/config/ui-settings.ts, src/gateway/gateway-config-control.ts, packages/config/src/explain.ts, packages/config/src/secret-migration.ts]
 ---
 
 # CLI 配置命令与 config.set
@@ -20,6 +20,8 @@ vessel config set <key> <value> [--json]    # 只写白名单键（见下）
 vessel config explain <key> [--json]        # 配置溯源：逐层值 + 谁赢（WINNER）+ effective
 vessel config restore --list [--json]       # 列出全部备份快照（全历史；密文信封只读明文 meta）
 vessel config restore --at <ts|sha8> [--json] # 选版恢复（唯一匹配才经 S1 writer 写回，又落快照可追溯）
+vessel config migrate-secrets [--dry-run] [--yes] [--credential-id <id>] [--json]
+                                            # 明文 api_key 链迁信封（注册形；用户显式触发，值零回显）
 ```
 
 - `config init` 模板只写 `api_key_env`，不写真实密钥。
@@ -32,6 +34,19 @@ vessel config restore --at <ts|sha8> [--json] # 选版恢复（唯一匹配才�
   轮换历史归档）后经 S1 writer 锁内写回（attribution kind:'cli' + note `restore <selector>`，
   写回又落写前快照）；当前文件与选版字节相同 ⇒ 诚实 no-op（unchanged）。用法与语义恢复
   注记见 [config-files.md](config-files.md)「备份恢复」节。
+- `config migrate-secrets`（q-config-secret-source-envelope ①-f）：首批射程 api_key 链
+  （`provider.api_key` / 顶层 `api_key`）明文迁 credentials.json 信封（复用 CredentialStore，
+  不造第二套密码系）。**用户显式触发**（无首载自动/无 agent 代跑，D9）；`--dry-run` 只读
+  盘点（键路径+动作+去重布尔，值零输出）；正式执行 TTY 逐键 y/N 或 `--yes`，非 TTY 无
+  `--yes` 拒执行（fail-closed）。**去重快路径**：明文与既有信封解密值逐字节相等 ⇒ 直接
+  引用该 id 零新录值；异值 ⇒ `CredentialStore.set`（id 缺省 `legacy-<provider>`，
+  `--credential-id` 可指定）。**先落信封值后删 config 明文**（M1）；legacy provider 块整块
+  注册形化（S-f=A：models.entries/credentials/default + agent pin 改写 rewriteAgentPins）；
+  经 S1 writer（kind:'migration' + note `migrate-secrets`）；写前预校验 fail-fast；幂等
+  （无明文键 no-op）。回滚复用 `config restore`（不另建 .bak；诚实注记：回滚=明文回来）；
+  信封孤儿值 `vessel model credential-remove` 清理。报告 `<dataDir>/secret-migration.json`
+  （绝不含值）。迁移后 legacy 解析链休眠（resolveEffectiveApiKey 兼容面零改动），
+  doctor/web 存在性判定读注册凭证（`<registered>`）。
 - `config show` **有校验错误时 exit 1**；密钥永不输出解析后的值，只输出 `"<set>"` / `"<unset>"`。
 - `config explain`（`explain.ts:explainConfigKey`）：每层「该层实际贡献的键值」（`_env` 已解析），
   不是合并结果；未设置的键不出现。`env_file` 不是独立层（注入环境变量，体现在 env 层），溯源结合

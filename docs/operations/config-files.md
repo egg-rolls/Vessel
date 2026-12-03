@@ -117,6 +117,9 @@ security: {}                      # root_secret_env 可选；不配就用 <data_
   注释/键序不保证原样（保留的是当前文件的注释）。
 - 解密失败（root 轮换且旧根未归档 / 信封篡改损坏）fail-loud exit 1，不静默回落。
 - 目标随 `--user-config` / `VESSEL_USER_CONFIG`（隔离舰队随各自根，不触生产）。
+- **密钥迁移回滚载体（①-f S-i）**：`vessel config migrate-secrets` 不另建 .bak——写前
+  密文快照即回滚载体（`restore --at <迁移前快照>`；诚实注记：回滚 = 明文回来）；
+  信封孤儿值 `vessel model credential-remove` 清理。见 [config-secrets](config-secrets.md)。
 
 ## 排查
 

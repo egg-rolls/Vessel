@@ -1,8 +1,8 @@
 ---
 title: 配置模型
 kind: current
-triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef, backup, config-backups, 快照, 备份, attribution, 写归属, 危险变更, publishSafety, 自静默, restore, 信封, 密文, git 历史, root 轮换, config-backup]
-paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, packages/config/src/config-backup.ts, packages/config/src/config-backup-envelope.ts, packages/config/src/config-backup-git.ts, packages/config/src/root-secret.ts, packages/config/src/config-write-context.ts, packages/config/src/user-config.ts, src/config/config-attribution.ts, src/config/config-danger.ts, src/runtime/runtime-notice.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts, src/cli/commands/config-command.ts, src/data/data-paths.ts]
+triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef, backup, config-backups, 快照, 备份, attribution, 写归属, 危险变更, publishSafety, 自静默, restore, 信封, 密文, git 历史, root 轮换, config-backup, migrate-secrets, 源头明文, 注册形迁移]
+paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, packages/config/src/config-backup.ts, packages/config/src/config-backup-envelope.ts, packages/config/src/config-backup-git.ts, packages/config/src/root-secret.ts, packages/config/src/config-write-context.ts, packages/config/src/user-config.ts, src/config/config-attribution.ts, src/config/config-danger.ts, src/runtime/runtime-notice.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts, src/cli/commands/config-command.ts, src/cli/commands/config-migrate-secrets.ts, packages/config/src/secret-migration.ts, src/data/data-paths.ts]
 ---
 
 # 配置模型
@@ -99,8 +99,17 @@ evals / feishu / metrics / observability 全缺省时：CLI eval 不可用、不
 - **价格合并视图**（`usage-pricing.ts`）：`entry.pricing` 按 wire 名覆盖 `pricing.models` 同名键；
   同 wire 多 entry 价格不同 → 确定性取条目键序首个 + 写前 warning。
 - **legacy provider.\* 兼容面**：读时折成合成凭证 `legacy:<provider.name>` + 合成条目；env 层 /
-  setup 向导 / model-follow 写入口不动。**一次性迁移**（loader 首载钩子，withConfigLock + 幂等 +
+  model-follow 写入口不动。**一次性迁移**（loader 首载钩子，withConfigLock + 幂等 +
   fail-fast）细节见 [config-model-migration](../operations/config-model-migration.md)。
+- **源头明文迁信封（①-f，q-config-secret-source-envelope）**：`vessel config migrate-secrets`
+  显式 CLI（用户裁面，非首载自动）把 api_key 链明文迁 credentials.json 信封（复用
+  CredentialStore 单存储 / root-secret 单信任根 / credentials 单 purpose，不造第二套密码系）；
+  legacy provider 块**整块注册形化**（S-f=A：entries/credentials/default + pin 改写
+  rewriteAgentPins 复用）+ 首启向导摄入同批堵（信封端口注入，注册形经 S1 writer）。
+  迁移后 legacy 解析链休眠——`resolveEffectiveApiKey` 兼容面代码零改动（DECISION-020
+  §R1.2 冻结面保留，errata 归 architect）；doctor / web 存在性判定读注册凭证
+  （`<registered>`）。纯函数变换层 `secret-migration.ts`（值零输出）；运维细节见
+  [config-secrets](../operations/config-secrets.md)「源头明文迁信封」节。
 
 ## hot-apply 机制
 
@@ -243,7 +252,9 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
 - **诚实边界**：只护机制部署后的写；部署前已丢失的字节不可恢复。**加密不防同用户活体
   攻击者（T4）**：root-secret 与备份目录同用户 ACL——防的是副本/离线/异子树泄漏（T1/T2），
   同权活体 compromise 不改变（config 本体仍明文）。旧 root 归档（.history）与当前 root
-  同 ACL 同树，安全面同此边界。legacy provider.api_key 源头迁信封另卡（①-f，model-registry
-  域）；舰队外直写归属物理不可追（无 OS 审计时）；启发式归属永不冒充确证。
+  同 ACL 同树，安全面同此边界。legacy provider.api_key 源头迁信封已落（①-f
+  `vessel config migrate-secrets`，用户显式触发；迁移后 config 本体 api_key 链无明文，
+  机密面收缩至拓扑/偏好——env_file 内容明文仍不在保护域，S-j 注记）；舰队外直写归属
+  物理不可追（无 OS 审计时）；启发式归属永不冒充确证。
 - **与写面 guard 正交**：q-config-mask-write-guard = ToolCall 面拒写遮蔽态在前（上节）；
   本机制 = config 包写前快照在后，互不覆盖。
