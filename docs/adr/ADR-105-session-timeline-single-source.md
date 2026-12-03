@@ -419,6 +419,19 @@ timeline.idx/type.idx        # type 索引（可重建，§5）
     **回调次数**，不是事件；产生该输出的自证脚本已随「删除全部 gate/probe」一并删除，
     该节**不可复现** ⇒ 报告里已就地标注**已作废**（历史不删）。
 
+### 11.2 实现漂移续更正（2026-12-03 HEAD fb10972f 实测，E-N3 errata 批；§11.1 历史原文不删，本节以现态为准）
+
+> 维护者 architect-steward（宪法 10.5 历史记录用 Errata 追加）。输入=R0 engine 纠察报告 §3 E-N3（lead 闸 1 亲核 PASS）+ R1 稿 §2；锚点均 HEAD 可抽查。§11.1（2026-11-15/16）多条「未实现/尚未生效」断言在 HEAD 已失效，逐条更正如下。
+
+- **断言 2 前提证伪（最重要，E-N1 关联）**：§11.1「索引一致性告警」条「生产读路径（`TimelineReadPort.read`、`src/timeline-dual-write.ts`）恒整份读记录……没有『先信索引、再逐条校验』这个动作」**已被 jn-F3 证伪**。现态 `readRunEvents`（`src/session/timeline-dual-write.ts:2066-2090`）按 `run.idx` 区间取记录（`readRunRange` 区间内全收，无 run_id 判定），是**内容读**且信索引，端到端零 run_id 校验。**精化（诚实更正）**：`read()` 出口 :2126 已有 `events.filter(event.run_id===query.runId)` ⇒ **跨 run 串台被出口过滤挡住**；活危害＝**静默短窗**（索引陈旧/窄区间漏本 run 事件，出口 filter 无法恢复漏读）+ §5 硬契约/D3「索引删/坏/假不改读结果」违背，**非跨 run 串台**。R1 批（`backend-arch-r1-timeline-correctness.md`，E-N1）于区间收集后 hits++ 前逐条 `record.run_id===runId` 校验（严格：undefined 亦 mismatch）+ 不一致弃区间落整份读（:2090 `readSessionRecords` 既有路径）+ `runEventsRangeCounters.mismatch` 计数档（零新事件类型，§11.1「不为无消费者告警增事件类型」裁定维持），恢复 D3。索引语义保证零误报：`core/timeline/index.ts:63-97` `appendSeq` 按 `run_id` 键控只合并同 run 连续 seq ⇒ 健康索引区间必只含本 run 记录。
+- **`loadIndexSnapshot` 消费点 3 处（§11.1「两处」更正）**：`timeline-dual-write.ts:780`（`readHeadsOnDisk` 求 wal_head）/ :1972（run_id→session_id 快路径）/ :2068（jn-F3 run 区间读，**内容读**）。第三处是 §11.1 裁定时不存在的新消费点。
+- **I2 已端到端生效（§11.1「I2 端到端尚未生效（最重要）」失效）**：0.54 B 已接线——`broadcastGate`（`tenant-runtime-factory.ts:827-832`）+ `onPublish` 唯一发布出口（:889-909）+ `publicationGate`（:910）；`run-journal.ts:98-100` 注释明示闸门语义。UI 可见性由 timeline fsync 决定，旧链路「先发布后双写」已切。§11.1「验收时当已生效会验出假红」警告**退役**（现态已生效）。
+- **`published_head` 已透传（§11.1「装配层还差一行透传」已落）**：`TimelineHeadsView`（:445-454）+ `heads()` 实现已并 `published_head`，`proto-b1` 精确口径（有效右端=min(end_seq,published_head)）落地。
+- **C 阶段协议字段已落（§11.1「两个协议字段也仍缺」失效）**：`timeline.hello` **八字段齐全**（`gateway/frames.ts:100-126`，含 published_head/holes/tainted/reset，非 §11.1 所述四字段未落）；`timeline_gap_reported` **已落地**（`timeline-protocol.ts:7/23`、`gateway.ts:1434` 接受客户端 `timeline_gap` 帧），非 §11.1「全仓 0 处」。A7/A8② 协议已实现。
+- **check-timeline-* 探针全删＝政策态（§11.1 引用过时非残留）**：§11.1 点名的 `scripts/check-timeline-holes.ts:85-89`、`check-timeline-archive.ts:353-358` 及 `check-timeline-equality/publish-after-wal/write-contract` 等**全删**（ls 零命中）。删 gate/probe 政策态（宪法 03 全仓零测试），执法归评审+canary，ADR 引用过时归本 errata，**非死代码残留**。
+- **chunk-slim 豁免条款（79d10acf，§3 owner 裁定 2 偏离闭环）**：瞬时 chunk（`tool_call_delta`/`finish`）**不占 seq 不落盘**，与 §3 owner 裁定 2「所有事件（含 chunk）先写 WAL 再进 timeline」偏离。此系**已裁实施**（架构叶 `docs/architecture/event-log-policy.md:36` 承载）非违规；缺的是 ADR 侧 errata 闭环，本节追加豁免：**瞬时 chunk 豁免 seq/WAL 落盘**（流式增量瞬时态，非持久事件），`llm.stream.chunk` 仍全留存（wal.blocks）。历史 §3 原文不删，以本豁免为准。
+- **fail-open 语义显式定性（现态成文，非新裁）**：`publicationGate` fail-open（扣太久/写者坏⇒放行）与 §3 I1「append 失败事件被丢弃」存在张力——放行 ⇒ **UI 可见但盘无**，该缺口由 `holes.ndjson` 洞登记声明（append-only、crc32），**A4 对称差读法覆盖**（UI 见过集合 = timeline ∖ 洞 ∖ 未发布尾部）。fail-open 是可用性优先的现态行为（宁可 UI 多见不可静默卡死），洞声明保证可读性事实诚实，非正确性漏洞。本节成文显式定性，消 §11.1 未明言之张力。
+
 ### 12. 关联
 
 - 判据与三边界（今天的形态）：[session-replay.md](../architecture/session-replay.md) §3

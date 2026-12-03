@@ -251,6 +251,8 @@ owning assistant）。归档对象 = **被丢弃前缀里的 `role === 'tool'` �
 
 **状态注记**：本 ADR status=proposed，本修订注记为 proposed 期内语义增补（main 裁 A endorse）；落盘契约字段（§2.1）零变更，append-only 不变量不动。
 
+**触发线续更正（2026-12-03，E-N3/L2-12 errata 批，观测批校准落定，architect-steward 维护）**：上文 :239「复用 M6 `TOOL_RESULT_VOLUME_THRESHOLD_RATIO=0.20`」与 :250「参数【待测】触发线 0.20」系 2026-12-02 propose 期口径，**文本未同步实施落定**（实施有 main 裁注记在码，非实现违规）。现态（HEAD fb10972f 亲核）：run 内滞回重冻结触发线为 **A 专属 `INTRA_RUN_REFREEZE_VOLUME_RATIO=0.10`**（`packages/core/src/context/context-manager.ts:75`，est 口径 / 1M 分母；消费点 `execution-unit.ts:2121` `retainedTokens/maxTokens <= 0.10` 不触发），**与 M6 `TOOL_RESULT_VOLUME_THRESHOLD_RATIO`（0.20）刻意分离**——`context-manager.ts:64-67` main 裁注记在码：「M6 0.20 是段起点冻结 / 压缩判据的全舰队行为，绝不因 A 改动（15.5 单源分离）」。main 裁落定依据：观测批 run1 est 150,294 于 0.10 线 run 中后段触发；0.15 线余量仅 0.2% 弃。K=50 / 滞回 N=20 经观测批校准落定（非待测）。est 口径钉死（与 M6 `measureRetainedToolResultVolume` 同源，绝不混 ub）维持。**§2.4.1 原文「复用 0.20」不删（宪法 10.5 历史追加），触发线以本续更正 A 专属 0.10 分离为准。**
+
 #### 2.5 模式可跨会话混用（2026-11-15 用户裁定）
 
 用户原话：「**之后要用的时候，可以混着用**。」落成条款：

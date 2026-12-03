@@ -96,3 +96,11 @@ tags: [hub, control-plane, directory, pairing, scoped-token, secret-store]
   `registry.json` 0600 原子写、incarnation/revision 快照比较均不变。
 - **数据面不变**：Hub 仍只做目录 / 指针，不代理正文；浏览器直连节点，Web 从 Hub
   sessionStorage 读连接信息，token 不进 URL / 日志。
+
+## Errata（协议 vessel.hub/1 → /2 双重证伪：版本 bump + 帧形状 tenant_id 删，2026-12-03，L3-N3 / E-N3 同族 errata 批）
+
+> 只追加，不改写上文 S5 / S5.1 / 0.49 结论。architect-steward 维护（宪法 10.5 历史记录用 Errata 追加）。HEAD fb10972f 亲核；输入=layer-architect-infra N3 供件（c1dd8d28 git show 逐行核）；依据 reports/0.49/{hub-service,tenant-t4-acceptance}.md（0.49 Errata 节 :79-80 同源）。
+
+- **协议版本 bump（0.49 T4，c1dd8d28 HEAD 祖先）**：`HUB_PROTOCOL` 自 `vessel.hub/1` → **`vessel.hub/2`**（`packages/serve/src/hub-protocol.ts:16`；`hub-frames.ts:2` 帧解析/构造同标 `/2`）。上文决策 2（:16）「协议 `vessel.hub/1`」与 S5.1 Addendum（:57）「方向翻转，**协议不变**：仍使用同一套 `vessel.hub/1` 帧」的措辞为 T4 前历史态，**以本 errata 为准**。旧 peer（`vessel.hub/1`）显式 `unsupported`（hub-protocol.ts:15 注释「0.49 T4：删除 tenant 绑定后 bump」）。
+- **帧形状变更（双重证伪之二，非仅版本字符串）**：T4 删除 tenant 绑定 ⇒ **`HubAuthFrame`（:24）/ `HubHelloFrame`（:47）移除 `tenant_id` 字段**（全文件无 tenant 字段残留，仅 :15 注释）。**六元数据帧计数不变**（auth/pong/hello/snapshot/pointer/ping，:24/:37/:47/:61/:80/:93），其余四帧形状不变。⇒ S5.1「协议不变」论断**双重证伪**：①版本 /1→/2；②帧形状 tenant_id 删除（auth/hello 两帧）。
+- **方向翻转结论不变**：node→hub 出站（S5.1）、`dialer` 方向无关、`auth`+`pong` 由 dialer 发、`hello`+`ping` 由 acceptor 发、`snapshot`+`pointer` 由元数据生产者节点发——方向/角色语义不变，仅协议版本与 tenant 字段随 T4 演进。上文 `/1` 历史文本不删（宪法 10.5）。
