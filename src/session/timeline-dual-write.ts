@@ -107,7 +107,7 @@ import type {
 import { encodeSessionDirName, sessionDirPath } from '../../packages/core/src/index';
 import { loadIndexSnapshot, type SeqRange } from '../../packages/core/src/timeline/index';
 import { assertSessionFormatSupported } from '../../packages/core/src/timeline/legacy-format';
-import { TimelineEventLog, toSessionEventRecord } from '../../packages/core/src/timeline/read-port';
+import { TimelineEventLog, toSessionEventRecord, lastDurableSeq } from '../../packages/core/src/timeline/read-port';
 import {
   CHUNK_FLUSH_MS,
   isNonFactEventType,
@@ -2048,13 +2048,31 @@ export function createTimelineRunEventsPort(options: {
   /**
    * 按 `run.idx` 的精确 seq 区间范围读一个 run 的事件（jn-F3：有索引不再整份读会话）。
    *
-   * 索引缺失 / 该 run 无区间 / 范围读不可判 / 区间记录 run_id 不一致（E-N1）⇒ **退回整份读**
+   * 索引缺失 / 该 run 无区间 / 索引陈旧（E-N1-FU 新鲜度门）/ 范围读不可判 / 区间记录 run_id
+   * 不一致（E-N1）⇒ **退回整份读**
    * （`readSessionRecords`，换源前的同口径，返回完整结果而非窄化），并计数留痕。跨 run（无 `run_id`）不走这里。
    */
   async function readRunEvents(sessionId: string, runId: string): Promise<TimelineRunEvent[]> {
     const sessionDir = sessionDirOf(options.sessionsDir, sessionId);
     const snapshot = await loadIndexSnapshot(sessionDir).catch(() => undefined); // benign: 索引探针——读不出回落整份读（保守）。
-    const ranges: SeqRange[] | undefined = snapshot?.runs.get(runId);
+    let ranges: SeqRange[] | undefined = snapshot?.runs.get(runId);
+    // E-N1-FU 新鲜度闸门（治节流窗）：索引落盘有节流（jn-F1），session.last_seq 可能一致地
+    // 落后 durable 头。last_seq ≥ durableHead（lastDurableSeq，O(64KiB) 有界尾读）才信区间；
+    // 落后 ⇒ 整份索引陈旧，弃区间落整份读（degraded + index_stale 留痕）。跨文件中间态
+    // （session 新/run 旧）已由 loadIndexSnapshot 一致性守卫检出，两闸互补。
+    if (snapshot !== undefined && ranges !== undefined && ranges.length > 0) {
+      const durableHead = await lastDurableSeq(sessionDir);
+      if (snapshot.session.last_seq < durableHead) {
+        runEventsRangeCounters.degraded += 1;
+        options.logger?.warn('timeline run events range read degraded', {
+          session_id: sessionId,
+          run_id: runId,
+          reason: 'index_stale',
+          error: `index last_seq ${snapshot.session.last_seq} < durable head ${durableHead}`,
+        });
+        ranges = undefined;
+      }
+    }
     if (ranges !== undefined && ranges.length > 0) {
       try {
         const records: TimelineRecord[] = [];
@@ -2063,7 +2081,9 @@ export function createTimelineRunEventsPort(options: {
         }
         // E-N1：区间收集后逐条严格校验 run_id（undefined 亦 mismatch——writer 强制字符串，
         // 缺 run_id 的记录本身就是异常信号）。健康索引区间必只含本 run 记录（index.ts
-        // appendSeq 按 run 合并连续 seq）⇒ 恒过、零误报；陈旧/伪造索引 ⇒ 弃区间结果落整份读。
+        // appendSeq 按 run 合并连续 seq）⇒ 恒过、零误报。同 run 陈旧索引的截断由双闸门
+        // 兜住：跨文件不一致守卫（loadIndexSnapshot）+ lastSeq 新鲜度门（上方）⇒ 陈旧索引
+        // 回落整份读；本校验只兜异 run 串台（alien）与伪造区间。
         const alien = records.find((record) => record.run_id !== runId);
         if (alien !== undefined) {
           runEventsRangeCounters.mismatch += 1;
