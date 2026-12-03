@@ -58,6 +58,7 @@ import {
   pumpStream,
 } from '../shared.js';
 import {
+  assertBashSpawnable,
   bashPiiSingleQuoteWarning,
   bashWriteWarning,
   formatBashResult,
@@ -687,6 +688,14 @@ async function startFileBasedAsyncBash(options: {
   piiEnv?: Record<string, string>;
 }): Promise<string | undefined> {
   const { id, logPath } = options;
+  // spawn 前 fail-loud（q-bash-interop-empty-path）：fileBased 路经 spawnDetachedClean
+  // （cmd.exe 包装）不经 spawnBash，同接守卫；坏路径形返回工具错误（与既有错误面一致④），
+  // 在写脚本/起步前拦截，不抵达 Windows shell。
+  try {
+    assertBashSpawnable(options.cwd);
+  } catch (error) {
+    return `错误：无法启动 bash：${String(error)}`;
+  }
   const wsl = isWslBashLauncher();
   const exitPath = `${logPath}.exit`;
   const scriptPath = path.join(os.tmpdir(), `vessel-bash-job-${id}.sh`);

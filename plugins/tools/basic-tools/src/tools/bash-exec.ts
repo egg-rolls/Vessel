@@ -382,6 +382,43 @@ export function isWslBashLauncher(): boolean {
   return wslBashLauncher;
 }
 
+/**
+ * 坏路径形判定（q-bash-interop-empty-path）：空 / 纯空白 / 裸反斜杠残根（'\' / '\\' / '\\\\'）。
+ * 这些是 Windows PATH 空/坏条目经 CreateProcess 解析出的残根可执行形，是 ShellExecute
+ * 「找不到文件 '\\'」GUI dialog 的直接产物（逃 JS catch）。盘符根（'D:\'）/ UNC 合法，不拒。
+ */
+function isResidualRootPath(p: string): boolean {
+  const t = p.trim();
+  return t === '' || /^\\+$/.test(t);
+}
+
+/**
+ * spawn 前 fail-loud 校验（q-bash-interop-empty-path 主修，主裁①）：裸名 'bash' 靠 Windows
+ * PATH 解析，interop 改写 PATH 含空/坏条目时可解析出裸 '\\' 残根可执行 ⇒ ShellExecute GUI
+ * dialog（逃 JS catch）。这里 spawn 前用 Bun.which 同 API 预解析（isWslBashLauncher 同判据源），
+ * null/空/残根/非绝对形 ⇒ throw（调用方既有 catch 转工具错误返回），不抵达 Windows shell。
+ * **不拒合法 WSL 启动器**：C:\Windows\System32\bash.exe 是绝对形，通过（architect 补充点①）。
+ * cwd 同步核坏形（空/残根）；resolveCallCwd 产物恒绝对（path.resolve/process.cwd），相对
+ * 显式 cwd 合法不在此拒（零回归）。spawn 后 OS 错（Bun.spawn throw）既有捕获保留（错误面归一④）。
+ */
+export function assertBashSpawnable(cwd: string | undefined): void {
+  let bashPath: string | null;
+  try {
+    bashPath = Bun.which('bash');
+  } catch (error) {
+    throw new Error(`bash 可执行解析失败（Bun.which）：${String(error)}`);
+  }
+  if (bashPath === null || isResidualRootPath(bashPath) || !path.isAbsolute(bashPath)) {
+    throw new Error(
+      `bash 可执行不可解析或坏路径形（Bun.which('bash')=${JSON.stringify(bashPath)}）：` +
+        '请检查 PATH 是否含空/坏条目（WSL interop 改写常见）',
+    );
+  }
+  if (cwd !== undefined && isResidualRootPath(cwd)) {
+    throw new Error(`cwd 坏路径形（空/裸反斜杠残根）：${JSON.stringify(cwd)}`);
+  }
+}
+
 /** base64 传输的编码后长度上限：超过改走临时脚本（Windows 命令行约 32k，留足余量） */
 const BASH_B64_MAX = 8000;
 
@@ -546,6 +583,9 @@ export function spawnBash(
   cwd: string | undefined,
   options?: { ignoreStdin?: boolean; env?: Record<string, string | undefined> },
 ) {
+  // spawn 前 fail-loud（q-bash-interop-empty-path）：坏路径形在此 throw，调用方既有 catch
+  // 转工具错误返回，不抵达 Windows shell（消 ShellExecute「找不到文件 '\\'」GUI dialog）。
+  assertBashSpawnable(cwd);
   const transport = buildBashTransport(command);
   // engine 池 S12：调用期 scope 的 dirs 注入子进程 env（池内多 node 共进程，进程级 env 不够）；
   // 无 scope（host in-process / child 模式）= 逐字继承 process.env，行为不变。
