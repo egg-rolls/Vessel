@@ -336,11 +336,16 @@ async function copyCredentialValue(dataDir: string, from: string, to: string): P
 
 // ── agent store pin 改写（§7.3；v5 显式 pin，幂等）──────────────────────
 
-async function rewriteAgentPins(
+/**
+ * agent store pin 改写（§7.3；v5 显式 pin，幂等）。
+ * additive 导出（q-config-secret-source-envelope ①-f）：secret 迁移编排层复用
+ * 同一 pin 改写机器（provider→entry refMap 新构造），零行为变更。
+ */
+export async function rewriteAgentPins(
   dataDir: string,
   refMap: Map<string, string>,
   aliasMap: Map<string, string>,
-  report: MigrationReport,
+  report: Pick<MigrationReport, 'pinsRewritten' | 'pinsFailed'>,
 ): Promise<void> {
   const dir = path.join(dataDir, 'agents');
   let files: string[];
