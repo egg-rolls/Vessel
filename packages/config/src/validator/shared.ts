@@ -33,6 +33,9 @@ export function isStringMap(value: unknown): value is Record<string, string> {
 /**
  * 是否为回环主机名。
  * 与 web/§4.3 一致：localhost、127.0.0.0/8、::1、[::1]。
+ *
+ * 回环主机名判定的**单源**：serve `gateway/auth.ts` 经 barrel re-export 本函数，
+ * 勿另立拷贝（端口通配 / 监听守卫 / doctor 诊断全走这一份）。
  */
 export function isLoopbackHostname(host: string): boolean {
   const normalized = host.trim().toLowerCase();
@@ -144,9 +147,10 @@ export function publicOriginError(value: unknown): string | null {
 /**
  * 回环 / 私网地址：`http://`（明文）只允许这些来源。
  *
- * 口子口径与 `serve/gateway/auth.ts` 的 `isLoopbackHostname` 一致（localhost /
- * 127.0.0.0/8 / ::1），再补上 RFC1918 私网与 IPv6 ULA / link-local —— 内网明文
- * 部署是常态，公网明文（cookie 不带 Secure、可被链路层篡改）不是。
+ * 口子口径与本文件的 `isLoopbackHostname`（回环判定单源；serve 经 re-export 派生）
+ * 一致（localhost / 127.0.0.0/8 / ::1），再补上 RFC1918 私网与 IPv6 ULA / link-local
+ * —— 内网明文部署是常态，公网明文（cookie 不带 Secure、可被链路层篡改）不是。
+ * 注意与「端口通配允许谁」（`wildcardOriginEntryError`，只认回环、**不含**私网）异域。
  */
 function isLoopbackOrPrivateHostname(hostname: string): boolean {
   const host =
@@ -177,22 +181,6 @@ function isLoopbackOrPrivateHostname(hostname: string): boolean {
     );
   }
   return false;
-}
-
-/**
- * 严格回环判定：`localhost` / `127.0.0.0/8` / `::1`。
- *
- * 与 `packages/serve/src/gateway/auth.ts` 的 `isLoopbackHostname` **同口径**
- * （config 包不能依赖 serve，所以这条判据在这里有一份拷贝；改一处必须改两处）。
- * 注意与下面的 `isLoopbackOrPrivateHostname` 不同：那段是「明文 http 允许谁」，
- * 这段是「端口通配允许谁」，后者**不含**私网。
- */
-function isStrictLoopbackHostname(hostname: string): boolean {
-  const host =
-    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
-  const lower = host.toLowerCase();
-  if (lower === 'localhost' || lower === '::1') return true;
-  return isIP(lower) === 4 && lower.startsWith('127.');
 }
 
 /**
@@ -261,7 +249,7 @@ export function wildcardOriginEntryError(trimmed: string): string | null {
       '(write http://127.0.0.1:*, not http://127.0.0.1/:*)'
     );
   }
-  if (!isStrictLoopbackHostname(url.hostname)) {
+  if (!isLoopbackHostname(url.hostname)) {
     return (
       'uses a port wildcard on a non-loopback host: "host:*" is only allowed on loopback ' +
       '(127.0.0.1 / localhost / [::1]). List each port explicitly instead, ' +
