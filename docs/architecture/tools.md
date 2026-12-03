@@ -140,8 +140,11 @@ read→allow（RPC 层已脱敏）/ write→ask / admin→deny / 未知方法→
 
 **方法级永远人批（q-mcp-config-write-surface）**：`mcp.set-server`（mcp 配置写面 = 任意
 executable spawn）声明 write→ask，且 `DEFAULT_NEVER_AUTO_APPROVE` 含 scoped 键
-`vessel.mcp.set-server`——`hitsNeverScoped` 对 vessel `op=rpc` 取 `args.method` 派生 scoped 键
-（与 `agent.close` 取 `args.action` 同机制），即便 vessel 被 auto_approve/remember 仍强制 ask。
+`vessel.mcp.set-server`——scoped 键派生单源 = core 导出纯函数 `neverScopedHit`（vessel `op=rpc`
+取 `args.method`，与 `agent.close` 取 `args.action` 同机制），core authorize 与成员包装层
+（`packages/agent/src/runtime.ts` `autoApproved`）共消费。即便 vessel 被 auto_approve/remember
+仍强制 ask；包装层对 scoped never 命中**不提前折叠** ask→allow（q-mcp-write-ask-runtime-bypass
+方案 A：命中保持 ask 交 core 判降级发卡，非 bridge 档 deny 收口），包装体（成员含主会话）同覆盖。
 审批卡显示 full command+args+env key，env secret 值遮蔽（`<set>`）。caller 归属（session_id
 桥侧补注 / agent_id 自 RPC principal）+ ts + 校验结果进 provenance journal（L-064）。
 

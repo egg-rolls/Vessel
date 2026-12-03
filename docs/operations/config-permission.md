@@ -40,8 +40,9 @@ permission:
   headless 无审批通道时仍 fail closed。
   - scoped 键 `${tool}.${action}`：`agent.close` 取 `args.action`；**vessel 单控制面工具**取
     `op=rpc` 的 `args.method`（如 `vessel.mcp.set-server`，q-mcp-config-write-surface）——
-    即便 `vessel` 被 `auto_approve`/remember，该方法仍强制 ask（`permission-policy.ts`
-    `hitsNeverScoped` 同一单源派生，零新鉴权逻辑）。
+    即便 `vessel` 被 `auto_approve`/remember，该方法仍强制 ask（键派生单源 = core 导出纯函数
+    `neverScopedHit`，`permission-policy.ts` authorize 与成员包装层 `autoApproved` 共消费，
+    零新鉴权逻辑；q-mcp-write-ask-runtime-bypass：包装层 scoped 命中不提前折叠，包装体同覆盖）。
 - 规则存储（`permission-store.ts`）：list/add/remove/set/setPolicy 均 async，写走 `withConfigLock`
   （与 `config.set` 同一把跨进程单写锁，读改写整体在锁内）；读侧不加锁（原子 rename，读到的
   永远是旧/新完整文件之一）。
