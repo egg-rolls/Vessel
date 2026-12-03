@@ -144,7 +144,8 @@ export function canTransition(from: MemberState, to: MemberState): boolean {
 /**
  * 所有 live Binding（未退役）。
  *
- * 0.28 起正常情况至多一具；`rotation === 'rotating'` 期间是两具（新 + 待退役），
+ * 0.28 起正常情况至多一具；rotate 共存窗（primary 切换 → 旧 run handoff settle，
+ * q-rotate-settle-defer；窗内 `rotation` 可已归 `stable`）是两具（新 + 待退役），
  * rotate 的回滚 / flush 依赖这一点，所以这里**保持**返回列表的语义不变。
  */
 export function liveBindings(record: MemberRecord): BindingRecord[] {

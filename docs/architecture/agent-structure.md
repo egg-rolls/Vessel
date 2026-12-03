@@ -42,8 +42,9 @@ paths: [packages/agent/src/snapshot.ts, packages/agent/src/types.ts, packages/ag
 - **model-follow 语义**：缺省 model 跟随节点 config（`provider.model` 热应用经 `updateDefaultModel(model, wireModel)`，只影响此后 spawn 的 body）；live body 的 model 是构造期只读快照（本具仍旧值、下一具才用新值）；显式 pin 不被 config 变更覆盖。宿主缺省存可重解析的 **ref**（条目键 / legacy 透传，不再存裸 wire），spawn 经 EU `resolveModel` 解析；执行取 `member.model ?? this.model`，展示（Self Card / delta 真值盒）取 `member.model ?? modelWire ?? model`（`runtime.ts`）。
 - v3→v4：`current_body` 迁成唯一 live body + primary，旧 `body_history` 迁入 `bodies[]`；v2→v3：按 owner 推导 role（`owner===id` / 缺省 → member，否则 temporary），成员 owner 补成 id，旧 owner 判定全部改按 `role`。
 - v3 及更早的 `role:'single'`（旧 `main`）**读取时**降级为 `member` 并补绑 default Team；写回不再出现 `single`。
-- 每 agent **恰好一具 live body**（`body_id ≡ session_id`）；唯一例外是 `rotation === 'rotating'`
-  期间允许两具（新 + 待退役），窗口结束回到一具。
+- 每 agent **恰好一具 live body**（`body_id ≡ session_id`）；唯一例外是 rotate 共存窗
+  （primary 切换 → 旧 run handoff settle，q-rotate-settle-defer；窗内 `rotation` 可已归
+  `stable`）允许两具（新 + 待退役），旧 run 收口退役后回到一具。
 - `bodyHistory` 只追加，上限 `MAX_BODY_HISTORY = 20`。
 
 ## 创建

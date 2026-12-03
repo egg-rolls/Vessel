@@ -86,8 +86,9 @@ observe · `eval.run.` → observe · `pii.` → observe（PII 脱敏审计面�
 ## rotate 死类型（只读历史）
 
 `agent.rotating` / `agent.rotated` / `agent.rotate.failed` 是死类型（ADR-092 第 18 条要求过，
-实现从未发出），已从表里删除。rotate 实际只发两条：旧 body 退役的 `agent.retired`（在 rotate
-工具内、旧 run 未结束时即发）与新 primary 的 `agent.session.activated`（切换 + 快照之后发），
-启动嘱托在其后 admit。自己交棒的那一轮正常记账、不再 fence；只有外部退役的迟到轮由
+实现从未发出），已从表里删除。rotate 实际只发两条：新 primary 的 `agent.session.activated`
+（切换 + 快照之后发，启动嘱托在其后 admit）与旧 body 退役的 `agent.retired`（q-rotate-settle-defer
+起延到旧 run handoff settle 才发——退役副作用整体后移，旧会话在工具结果 + 收尾正文投递期间
+保持 live，见 [member-team.md](member-team.md#rotate)）。自己交棒的那一轮正常记账、不再 fence；只有外部退役的迟到轮由
 `agent.reply.stale{ reason: epoch_fenced }` 解释，交棒轮没有收尾时是 `reason: handoff_no_reply`。
 详见 [ADR-092](../adr/ADR-092-agent-rotate-and-epoch-fencing.md) 文末 Errata。

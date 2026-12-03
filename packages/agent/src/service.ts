@@ -555,6 +555,17 @@ interface ExecutionUnitEntry {
    * 判据本身在 `classifyRetiredTurn`。
    */
   retirement?: { runId: string; reason: string };
+  /**
+   * q-rotate-settle-defer：延到轮末的 rotation 退役意图（内存态，不持久化）。
+   *
+   * rotate 在自己的 run 内提交 primary 切换，但退役副作用（retireBinding /
+   * agent.retired / disableInbox / queued cancel / 置 closed）整体延到**这一轮的
+   * handoff settle** 才执行 —— 旋转窗内旧 body 保持 live，工具结果与收尾正文的
+   * 投递不被先一步切断。切换时只登记意图（runId = 提交 rotate 的那一轮）；
+   * `executeExecutionUnitTurn` 收口在清 active 之前据此执行 `retireExecutionUnitEntry`
+   * （与 `deferOldDispose` 同址同口径）。rollback 时清除；进程重启则旋转窗随内存态消失。
+   */
+  pendingRetirement?: { runId: string; reason: string };
   runtimeMember: MemberExecutionMember;
   /** 预算 block 留在 mailbox 的消息；正常消息 submit 后即移出 */
   pending: AgentMessage[];
@@ -600,8 +611,9 @@ type AgentEventExtra = Omit<Partial<AgentEvent>, 'type' | 'agent_id' | 'session_
 /**
  * 被退役的 body 交出来的这一轮，属于哪一类。
  *
- * - `handoff`：**自己交棒的那一轮**——模型在本轮 run 里调 rotate，工具内的退役把
- *   自己这具 body 标成 retired，然后这一轮照常跑完（`tool.ts` 明确要求它收尾）。
+ * - `handoff`：**自己交棒的那一轮**——模型在本轮 run 里调 rotate，这一轮照常跑完
+ *   （`tool.ts` 明确要求它收尾）；退役副作用延到轮末 settle 执行（q-rotate-settle-defer，
+ *   切换时只登记 `pendingRetirement` 意图），settle 在清 active 前退役再按本判据分类。
  *   它是合法的收尾，按正常轮记账（ADR-092 非目标写的就是「旧 Body 跑完当前轮再退役」）。
  * - `late`：**真迟到的旧轮**——退役来自外部（TTL 回收 / close / delete / RPC rotate），
  *   这一轮的产出来得太晚，继续按 epoch fencing 丢弃（ADR-092 第 8 条）。
@@ -2974,7 +2986,8 @@ export class AgentServiceImpl implements AgentService {
     // 交棒判据的唯一写入点（见 `classifyRetiredTurn`）：此刻 `entry.active` 就是
     // 「被退役时正在跑的那一轮」。只有 rotate 会在 run 内走到这里（RPC rotate /
     // restart / delete 都先要求 idle，TTL 回收跳过有活轮的 agent），所以这条记录
-    // 等价于「本轮的模型自己提交了 rotate」。
+    // 等价于「本轮的模型自己提交了 rotate」。q-rotate-settle-defer：rotate 延后档
+    // 在轮末 settle 清 active 之前调用本函数，判据写入点与时序不变。
     entry.retirement =
       entry.active === undefined ? undefined : { runId: entry.active.runId, reason };
     entry.retired = true;
@@ -4089,6 +4102,19 @@ export class AgentServiceImpl implements AgentService {
         ...(result?.usage !== undefined ? { usage: result.usage } : {}),
       });
     }
+    // q-rotate-settle-defer：rotation 退役延到轮末 —— 提交 rotate 的那一轮已说完
+    // （工具结果 + 收尾正文在旧会话 live 期间投递），此刻才执行退役：retireBinding /
+    // agent.retired / disableInbox / queued cancel 都落在这里，随后走下方 handoff
+    // 分支正常记账 + dispose。必须在清 active 之前：retireExecutionUnitEntry 以
+    // entry.active 记录交棒轮 id（classifyRetiredTurn 判据的唯一写入点）。
+    // scheduler 串行（kernel/scheduler.ts：handle.result resolve 后才释放串行键）
+    // 保证 queued run 不会先于本步起跑；退役内的 queued cancel 先于下一轮启动。
+    const pendingRetirement = entry.pendingRetirement;
+    if (pendingRetirement !== undefined && entry.active?.runId === pendingRetirement.runId) {
+      entry.pendingRetirement = undefined;
+      await this.retireExecutionUnitEntry(record, entry, pendingRetirement.reason);
+    }
+
     // 清空 active（同 body 可继续下一轮）
     entry.active = undefined;
     entry.state = 'idle';
@@ -5353,6 +5379,13 @@ export class AgentServiceImpl implements AgentService {
           });
         });
       }
+    }
+    // q-rotate-settle-defer：resume 续轮内同样可能提交 rotate（意图登记在本 entry），
+    // 收口同款执行退役，不得泄漏（与 executeExecutionUnitTurn 的钩子同口径）。
+    const pendingRetirement = entry.pendingRetirement;
+    if (pendingRetirement !== undefined && entry.active?.runId === pendingRetirement.runId) {
+      entry.pendingRetirement = undefined;
+      await this.retireExecutionUnitEntry(record, entry, pendingRetirement.reason);
     }
     entry.active = undefined;
     entry.state = 'idle';
@@ -7206,6 +7239,10 @@ export class AgentServiceImpl implements AgentService {
    * binding，源仍 primary。旧 EU 先 dispose / 释放租约，再建新 EU。
    * `allowActiveRun` 只由内置 rotate 工具传入：defer 旧 EU dispose，由退役 /
    * fencing 路径在轮末收口；RPC 路径为 false。
+   *
+   * q-rotate-settle-defer：旧体有 active run 的 rotate 档，退役副作用整体延到
+   * 旧 run handoff settle（`pendingRetirement` 登记意图）——primary 切换 + 新体
+   * 起跑即时，旧会话在工具结果 + 收尾正文投递期间保持 live；失败 rollback 撤销意图。
    */
   private async performNewPrimarySwitch(
     record: MemberRecord,
@@ -7235,6 +7272,10 @@ export class AgentServiceImpl implements AgentService {
     if (oldEntryPending && !allowActiveRun) {
       throw new AgentError('conflict', `run_in_progress: ${pendingRun}`);
     }
+    // q-rotate-settle-defer：rotate（allowActiveRun）且旧体有 active run ⇒ 退役副作用
+    // 整体延到旧 run handoff settle（与 deferOldDispose 同址）；窗内旧体保持 live，
+    // inbox 不关、queued 不取消。仅 queued / spawning 的旧体无轮可延，保持即时退役。
+    const deferRetirement = allowActiveRun && oldEntry?.active !== undefined;
 
     this.registry.setRotation(record.id, 'rotating');
     this.rotations.set(record.id, {
@@ -7243,10 +7284,14 @@ export class AgentServiceImpl implements AgentService {
       toSessionId: newSessionId,
       toEpoch: newEpoch,
     });
-    this.runtime.disableInbox?.(oldSessionId);
+    if (!deferRetirement) this.runtime.disableInbox?.(oldSessionId);
     await this.inbox?.flush();
 
     const rollback = async (): Promise<void> => {
+      // q-rotate-settle-defer：rotation 未提交 ⇒ 撤销延后退役意图，旧体按未退役
+      // 正常收口（不得在轮末执行退役）。inbox 在延后档从未关过，enableInbox 幂等。
+      const oldEntryNow = this.findEntry(record.id, oldSessionId);
+      if (oldEntryNow !== undefined) oldEntryNow.pendingRetirement = undefined;
       const current = this.findEntry(record.id, newSessionId);
       if (current !== undefined) await this.disposeEntry(current);
       await this.releasePendingBindingLease(newSessionId);
@@ -7288,7 +7333,16 @@ export class AgentServiceImpl implements AgentService {
       // 成功：旧 binding 从 retiringBinding 退役进 history，不以 transient 结束。
       // 有内存 entry 时走统一退役（含 queued run 取消 / 事件 / active run 延迟 dispose）。
       if (oldEntry !== undefined && !oldEntry.retired) {
-        await this.retireExecutionUnitEntry(record, oldEntry, 'rotation');
+        if (deferRetirement && oldEntry.active !== undefined) {
+          // q-rotate-settle-defer：只登记退役意图，retireExecutionUnitEntry 整体延到
+          // 旧 run handoff settle 执行（retireBinding / agent.retired / disableInbox /
+          // queued cancel 随后移）；primary 切换 + 新体起跑不延迟。primary 标志随
+          // 切换即时归新体（窗内读面 entry.primary 与 registry primary 一致）。
+          oldEntry.pendingRetirement = { runId: oldEntry.active.runId, reason: 'rotation' };
+          oldEntry.primary = false;
+        } else {
+          await this.retireExecutionUnitEntry(record, oldEntry, 'rotation');
+        }
       } else {
         this.registry.retireBinding(record.id, oldSessionId);
       }
@@ -7297,8 +7351,12 @@ export class AgentServiceImpl implements AgentService {
       this.rotations.delete(record.id);
       // D2/I4：旧 body 的在途队列转为可注入。retire 路径已按 body 释放过一次，这里
       // 是幂等兜底（`oldEntry` 不在内存时不会走到 retire）。
-      this.inbox?.releaseHeldFor(record.id, oldSessionId);
-      this.runtime.clearPendingNotices?.(record.id);
+      // q-rotate-settle-defer：延后档的释放统一在 settle 退役时做 —— 窗内旧体 inbox
+      // hook 仍开着，提前放 hold 会让旧体消费本属新体的队列。
+      if (!deferRetirement) {
+        this.inbox?.releaseHeldFor(record.id, oldSessionId);
+        this.runtime.clearPendingNotices?.(record.id);
+      }
       this.scheduleSnapshot();
       return { previousSessionId: oldSessionId, epoch: newEpoch };
     } catch (error) {

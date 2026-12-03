@@ -166,3 +166,24 @@ tags: [agent, body, rotate, epoch, fencing, snapshot, session, permission, cli]
   可见倒计时条）；`retired_during_run_id` 的交棒轮语义（0.52 B′）不受影响。
 - 类型：`packages/agent/src/types/events.ts` `AgentEvent.new_session_id?: string`；
   发射点：`packages/agent/src/service.ts` `retireExecutionUnitEntry` 的 retired payload。
+
+## Errata（q-rotate-settle-defer：退役副作用整体延到旧 run handoff settle）
+
+> 只追加。上文正文与 0.51 / 2.2.0 / q-rotate-auto-follow Errata 保留当时结论；以下为当前事实。
+> 现态口径见 [member-team.md §rotate](../architecture/member-team.md#rotate)；设计稿
+> `docs/dev/design/backend-arch-rotate-result-before-disconnect.md`（外层仓）。
+
+- **0.51 Errata 的时序句已是旧口径**：`agent.retired` 不再「在 rotate 工具内部就发」。
+  旧体有 active run 的 rotate 档，切换时只登记退役意图（`ExecutionUnitEntry.pendingRetirement`，
+  run id = 提交 rotate 的那一轮），`retireExecutionUnitEntry` 整体延到旧 run handoff settle
+  （清 active 之前）执行——retireBinding / `agent.retired` / disableInbox / queued run cancel /
+  置 closed 全部后移；primary 切换 + 新体起跑 + `agent.session.activated` 即时不延迟。
+- **动机**：退役副作用在工具返回前先一步切断旧会话 ⇒ 工具结果与收尾正文的活投递被切断，
+  客户端见 cancelled、run 不走完。延后使旧会话在工具结果 + 收尾正文投递期间保持 live。
+- **实际事件序**：`agent.session.activated` 在前，`agent.retired` 在旧 run 收口时；
+  rotate-follow 条随 `agent.retired` 后移（收尾正文先于跟随）。`new_session_id` /
+  `retired_during_run_id` 语义不变（退役时新 primary 已提交；交棒轮 id 在 settle 退役时记录）。
+- **不变**：成功 rotate 终态（新体 primary + 旧体进 history + handoff 正常记账）不变，仅时序后移；
+  `classifyRetiredTurn` 判据不变；epoch fencing / lease per-session 不变；RPC idle 路径
+  （`allowActiveRun=false`）与仅 queued / spawning 的旧体保持即时退役；失败 rollback 撤销意图、
+  旧会话不切断。scheduler 按 session 串行保证 queued cancel 先于下一轮起跑。
