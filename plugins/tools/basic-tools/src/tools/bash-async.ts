@@ -124,7 +124,7 @@ const MAX_ASYNC_RECORDS = 16;
 /**
  * 完成通知里**输出预览**的 token 预算：1200。
  * 单条工具结果的总闸是 16k（core 的 `MAX_TOOL_RESULT_TOKENS`），一条后台通知只该占它的
- * 7.5% —— 通知是「顺带告诉你一声」，不是又一次整块输出；剩下的量靠日志路径按需 read。
+ * 7.5% —— 通知是「顺带告诉你一声」，不是又一次整块输出；剩下的量靠遮蔽全文输出文件按需 read。
  */
 const MAX_ASYNC_PREVIEW_TOKENS = 1_200;
 
@@ -191,7 +191,7 @@ function killPidTree(pid: number): void {
 //
 // 代价（写清楚，别让下一个人猜）：注入发生在**下一次模型请求前**。回合还在跑时通知几乎立刻
 // 到（模型每次迭代都过一次 BeforeLlm）；回合已经结束就等到该会话下一次 run 的第一轮。
-// 所以工具返回文本必须说清「本轮不等待」，并把日志路径给模型（想看进度可以自己 read）。
+// 所以工具返回文本必须说清「本轮不等待」；全文指引指收口通知里的遮蔽投影件（G8：raw 不广告）。
 //
 // 进程生命周期（0.58 用户裁定#8 起）：
 // - 缺省**不限时**（`timeout_ms` / `async_timeout_ms` = 0）：长驻命令（gateway start）
@@ -1624,11 +1624,12 @@ function takeAsyncNotices(sessionId: string | undefined): string[] {
 export interface AsyncBashCompletion {
   jobId: string;
   sessionId: string;
-  /** 已过出口闸的通知正文（元数据 + 头尾预览 ≤1200 token + 日志路径），全文不在里面 */
+  /** 已过出口闸的通知正文（元数据 + 头尾预览 ≤1200 token + 遮蔽全文输出文件路径），全文不在里面 */
   content: string;
   exitCode: number | null;
   timedOut: boolean;
   elapsedMs: number;
+  /** 内部 raw 诊断件路径（G8：operator 元数据，投递链不消费、不广告模型）。 */
   logPath: string;
   /**
    * 订阅静音旗标（q-sub-unify-p2 M3d，D10，additive）：bash-job:* muted ⇒ 出口仍
