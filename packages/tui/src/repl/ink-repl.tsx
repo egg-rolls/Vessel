@@ -1617,6 +1617,7 @@ async function runSimpleMode(ctx: ReplContext): Promise<void> {
     pendingResume: false,
     showResumePicker: false,
     running: true,
+    showReasoning: ctx.config.ui?.showReasoning ?? false,
   };
 
   console.log(t('repl.simpleHeader', { provider: ctx.provider.name, model: ctx.provider.model }));

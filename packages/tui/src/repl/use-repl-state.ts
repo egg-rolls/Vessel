@@ -509,6 +509,7 @@ export function initialReplUiState(ctx: ReplContext): ReplUiState {
       pendingResume: false,
       showResumePicker: false,
       running: true,
+      showReasoning: ctx.config.ui?.showReasoning ?? false,
     },
     input: '',
     history: [],

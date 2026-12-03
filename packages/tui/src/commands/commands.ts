@@ -69,7 +69,7 @@ export interface ReplState {
   showResumePicker: boolean;
   /** 主循环运行标志--/exit 置 false 退出 */
   running: boolean;
-  /** 历史/恢复回灌是否展示 reasoning_content（默认 false） */
+  /** 历史/恢复回灌是否展示 reasoning_content（缺省随 config.ui.showReasoning（启动初始化）；/reasoning 显式覆盖） */
   showReasoning?: boolean;
   /** 成功压缩次数（状态规则展示；0/缺失不显示） */
   compactions?: number;
