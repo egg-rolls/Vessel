@@ -7,16 +7,15 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
-import { classifyOrigin } from '@vessel-agent/config';
+import { classifyOrigin, isLoopbackHostname } from '@vessel-agent/config';
 
-/** 回环判定：localhost / 127.0.0.0/8 / ::1（可带方括号） */
-export function isLoopbackHostname(hostname: string): boolean {
-  const host =
-    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
-  const lower = host.toLowerCase();
-  if (lower === 'localhost' || lower === '::1') return true;
-  return isIP(lower) === 4 && lower.startsWith('127.');
-}
+/**
+ * 回环判定：派生 config 单源（import + re-export，无本体）。
+ * localhost / 127.0.0.0/8 / ::1（可带方括号）；外部消费方同名零改动。
+ * 注意：纯 `export … from` 不产生本地绑定，本文件内部消费点会 ReferenceError，
+ * 故必须 import 后再 export（单源仍是 config barrel 那一份）。
+ */
+export { isLoopbackHostname };
 
 /**
  * 请求来源 socket 是否回环：127.0.0.0/8、::1、IPv4-mapped `::ffff:127.x.x.x`。
