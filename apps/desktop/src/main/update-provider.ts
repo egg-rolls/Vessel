@@ -25,9 +25,9 @@
  * @module @vessel-agent/desktop/main/update-provider
  */
 
-import type { CancellationToken, CustomPublishOptions } from 'builder-util-runtime';
 import type { OutgoingHttpHeaders, RequestOptions } from 'node:http';
 import { URL } from 'node:url';
+import type { CancellationToken, CustomPublishOptions } from 'builder-util-runtime';
 import { GitHubProvider } from 'electron-updater/out/providers/GitHubProvider';
 
 /** 下载径 tag 还原：裸 v* → desktop-v*（资产真实 tag 前缀）。 */
@@ -47,7 +47,7 @@ function rewriteFeedTags(feedXml: string): string {
   return feedXml
     .replace(/<entry>[\s\S]*?<\/entry>/g, (entry) => {
       const href = /<link[^>]*href="([^"]*)"/.exec(entry)?.[1];
-      return href !== undefined && href.includes('/tag/v') ? '' : entry;
+      return href?.includes('/tag/v') ? '' : entry;
     })
     .replaceAll('/tag/desktop-v', '/tag/v');
 }
