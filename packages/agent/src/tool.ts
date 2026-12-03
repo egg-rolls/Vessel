@@ -24,6 +24,7 @@ import {
   type AgentService,
   type AgentTeamService,
   type BatchItemResult,
+  type CloseCallerContext,
   type CloseInput,
   type CreateMemberInput,
   DEFAULT_OWNER,
@@ -461,7 +462,9 @@ export function createAgentTool(
       'instead of to the human (ask is the last resort). ' +
       'Add interrupt:true for urgent (cancel + front of queue) or ' +
       'notify:true to append to the inbox + summary wake without running. ' +
-      'close: release member(s), idempotent. list: return the roster ' +
+      'close: release member(s), idempotent. Self-close is accepted at once (result carries ' +
+      'deferred:true) and the actual close runs after your current turn ends — finish your ' +
+      'closing words / final report first; do not resend. list: return the roster ' +
       '(includeReleases: also list released members, read-only history). ' +
       'read: read the last messages of a member session (read-only; role + truncated text), so ' +
       'you can read a report yourself instead of waiting for it to be forwarded to you. ' +
@@ -1141,14 +1144,20 @@ export function createAgentTool(
         }
 
         if (action === 'close') {
+          // q-agent-self-close-deferred：传调用者上下文（session + 当前 run），由
+          // service.closeOne 单源判定 self ∧ active-run ⇒ 受理先返回、真 close 延迟到轮末。
+          const caller: CloseCallerContext = {
+            ...(callerSession !== undefined ? { sessionId: callerSession } : {}),
+            ...(ctx.run_id !== undefined ? { runId: ctx.run_id } : {}),
+          };
           if (record.members !== undefined) {
             assertExclusive(record, ['member'], 'members', 'close');
             const members = readBatch(record, 'members', 'close') as string[];
-            return JSON.stringify(await service.close({ members }));
+            return JSON.stringify(await service.close({ members }, caller));
           }
           const input: CloseInput = {};
           if (record.member !== undefined) input.member = record.member as string;
-          return JSON.stringify(await service.close(input));
+          return JSON.stringify(await service.close(input, caller));
         }
 
         if (action === 'list') {

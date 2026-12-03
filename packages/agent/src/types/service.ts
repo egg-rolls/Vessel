@@ -60,6 +60,7 @@ import type {
 import type {
   AgentSnapshotOptions,
   BatchResult,
+  CloseCallerContext,
   CloseResult,
   ReplyResult,
   SendResult,
@@ -562,8 +563,15 @@ export interface AgentService {
    * 只由人力入口（teams.members add / owner 端点）调用。
    */
   reinstate(input: ReinstateInput): Promise<MemberStatus>;
-  close(input: CloseInput): Promise<CloseResult>;
-  close(input: CloseBatchInput): Promise<BatchResult<CloseResult>>;
+  close(input: CloseInput, caller?: CloseCallerContext): Promise<CloseResult>;
+  close(input: CloseBatchInput, caller?: CloseCallerContext): Promise<BatchResult<CloseResult>>;
+  /**
+   * q-agent-self-close-deferred：启动恢复对账（runStartupRecovery 尾，auto-resume /
+   * recoverPendingInputs 之后跑一次）。凡 record 带 `pendingClose` 且 present 未 closed：
+   * 有活轮 / 排队轮 ⇒ 跳过（轮起跳时已重新 arm，轮末钩子真 close）；无活轮 ⇒ 立即真 closeOne。
+   * 单条失败只记 `agent.deferred_close.failed` + 保留标记，不阻断其它成员（兜底链既有）。
+   */
+  reconcilePendingCloses(): Promise<void>;
   list(filter?: ListFilter): Promise<MemberStatus[]>;
   /**
    * 成员树深度（depth-color D1）：parent 链单一事实源（根 = 0），与 `list` 投影同口径。

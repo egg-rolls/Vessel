@@ -134,6 +134,7 @@ import {
   type BudgetOverview,
   type BudgetStatusInput,
   type CloseBatchInput,
+  type CloseCallerContext,
   type CloseInput,
   type CloseResult,
   type ConversationBudgetPort,
@@ -575,6 +576,14 @@ interface ExecutionUnitEntry {
    */
   hardStop?: BodyBlocked;
   closing: boolean;
+  /**
+   * q-agent-self-close-deferred：self-close 受理后登记的「待真 close 的那一轮」run id。
+   * 轮末收口钩子据此判定（`pendingCloseRunId === handle.id` 且非 interrupted ⇒ 执行真
+   * closeOne）。与 `retirement` 正交：受理只置 `closing`，**不置 retired / 不写 retirement**，
+   * 故当前轮走正常记账（终报可达），不进 classifyRetiredTurn 的 handoff/late 判据。
+   * 内存态；跨 restart 由 record.pendingClose 持久意图 + 启动对账重新 arm。
+   */
+  pendingCloseRunId?: string;
   spawned: boolean;
   /** 在途 spawn（single-flight）：并发 admit 只 spawn 一次 */
   spawning?: Promise<void>;
@@ -4018,6 +4027,12 @@ export class AgentServiceImpl implements AgentService {
     const index = entry.pending.indexOf(message);
     if (index >= 0) entry.pending.splice(index, 1);
     await this.consumeAsRunInput(record.id, message.id, entry.bindingId);
+    // q-agent-self-close-deferred：record 带待关意图（重启对账恢复 / auto-resume 续轮）⇒
+    // 本轮起跳即重新 arm 轮末钩子 + 置 closing 阻断再下一轮。active 已记账，本轮正常收口。
+    if (record.pendingClose !== undefined) {
+      entry.pendingCloseRunId = runId;
+      entry.closing = true;
+    }
     void this.executeExecutionUnitTurn(record, entry, message, handle, resume);
     return handle;
   }
@@ -4151,6 +4166,8 @@ export class AgentServiceImpl implements AgentService {
     this.updateAgentState(record.id, outcome);
     this.scheduleSnapshot();
     this.settleHandle(handle, outcome, failure, result?.content);
+    // q-agent-self-close-deferred：终报已正常记账 + settle 后，执行受理登记的真 close。
+    await this.settleDeferredClose(entry, handle, outcome);
   }
 
   // ─── 硬错误闸（0.55） ────────────────────────────────────────────────
@@ -4982,6 +4999,42 @@ export class AgentServiceImpl implements AgentService {
   }
 
   /**
+   * q-agent-self-close-deferred：启动恢复对账（runStartupRecovery 尾，auto-resume /
+   * recoverPendingInputs 之后跑一次）。凡 record 带 pendingClose 且 present 未 closed：
+   * - 有活轮 / 排队轮 ⇒ 跳过（轮起跳时已重新 arm pendingCloseRunId，轮末钩子真 close）；
+   * - 无活轮 ⇒ 立即真 closeOne（无 caller ⇒ 立即语义；active 已空天然无 cancel）。
+   * 单条失败只记 agent.deferred_close.failed + 保留标记，不阻断其它成员；兜底链既有
+   * （TTL / owner 补 close / 下次启动对账），不新增定时器（宪法 10）。
+   */
+  async reconcilePendingCloses(): Promise<void> {
+    await this.ready;
+    for (const record of this.registry.all()) {
+      if (record.pendingClose === undefined) continue;
+      if (record.membership !== 'present' || record.state === 'closed') {
+        // 已闭 / 已离：意图已兑现或失效，清标记即可（幂等）。
+        record.pendingClose = undefined;
+        continue;
+      }
+      const entries = this.executionUnitRegistry.get(record.id);
+      const hasRun =
+        entries !== undefined &&
+        [...entries.values()].some(
+          (entry) => entry.active !== undefined || entry.queuedRuns.size > 0,
+        );
+      if (hasRun) continue; // 续轮在跑 / 排队：轮末钩子收口，勿在此抢 close
+      try {
+        await this.closeOne(record.id);
+      } catch (error) {
+        this.logger.error('agent.deferred_close.failed', {
+          member_id: record.id,
+          error: errorText(error),
+        });
+      }
+    }
+    this.scheduleSnapshot();
+  }
+
+  /**
    * 启动 dispatch sweep（runlost-graceful-restart-audit §5.1，补 G5/G6/G7）。
    *
    * live 期「忙时留队列、空下来再投」的兜底靠内存 `noticeDirty` + 三个 dispatch 调用点；
@@ -5252,6 +5305,12 @@ export class AgentServiceImpl implements AgentService {
     this.scheduleSnapshot();
     const handle = new ExecutionUnitRunHandle(runId, record.id, entry.bindingId);
     this.bindRunCancelHandler(entry, handle);
+    // q-agent-self-close-deferred：auto-resume 续轮重新 arm 轮末钩子（record.pendingClose
+    // 持久意图跨 restart 恢复）；续轮收口后执行真 close，终报由续段正常交付。
+    if (record.pendingClose !== undefined) {
+      entry.pendingCloseRunId = runId;
+      entry.closing = true;
+    }
     void this.executeExecutionUnitResume(record, entry, runRecord, handle, opts);
     return handle;
   }
@@ -5318,6 +5377,34 @@ export class AgentServiceImpl implements AgentService {
     this.updateAgentState(record.id, outcome);
     this.scheduleSnapshot();
     this.settleHandle(handle, outcome, failure, content);
+    // q-agent-self-close-deferred：auto-resume 续轮收口同样执行受理登记的真 close。
+    await this.settleDeferredClose(entry, handle, outcome);
+  }
+
+  /**
+   * q-agent-self-close-deferred 轮末钩子（普通轮 / resume 轮共用）：本轮就是受理登记的
+   * 那一轮且已真终态（非 interrupted——安全点暂停还要再续）⇒ 执行真 closeOne。此刻
+   * entry.active 已清 ⇒ disposeAgentBodies 的 active cancel 分支天然不命中（无自毁）。
+   * closeOne 抛错 ⇒ agent.deferred_close.failed 日志 + 保留 pending_close + present +
+   * closing，兜底链既有（TTL / owner 补 close / 启动对账），不新增定时器（宪法 10）。
+   */
+  private async settleDeferredClose(
+    entry: ExecutionUnitEntry,
+    handle: ExecutionUnitRunHandle,
+    outcome: 'completed' | 'failed' | 'cancelled' | 'interrupted',
+  ): Promise<void> {
+    if (entry.pendingCloseRunId !== handle.id || outcome === 'interrupted') return;
+    entry.pendingCloseRunId = undefined;
+    try {
+      await this.closeOne(entry.agentId);
+    } catch (error) {
+      this.logger.error('agent.deferred_close.failed', {
+        member_id: entry.agentId,
+        session_id: entry.bindingId,
+        run_id: handle.id,
+        error: errorText(error),
+      });
+    }
   }
 
   /** 运行 handle 的取消路由；普通 run 与 resume 共用。 */
@@ -7651,10 +7738,14 @@ export class AgentServiceImpl implements AgentService {
     this.updateAgentState(record.id);
   }
 
-  async close(input: CloseInput): Promise<CloseResult>;
-  async close(input: CloseBatchInput): Promise<BatchResult<CloseResult>>;
+  async close(input: CloseInput, caller?: CloseCallerContext): Promise<CloseResult>;
+  async close(
+    input: CloseBatchInput,
+    caller?: CloseCallerContext,
+  ): Promise<BatchResult<CloseResult>>;
   async close(
     input: CloseInput | CloseBatchInput,
+    caller?: CloseCallerContext,
   ): Promise<CloseResult | BatchResult<CloseResult>> {
     await this.ready;
     const record = input as unknown as Record<string, unknown>;
@@ -7672,7 +7763,7 @@ export class AgentServiceImpl implements AgentService {
       const settled = await Promise.allSettled(
         members.map((entry) =>
           nonEmpty(entry)
-            ? this.closeOne(entry)
+            ? this.closeOne(entry, caller)
             : Promise.reject(
                 new AgentError('invalid_input', 'members entries must be non-empty strings'),
               ),
@@ -7684,12 +7775,26 @@ export class AgentServiceImpl implements AgentService {
     if (!nonEmpty(ref)) {
       throw new AgentError('invalid_input', 'close requires member');
     }
-    return this.closeOne(ref);
+    return this.closeOne(ref, caller);
   }
 
-  private async closeOne(ref: string): Promise<CloseResult> {
+  private async closeOne(ref: string, caller?: CloseCallerContext): Promise<CloseResult> {
     const member = this.requireMember(ref);
-    if (member.membership === 'left' || member.state === 'closed') return { state: 'closed' };
+    if (member.membership === 'left' || member.state === 'closed') {
+      // 幂等早退：已闭记录若还挂着待关意图（他人补 close / 对账竞态），顺手清除。
+      if (member.pendingClose !== undefined) {
+        member.pendingClose = undefined;
+        this.scheduleSnapshot();
+      }
+      return { state: 'closed' };
+    }
+
+    // q-agent-self-close-deferred：self ∧ 调用者 active run 三条件命中 ⇒ 受理先返回，
+    // 真 close 延迟到本轮收口（单源判定，宪法 15.5）。任一不满足 ⇒ 下方现行为逐字不变。
+    const deferEntry = this.selfCloseDeferEntry(member, caller);
+    if (deferEntry !== undefined && deferEntry.active !== undefined) {
+      return this.acceptDeferredClose(member, deferEntry, deferEntry.active.runId);
+    }
 
     await this.disposeAgentBodies(member);
     this.registry.setState(member.id, 'closed');
@@ -7699,6 +7804,8 @@ export class AgentServiceImpl implements AgentService {
     // `state='closed'`，既不知道什么时候没的，也不知道是显式 close 还是被回收。
     member.closedAt = this.now();
     member.closeReason = CLOSE_REASON_CLOSED;
+    // 真 close 完成即清除待关意图（受理标记 / 启动对账标记统一在此收口）。
+    member.pendingClose = undefined;
     this.emit('agent.closed', member, { state: 'closed', presence: 'gone' });
     // close 是确定性的「停了」：不用窗口判定，但必须先掉尚未发出的终态通知（否则
     // 同一成员会先报 stopped 再报 closed）。
@@ -7732,6 +7839,72 @@ export class AgentServiceImpl implements AgentService {
 
     await this.flushSnapshot();
     return { state: 'closed' };
+  }
+
+  /**
+   * q-agent-self-close-deferred 单源 defer 判定（宪法 15.5）：三条件全满足才返回调用者
+   * 那具正在跑本轮的 entry，否则 undefined（⇒ closeOne 现行为立即执行，逐字不变）。
+   *   ① target === 调用者成员（self）；② 调用者 body 有 active run；③ 该 active run 就是
+   *   调用者当前 run（工具传 runId 校验；RPC 无 run 上下文，命中 active 即可）。
+   * 已 retired 的 body 不受理（rotate 交棒轮归 classifyRetiredTurn，不双写 retirement，L-019）；
+   * 已 closing 且 pendingCloseRunId 命中本轮 = 重复 self-close，仍返回 entry 交 acceptDeferredClose
+   * 幂等早退（绝不落到立即 dispose 自毁）。
+   */
+  private selfCloseDeferEntry(
+    member: MemberRecord,
+    caller?: CloseCallerContext,
+  ): ExecutionUnitEntry | undefined {
+    if (caller === undefined) return undefined;
+    const entries = this.executionUnitRegistry.get(member.id);
+    if (entries === undefined) return undefined;
+    let entry: ExecutionUnitEntry | undefined;
+    if (caller.sessionId !== undefined) {
+      // 工具路径：session 精确定位调用者 body，且必须解析回同一成员（self）。
+      if (this.registry.getBySession(caller.sessionId)?.id !== member.id) return undefined;
+      entry = entries.get(caller.sessionId);
+    } else {
+      // RPC 路径：principal.agent_id 命中 self 才继续；人类 / CLI 非成员 ⇒ 天然不命中。
+      if (caller.agentId !== member.id) return undefined;
+      entry = [...entries.values()].find((candidate) => candidate.active !== undefined);
+    }
+    if (entry === undefined || entry.active === undefined || entry.retired) return undefined;
+    if (caller.runId !== undefined && entry.active.runId !== caller.runId) return undefined;
+    if (entry.closing && entry.pendingCloseRunId !== entry.active.runId) return undefined;
+    return entry;
+  }
+
+  /**
+   * 受理 self-close（run 内，零 cancel / 零 dispose）：置 closing 阻断新 run、清排队 run +
+   * pending（复用 retireExecutionUnitEntry 排队清理段形状）、登记 pendingCloseRunId +
+   * record 级持久 pending_close，立即返回受理结果。**不置 retired / 不写 retirement**：
+   * 当前轮产出就是该成员终报，须正常记账（classifyRetiredTurn 单源不动，probe §5.3）。
+   */
+  private acceptDeferredClose(
+    member: MemberRecord,
+    entry: ExecutionUnitEntry,
+    runId: string,
+  ): CloseResult {
+    // 幂等：同一轮重复 self-close ⇒ 返回同一受理结果，不重复登记 / 清队列。
+    if (entry.pendingCloseRunId === runId) {
+      return { state: 'closed', deferred: true, run_id: runId };
+    }
+    entry.closing = true;
+    entry.pendingCloseRunId = runId;
+    // 清排队 run + pending（形状同 retireExecutionUnitEntry）；active run 不动、不 cancel。
+    entry.pending.length = 0;
+    for (const queued of entry.queuedRuns) {
+      this.scheduler.cancel(queued, 'agent close deferred');
+    }
+    entry.queuedRuns.clear();
+    this.inboxPending.delete(entry.agentId);
+    member.pendingClose = true;
+    this.scheduleSnapshot();
+    this.logger.info('agent.close.deferred', {
+      member_id: member.id,
+      session_id: entry.bindingId,
+      run_id: runId,
+    });
+    return { state: 'closed', deferred: true, run_id: runId };
   }
 
   // ─── life-cycle / update / list ────────────────────────────────
