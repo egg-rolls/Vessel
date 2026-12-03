@@ -1941,10 +1941,14 @@ interface RunSessionIndex {
 const RUN_EVENTS_PAGE = 1000;
 
 /** run 事件范围读计数（jn-F3 降级留痕；与 read-port 的 `rangeReadCounters` 同口径）。 */
-const runEventsRangeCounters = { hits: 0, degraded: 0 };
+const runEventsRangeCounters = { hits: 0, degraded: 0, mismatch: 0 };
 
 /** 读一份 run 事件范围读计数快照（自证脚本用）。 */
-export function timelineRunEventsRangeStats(): { hits: number; degraded: number } {
+export function timelineRunEventsRangeStats(): {
+  hits: number;
+  degraded: number;
+  mismatch: number;
+} {
   return { ...runEventsRangeCounters };
 }
 
@@ -2060,8 +2064,8 @@ export function createTimelineRunEventsPort(options: {
   /**
    * 按 `run.idx` 的精确 seq 区间范围读一个 run 的事件（jn-F3：有索引不再整份读会话）。
    *
-   * 索引缺失 / 该 run 无区间 / 范围读不可判 ⇒ **退回整份读**（`readSessionRecords`，换源前
-   * 的同口径，返回完整结果而非窄化），并计数留痕。跨 run（无 `run_id`）不走这里。
+   * 索引缺失 / 该 run 无区间 / 范围读不可判 / 区间记录 run_id 不一致（E-N1）⇒ **退回整份读**
+   * （`readSessionRecords`，换源前的同口径，返回完整结果而非窄化），并计数留痕。跨 run（无 `run_id`）不走这里。
    */
   async function readRunEvents(sessionId: string, runId: string): Promise<TimelineRunEvent[]> {
     const sessionDir = sessionDirOf(options.sessionsDir, sessionId);
@@ -2073,8 +2077,23 @@ export function createTimelineRunEventsPort(options: {
         for (const range of ranges) {
           records.push(...(await readRunRange(sessionDir, range.start_seq, range.end_seq)));
         }
-        runEventsRangeCounters.hits += 1;
-        return toRunEvents(records);
+        // E-N1：区间收集后逐条严格校验 run_id（undefined 亦 mismatch——writer 强制字符串，
+        // 缺 run_id 的记录本身就是异常信号）。健康索引区间必只含本 run 记录（index.ts
+        // appendSeq 按 run 合并连续 seq）⇒ 恒过、零误报；陈旧/伪造索引 ⇒ 弃区间结果落整份读。
+        const alien = records.find((record) => record.run_id !== runId);
+        if (alien !== undefined) {
+          runEventsRangeCounters.mismatch += 1;
+          options.logger?.warn('timeline run events range read degraded', {
+            session_id: sessionId,
+            run_id: runId,
+            reason: 'run_id_mismatch',
+            error: `record seq ${alien.seq} carries run_id ${String(alien.run_id)}`,
+          });
+          // 落到下方整份读：出口 filter 保证完整正确（降级只影响速度，不影响结果完整性）。
+        } else {
+          runEventsRangeCounters.hits += 1;
+          return toRunEvents(records);
+        }
       } catch (error) {
         runEventsRangeCounters.degraded += 1;
         options.logger?.warn('timeline run events range read degraded', {
