@@ -1,8 +1,8 @@
 ---
 title: 健康/活动订阅 watcher 与 stateDir fleet 隔离（doc-subscription 宿主侧）
 kind: current
-triggers: [health watch, node-health-watch, agent-activity-watch, stateDir, fleet 隔离, 双舰队碰撞, 快照契约, 订阅迁移, resolveDefaultStateDir, peer_not_found, last-writer-wins, health 订阅, 活动订阅, watcher 节拍, 多写者碰撞, doc-subscription-state-migration, probe retry, 二次确认, pending_down, probe_retry, down_confirmed, failureThreshold, body deadline]
-paths: [src/runtime/node-health-watch.ts, src/runtime/agent-activity-watch.ts, src/runtime/doc-subscription-state-migration.ts, plugins/context/doc-subscription/src/config.ts, src/plugin/plugin-config.ts, src/runtime/bootstrap.ts]
+triggers: [health watch, node-health-watch, agent-activity-watch, stateDir, fleet 隔离, 双舰队碰撞, 快照契约, 订阅迁移, resolveDefaultStateDir, peer_not_found, last-writer-wins, health 订阅, 活动订阅, watcher 节拍, 多写者碰撞, doc-subscription-state-migration, probe retry, 二次确认, pending_down, probe_retry, down_confirmed, failureThreshold, body deadline, resolveIsolatedConfigRoot, skipped_isolated, 迁移隔离]
+paths: [src/runtime/node-health-watch.ts, src/runtime/agent-activity-watch.ts, src/runtime/doc-subscription-state-migration.ts, plugins/context/doc-subscription/src/config.ts, src/plugin/plugin-config.ts, src/runtime/bootstrap.ts, src/data/data-paths.ts]
 ---
 
 # 健康/活动订阅 watcher 与 stateDir fleet 隔离
@@ -132,10 +132,19 @@ bootstrap localWrites 闸接线，早于插件 install 与 watcher 起步）：�
   其 legacy orphan session 可能被本缺省舰队迁移 fleet-blind move（benign，落己目录无碰撞）；
   须 restart 重 install 才迁出（legacy-write probe 6b72f557）**。旧目录 != 新目录且旧目录存在。**幂等**：目的地已有同名文件跳过不覆盖，重复 restart 安全。跨卷
   EXDEV 回落 copy+unlink。
+- **legacy 源路随隔离派生单源**（q-migration-legacy-isolation）：`legacy =
+  path.join(resolveIsolatedConfigRoot(), 'subscriptions')`（data-paths.ts，与 config
+  init / compose fleetIndexPath 同构，判据只此一份）。生产无隔离 env ⇒ 派生逐字 ≡ 旧常量
+  `LEGACY_DEFAULT_STATE_DIR`（零回归；常量保留历史锚点 + re-export 零 breaking，不再被
+  迁移消费）；隔离跑 legacy 落隔离根，**move + 快照清理同随隔离，零生产 home 触碰**
+  （beta.4 smoke moved=8 事故面消除）。**树外即隔离 fail-closed**：树外自定义 dataDir 的
+  生产用户不再自动迁 home legacy（文件保留 `~/.vessel/subscriptions` 不丢）；隔离判据
+  命中且 home legacy 存在 ⇒ `skipped_isolated` 观测日志（只读存在性零写，留人工迁移线索）。
 - **残留清理（user 裁③，谨慎判别不盲清）**：sessions/members **全部迁移成功后**
   （failed===0）才删旧目录 `health/` `agents/` 派生快照子目录（canary 旧写 + production
   旧写，归属无标记但皆派生可重建）；**绝不触 sessions/members**（迁移失败的文件保留旧
   目录，宁残留不丢）；任一失败 ⇒ 跳过清理留旧目录候人工核。manifest 见
-  `doc_subscription.state_migration.*` 日志（moved/skipped/failed/cleaned）。
+  `doc_subscription.state_migration.*` 日志（moved/skipped/failed/cleaned +
+  skipped_isolated 隔离观测）。
 - **生产纪律**：node restart 自写 dataDir 的代码 routine（forge 勿手动写生产 data）；
   connect 只读模式不触发；best-effort 意外错误只记日志不阻断启动。
