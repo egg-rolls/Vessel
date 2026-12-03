@@ -73,7 +73,8 @@ export function resolveSidecar(): SidecarPaths | null {
     ? join(process.resourcesPath, 'sidecar')
     : join(app.getAppPath(), 'sidecar');
   const bunPath = join(base, process.platform === 'win32' ? 'bun.exe' : 'bun');
-  const root = join(base, 'node_modules', 'vessel-agent');
+  // engine/ 嵌套层：electron-builder 硬排 copy 源根级 node_modules（首件实证）。
+  const root = join(base, 'engine', 'node_modules', 'vessel-agent');
   const cliPath = join(root, 'src', 'cli.ts');
   if (!existsSync(bunPath) || !existsSync(cliPath)) return null;
   return { bunPath, cliPath, root };

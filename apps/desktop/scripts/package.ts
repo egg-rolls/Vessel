@@ -16,7 +16,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { buildMain } from './build';
 import { generateIcons } from './generate-icons';
@@ -48,6 +48,58 @@ function platformFlags(argv: string[]): string[] {
   return flags;
 }
 
+/**
+ * 打包产物 sidecar 完整性闸（首件实证教训）：electron-builder createFilter
+ * 硬排 copy 源根级 node_modules——staging 布局若回退根级安装树，extraResources
+ * 会**静默丢**整个引擎依赖树（bun 独存）。打包后逐产物核 bun + cli 入口 +
+ * 版本单源，缺失即 fail-loud，残包不出厂。
+ */
+function verifyPackagedSidecar(version: string): void {
+  const outDir = join(packageRoot, 'out');
+  const candidates: string[] = [
+    join(outDir, 'win-unpacked', 'resources', 'sidecar'),
+    join(outDir, 'linux-unpacked', 'resources', 'sidecar'),
+  ];
+  // mac：out/mac*/Vessel.app/Contents/Resources/sidecar（目录名随 arch 变）。
+  for (const name of readdirSync(outDir)) {
+    if (!name.startsWith('mac')) continue;
+    const appDir = join(outDir, name);
+    if (!statSync(appDir).isDirectory()) continue;
+    for (const app of readdirSync(appDir)) {
+      if (app.endsWith('.app')) {
+        candidates.push(join(appDir, app, 'Contents', 'Resources', 'sidecar'));
+      }
+    }
+  }
+  let checked = 0;
+  for (const sidecar of candidates) {
+    if (!existsSync(sidecar)) continue;
+    checked += 1;
+    const bun = existsSync(join(sidecar, 'bun.exe'))
+      ? join(sidecar, 'bun.exe')
+      : join(sidecar, 'bun');
+    const vesselRoot = join(sidecar, 'engine', 'node_modules', 'vessel-agent');
+    const cli = join(vesselRoot, 'src', 'cli.ts');
+    if (!existsSync(bun) || !existsSync(cli)) {
+      throw new Error(
+        `packaged sidecar incomplete: ${sidecar} (bun=${existsSync(bun)} cli=${existsSync(cli)})`,
+      );
+    }
+    const manifest = JSON.parse(readFileSync(join(vesselRoot, 'package.json'), 'utf8')) as {
+      version?: unknown;
+    };
+    if (manifest.version !== version) {
+      throw new Error(
+        `packaged sidecar version mismatch: ${String(manifest.version)} != ${version} (${sidecar})`,
+      );
+    }
+    console.log(`[desktop] sidecar integrity OK: ${sidecar} (vessel-agent ${version})`);
+  }
+  if (checked === 0) {
+    throw new Error('no packaged sidecar found in out/ — extraResources missing?');
+  }
+}
+
 function main(): void {
   const version = rootVersion();
   console.log(`[desktop] packaging version ${version} (single source: root package.json)`);
@@ -76,6 +128,7 @@ function main(): void {
   if (result.status !== 0) {
     throw new Error(`electron-builder failed with exit code ${result.status}`);
   }
+  verifyPackagedSidecar(version);
 
   const outDir = join(packageRoot, 'out');
   console.log('[desktop] artifacts:');

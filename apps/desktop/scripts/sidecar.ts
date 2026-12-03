@@ -12,8 +12,12 @@
  *
  * 产物布局（apps/desktop/sidecar/，gitignore；electron-builder extraResources
  * 拷入安装包 resources/sidecar）：
- *   sidecar/bun[.exe]                 当前 bun 可执行（打包机 = 目标平台，matrix 同平台）
- *   sidecar/node_modules/vessel-agent/  npm 安装树（src/cli.ts 入口 + 全部依赖）
+ *   sidecar/bun[.exe]                    当前 bun 可执行（打包机 = 目标平台，matrix 同平台）
+ *   sidecar/engine/node_modules/vessel-agent/  npm 安装树（src/cli.ts 入口 + 全部依赖）
+ *
+ * 布局约束（首件实证）：electron-builder createFilter 硬排 copy 源**根级**
+ * node_modules（util/filter.js:relative === 'node_modules' ⇒ false，与 filter
+ * 无关）——故 npm 安装树必须嵌套一层（engine/），根级 node_modules 会被静默丢。
  *
  * 前置：apps/web/dist 必须已构建（根 tarball files 含 apps/web/dist；
  * release.yml 同口径先 build web）。缺失即 fail-loud 给出命令，不静默出残包。
@@ -107,7 +111,9 @@ export function stageSidecar(): void {
 
   console.log(`[sidecar] packing ${entries.length + 1} tarballs (scripts/pack-for-publish.ts)`);
   rmSync(stagingDir, { recursive: true, force: true });
-  const tarballDir = join(stagingDir, '.tarballs');
+  // 嵌套 engine/：electron-builder 硬排 copy 源根级 node_modules（首件实证）。
+  const engineDir = join(stagingDir, 'engine');
+  const tarballDir = join(engineDir, '.tarballs');
   mkdirSync(tarballDir, { recursive: true });
   const localTarballs: Array<{ name: string; file: string }> = [];
   try {
@@ -137,12 +143,12 @@ export function stageSidecar(): void {
       if (name === 'vessel-agent') dependencies[name] = spec;
     }
     writeFileSync(
-      join(stagingDir, 'package.json'),
+      join(engineDir, 'package.json'),
       `${JSON.stringify({ name: 'vessel-sidecar-staging', private: true, dependencies, overrides }, null, 2)}\n`,
     );
     console.log('[sidecar] npm install local tarballs (overrides force local resolution)');
     const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    run(npm, ['install', '--prefix', stagingDir, '--no-audit', '--no-fund'], repoRoot);
+    run(npm, ['install', '--prefix', engineDir, '--no-audit', '--no-fund'], repoRoot);
   } finally {
     rmSync(tarballDir, { recursive: true, force: true });
   }
@@ -156,14 +162,14 @@ export function stageSidecar(): void {
 
   // 版本单源闸 + 产品运行时判定（exit code 说话，零断言脚本）。
   const installedManifest = JSON.parse(
-    readFileSync(join(stagingDir, 'node_modules', 'vessel-agent', 'package.json'), 'utf8'),
+    readFileSync(join(engineDir, 'node_modules', 'vessel-agent', 'package.json'), 'utf8'),
   ) as { version?: unknown };
   if (installedManifest.version !== version) {
     throw new Error(
       `sidecar version mismatch: installed ${String(installedManifest.version)} != root ${version}`,
     );
   }
-  const cliPath = join(stagingDir, 'node_modules', 'vessel-agent', 'src', 'cli.ts');
+  const cliPath = join(engineDir, 'node_modules', 'vessel-agent', 'src', 'cli.ts');
   const probe = spawnSync(join(stagingDir, bunName), [cliPath, '--version'], {
     cwd: stagingDir,
     encoding: 'utf8',
