@@ -9,6 +9,7 @@ import type {
   PluginRuntimeStatus,
 } from '../gateway/types';
 import { t } from '../i18n';
+import type { ResourceState } from './useResource';
 
 export type CapabilityTab = 'methods' | 'tools' | 'plugins';
 
@@ -191,4 +192,30 @@ export function schemaDefaultOf(
     node = node.properties[key];
   }
   return isRecord(node) && 'default' in node ? node.default : undefined;
+}
+
+/**
+ * q-manifest-wave2 P1-2：manifest 可得 = 当前连接 `capabilities.list` 成功落地。
+ * ToolPolicyControl 先例（status==='success' 才信）：loading/error 携带的旧 data
+ * 不算可得——连接切换窗内旧节点清单不得用于预检（configStore 无跨连接 reset，
+ * 成功闸是唯一防串台口径）。不可得 ⇒ undefined ⇒ 消费方回退方法级错误码判定。
+ */
+export function loadedManifest(
+  state: ResourceState<CapabilityManifest> | undefined,
+): CapabilityManifest | undefined {
+  return state?.status === 'success' ? state.data : undefined;
+}
+
+/**
+ * q-manifest-wave2 P1-2：方法级存在性预检（supportsToolPolicy 模式推广，
+ * tool-policy.ts 先例）。manifest 不可得（null/undefined）→ false（不预判，
+ * 交回 P0 收窄后的方法级错误码回退）；可得 → 方法不在清单 = true，消费方据此
+ * 走禁用/解释态，免无效 RPC。只读 configStore 同一 resource（L-030 不造第二份缓存）。
+ */
+export function manifestMissingMethod(
+  manifest: Pick<CapabilityManifest, 'methods'> | null | undefined,
+  method: string,
+): boolean {
+  if (!manifest) return false;
+  return !manifest.methods.some((entry) => entry.name === method);
 }
