@@ -61,9 +61,18 @@ export interface SessionSystemContext {
   model?: string;
   message_count?: number;
   tools_count?: number;
+  /**
+   * **钉值，非现水位**（F1 口径明标）：这是「系统前缀最后一次变更那次请求」的请求侧估算，
+   * 不是会话当前上下文水位。`prompt.system_context` 按 hash 去重（系统 prompt + Self Card
+   * 不变就永不重发），所以本字段钉在最后一次发布那条事件上，钉值时刻 = `at`，与现水位无关
+   * （环境不变时长会话里它可能比真实水位陈旧数小时）。
+   *
+   * **水位自查一律读 `context_usage.used`，禁用本字段当水位**（见 `docs/agents/serve.md`
+   * 会话级派生值节）。本字段只回答「那份系统消息对应哪次请求、当时估算多大」，是历史事实。
+   */
   estimated_tokens?: number;
   context_max?: number;
-  /** 该事件的时刻（Unix ms）。 */
+  /** 该事件的时刻（Unix ms）= `estimated_tokens` 的钉值时刻（系统前缀最后一次变更）。 */
   at?: number;
   /** 该事件所属的 run：客户端可以据此把卡落回那一轮。 */
   run_id?: string;

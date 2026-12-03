@@ -118,8 +118,12 @@ export interface SessionContextUsage {
    * `request` = `used` 与 `max` 同源于那条 `llm.request` 的落盘元信息
    * （`estimated_tokens` + `context_max`），即「窗口上限是事件给的真值，不是回推配置」。
    * 其余档位只描述 `used`：`pressure` / `changed` / `estimated` / `prompt`。
+   *
+   * `live`（F2）= 本进程实时注册表读数，由 **serve 层** `sessions.get` 的 live 优先包装产出
+   * （与界面环 `agents.tree.context_used` 同源）；本模块是**落盘尾窗**装配，不产 `live` 档，
+   * 列在这里只为与 `packages/serve` 的 `SessionContextUsage` 线上形状保持一致。
    */
-  source?: 'pressure' | 'changed' | 'estimated' | 'prompt' | 'request';
+  source?: 'pressure' | 'changed' | 'estimated' | 'prompt' | 'request' | 'live';
 }
 
 /**

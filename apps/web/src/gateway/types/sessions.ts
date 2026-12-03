@@ -331,18 +331,20 @@ export interface SessionDetail {
   completed_at?: number;
   /**
    * 会话级上下文用量（additive `sessions.get.context_usage`）：
-   * 服务端从**该会话的事件日志尾窗**派生，历史会话 / rotate 之后 / 进程重启之后
-   * 都可用（`agents.tree` 的 `context_used` 只是 live body，重启就没了）。
+   * **live 优先、落盘兜底**（F2）：服务端有本进程实时注册表读数（与 `agents.tree` 的
+   * `context_used` 同源）时优先返回（`source:'live'`，无 `at`），没有才从该会话**事件日志
+   * 尾窗**派生 —— 历史会话 / rotate 之后 / 进程重启之后 live 注册表是空的，落盘那一份仍能
+   * 回答「这个会话用了多少上下文」（用量是会话属性，不是身体属性）。
    *
    * **整字段缺省 = 没有可用数据**（新会话还没跑过），不是 0；`max` 缺省 = 上下文窗口
    * 未知，此时不画比例（`ComposerContextMeter` 的既定口径）。`source` 是自查字段
-   * （这个数字来自哪条事件的哪个字段），UI 不消费。旧 gateway 缺失该键。
+   * （这个数字来自哪条事件 / 哪个读数面），UI 不消费。旧 gateway 缺失该键。
    */
   context_usage?: {
     used: number;
     max?: number;
     at?: number;
-    source?: 'pressure' | 'changed' | 'estimated' | 'prompt' | 'request';
+    source?: 'pressure' | 'changed' | 'estimated' | 'prompt' | 'request' | 'live';
   };
   /**
    * 「模型这一轮看到了什么系统消息」（additive `sessions.get.system_context`）。
@@ -362,6 +364,10 @@ export interface SessionDetail {
     model?: string;
     message_count?: number;
     tools_count?: number;
+    /**
+     * **钉值，非现水位**（F1）：系统前缀最后一次变更那次请求的估算，hash 去重钉值
+     * （时刻 = `at`），与现水位无关。水位自查读 `context_usage.used`，勿用本字段当水位。
+     */
     estimated_tokens?: number;
     context_max?: number;
     at?: number;

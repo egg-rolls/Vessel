@@ -2719,7 +2719,15 @@ export function startGateway(opts: GatewayOptions): Gateway {
       runStoreFor: () => opts.durable?.store,
       compactRuntime: () => runtime,
       // 会话级用量（additive）：缺省不带该字段，旧装配行为不变。
-      ...(opts.contextUsage !== undefined ? { contextUsage: opts.contextUsage } : {}),
+      // F2：live 优先（注册表读数，与界面环 agents.tree.context_used 同源）、落盘兜底。
+      // live 读数只是注册表一次 Map.get（不读盘），在尾水位缓存之外现查；缺省落盘端口时
+      // 整个 live 优先不启用（旧装配行为一字不改）。
+      ...(opts.contextUsage !== undefined
+        ? {
+            contextUsage: opts.contextUsage,
+            liveContextUsage: (sessionId: string) => agentRegistry.contextUsage(sessionId),
+          }
+        : {}),
       // 请求组成快照（additive q-context-composition）：缺省 = 方法 not_supported。
       ...(opts.composition !== undefined ? { composition: opts.composition } : {}),
       // 「模型这一轮看到的系统消息」（additive）：缺省不带该字段，旧装配行为不变。

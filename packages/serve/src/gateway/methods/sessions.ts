@@ -81,11 +81,19 @@ export interface SessionContextUsage {
   used: number;
   max?: number;
   at?: number;
-  source?: 'pressure' | 'changed' | 'estimated' | 'prompt' | 'request';
+  /**
+   * 这个数字是谁给的（自查 / 排障用，UI 不消费）。
+   *
+   * `live` = 本进程实时注册表读数（`agents-registry.contextUsage`，与界面百分比环
+   * `agents.tree.context_used` 同源），**不是落盘事件**：没有 `at`（注册表不存事件时刻），
+   * `max` 可能缺（只有 `context.pressure` 带 max），缺时由落盘尾窗兜底。其余档位都来自
+   * 落盘事件尾窗（见 `src/session/context-usage.ts`）。
+   */
+  source?: 'pressure' | 'changed' | 'estimated' | 'prompt' | 'request' | 'live';
 }
 
 /**
- * 会话级用量的注入口（装配层实现，见 `src/context-usage.ts`）。
+ * 会话级用量的注入口（装配层实现，见 `src/session/context-usage.ts`）。
  *
  * 两个方法分开是有意的：`watermark` 只是一次 `stat`，`lookup` 才是尾窗读盘。
  * 本模块据此按**尾水位失效**（日志只追加 ⇒ 水位不变时派生结果不可能变），
@@ -160,9 +168,14 @@ export interface SessionSystemContext {
   model?: string;
   message_count?: number;
   tools_count?: number;
+  /**
+   * **钉值，非现水位**（F1 口径明标）：系统前缀最后一次变更那次请求的请求侧估算，
+   * 按 hash 去重钉在最后一次发布上（钉值时刻 = `at`），与现水位无关。水位自查一律读
+   * `context_usage.used`，禁用本字段当水位（见 `docs/agents/serve.md` 会话级派生值节）。
+   */
   estimated_tokens?: number;
   context_max?: number;
-  /** 那条事件的时刻（Unix ms）。 */
+  /** 那条事件的时刻（Unix ms）= `estimated_tokens` 的钉值时刻。 */
   at?: number;
   /** 那条事件所属的 run：客户端据此把卡落回那一轮。 */
   run_id?: string;
@@ -734,6 +747,22 @@ export interface SessionMethodsDeps {
    * 读取面（`SessionEventLog` 所在的 data-dir）由 app 侧注入。
    */
   contextUsage?: SessionContextUsagePort;
+  /**
+   * 会话级用量的**实时读数**（F2，additive）：本进程注册表 `agents-registry.contextUsage`，
+   * 与界面百分比环 `agents.tree.context_used` 同源（`context.changed` / `context.pressure` 派生）。
+   *
+   * `sessions.get.context_usage` **live 优先、落盘兜底**：有 live 读数（`used` 成形）时优先返回
+   * （`source:'live'`，`max` 缺时回落落盘尾窗的 max），没有才走 `contextUsage` 端口的落盘尾窗。
+   * 把 `useChatTranscript` 的「live 优先、落盘兜底」口径下沉到 RPC 层，所有消费方（lead 自查 /
+   * TUI / 第三方）同一个数，消除「段起点 trim 后、首请求落盘前」idle 读面滞后一拍。
+   *
+   * **live 读数在尾水位缓存之外先查**：`context.changed` 不落盘 ⇒ 落盘水位不变时 live 仍可能前进，
+   * 若把它塞进按水位失效的缓存会把陈旧 live 值钉住（正是本单要消灭的滞后）。live 只是一次 Map.get，
+   * 不读盘，每次 `sessions.get` 现查现用；落盘兜底仍按尾水位缓存（口径一字未动）。
+   *
+   * 缺省 = 不启用 live 优先（旧装配行为一字不改，只走落盘端口）。
+   */
+  liveContextUsage?: (sessionId: string) => { used?: number; max?: number } | undefined;
   /**
    * 会话级请求组成快照（additive `sessions.composition`，q-context-composition）：
    * 由装配层从**事件日志尾窗**派生（`context.composition` 事实事件）。
@@ -1571,7 +1600,8 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
       source === 'changed' ||
       source === 'estimated' ||
       source === 'prompt' ||
-      source === 'request'
+      source === 'request' ||
+      source === 'live'
         ? { source }
         : {}),
     };
@@ -1624,6 +1654,37 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
     port: () => deps.contextUsage,
     normalize: normalizeContextUsage,
   });
+
+  /**
+   * `context_usage` 取值：**live 优先、落盘兜底**（F2）。
+   *
+   * live（`deps.liveContextUsage`，注册表读数，与界面环同源）在尾水位缓存**之外**先查 ——
+   * `context.changed` 不落盘，水位不变时 live 仍可能前进，塞进缓存会钉住陈旧值。live 成形
+   * （`used` 有限非负）就用它（`source:'live'`）；`max` 缺时回落落盘尾窗的 max（与
+   * `useChatTranscript` 的 `live.max ?? persisted.max` 同一口径，窗口上限是稳定真值，落盘缓存
+   * 读它不影响 used 的新鲜度）。live 缺省 / 不成形 ⇒ 原样走落盘端口（旧行为一字不改）。
+   */
+  async function contextUsageLiveFirst(
+    sessionId: string,
+  ): Promise<SessionContextUsage | undefined> {
+    const raw = deps.liveContextUsage?.(sessionId);
+    const used = raw?.used;
+    // live 不成形（缺 used / 非有限 / 负）⇒ 原样走落盘端口（旧行为一字不改）。
+    if (typeof used !== 'number' || !Number.isFinite(used) || used < 0) {
+      return contextUsageOf(sessionId);
+    }
+    const max = raw?.max;
+    const live = normalizeContextUsage({
+      used,
+      ...(typeof max === 'number' ? { max } : {}),
+      source: 'live',
+    });
+    if (live === undefined) return contextUsageOf(sessionId);
+    if (live.max !== undefined) return live;
+    // live 没带 max（注册表只有 context.pressure 才记 max）⇒ 回落落盘尾窗的 max。
+    const persisted = await contextUsageOf(sessionId);
+    return persisted?.max !== undefined ? { ...live, max: persisted.max } : live;
+  }
 
   const systemContextOf = watermarkCached<SessionSystemContext>({
     limit: DERIVED_CACHE_LIMIT,
@@ -1977,7 +2038,7 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
         // 才取（否则整段跳过）。
         const [contextUsage, systemContext, imageDelivery, eventCursor, bindings, latest] =
           await Promise.all([
-            contextUsageOf(state.session_id),
+            contextUsageLiveFirst(state.session_id),
             systemContextOf(state.session_id),
             needsImageFacts ? imageDeliveryOf(state.session_id) : undefined,
             eventCursorOf(state.session_id),
