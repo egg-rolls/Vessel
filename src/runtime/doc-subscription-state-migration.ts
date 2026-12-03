@@ -10,7 +10,15 @@
  *
  * 触发条件（fail-closed，宁可不迁不误迁）：
  * - 仅当 stateDir 走**缺省**（原始配置无显式 state_dir/stateDir）——显式配置优先不变
- *   （A0 canary override 保留；显式 override 的舰队从未用 homedir 缺省，无需迁移）。
+ *   （A0 canary override 保留；显式 override 舰队**若 install 早于 override 加入**仍曾用
+ *   homedir 缺省，其 legacy orphan 可能被本缺省舰队 fleet-blind move，benign 污染——
+ *   见下方显式闸注释区 / legacy-write probe 6b72f557）。
+ * - legacy 源路随**隔离派生单源** `resolveIsolatedConfigRoot()`（data-paths.ts，与
+ *   config init / compose index 同判据）：VESSEL_USER_CONFIG 显式 → 其 dirname；
+ *   VESSEL_DATA_DIR 树外 → dataDir（**树外即隔离**）；否则 `~/.vessel`（生产零回归）。
+ *   隔离跑 move + 快照清理同随隔离，零生产 home 触碰；树外自定义 dataDir 的生产用户
+ *   不再自动迁 home legacy（文件保留 `~/.vessel/subscriptions` 不丢，fail-closed；
+ *   `skipped_isolated` 观测日志留人工迁移线索，q-migration-legacy-isolation）。
  * - 旧缺省目录 != 新 stateDir，且旧目录存在。
  * - 幂等：目的地已有同名文件 ⇒ 跳过不覆盖；重复 restart 安全。
  *
@@ -29,13 +37,10 @@
 
 import { mkdir, readdir, readFile, rename, rm, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
-import {
-  LEGACY_DEFAULT_STATE_DIR,
-  parseDocSubscriptionConfig,
-} from '@vessel-agent/doc-subscription';
-import type { VesselConfig } from '../../packages/config/src/index';
+import { parseDocSubscriptionConfig } from '@vessel-agent/doc-subscription';
+import { getUserConfigDir, type VesselConfig } from '../../packages/config/src/index';
 import { atomicWrite, type Logger } from '../../packages/core/src/index';
-import { resolveDataDir } from '../data/data-paths';
+import { resolveDataDir, resolveIsolatedConfigRoot } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin-config';
 
@@ -135,7 +140,26 @@ export async function migrateDocSubscriptionStateDir(
     return;
   }
   const target = parseDocSubscriptionConfig(raw).stateDir;
-  const legacy = LEGACY_DEFAULT_STATE_DIR;
+  // legacy 源路随隔离派生单源（与 config init / compose fleet-index 同判据，fleetIndexPath
+  // 同构先例；宪法 15.5 勿造第二套）。生产无隔离 env ⇒ 派生逐字 ≡ 旧常量（零回归）；
+  // 隔离跑 legacy 落隔离根，move + 快照清理同随隔离，零生产 home 触碰。
+  const root = resolveIsolatedConfigRoot();
+  const legacy = path.join(root, 'subscriptions');
+  // 隔离判据命中且 home legacy 存在 ⇒ 观测日志（只读存在性，零写）：树外即隔离 fail-closed，
+  // home legacy 不再自动迁（文件保留不丢），留人工迁移线索（q-migration-legacy-isolation）。
+  const homeRoot = getUserConfigDir();
+  if (path.resolve(root) !== path.resolve(homeRoot)) {
+    const homeLegacy = path.join(homeRoot, 'subscriptions');
+    try {
+      await readdir(homeLegacy);
+      logger?.info('doc_subscription.state_migration.skipped_isolated', {
+        root,
+        homedir_legacy: homeLegacy,
+      });
+    } catch {
+      // benign: home legacy 不存在 ⇒ 无存量可观测（隔离 fresh install 常态）。
+    }
+  }
   if (path.resolve(legacy) === path.resolve(target)) return; // 同目录无需迁移
 
   // 旧目录存在性（不存在 ⇒ fresh install 无存量）。

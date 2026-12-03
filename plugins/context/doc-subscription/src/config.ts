@@ -146,6 +146,10 @@ export function resolveDefaultStateDir(dataDir: string): string {
  * （宿主 migrateDocSubscriptionStateDir，user 裁②）：订阅 = 用户意图保不丢，迁往新
  * dataDir 域；快照（health/agents）= 派生缓存不迁移，watcher 重探。迁移完成后本常量
  * 无运行期消费方（保留作迁移源锚点 + 历史口径文档）。
+ *
+ * q-migration-legacy-isolation 起宿主迁移消费方已改**隔离派生单源**
+ * （宿主 data-paths resolveIsolatedConfigRoot + 'subscriptions'，隔离跑零生产 home
+ * 触碰）；本常量不再被迁移 import 消费，仅历史锚点 + 公开 API re-export 保留（零 breaking）。
  */
 export const LEGACY_DEFAULT_STATE_DIR = path.join(os.homedir(), '.vessel', 'subscriptions');
 
