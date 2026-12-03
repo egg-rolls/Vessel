@@ -1,7 +1,7 @@
 ---
 adr: 103
 title: Gateway 的职责边界（四组能力 / 明确不做 / 单点预算）
-status: proposed
+status: accepted
 date: 2026-11-14
 related: [100, 101, 102]
 tags: [gateway, platform, node, hub, auth, ticket, tls, operations, single-point]
@@ -9,9 +9,9 @@ tags: [gateway, platform, node, hub, auth, ticket, tls, operations, single-point
 
 ## ADR-103：Gateway 的职责边界
 
-- **状态**：proposed。§上下文 的前五条是 owner 已拍的既定前提，本 ADR 的任务只是把它们
+- **状态**：accepted（2026-12-03 main 裁转正，Reconcile R1/R2 据实修订评审毕 98392a5f；原 proposed）。§上下文 的前五条是 owner 已拍的既定前提，本 ADR 的任务只是把它们
   写成**可引用的边界**（避免每个版本重新讨论一次）。§决策 2 的「不做」清单、§决策 3 的
-  「单点预算」、§决策 5 的「重评估触发条件」是本次新增，待 owner 确认后转 accepted。
+  「单点预算」、§决策 5 的「重评估触发条件」是本次新增，owner/main 确认转 accepted（2026-12-03 main 裁；§3 D1 不反代前提 + §4 票据机制两处现态偏离经 Reconcile 据实修订/明确边界，以 Reconcile 为准，原 proposed 文本不删宪法 10.5）。
   本 ADR 不推翻 ADR-100 / ADR-101，只补上它们没写的**能力归属**。
 
 - **上下文**：
@@ -172,4 +172,6 @@ stop 报告 :1656/:1686 + 广 CLI 族 node-command/hub-command/fleet ps/restart/
 - **明确边界**：票据面退役仅指默认代理路径；老路径票据保留条件成文（可选增强）；node token 不出网关是默认路径硬边界（代理覆写 Authorization）；credentials 降级 CLI 专用（代理 ON）已落 `rpc.ts:205-227`。
 
 **R3. reconcile 毕报 main 裁转正**：本节据实修订前提（R1）/ 决策（R2）并明确边界毕，§3 D1 + §4 票据两处现态偏离 reconcile 完成。**报 main 裁转正 accepted**（角色③不批准，转正批准归 main）；main 裁毕 backend-arch 录 registry L1-02b 闭。
+
+> **转正落（2026-12-03）**：main 评审 98392a5f Reconcile 毕**裁转正 accepted**（R1 前提据实修订认 + 决策 2 核心禁令仍守非推翻认 + 决策 2 精化认 + 边界认；R2 票据默认路径退役认 + 决策 4 修订认 + 老路径保留条件成文认 + 迁移约束认；R3 宪法 10.5 原文不删历史追加以 Reconcile 为准认）。status 字段 proposed→accepted 已落（architect-steward 执行 main 裁，非自批准——角色③转正批准归 main 兑）。backend-arch 录 registry L1-02b 闭（main 已转）。
 
