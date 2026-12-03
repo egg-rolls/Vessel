@@ -428,7 +428,12 @@ export class AvatarService {
   private async assertPublicResolved(
     raw: string,
   ): Promise<
-    | { ok: true; requestUrl: string; headers: Record<string, string>; tls?: { serverName: string } }
+    | {
+        ok: true;
+        requestUrl: string;
+        headers: Record<string, string>;
+        tls?: { serverName: string };
+      }
     | { ok: false }
   > {
     const url = new URL(raw); // 调用方已过 isPublicHttpUrl，必可解析
