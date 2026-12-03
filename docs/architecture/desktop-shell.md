@@ -25,12 +25,29 @@ paths: [apps/desktop/**, .github/workflows/desktop.yml]
   package-lock.json）；root package.json / release.yml（npm 链）零改动。
 - **壳自有连接设置页**（`src/renderer/connection.html`，file://）：手动连接远端
   gateway 的高级面（B1 起降级为引擎状态页的折叠区入口，不再是首屏墙）。
-- **壳自有引擎状态页**（`src/renderer/engine.html`，file://，B1）：auto-onboarding
-  首屏——引擎状态机投影 + 启动/停止/重启 + 日志尾 + 手动连接折叠区。
+- **壳自有引擎管理高级页**（`src/renderer/engine.html`，file://）：**非启动屏**——
+  入口＝webui 设置引擎节 / tray / 菜单 / splash 错误态（§2.5 裁准解）。真
+  start/stop/restart 在此（变更类 senderFrame 闸放行）；状态机按钮 + tooltip
+  原因 + 高级诊断默认折叠（S5 技术事实唯一归处）+ 远端连接折叠入口。
   **壳自有页脚本是 classic script 非模块（IIFE）**：tsc CJS `exports` boilerplate
   在浏览器未定义（B1 live 验实证，P1 connection.js 同症潜伏修复）；renderer 类型
-  经 `renderer/bridge.d.ts` ambient 全局单源（preload 同消费）。设计纠偏后本页
-  将并入设置页（候设计规范冻结）。
+  经 `renderer/bridge.d.ts` ambient 全局单源（preload 同消费）。
+- **壳 splash**（`src/renderer/splash.html`，file://，§2.3 D-D）：短暂品牌过渡
+  （mark + wordmark + 状态行 + mint spinner），零输入零按钮（正常态）零技术事实；
+  错误态人话一行 + 重试/引擎设置 linklike；引擎 ready ⇒ navigate 自动消失（非墙）。
+- **frameless 单带（§2.2 D-A + G3 修订）**：`titleBarStyle:'hidden'` +
+  `titleBarOverlay`（原生窗控，保 Win11 snap/双击最大化/a11y，零自绘第二套 chrome）；
+  chrome 常量（CHROME 亮暗 surface/ink/bg + APPBAR_H）＝**构建期自 tokens.css
+  生成 `src/main/chrome-tokens.ts`**（G2 裁认，D-E 同管线，禁手改）；
+  `backgroundColor`=--bg 防白闪，nativeTheme 切换同步 overlay。
+- **webui additive 桥消费面（架构 A，浏览器态逐字不变）**：AppBar 壳态
+  `data-desktop-shell` + 纯 CSS drag 根/no-drag 岛/平台内衬
+  （`env(titlebar-area-x/width/height)` 动态安全区优先 + 固定 mac72/Win138 兜底，
+  desktop-shell.css 导入 utilities 层胜 px/h utilities，零 JS 探测）；
+  DomainNav 侧栏底 quiet 引擎 chip（StatusChip 复用，bridge 闸）；设置弹窗
+  「引擎」节（settings-registry engine 分类/view，mergeSettings 桥闸；
+  EngineSection 只读状态 + 诊断折叠 + 入口按钮 → `desktop:open-engine-page`
+  导航 IPC，零生命周期副作用）。
 
 ## 引擎 supervisor（B1 auto-onboarding，Docker Desktop 类比）
 
@@ -65,11 +82,13 @@ paths: [apps/desktop/**, .github/workflows/desktop.yml]
   port=8642 / token=resolvePlatformToken）。零配置首启全缺省；YAML 解析错误
   fail-loud（DECISION-020 不静默回落）。YAML 解析复用与引擎相同的 `yaml` 库
   （壳首个运行时依赖，electron-builder 生产依赖收集入 asar）。
-- **首启流程**：未配置 origin（或已配置回环 origin）⇒ bootstrap 检测 → adopt/spawn
-  分流 → 引擎就绪（'ready' 事件，token 只经主进程内通道）→ ShellGateway.configure
-  + 顶层窗口 loadURL(webui)。远端 origin ⇒ 尊重现态纯连接壳（不自动起本地引擎）。
-  引擎 bootstrap 自动完成隐式单 node + 默认 team/agent（全部既有，零引擎侧新代码）。
-  首聊需模型凭据（API key）——auto-onboarding 不自动创建 secret（K7 P1 不入）。
+- **首启流程（S1 零输入墙）**：未配置 origin（或已配置回环 origin）⇒ splash +
+  bootstrap 后台透明检测 → adopt/spawn 分流 → 引擎就绪（'ready' 事件，token 只经
+  主进程内通道）→ ShellGateway.configure + 顶层窗口 loadURL(webui)，splash 随
+  navigate 消失。远端 origin ⇒ 尊重现态纯连接壳。引擎 absent/error 回 splash
+  态（重试/引擎设置入口）。引擎 bootstrap 自动完成隐式单 node + 默认 team/agent
+  （全部既有，零引擎侧新代码）。首聊需模型凭据（API key）——auto-onboarding
+  不自动创建 secret（K7 P1 不入）。
 - **sidecar 打包（K1=S1）**：`scripts/sidecar.ts` staging = 当前 bun 可执行 +
   发布集全量 tarball npm install（复用 scripts/publish-set.ts + pack-for-publish.ts，
   与 release.yml 安装解析闸同形）；版本单源闸（staging 版本 ≡ 根 package.json）+
@@ -194,13 +213,14 @@ GitHub Releases 手动下载。各平台无自动更新的原因：
 - **B1（本叶，auto-onboarding）**：引擎 supervisor + IPC 控制面 + sidecar S1 捆绑 +
   引擎状态页首屏 + 两模式 adopt + 首启零输入墙（上述「引擎 supervisor」节）。
   单独交付即达「安装即用」MVP；B2-B4（WebUI 平台管理面）是高级增量，不阻塞 B1。
-  - **B1 设计纠偏（用户宪法 0 产品裁，main 转达）**：启动即见 webui 无墙 /
-    frameless 无边框 / 引擎管理归设置页（非启动必经）/ 禁破图 / 主表面禁 raw
-    技术 dump（诊断归折叠面）/ 设计语言延续 webui tokens（mint/neutral，禁塑料
-    边框盒）。**UI/启动流视觉面 gated 候 frontend-ux 竞品调研→设计规范冻结**
-    （q-uiux-competitive-research）；engine/packaging/sidecar 逻辑面不受影响。
-    当前引擎状态页首屏是冻结前现态，规范冻结后 against 重做（每 UI 批 merge
-    前用户视觉验收 gate）。
+  - **B1 UI 批（against 冻结规范 vessel-desktop-mobile-design-spec.md 实施毕）**：
+    S1-S6 全量——splash 零输入墙 / frameless 单带（D-A + G3 env 优先）/ 引擎管理
+    设置节内可达（D-C + §2.5 张力裁准解）/ 禁破图（S4 onerror monogram）/ 主表面
+    禁 raw dump（S5 诊断折叠）/ tokens 延续（D-E generation：shell.css 31 token
+    子集＝26 functional + shape base 族，var() 闭包零悬空 G1；chrome-tokens.ts
+    同管线 G2）。**每 UI 批 merge 前用户视觉验收 gate 候**；webui additive 面
+    live 验（壳态 chip/引擎节 + 浏览器态回归）归 B1 闸3 A 案 canary spawn 窗
+    （canary-qa-lead 编排，sidecar 服 worktree webui dist）。
 - **P2（不在本批）**：文件路径拖拽桥（webUtils.getPathForFile，拓扑闸：仅 node 与
   桌面同机有意义）/全局快捷键/vessel:// 深链/开机自启/多窗口/webui additive 引擎桥消费。
 - **候裁**：S2 bun compile 单二进制（候 B1 体积/启动实测另裁）；mac 签名预算。
