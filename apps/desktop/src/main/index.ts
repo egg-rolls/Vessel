@@ -31,13 +31,19 @@ import {
 } from './window';
 
 // 单实例：第二实例聚焦既有窗口退出（大厂级桌面基本体验）。
+// 实例隔离钩子（dev/验证用，缺省行为不变）：VESSEL_DESKTOP_INSTANCE_SUFFIX
+// 非空 ⇒ userData 加后缀（锁键＝取锁时 userData，故须在取锁前设）。
+const instanceSuffix = process.env.VESSEL_DESKTOP_INSTANCE_SUFFIX ?? '';
+if (instanceSuffix !== '') {
+  app.setPath('userData', join(app.getPath('appData'), `vessel-desktop${instanceSuffix}`));
+}
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
   app.setName('Vessel');
   // dev/packaged 统一 userData 目录名（dev 态 package name 是 @vessel-agent/desktop）。
-  app.setPath('userData', join(app.getPath('appData'), 'vessel-desktop'));
+  app.setPath('userData', join(app.getPath('appData'), `vessel-desktop${instanceSuffix}`));
 
   let mainWindow: BrowserWindow | undefined;
   const getWindow = (): BrowserWindow | undefined =>
@@ -51,6 +57,9 @@ if (!gotLock) {
     win.on('closed', () => {
       mainWindow = undefined;
     });
+    // B1：引擎已健康（'ready' 先于窗口重建触发）⇒ 直进 webui，不滞引擎页。
+    const engineUrl = engine.getState().gatewayUrl;
+    if (engineUrl !== '') navigateToGateway(win, engineUrl);
     return win;
   };
 
@@ -154,14 +163,11 @@ if (!gotLock) {
 
   // B1 退出清理（K3/L-053）：壳 spawn 的引擎 ⇒ vessel stop drain 预算+如实报告；
   // adopt 引擎默认不停（谁 spawn 谁负责）。drain 服务端自治，壳不承诺「退出=立即停」。
+  // 收口用 app.exit（确定性）：before-quit 内异步 app.quit() 重入会被 Electron
+  // 吞没（live 验实证 Browser.close 路径首 quit 滞留）；清理在本路径显式完成。
   let quitPrepared = false;
   app.on('before-quit', (event) => {
-    if (quitPrepared) {
-      engine.dispose();
-      gateway.teardown();
-      tray?.destroy();
-      return;
-    }
+    if (quitPrepared) return;
     event.preventDefault();
     void (async () => {
       const report = await engine.prepareQuit();
@@ -184,7 +190,11 @@ if (!gotLock) {
         console.log(`[desktop] quit: ${report.message}`);
       }
       quitPrepared = true;
-      app.quit();
+      getWindow()?.close(); // bounds 记忆（close handler 落 userData）
+      engine.dispose();
+      gateway.teardown();
+      tray?.destroy();
+      app.exit(0);
     })();
   });
 }
