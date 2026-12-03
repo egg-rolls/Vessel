@@ -354,6 +354,28 @@ export class EngineSupervisor extends EventEmitter {
       : { ok: false, error: this.error ?? 'start failed' };
   }
 
+  /** 变更类 IPC：重试（splash 错误态入口）——重新探测分流（adopt/spawn/error）。 */
+  async retry(): Promise<{ ok: boolean; error?: string }> {
+    if (this.disposed) return { ok: false, error: 'supervisor disposed' };
+    if (this.phase === 'running' || this.phase === 'adopted') return { ok: true };
+    if (this.busy) return { ok: false, error: '引擎操作进行中' };
+    if (this.config === undefined) {
+      try {
+        this.config = loadEngineConfig();
+      } catch (error) {
+        const message = `config 读取失败：${error instanceof Error ? error.message : String(error)}`;
+        this.setPhase('error', message);
+        return { ok: false, error: message };
+      }
+    }
+    this.restartDelay = RESTART_BASE_MS;
+    await this.dispatchProbe();
+    const phase = this.getState().phase;
+    return phase === 'running' || phase === 'adopted' || phase === 'starting'
+      ? { ok: true }
+      : { ok: false, error: this.error ?? 'retry failed' };
+  }
+
   /** 变更类 IPC：停止引擎（只停壳 spawn 的；adopt 默认不停，K3）。 */
   async stop(): Promise<{ ok: boolean; error?: string }> {
     if (this.phase === 'adopted') {

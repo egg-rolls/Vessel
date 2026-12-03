@@ -28,6 +28,7 @@ import {
   enginePagePath,
   focusAndNavigate,
   navigateToGateway,
+  splashPagePath,
 } from './window';
 
 // 单实例：第二实例聚焦既有窗口退出（大厂级桌面基本体验）。
@@ -127,17 +128,14 @@ if (!gotLock) {
         const current = getWindow();
         if (current !== undefined) navigateToGateway(current, gatewayUrl);
       });
-      // 引擎停止/异常 ⇒ 壳原生面复位；停在 webui 的窗口回引擎页。
+      // 引擎停止/异常 ⇒ 壳原生面复位；停在 webui 的窗口回 splash（错误态/
+      // 已停止态由 splash 订阅呈现，重试/引擎设置入口；非启动墙）。
       engine.on('state', (state) => {
         if (state.phase === 'absent' || state.phase === 'error') {
           gateway.configure('', '');
           const current = getWindow();
-          if (
-            current !== undefined &&
-            state.phase === 'absent' &&
-            current.webContents.getURL().startsWith('http')
-          ) {
-            void current.loadFile(enginePagePath());
+          if (current?.webContents.getURL().startsWith('http') === true) {
+            void current.loadFile(splashPagePath());
           }
         }
       });

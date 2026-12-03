@@ -9,6 +9,17 @@
  */
 
 (() => {
+  // S4 禁破图：onerror 兜底 monogram（品牌资产路径失效时非破图 glyph 裸露）。
+  for (const img of Array.from(document.images)) {
+    img.addEventListener('error', () => {
+      const span = document.createElement('span');
+      span.innerHTML =
+        '<svg viewBox="0 0 64 64" width="22" height="22" role="img" aria-label="Vessel"><rect width="64" height="64" rx="14" fill="currentColor" opacity="0.12"/><text x="32" y="42" text-anchor="middle" font-size="30" font-family="sans-serif" fill="currentColor">V</text></svg>';
+      const svg = span.firstElementChild;
+      if (svg !== null) img.replaceWith(svg);
+    });
+  }
+
   function el<T extends HTMLElement>(id: string): T {
     const node = document.getElementById(id);
     if (node === null) throw new Error(`connection page missing #${id}`);

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <!-- 壳自有 splash（file://）：短暂过渡非首屏墙（冻结规范 §2.3，D-D 裁可）。
+         零输入框/零按钮（正常态）/零技术事实；错误态一行人话+重试+引擎设置。 -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    />
+    <title>Vessel</title>
+    <link rel="stylesheet" href="./shell.css" />
+  </head>
+  <body class="splash-body">
+    <div class="shell-titlebar">
+      <img class="brand-mark" src="../../resources/icon.png" alt="" aria-hidden="true" />
+      <span class="brand-name">Vessel</span>
+    </div>
+    <main class="splash-center">
+      <img class="splash-mark" src="../../resources/icon.png" alt="Vessel" />
+      <div class="splash-wordmark">Vessel</div>
+      <div class="spinner" id="spinner" aria-hidden="true"></div>
+      <p class="splash-status" id="status" aria-live="polite">正在启动…</p>
+      <div class="splash-actions" id="actions" hidden>
+        <button type="button" class="linklike" id="retry">重试</button>
+        <button type="button" class="linklike" id="open-engine">引擎设置</button>
+      </div>
+    </main>
+    <script src="./splash.js"></script>
+  </body>
+</html>

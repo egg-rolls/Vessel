@@ -71,6 +71,10 @@ interface VesselDesktopBridge {
   engineStart(): Promise<EngineActionResult>;
   engineStop(): Promise<EngineActionResult>;
   engineRestart(): Promise<EngineActionResult>;
+  engineRetry(): Promise<EngineActionResult>;
+  openEnginePage(): Promise<{ ok: boolean }>;
+  /** 只读同步：壳平台（浏览器态无桥）。 */
+  shellPlatform: string;
 }
 
 interface Window {

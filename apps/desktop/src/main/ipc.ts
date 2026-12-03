@@ -20,7 +20,7 @@ import {
   saveToken,
   tokenPersistenceAvailable,
 } from './settings-store';
-import { navigateToGateway } from './window';
+import { enginePagePath, navigateToGateway } from './window';
 
 type WindowGetter = () => BrowserWindow | undefined;
 
@@ -47,7 +47,8 @@ function isShellConnectionPage(event: IpcMainInvokeEvent): boolean {
 function isShellOwnPage(event: IpcMainInvokeEvent): boolean {
   const url = event.senderFrame?.url ?? '';
   return (
-    url.startsWith('file://') && (url.includes('engine.html') || url.includes('connection.html'))
+    url.startsWith('file://') &&
+    (url.includes('engine.html') || url.includes('connection.html') || url.includes('splash.html'))
   );
 }
 
@@ -134,6 +135,24 @@ export function registerIpcHandlers(
       return Promise.resolve({ ok: false, error: 'forbidden: 引擎操作只能从壳自有页面发起' });
     }
     return engine.restart();
+  });
+
+  // splash 错误态「重试」：重新探测分流（变更类，壳自有页闸）。
+  ipcMain.handle('desktop:engine-retry', (event): Promise<{ ok: boolean; error?: string }> => {
+    if (!isShellOwnPage(event)) {
+      return Promise.resolve({ ok: false, error: 'forbidden: 引擎操作只能从壳自有页面发起' });
+    }
+    return engine.retry();
+  });
+
+  // 导航类（§2.5 裁准解）：webui 设置引擎节入口 → 壳自有引擎管理高级页。
+  // 任意页可调（仅 loadFile 壳页，零引擎生命周期副作用，投影无 token）；
+  // 真 start/stop/restart 仍在 file:// 管理页内（变更类闸红线不放宽）。
+  ipcMain.handle('desktop:open-engine-page', (): { ok: boolean } => {
+    const win = getWindow();
+    if (win === undefined) return { ok: false };
+    void win.loadFile(enginePagePath());
+    return { ok: true };
   });
 
   // 引擎状态推送：主进程 → 所有页面（只读，无敏感字段）。

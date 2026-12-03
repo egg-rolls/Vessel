@@ -45,6 +45,12 @@ const api: VesselDesktopBridge = {
   engineStop: (): Promise<EngineActionResult> => ipcRenderer.invoke('desktop:engine-stop'),
   /** 变更：重启引擎（stop→start；adopt 拒绝）。 */
   engineRestart: (): Promise<EngineActionResult> => ipcRenderer.invoke('desktop:engine-restart'),
+  /** 变更：splash 错误态重试（重新探测分流；壳自有页闸）。 */
+  engineRetry: (): Promise<EngineActionResult> => ipcRenderer.invoke('desktop:engine-retry'),
+  /** 导航：开壳自有引擎管理高级页（设置引擎节入口；零生命周期副作用）。 */
+  openEnginePage: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('desktop:open-engine-page'),
+  /** 只读同步：壳平台（webui additive 内衬/闸用；浏览器态无桥）。 */
+  shellPlatform: process.platform,
 };
 
 contextBridge.exposeInMainWorld('vesselDesktop', api);
