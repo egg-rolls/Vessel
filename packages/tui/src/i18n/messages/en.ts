@@ -370,6 +370,8 @@ export const en: Record<MessageKey, string> = {
   'wizard.savePrompt': '  Save configuration? (Y/n): ',
   'wizard.notSaved': '  ⚠️  Not saved; this change will not be written to the config file.',
   'wizard.saved': '  ✅ Saved to {path}',
+  'wizard.savedEnvelope':
+    '  🔐 API key stored in the encrypted credential envelope (credential {id}); config holds only the registered reference, no plaintext',
   'wizard.editHint': '  Edit config: /setup',
 
   // ── agents / status / errors（0.14） ──

@@ -782,7 +782,14 @@ if (
 ) {
   // 首启分支内 dynamic import：常规启动不加载 wizard（S4 §2.3）。
   const { runSetupWizard } = await import('../packages/tui/src/wizard/setup-wizard');
-  const userConfig = await runSetupWizard();
+  // ①-f S-g：信封写端口注入（packages/tui 不反依赖 plugins；CredentialStore 本地构造，
+  // 与 migrate-secrets 同一存储单写路径）。
+  const { CredentialStore } = await import(
+    '../plugins/provider/model-registry/src/credential-store'
+  );
+  const userConfig = await runSetupWizard({
+    credentialStore: new CredentialStore(resolveDataDir(config)),
+  });
   if (userConfig.apiKey) {
     config.apiKey = userConfig.apiKey;
     if (userConfig.providers) {

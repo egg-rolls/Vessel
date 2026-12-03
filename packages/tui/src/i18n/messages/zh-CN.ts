@@ -360,6 +360,7 @@ export const zhCN = {
   'wizard.savePrompt': '  保存配置？(Y/n): ',
   'wizard.notSaved': '  ⚠️  未保存，本次改动不会写入配置文件。',
   'wizard.saved': '  ✅ 已保存到 {path}',
+  'wizard.savedEnvelope': '  🔐 API Key 已存入加密凭证信封（凭证 {id}）；config 只含注册形引用，无明文',
   'wizard.editHint': '  修改配置: /setup',
 
   // ── agents / status / errors（0.14） ──

@@ -5,39 +5,42 @@
  * 架构：TUI 层交互逻辑。
  * - 不在 core（core 不知道"向导"）
  * - 不在 config（config 只管文件读写）
- * - start.ts 在 api_key 为空时自动调用
+ * - cli.ts 启动闸双腿（legacy key / 注册凭证）均无值时自动调用
  * - /setup 斜杠命令可重新配置
+ *
+ * ①-f S-g（q-config-secret-source-envelope）：保存 = 信封值先落（CredentialStore
+ * 端口，应用层注入）+ config 注册形经 S1 writer——**绝不写明文 api_key**（T5' 根治）。
  */
 
-import { mkdir } from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
 import * as readline from 'node:readline';
-import type { ProviderConfig, UserConfig } from '@vessel-agent/config';
-import { getUserConfigPath } from '@vessel-agent/config';
+import type { ConfigValidationError, ProviderConfig, UserConfig } from '@vessel-agent/config';
+import {
+  getUserConfigPath,
+  readUserConfigRoot,
+  validateModels,
+  withConfigLock,
+  writeUserConfigRoot,
+} from '@vessel-agent/config';
 import { vesselUserAgent, withDeadline } from '@vessel-agent/core';
-import { parse as fromYaml, stringify as toYaml } from 'yaml';
+import { parse as fromYaml } from 'yaml';
 import { resolveLocale, setLocale, t } from '../i18n/index.js';
 
 // ── 类型 ──────────────────────────────────────────
 
 export interface SetupWizardConfig {
   skipConnectivityTest?: boolean;
+  /**
+   * 信封写端口（q-config-secret-source-envelope ①-f S-g）：应用层注入
+   * CredentialStore（plugins/provider/model-registry）——packages/tui 不反依赖
+   * plugins（依赖方向），经最小端口复用同一信封存储（单写路径 + 串行写队列）。
+   * 缺省未注入 ⇒ 保存 fail-loud（绝不回落明文写盘，T5' 根治）。
+   */
+  credentialStore?: { set(id: string, value: string): Promise<{ updatedAt: string }> };
 }
 
 /** 向导返回值：`provider` 为内存态，便于调用方立即使用 */
 export interface WizardUserConfig extends UserConfig {
   provider?: ProviderConfig;
-}
-
-/** 落盘形状：新版 `provider:`（snake_case，与 `config init` 模板一致） */
-export interface WizardFileConfig {
-  provider: {
-    name: string;
-    base_url: string;
-    model: string;
-    api_key: string;
-  };
 }
 
 interface ModelEntry {
@@ -49,11 +52,6 @@ interface ModelEntry {
 type WizardConfigFile = Record<string, unknown>;
 
 // ── 工具函数 ──────────────────────────────────────
-
-/** 获取用户配置目录 */
-function userConfigDir(): string {
-  return path.join(os.homedir(), '.vessel');
-}
 
 /** 读取用户配置文件 */
 async function readUserConfig(): Promise<WizardConfigFile> {
@@ -69,11 +67,56 @@ async function readUserConfig(): Promise<WizardConfigFile> {
   return {};
 }
 
-/** 写入用户配置文件（只写新版形状） */
-async function writeUserConfig(cfg: WizardFileConfig): Promise<void> {
-  const dir = userConfigDir();
-  await mkdir(dir, { recursive: true });
-  await Bun.write(getUserConfigPath(), toYaml(cfg));
+/**
+ * 注册形落盘（①-f S-g：明文摄入根治）。值经信封端口先落（M1），config 只写
+ * models 注册形（credentials 元数据 + entries + default），经 S1 writer
+ * （withConfigLock + 写前快照 + 0600 + attribution kind:'cli' note:'setup-wizard'）。
+ * 既有 models 其它条目/凭证保留合并；legacy provider 块与明文 api_key 键整块退役。
+ */
+async function writeRegisteredConfig(
+  baseUrl: string,
+  model: string,
+  providerName: string,
+  credentialId: string,
+): Promise<void> {
+  const configPath = getUserConfigPath();
+  await withConfigLock(configPath, async () => {
+    const root = await readUserConfigRoot(configPath);
+    const existingModels = isRecord(root.models) ? root.models : {};
+    const existingCredentials = isRecord(existingModels.credentials)
+      ? existingModels.credentials
+      : {};
+    const existingEntries = isRecord(existingModels.entries) ? existingModels.entries : {};
+    const nextModels = {
+      ...existingModels,
+      default: model,
+      credentials: {
+        ...existingCredentials,
+        [credentialId]: { base_url: baseUrl },
+      },
+      entries: {
+        ...existingEntries,
+        [model]: { credential: credentialId, provider: providerName },
+      },
+    };
+    // 写前预校验（fail-fast；信封值已落 = store-only 孤儿，既有容忍语义）。
+    const errors: ConfigValidationError[] = [];
+    validateModels(nextModels, undefined, errors);
+    if (errors.length > 0) {
+      throw new Error(
+        `setup wizard: invalid registered config: ${errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`,
+      );
+    }
+    const nextRoot = { ...root };
+    delete nextRoot.provider;
+    delete nextRoot.api_key;
+    delete nextRoot.apiKey;
+    nextRoot.models = nextModels;
+    await writeUserConfigRoot(configPath, nextRoot, {
+      attribution: { kind: 'cli', confidence: 'authoritative' },
+      note: 'setup-wizard',
+    });
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -141,23 +184,11 @@ function readLegacyBlock(config: WizardConfigFile): {
 }
 
 /**
- * 纯函数：构造落盘配置。
- * 自定义端点按 OpenAI 兼容写 `name: openai` + `base_url`，避免启动时
- * `Provider custom not registered`；不再写 legacy 键。
+ * 凭证 id（注册形）：provider 名即天然 id（openai / anthropic / ...）。
+ * 重配场景同 id 既有元数据被新端点覆盖（重配语义）；信封值经 set 增/轮换合一。
  */
-export function buildWizardFileConfig(
-  baseUrl: string,
-  model: string,
-  apiKey: string,
-): WizardFileConfig {
-  return {
-    provider: {
-      name: inferProvider(baseUrl),
-      base_url: baseUrl,
-      model,
-      api_key: apiKey,
-    },
-  };
+function wizardCredentialId(providerName: string): string {
+  return providerName;
 }
 
 /** 测试连接：调用 /models 获取模型列表 */
@@ -232,21 +263,13 @@ export class SetupWizard {
     const selectedModel = await this.selectModel(models);
 
     const providerName = inferProvider(baseUrl);
-    // 只写新版 provider: 形状；返回值保留 apiKey 供现有 CLI 分支继续。
-    const fileConfig = buildWizardFileConfig(baseUrl, selectedModel, apiKey);
+    // 返回值保留 apiKey 供现有 CLI 分支继续（内存态；盘上 = 注册形 + 信封，无明文）。
     const memoryConfig: WizardUserConfig = {
       apiKey,
       provider: { name: providerName, baseUrl, model: selectedModel, apiKey },
     };
 
-    return this.confirmAndSave(
-      fileConfig,
-      memoryConfig,
-      providerName,
-      baseUrl,
-      selectedModel,
-      apiKey,
-    );
+    return this.confirmAndSave(memoryConfig, providerName, baseUrl, selectedModel, apiKey);
   }
 
   /** 打印向导头 */
@@ -377,9 +400,8 @@ export class SetupWizard {
     return input || 'gpt-4';
   }
 
-  /** 步骤 4：显示摘要并确认保存（磁盘写新形状，内存返回 apiKey+provider） */
+  /** 步骤 4：显示摘要并确认保存（信封值先落 M1，config 注册形经 S1 writer；内存返回 apiKey+provider） */
   private async confirmAndSave(
-    fileConfig: WizardFileConfig,
     memoryConfig: WizardUserConfig,
     providerName: string,
     baseUrl: string,
@@ -399,8 +421,20 @@ export class SetupWizard {
       return memoryConfig;
     }
 
-    await writeUserConfig(fileConfig);
+    // ①-f S-g：明文摄入根治——值只进信封（CredentialStore 端口），config 注册形。
+    const store = this.cfg.credentialStore;
+    if (store === undefined) {
+      this.rl.close();
+      throw new Error(
+        'setup wizard: credentialStore port not injected; refusing to write a plaintext api_key ' +
+          '(q-config-secret-source-envelope: the app layer must inject CredentialStore)',
+      );
+    }
+    const credentialId = wizardCredentialId(providerName);
+    await store.set(credentialId, apiKey); // M1：先落信封值
+    await writeRegisteredConfig(baseUrl, selectedModel, providerName, credentialId);
     console.log(`\n${t('wizard.saved', { path: getUserConfigPath() })}`);
+    console.log(t('wizard.savedEnvelope', { id: credentialId }));
     console.log(t('wizard.editHint'));
     console.log(`${'═'.repeat(56)}\n`);
 
