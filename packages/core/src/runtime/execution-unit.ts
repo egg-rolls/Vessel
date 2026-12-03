@@ -26,6 +26,7 @@ import {
   formatCompactionStub,
   INTRA_RUN_KEEP_RECENT_MAX,
   INTRA_RUN_REFREEZE_MIN_NEW_RESULTS,
+  INTRA_RUN_REFREEZE_VOLUME_RATIO,
   measureArchivedToolResults,
   measureToolResultPressure,
   modelChangeAlreadyAnnounced,
@@ -47,7 +48,6 @@ import {
   setWindowProjectionMode,
   shouldCompactForToolResultVolume,
   shouldPublishSystemContext,
-  TOOL_RESULT_VOLUME_THRESHOLD_RATIO,
   type ToolResultKeepOptions,
   type ToolResultPressureReport,
   trimNoticeSignature,
@@ -2080,7 +2080,8 @@ export class ExecutionUnit {
    *    （两次重冻结之间前缀逐字节稳定，**禁逐请求重算** —— 0.51 病灶，ADR-104 §1.2）。
    * 3. 体积触发线：**请求视图保留的** tool_results 原文体积（冻结集合补集，est 口径
    *    `estimateMessageTokens`，与 M6 `measureRetainedToolResultVolume` 同源，绝不混 ub）
-   *    占窗口预算 > `TOOL_RESULT_VOLUME_THRESHOLD_RATIO`（0.20，恰好等于不触发，同 M6）。
+   *    占窗口预算 > `INTRA_RUN_REFREEZE_VOLUME_RATIO`（0.10，A 专属，恰好等于不触发；
+   *    与 M6 共享 `TOOL_RESULT_VOLUME_THRESHOLD_RATIO` 0.20 分离，15.5 单源）。
    * 4. 触发 ⇒ 重跑一次 `freezeSegmentClearedToolResults`（保留上限经既有
    *    `ToolResultKeepOptions` 放大为 run 内口径 `INTRA_RUN_KEEP_RECENT_MAX`）覆盖
    *    `segmentClearPlans`；白名单 M5 后过滤、trim 卡 + `context.cleared_tool_result` 事件、
@@ -2117,7 +2118,7 @@ export class ExecutionUnit {
       if (typeof id === 'string' && frozen.has(id)) continue; // 视图里已是占位
       retainedTokens += estimateMessageTokens(message);
     }
-    if (retainedTokens / maxTokens <= TOOL_RESULT_VOLUME_THRESHOLD_RATIO) return;
+    if (retainedTokens / maxTokens <= INTRA_RUN_REFREEZE_VOLUME_RATIO) return;
     const stored = baseline.stored;
     this.freezeSegmentClearedToolResults(
       execution,

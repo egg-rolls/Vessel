@@ -54,20 +54,25 @@ export const KEEP_RECENT_MAX = 10;
  * run 内滞回重冻结参数族（ADR-104 §2.4.1，context-slim 候选 A）。
  *
  * 段起点冻结（`KEEP_RECENT_MAX` ≤10）在单 run 会话全程不再触发 —— 缺口纯在 run 内
- * 触发时机。请求构建路径检查**请求视图保留的** tool_results 原文体积（est 口径，与
- * `TOOL_RESULT_VOLUME_THRESHOLD_RATIO` 同源）超触发线、且距上次冻结 ≥
- * `INTRA_RUN_REFREEZE_MIN_NEW_RESULTS` 条新结果时，重跑一次 `planClearedToolResults`
- * （保留上限放大为 run 内口径 `INTRA_RUN_KEEP_RECENT_MAX`）覆盖冻结集合。
- * 滞回防抖：两次重冻结之间前缀逐字节稳定，**禁逐请求重算**（0.51 病灶，ADR-104 §1.2）。
+ * 触发时机。请求构建路径检查**请求视图保留的** tool_results 原文体积（est 口径
+ * `estimateMessageTokens`，与 M6 `measureRetainedToolResultVolume` 同源，绝不混 ub）
+ * 超触发线、且距上次冻结 ≥ `INTRA_RUN_REFREEZE_MIN_NEW_RESULTS` 条新结果时，重跑一次
+ * `planClearedToolResults`（保留上限放大为 run 内口径 `INTRA_RUN_KEEP_RECENT_MAX`）
+ * 覆盖冻结集合。滞回防抖：两次重冻结之间前缀逐字节稳定，**禁逐请求重算**（0.51 病灶，
+ * ADR-104 §1.2）。
  *
- * 触发线复用 `TOOL_RESULT_VOLUME_THRESHOLD_RATIO`（0.20，est 口径钉死），不另立新常量。
- * 下面两值均为 **provisional**：merge 前闸按观测批 per-request 数据校准（measure-first）；
- * 单源在此，勿在他处散落硬编码。K 经既有 `ToolResultKeepOptions.keepRecentMax` 注入 plan，
- * 不新增第二套保留逻辑。N 是防抖下限：1M 窗口下体积线本身已提供主防抖（重冻结后保留体积
- * 回落，需再积累大量新结果才重新触线），N 兜住小窗口/巨型结果快速触线的形态。
+ * 触发线为 **A 专属** `INTRA_RUN_REFREEZE_VOLUME_RATIO`（0.10，est 口径 / 1M 分母，
+ * main 裁可落定：观测批 run1 est 150,294 于 0.10 线 run 中后段触发；0.15 线余量仅
+ * 0.2% 弃）——**与 M6 共享 `TOOL_RESULT_VOLUME_THRESHOLD_RATIO`（0.20）分离**：后者是
+ * 段起点冻结 / 压缩判据的全舰队行为，绝不因 A 改动（15.5 单源分离）。K=50 / N=20 经
+ * 观测批校准维持。单源在此，勿在他处散落硬编码。K 经既有 `ToolResultKeepOptions.
+ * keepRecentMax` 注入 plan，不新增第二套保留逻辑。N 是防抖下限：1M 窗口下体积线本身
+ * 已提供主防抖（重冻结后保留体积回落，需再积累大量新结果才重新触线），N 兜住小窗口 /
+ * 巨型结果快速触线的形态。
  */
 export const INTRA_RUN_KEEP_RECENT_MAX = 50;
 export const INTRA_RUN_REFREEZE_MIN_NEW_RESULTS = 20;
+export const INTRA_RUN_REFREEZE_VOLUME_RATIO = 0.1;
 
 /**
  * 保留预算的可覆盖项（0.53 主题1②）。
