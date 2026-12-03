@@ -57,7 +57,8 @@ auth:
   默认不纳入（裁点落地：过宽恐误拒罕见合法 CDN，需纳入另报 lead 裁）。
   redirect 改 `manual` **逐跳**过「字符串闸 + DNS 核」再跟随，自限 5 跳（头像 CDN 正常 ≤2 跳，
   超限 fail-closed 拒）；post-hoc 落点二次闸保留。**B2 pin 防 TOCTOU rebinding**：缺省 seam 路径
-  fetch 直连已核 resolved IP（首个，verbatim OS 优选序），`Host` header / TLS SNI（`tls.serverName`）
+  fetch 直连已核 resolved IP（首个，verbatim OS 优选序；IPv6 字面写入 `URL.hostname` 前须加方括号——
+  WHATWG setter 对裸 IPv6 静默 no-op，q-avatar-ssrf-ipv6-pin-fix），`Host` header / TLS SNI（`tls.serverName`）
   保原域名——核与连同一次解析结果，fetch 不再二次解析；bun 1.3.9 实证 Host/SNI/代理路径均通
   （B1 connect 钩子 bun fetch 不支持，实证忽略）。注入 `fetchImpl` 桩路径**不 pin**（URL/init 原样，
   桩无真实 socket）；`resolveImpl` 注入 seam additive（与 fetchImpl 同形，缺省 node:dns lookup），
