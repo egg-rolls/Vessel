@@ -21,6 +21,7 @@ const REPO_URL = 'https://github.com/egg-rolls/Vessel';
 
 export interface MenuActions {
   showConnectionSettings: () => void;
+  showEngineStatus: () => void;
   checkForUpdates: () => void;
 }
 
@@ -35,6 +36,10 @@ export function buildAppMenu(win: BrowserWindow, actions: MenuActions): Menu {
             submenu: [
               { role: 'about' as const },
               { type: 'separator' as const },
+              {
+                label: '引擎状态…',
+                click: () => actions.showEngineStatus(),
+              },
               {
                 label: '连接设置…',
                 click: () => actions.showConnectionSettings(),
@@ -58,6 +63,11 @@ export function buildAppMenu(win: BrowserWindow, actions: MenuActions): Menu {
     {
       label: '文件',
       submenu: [
+        {
+          label: '引擎状态…',
+          accelerator: 'CmdOrCtrl+Shift+E',
+          click: () => actions.showEngineStatus(),
+        },
         {
           label: '连接设置…',
           accelerator: 'CmdOrCtrl+Shift+C',

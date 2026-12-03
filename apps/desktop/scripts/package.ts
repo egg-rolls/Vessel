@@ -20,6 +20,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { buildMain } from './build';
 import { generateIcons } from './generate-icons';
+import { stageSidecar } from './sidecar';
 
 const packageRoot = resolve(__dirname, '..');
 const repoRoot = resolve(packageRoot, '..', '..');
@@ -52,6 +53,9 @@ function main(): void {
   console.log(`[desktop] packaging version ${version} (single source: root package.json)`);
   buildMain();
   generateIcons();
+  // B1 K1=S1：引擎运行时 sidecar staging（bun + npm tarball，复用发布链）。
+  // 前置 apps/web/dist 已构建（缺失即 fail-loud，不出残包）。
+  stageSidecar();
 
   const flags = platformFlags(process.argv.slice(2));
   if (flags.length === 0) {

@@ -11,17 +11,22 @@ Electron 壳，**架构 A**：顶层窗口加载 gateway 托管的 webui（`load
 
 `workspaces: []` 是刻意声明：本包是**独立 workspace 根**（不在 root workspaces，
 独立 lock，同 apps/web 先例）——electron-builder 26 的 workspace-root 探测据此
-停在本包，不会误把仓根生产依赖收集进壳（壳零运行时依赖）。
+停在本包，不会误把仓根生产依赖收集进壳。壳运行时依赖仅 `yaml`（B1 引擎 config
+本地读，与根同库同线）；electron-builder 生产依赖收集入 asar。
 
 ```bash
 cd apps/desktop
 npm install          # 独立包（不在 root workspaces，同 apps/web 先例）
-npm run build        # tsc → dist/ + 拷贝连接页 HTML
+npm run build        # tsc → dist/ + 拷贝壳自有页 HTML（连接页/引擎页）
 npm run icons        # 品牌单源 assets/Vessel.svg → resources/icon.png
-npm run package      # 当前平台打包（版本 = 根 package.json 注入）
+npm run package      # 当前平台打包（版本 = 根 package.json 注入；含 sidecar staging）
 ```
 
-本地起壳（dev）：`npx electron .`（需先 build；连接设置页引导配置 gateway origin）。
+本地起壳（dev）：`npx electron .`（需先 build）。B1 auto-onboarding：未配置 origin
+首屏＝引擎状态页，自动检测/启动本地引擎（sidecar）；已在跑的引擎只连接不重复启动。
+开发态 sidecar 需先 staging（`bun run scripts/sidecar.ts`，前置：仓根
+`bun install` + apps/web 构建）；未 staging 时引擎页明示 sidecar 缺失（fail-loud）。
+手动连接远端 gateway 走引擎页「高级」折叠区 → 连接设置页（既有工作流保留）。
 
 本地打包网络注记（中国大陆网络实证）：Electron 二进制与 electron-builder 工具集
 从 github 直连会挂起，需设镜像环境变量：

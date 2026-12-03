@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <!-- 壳自有本地页面（file://）：脚本只允许同目录编译产物，无 inline script。 -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:"
+    />
+    <title>Vessel — 引擎</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0d1117;
+        --panel: #161b22;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #1effc7;
+        --error: #f85149;
+        --warn: #d29922;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+      .card {
+        width: min(640px, calc(100vw - 48px));
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 32px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 8px;
+      }
+      .brand img {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 13px;
+        margin: 0 0 20px;
+      }
+      .phase {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 14px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+        font-size: 14px;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--muted);
+        flex: none;
+      }
+      .dot.ok {
+        background: var(--accent);
+      }
+      .dot.busy {
+        background: var(--warn);
+      }
+      .dot.err {
+        background: var(--error);
+      }
+      .facts {
+        margin: 16px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 4px 12px;
+      }
+      .facts dt {
+        color: var(--muted);
+      }
+      .facts dd {
+        margin: 0;
+        color: var(--text);
+        word-break: break-all;
+      }
+      .error {
+        color: var(--error);
+        font-size: 13px;
+        margin: 12px 0 0;
+        white-space: pre-wrap;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        margin-top: 20px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      button {
+        padding: 10px 20px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--text);
+        font-size: 14px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #04291f;
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      details {
+        margin-top: 16px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      summary {
+        cursor: pointer;
+      }
+      pre {
+        margin: 8px 0 0;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 11px;
+        line-height: 1.5;
+        max-height: 220px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      a {
+        color: var(--accent);
+      }
+      .footer {
+        margin-top: 24px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <img src="../../resources/icon.png" alt="" />
+        <h1>Vessel 引擎</h1>
+      </div>
+      <p class="sub">
+        桌面壳自动管理本地引擎（gateway + node + 默认 team/agent）。已在跑的引擎只连接不重复启动。
+      </p>
+
+      <div class="phase">
+        <span class="dot" id="phase-dot"></span>
+        <span id="phase-label">检测中…</span>
+      </div>
+
+      <dl class="facts">
+        <dt>数据根</dt>
+        <dd id="fact-datadir">—</dd>
+        <dt>平台端口</dt>
+        <dd id="fact-port">—</dd>
+        <dt>进程 pid</dt>
+        <dd id="fact-pid">—</dd>
+        <dt>引擎版本</dt>
+        <dd id="fact-version">—</dd>
+        <dt>配置文件</dt>
+        <dd id="fact-config">—</dd>
+      </dl>
+
+      <p class="error" id="error" hidden></p>
+
+      <div class="row">
+        <button type="button" class="primary" id="start">启动引擎</button>
+        <button type="button" id="stop">停止引擎</button>
+        <button type="button" id="restart">重启引擎</button>
+      </div>
+
+      <details id="log-details">
+        <summary>启动/停止输出（日志尾）</summary>
+        <pre id="log-tail">（暂无输出）</pre>
+      </details>
+
+      <details>
+        <summary>高级：手动连接远端 gateway</summary>
+        <p>
+          开发者模式可手动连接任意 gateway（CLI 已启动的引擎会自动被识别）。
+          <a href="./connection.html">打开连接设置…</a>
+        </p>
+      </details>
+
+      <p class="footer" id="footer"></p>
+    </main>
+    <script src="./engine.js"></script>
+  </body>
+</html>

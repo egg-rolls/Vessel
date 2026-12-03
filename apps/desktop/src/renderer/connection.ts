@@ -5,22 +5,7 @@
  * @module @vessel-agent/desktop/renderer/connection
  */
 
-import type {
-  DesktopConnectionState,
-  DesktopSettingsView,
-  SaveConnectionResult,
-} from '../preload/index';
-
-interface VesselDesktopBridge {
-  getSettings(): Promise<DesktopSettingsView>;
-  getConnectionState(): Promise<DesktopConnectionState>;
-  onConnectionState(callback: (state: DesktopConnectionState) => void): () => void;
-  saveConnection(input: {
-    gatewayUrl: string;
-    token?: string;
-    nodeId?: string;
-  }): Promise<SaveConnectionResult>;
-}
+import type { DesktopConnectionState, VesselDesktopBridge } from '../preload/index';
 
 declare global {
   interface Window {

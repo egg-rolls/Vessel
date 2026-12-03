@@ -12,15 +12,23 @@
  */
 
 import { join } from 'node:path';
-import { app, type BrowserWindow, Menu } from 'electron';
+import { app, type BrowserWindow, dialog, Menu } from 'electron';
+import { EngineSupervisor } from './engine';
 import { ShellGateway } from './gateway';
 import { registerIpcHandlers } from './ipc';
 import { buildAppMenu } from './menu';
 import { attachNotificationBridge } from './notifications';
+import { checkGatewayUrl, isLoopbackHostname } from './security';
 import { loadSettings, loadToken } from './settings-store';
 import { ShellTray } from './tray';
 import { checkForUpdatesManual, startUpdateLoop } from './updater';
-import { connectionPagePath, createMainWindow, focusAndNavigate } from './window';
+import {
+  connectionPagePath,
+  createMainWindow,
+  enginePagePath,
+  focusAndNavigate,
+  navigateToGateway,
+} from './window';
 
 // 单实例：第二实例聚焦既有窗口退出（大厂级桌面基本体验）。
 const gotLock = app.requestSingleInstanceLock();
@@ -47,10 +55,15 @@ if (!gotLock) {
   };
 
   const gateway = new ShellGateway();
+  const engine = new EngineSupervisor();
   let tray: ShellTray | undefined;
 
   const showConnectionSettings = (): void => {
     void ensureWindow().loadFile(connectionPagePath());
+  };
+
+  const showEngineStatus = (): void => {
+    void ensureWindow().loadFile(enginePagePath());
   };
 
   const showPending = (): void => {
@@ -74,6 +87,10 @@ if (!gotLock) {
 
     const actions = {
       showConnectionSettings,
+      showEngineStatus,
+      restartEngine: () => {
+        void engine.restart();
+      },
       showPending,
       checkForUpdates: checkForUpdatesManual,
       quit: () => app.quit(),
@@ -83,11 +100,41 @@ if (!gotLock) {
     tray = new ShellTray(getWindow, ensureWindow, actions);
     tray.create();
     gateway.on('state', (state) => tray?.update(state));
+    engine.on('state', (state) => tray?.updateEngine(state));
     attachNotificationBridge(gateway, getWindow);
-    registerIpcHandlers(gateway, getWindow);
+    registerIpcHandlers(gateway, getWindow, engine);
 
-    // 启动即按现态设置连接壳原生面（未配置 ⇒ idle，连接页引导）。
+    // B1 auto-onboarding：未配置 origin（首启）或已配置回环 origin ⇒ 引擎自管
+    // （检测→adopt/spawn 分流）；远端 origin ⇒ 尊重现态纯连接壳（probe §5）。
     const settings = loadSettings();
+    const originCheck = checkGatewayUrl(settings.gatewayUrl);
+    const autoEngine =
+      settings.gatewayUrl === '' ||
+      (originCheck.ok && isLoopbackHostname(new URL(originCheck.value).hostname));
+    if (autoEngine) {
+      // 引擎就绪 ⇒ 壳原生面连接 + 顶层窗口进 webui（token 只在主进程内流转）。
+      engine.on('ready', ({ gatewayUrl, token }) => {
+        gateway.configure(gatewayUrl, token, settings.nodeId);
+        const current = getWindow();
+        if (current !== undefined) navigateToGateway(current, gatewayUrl);
+      });
+      // 引擎停止/异常 ⇒ 壳原生面复位；停在 webui 的窗口回引擎页。
+      engine.on('state', (state) => {
+        if (state.phase === 'absent' || state.phase === 'error') {
+          gateway.configure('', '');
+          const current = getWindow();
+          if (
+            current !== undefined &&
+            state.phase === 'absent' &&
+            current.webContents.getURL().startsWith('http')
+          ) {
+            void current.loadFile(enginePagePath());
+          }
+        }
+      });
+      engine.bootstrap();
+    }
+    // 启动即按现态设置连接壳原生面（未配置 ⇒ idle，引擎页引导/自启）。
     gateway.configure(settings.gatewayUrl, loadToken() ?? '', settings.nodeId);
 
     startUpdateLoop();
@@ -105,8 +152,39 @@ if (!gotLock) {
     if (tray === undefined) app.quit();
   });
 
-  app.on('before-quit', () => {
-    gateway.teardown();
-    tray?.destroy();
+  // B1 退出清理（K3/L-053）：壳 spawn 的引擎 ⇒ vessel stop drain 预算+如实报告；
+  // adopt 引擎默认不停（谁 spawn 谁负责）。drain 服务端自治，壳不承诺「退出=立即停」。
+  let quitPrepared = false;
+  app.on('before-quit', (event) => {
+    if (quitPrepared) {
+      engine.dispose();
+      gateway.teardown();
+      tray?.destroy();
+      return;
+    }
+    event.preventDefault();
+    void (async () => {
+      const report = await engine.prepareQuit();
+      if (report.action === 'failed') {
+        // fail-loud：停止失败让用户裁（仍要退出 = 引擎留跑，如实告知）。
+        const choice = await dialog.showMessageBox({
+          type: 'warning',
+          title: '引擎停止失败',
+          message: '引擎未能优雅停止',
+          detail: `${report.message}\n\n仍要退出吗？引擎进程将继续运行（可稍后用 CLI 停止）。`,
+          buttons: ['仍要退出', '取消'],
+          defaultId: 1,
+          cancelId: 1,
+        });
+        if (choice.response === 1) {
+          engine.resume();
+          return;
+        }
+      } else if (report.message !== '') {
+        console.log(`[desktop] quit: ${report.message}`);
+      }
+      quitPrepared = true;
+      app.quit();
+    })();
   });
 }

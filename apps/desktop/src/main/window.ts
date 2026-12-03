@@ -30,6 +30,11 @@ export function connectionPagePath(): string {
   return join(__dirname, '..', 'renderer', 'connection.html');
 }
 
+/** 引擎状态页（B1 auto-onboarding 首屏；连接页降级为其高级折叠区入口）。 */
+export function enginePagePath(): string {
+  return join(__dirname, '..', 'renderer', 'engine.html');
+}
+
 /** bounds 是否落在某个显示器工作区内（防拔屏/分辨率变更后窗口飞出屏幕）。 */
 function boundsVisible(bounds: WindowBounds): boolean {
   return screen.getAllDisplays().some((display) => {
@@ -101,7 +106,8 @@ export function createMainWindow(): BrowserWindow {
     return { action: 'deny' };
   });
 
-  // 主框架加载失败（gateway 未起/不可达）⇒ 回连接设置页（壳职责面）。
+  // 主框架加载失败（gateway 未起/不可达）⇒ 回引擎状态页（B1：壳职责面，
+  // 引擎页含手动连接折叠区；连接页不再是首屏墙）。
   win.webContents.on(
     'did-fail-load',
     (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -109,7 +115,7 @@ export function createMainWindow(): BrowserWindow {
       // -3 = ABORTED（用户/程序主动取消，如导航去连接页），不是故障。
       if (errorCode === -3) return;
       console.warn(`[desktop] load failed (${errorCode} ${errorDescription}): ${validatedURL}`);
-      void win.loadFile(connectionPagePath(), {
+      void win.loadFile(enginePagePath(), {
         query: { error: `${errorCode} ${errorDescription}` },
       });
     },
@@ -119,7 +125,10 @@ export function createMainWindow(): BrowserWindow {
   return win;
 }
 
-/** 按现态设置决定首屏：已配置 origin ⇒ webui；否则连接设置页。 */
+/**
+ * 按现态设置决定首屏：已配置 origin ⇒ webui；否则引擎状态页（B1 零输入墙：
+ * 首启自动检测/启动本地引擎，连接设置降级为引擎页高级折叠区）。
+ */
 export function loadInitialContent(win: BrowserWindow): void {
   const { gatewayUrl } = loadSettings();
   const check = checkGatewayUrl(gatewayUrl);
@@ -127,7 +136,7 @@ export function loadInitialContent(win: BrowserWindow): void {
     void win.loadURL(check.value);
     return;
   }
-  void win.loadFile(connectionPagePath());
+  void win.loadFile(enginePagePath());
 }
 
 /** 设置保存后重载：origin 合法 ⇒ 顶层窗口加载 webui。 */

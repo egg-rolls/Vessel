@@ -13,10 +13,13 @@
 
 import { join } from 'node:path';
 import { type BrowserWindow, Menu, nativeImage, Tray } from 'electron';
+import type { EngineState } from './engine';
 import type { GatewayState } from './gateway';
 
 export interface TrayActions {
   showConnectionSettings: () => void;
+  showEngineStatus: () => void;
+  restartEngine: () => void;
   showPending: () => void;
   checkForUpdates: () => void;
   quit: () => void;
@@ -30,6 +33,7 @@ export class ShellTray {
     proxyEnabled: false,
     pendingCount: 0,
   };
+  private engineState: EngineState | undefined;
 
   constructor(
     private readonly getWindow: () => BrowserWindow | undefined,
@@ -49,6 +53,12 @@ export class ShellTray {
 
   update(state: GatewayState): void {
     this.state = state;
+    this.refresh();
+  }
+
+  /** B1：引擎状态机投影（引擎状态行 + 重启入口可用性）。 */
+  updateEngine(state: EngineState): void {
+    this.engineState = state;
     this.refresh();
   }
 
@@ -87,6 +97,25 @@ export class ShellTray {
     }
   }
 
+  private engineLabel(): string {
+    const e = this.engineState;
+    if (e === undefined) return '引擎：未管理（远端连接模式）';
+    switch (e.phase) {
+      case 'running':
+        return `引擎：运行中（壳管理，pid ${e.pid ?? '?'}）`;
+      case 'adopted':
+        return `引擎：运行中（外部启动，只连接，pid ${e.pid ?? '?'}）`;
+      case 'starting':
+        return '引擎：启动中…';
+      case 'stopping':
+        return '引擎：停止中（drain）…';
+      case 'error':
+        return `引擎：异常（${e.error ?? '未知'}）`;
+      default:
+        return '引擎：未启动';
+    }
+  }
+
   private refresh(): void {
     if (this.tray === undefined) return;
     const count = this.state.pendingCount;
@@ -95,13 +124,21 @@ export class ShellTray {
     if (process.platform === 'darwin') {
       this.tray.setTitle(count > 0 ? String(count) : '');
     }
+    const engineRunning = this.engineState?.phase === 'running';
     const menu = Menu.buildFromTemplate([
       { label: countLabel, enabled: false },
       { label: this.statusLabel(), enabled: false },
+      { label: this.engineLabel(), enabled: false },
       { type: 'separator' },
       { label: '显示 Vessel', click: () => this.showWindow() },
       { label: '消息（待批）', click: () => this.actions.showPending() },
       { type: 'separator' },
+      { label: '引擎状态…', click: () => this.actions.showEngineStatus() },
+      {
+        label: '重启引擎',
+        enabled: engineRunning,
+        click: () => this.actions.restartEngine(),
+      },
       { label: '连接设置…', click: () => this.actions.showConnectionSettings() },
       { label: '检查更新…', click: () => this.actions.checkForUpdates() },
       { type: 'separator' },

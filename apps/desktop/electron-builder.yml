@@ -23,6 +23,12 @@ files:
   - dist/**
   - resources/**
   - package.json
+# B1 K1=S1：引擎运行时 sidecar（bun 二进制 + vessel-agent npm 安装树）。
+# extraResources 落 asar 外（可执行文件必须出 asar 才能 spawn）；
+# staging 由 scripts/sidecar.ts 打包前生成（gitignore，不进 files/asar）。
+extraResources:
+  - from: sidecar
+    to: sidecar
 # mac/Linux 资产名模板；Win exe 覆写为 -win32 标识（见 win 段）。
 artifactName: desktop-${version}-${os}-${arch}.${ext}
 npmRebuild: false

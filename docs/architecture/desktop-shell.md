@@ -1,7 +1,7 @@
 ---
 title: 桌面壳（Electron，架构 A）
 kind: current
-triggers: [desktop, electron, 桌面, 壳, shell, tray, 托盘, auto-update, 自动更新, 更新检查通知, safeStorage, 连接设置, Squirrel, AppImage, dmg, 未签名, desktop.yml, vesselDesktop, preload]
+triggers: [desktop, electron, 桌面, 壳, shell, tray, 托盘, auto-update, 自动更新, 更新检查通知, safeStorage, 连接设置, Squirrel, AppImage, dmg, 未签名, desktop.yml, vesselDesktop, preload, engine, supervisor, sidecar, auto-onboarding, adopt, drain, 引擎]
 paths: [apps/desktop/**, .github/workflows/desktop.yml]
 ---
 
@@ -23,8 +23,54 @@ paths: [apps/desktop/**, .github/workflows/desktop.yml]
   useOutdatedBuild）；壳更新只更新原生面（检查通知+手动下载）。两轴版本各自单源。
 - **独立包**：apps/desktop 不在 root workspaces（同 apps/web 先例，独立
   package-lock.json）；root package.json / release.yml（npm 链）零改动。
-- **壳自有连接设置页**（`src/renderer/connection.html`，file://）：gateway 未配置/
-  不可达时的引导面——壳的职责面，非第二套 webui（probe §5.1）。
+- **壳自有连接设置页**（`src/renderer/connection.html`，file://）：手动连接远端
+  gateway 的高级面（B1 起降级为引擎状态页的折叠区入口，不再是首屏墙）。
+- **壳自有引擎状态页**（`src/renderer/engine.html`，file://，B1）：auto-onboarding
+  首屏——引擎状态机投影 + 启动/停止/重启 + 日志尾 + 手动连接折叠区。
+
+## 引擎 supervisor（B1 auto-onboarding，Docker Desktop 类比）
+
+> 设计依据：外层仓 `docs/dev/reports/q-desktop-zero-config-onboarding-probe.md`
+> §3.2 C1（architect 六焦点会签 PASS，main K1-K8 全裁）。壳＝引擎 supervisor，
+> 引擎对用户透明；安装即用＝首启零输入墙达 webui + 默认 team/agent 在列。
+
+- **EngineSupervisor**（`src/main/engine.ts`）：壳主进程常驻，独立于引擎。
+  状态机 absent/starting/running/adopted/stopping/error 投影给引擎页/tray。
+  - **检测**：`collectGatewayState` 语义的 Node 只读镜像（`platform.pid` 记录 +
+    `platform-default.lock` host 分流 + 平台 `/health` 角色探针）；引擎实际态
+    权威仍在引擎侧 dataDir，壳不新增状态文件（日志尾是内存投影）。
+  - **spawn/stop 唯一复用舰队层 CLI 冻结接缝**：sidecar 子进程 `vessel start`
+    （startFleetCommand 幂等四拍）/ `vessel stop --yes`（stopFleetCommand drain）。
+    Electron main 是 Node，不能 in-process import Bun CLI ⇒ sidecar 子进程是唯一
+    复用形态（K1=S1）。零第二套编排（宪法 15.5）；node 级崩溃归平台 node-supervisor，
+    壳只监督平台进程，不越层。
+  - **两模式 adopt**：已在跑（CLI 模式/残留）⇒ 只连接不 spawn；谁 spawn 谁负责——
+    adopt 引擎默认不停（K3）、崩溃不自动 respawn。壳 spawn 的引擎崩溃 ⇒ 幂等重跑
+    start，退避 2s→30s（镜像 ShellGateway 重连节奏）。
+  - **端口占用分流**：自家健康 ⇒ adopt；lock 异 host ⇒ foreign-host error；
+    无状态文件但端口有平台应答 ⇒ unknown（fail-closed 不 spawn）；全无 ⇒ spawn
+    （陌生进程占端口时 start 接缝如实失败，日志尾呈现）。
+  - **退出清理（L-053）**：quit ⇒ `vessel stop` drain 预算（缺省 30s）+ 如实报告；
+    到点 stop CLI detach stdio 继续自主 drain，壳先行退出（不承诺「退出=立即停」）。
+    停止失败 ⇒ 对话框让用户裁（仍要退出 = 引擎留跑，如实告知）。关窗不停（tray 既有）。
+  - **env 卫生（L-067）**：spawn 子进程 env 剥离壳继承的全部 VESSEL_*，显式注入
+    VESSEL_DATA_DIR + VESSEL_DATA_DIR_CLI=1（cli.ts --data-dir 镜像）+
+    VESSEL_USER_CONFIG（config 存在时）——双锁语义，不继承壳污染。
+- **引擎配置本地读**（`src/main/engine-config.ts`）：只读派生面，语义镜像引擎侧
+  单源（configPath=getUserConfigPath / dataDir=DEFAULT_DATA_DIR `~/.vessel/data` /
+  port=8642 / token=resolvePlatformToken）。零配置首启全缺省；YAML 解析错误
+  fail-loud（DECISION-020 不静默回落）。YAML 解析复用与引擎相同的 `yaml` 库
+  （壳首个运行时依赖，electron-builder 生产依赖收集入 asar）。
+- **首启流程**：未配置 origin（或已配置回环 origin）⇒ bootstrap 检测 → adopt/spawn
+  分流 → 引擎就绪（'ready' 事件，token 只经主进程内通道）→ ShellGateway.configure
+  + 顶层窗口 loadURL(webui)。远端 origin ⇒ 尊重现态纯连接壳（不自动起本地引擎）。
+  引擎 bootstrap 自动完成隐式单 node + 默认 team/agent（全部既有，零引擎侧新代码）。
+  首聊需模型凭据（API key）——auto-onboarding 不自动创建 secret（K7 P1 不入）。
+- **sidecar 打包（K1=S1）**：`scripts/sidecar.ts` staging = 当前 bun 可执行 +
+  发布集全量 tarball npm install（复用 scripts/publish-set.ts + pack-for-publish.ts，
+  与 release.yml 安装解析闸同形）；版本单源闸（staging 版本 ≡ 根 package.json）+
+  产品运行时判定（staging bun 跑 vessel --version）。extraResources 落 asar 外
+  （可执行必须出 asar 才能 spawn）。前置 apps/web/dist 已构建（缺失 fail-loud）。
 
 ## 壳原生面数据面（平台 token，ADR-101 双 token）
 
@@ -51,7 +97,9 @@ sessionStorage 自管）、mobile Web Push 并存多路消费，**不合并**（
 | nodeIntegration off + contextIsolation on + sandbox on | `src/main/window.ts` webPreferences 三件 |
 | origin 白名单 | `src/main/security.ts:checkGatewayUrl`——与 webui url.ts / config auth-origins.ts:32 同口径：只收 http(s)（ws(s) 归一）、无凭据/path/query/fragment、非回环必须 https |
 | 导航双守卫 | will-navigate 拦截离开 gateway origin 的跳转（http(s) 外链交 OS 浏览器）；setWindowOpenHandler 一律 deny；will-attach-webview 一律拒 |
-| preload 最小暴露面 | `window.vesselDesktop`（additive）：只读状态 + saveConnection；**变更类 IPC 闸在壳自有连接页**（file:// senderFrame 校验，远程页被攻破也不能重配壳） |
+| preload 最小暴露面 | `window.vesselDesktop`（additive）：只读状态 + saveConnection + 引擎只读状态/启停重启；**变更类 IPC 闸在壳自有 file:// 页**（save-connection 只认连接页；engine-start/stop/restart 认引擎页/连接页，senderFrame 校验，远程页被攻破也不能重配壳或操纵引擎生死） |
+| 引擎 token 边界 | config token 只在主进程内消费（'ready' → ShellGateway.configure）；EngineState/IPC 投影永不含 token；生死操作走本地 IPC→CLI（本机用户权），不经网络 RPC——DENIED_RPC_METHODS「浏览器不触生死」不变量不破（K5） |
+| 引擎网络面不扩 | 引擎仍只监听既有端口（8642/8644），鉴权矩阵不变；壳不新增任何监听（probe §3.3） |
 | CSP | gateway 下发原样（壳不注入不修改）；连接页自有 meta CSP（script-src 'self'，无 inline script） |
 | 无桥行为 | webui P1 不检测本桥，无桥行为逐字不变；P2 才 additive 消费 |
 
@@ -91,6 +139,11 @@ GitHub Releases 手动下载。各平台无自动更新的原因：
   mac dmg(arm64+x64, identity:null 未签名) / Linux AppImage(x64)。
 - **版本单源**：根 package.json version 经 `scripts/package.ts` extraMetadata 注入；
   apps/desktop/package.json 的 0.0.0 只是 npm 安装占位（禁第二版本源）。
+- **sidecar 引擎运行时（B1 K1=S1）**：`scripts/sidecar.ts` 打包前 staging
+  （bun 可执行 + vessel-agent npm 安装树，复用 npm 发布链脚本）→ electron-builder
+  `extraResources`（sidecar → resources/sidecar，asar 外）。staging 目录 gitignore。
+  壳运行时依赖 = `yaml`（引擎 config 本地读，与根同库同线）；electron-builder
+  生产依赖收集入 asar。desktop-v* tag 与 npm beta 线正交（版本单源根 package.json）。
 - **品牌单源**：仓库根 assets/Vessel.svg → `scripts/generate-icons.ts`（resvg）渲染
   1024 PNG → electron-builder 派生 ico/icns（与 webui publicDir 同源）。
 - **资产命名空间 desktop-***（artifactName `desktop-${version}-${os}-${arch}.${ext}`，
@@ -108,7 +161,8 @@ GitHub Releases 手动下载。各平台无自动更新的原因：
   Electron app_id（桌面环境窗口↔entry 关联；消 electron-builder 警告）。
 - **独立管线 `.github/workflows/desktop.yml`**：desktop-v* tag / workflow_dispatch
   独立 trigger（失败域隔离，不污染 npm release run）；verify 闸核 tag 版本 ≡ 根版本；
-  三平台 matrix（windows/macos/ubuntu runner）；tag push → GitHub Release，
+  三平台 matrix（windows/macos/ubuntu runner）；B1 起打包前补根 `bun install` +
+  apps/web 构建（sidecar tarball 资产，release.yml 同口径）；tag push → GitHub Release，
   workflow_dispatch → 仅 artifact。**release.yml npm 链零改动**；零签名 secrets。
 - **跨平台诚实口径**：Win 产物本地实证+CI✓；mac dmg 只能 macOS 构建，CI 首跑
   可构建✓（run 46869121096）；Linux AppImage CI 首跑败于 executableName 根因
@@ -126,7 +180,10 @@ GitHub Releases 手动下载。各平台无自动更新的原因：
 
 ## 分期边界
 
-- **P1（本叶）**：上述全部。
+- **P1**：连接壳全部（窗口/菜单/tray/通知/连接设置/更新检查通知/打包分发）。
+- **B1（本叶，auto-onboarding）**：引擎 supervisor + IPC 控制面 + sidecar S1 捆绑 +
+  引擎状态页首屏 + 两模式 adopt + 首启零输入墙（上述「引擎 supervisor」节）。
+  单独交付即达「安装即用」MVP；B2-B4（WebUI 平台管理面）是高级增量，不阻塞 B1。
 - **P2（不在本批）**：文件路径拖拽桥（webUtils.getPathForFile，拓扑闸：仅 node 与
-  桌面同机有意义）/全局快捷键/vessel:// 深链/开机自启/多窗口。
-- **P3（候裁）**：sidecar 运行时捆绑（壳内起停 node/gateway）。
+  桌面同机有意义）/全局快捷键/vessel:// 深链/开机自启/多窗口/webui additive 引擎桥消费。
+- **候裁**：S2 bun compile 单二进制（候 B1 体积/启动实测另裁）；mac 签名预算。

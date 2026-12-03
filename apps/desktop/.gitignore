@@ -1,2 +1,4 @@
 # 构建产物（dist/ out/ node_modules/ 已由根 .gitignore 覆盖）
 resources/icon.png
+# sidecar 引擎运行时 staging（scripts/sidecar.ts 产物，打包时生成，不进仓库）
+sidecar/

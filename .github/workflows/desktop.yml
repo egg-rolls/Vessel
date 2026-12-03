@@ -115,6 +115,18 @@ jobs:
         working-directory: apps/desktop
         run: npm ci --no-audit --no-fund
 
+      # B1 sidecar（K1=S1）：根 tarball files 含 apps/web/dist（release.yml 同口径
+      # 先构建 web）；发布集 pack 依赖根 workspace 安装（bun pm pack 按 bun.lock
+      # 改写 workspace:*）。scripts/sidecar.ts 消费这两件产物。
+      - name: Install root dependencies (sidecar pack)
+        run: bun install --frozen-lockfile
+
+      - name: Build web console (sidecar tarball asset)
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run build
+
       # 未签名：关闭 mac 钥匙串身份自动发现（零签名 secrets）。
       - name: Package desktop shell
         working-directory: apps/desktop

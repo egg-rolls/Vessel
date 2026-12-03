@@ -10,6 +10,7 @@
  */
 
 import { app, type BrowserWindow, type IpcMainInvokeEvent, ipcMain } from 'electron';
+import type { EngineSupervisor } from './engine';
 import type { ShellGateway } from './gateway';
 import { checkGatewayUrl } from './security';
 import {
@@ -19,7 +20,7 @@ import {
   saveToken,
   tokenPersistenceAvailable,
 } from './settings-store';
-import { connectionPagePath, navigateToGateway } from './window';
+import { navigateToGateway } from './window';
 
 type WindowGetter = () => BrowserWindow | undefined;
 
@@ -38,7 +39,23 @@ function isShellConnectionPage(event: IpcMainInvokeEvent): boolean {
   return url.startsWith('file://') && url.includes('connection.html');
 }
 
-export function registerIpcHandlers(gateway: ShellGateway, getWindow: WindowGetter): void {
+/**
+ * 引擎变更类 IPC 的来源闸（B1）：只认壳自有 file:// 页（引擎状态页/连接设置页）。
+ * 远程 gateway 页被攻破也不能操纵引擎生死（probe §3.3 第 1 条，纵深防御第二道闸）；
+ * 生死操作不经网络 RPC（DENIED_RPC_METHODS 不变量自洽）。
+ */
+function isShellOwnPage(event: IpcMainInvokeEvent): boolean {
+  const url = event.senderFrame?.url ?? '';
+  return (
+    url.startsWith('file://') && (url.includes('engine.html') || url.includes('connection.html'))
+  );
+}
+
+export function registerIpcHandlers(
+  gateway: ShellGateway,
+  getWindow: WindowGetter,
+  engine: EngineSupervisor,
+): void {
   ipcMain.handle('desktop:get-settings', (): ConnectionSettingsView => {
     const settings = loadSettings();
     return {
@@ -90,6 +107,40 @@ export function registerIpcHandlers(gateway: ShellGateway, getWindow: WindowGett
     const win = getWindow();
     if (win !== undefined) {
       win.webContents.send('desktop:connection-state', state);
+    }
+  });
+
+  // ── B1 引擎控制面（probe §3.2 C1）──
+  // 只读 engine-status 对任意页面开放（与 get-connection-state 同口径，
+  // 供 P2 webui additive 桥检测）；投影永不含 token（token 边界 probe §3.3）。
+  ipcMain.handle('desktop:engine-status', () => engine.getState());
+
+  ipcMain.handle('desktop:engine-start', (event): Promise<{ ok: boolean; error?: string }> => {
+    if (!isShellOwnPage(event)) {
+      return Promise.resolve({ ok: false, error: 'forbidden: 引擎操作只能从壳自有页面发起' });
+    }
+    return engine.start();
+  });
+
+  ipcMain.handle('desktop:engine-stop', (event): Promise<{ ok: boolean; error?: string }> => {
+    if (!isShellOwnPage(event)) {
+      return Promise.resolve({ ok: false, error: 'forbidden: 引擎操作只能从壳自有页面发起' });
+    }
+    return engine.stop();
+  });
+
+  ipcMain.handle('desktop:engine-restart', (event): Promise<{ ok: boolean; error?: string }> => {
+    if (!isShellOwnPage(event)) {
+      return Promise.resolve({ ok: false, error: 'forbidden: 引擎操作只能从壳自有页面发起' });
+    }
+    return engine.restart();
+  });
+
+  // 引擎状态推送：主进程 → 所有页面（只读，无敏感字段）。
+  engine.on('state', (state) => {
+    const win = getWindow();
+    if (win !== undefined) {
+      win.webContents.send('desktop:engine-state', state);
     }
   });
 }
