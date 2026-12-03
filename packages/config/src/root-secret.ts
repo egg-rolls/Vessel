@@ -19,8 +19,10 @@
  *   → base64url → "vsk_<43 字符>"
  * ```
  *
- * `purpose` ∈ `platform` / `hub` / `credentials` / `node:<nodeId>` / `proxy:<instanceId>`。
+ * `purpose` ∈ `platform` / `hub` / `credentials` / `config-backup` / `node:<nodeId>` / `proxy:<instanceId>`。
  * `credentials` 派生值用作 model-registry `credentials.json` 的 AES-256-GCM key（info `vessel:credentials`）。
+ * `config-backup` 派生值用作 config 备份快照信封的包裹 key（info `vessel:config-backup`，
+ * ③-f ①-a additive 扩员，进程内内部用途，不经 CLI purpose 解析面）。
  * 同一个 root + 同一个 purpose 恒等；换 root（`vessel token rotate`）则全部一起换。
  *
  * ## 安全约定
@@ -38,6 +40,7 @@
 
 import { createHash, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
+  appendFileSync,
   chmodSync,
   mkdirSync,
   readFileSync,
@@ -68,6 +71,13 @@ export type TokenPurpose =
   | { kind: 'platform' }
   | { kind: 'hub' }
   | { kind: 'credentials' }
+  /**
+   * config-backup 快照信封的包裹 key 派生用途（q-config-backup-3f-hardening ③-f ①-a，
+   * additive 扩员：冻结派生规则不变，既有 purpose 的派生值零影响）。
+   * **进程内内部用途**（同 credentials 精神）：不经 parseTokenPurpose 暴露给
+   * `vessel token` CLI 面——备份信封 key 不是可配置 token，无 config/env 源。
+   */
+  | { kind: 'config-backup' }
   | { kind: 'node'; id: string }
   | { kind: 'proxy'; id: string };
 
@@ -210,6 +220,104 @@ export function tokenEquals(left: string, right: string): boolean {
 /** 根密钥文件路径。 */
 export function rootSecretPath(dataDir: string): string {
   return nodePath.join(dataDir, ROOT_SECRET_FILE_NAME);
+}
+
+/**
+ * 根密钥指纹：sha256(root) 前 8 位十六进制（tokenFingerprint 同精神，单向不可逆）。
+ * 备份信封用它标记「哪个 root 包裹了本快照」，轮换后按指纹选旧 root，不回显值。
+ */
+export function rootSecretFingerprint(secret: Buffer): string {
+  return createHash('sha256').update(secret).digest('hex').slice(0, 8);
+}
+
+/**
+ * 旧根密钥归档文件后缀（③-f ①-c）：`<root-secret>.history`，JSONL
+ * `{ts, fp, secret(base64)}` 逐行追加，0600。
+ *
+ * **为什么保留旧 root**：备份信封每快照随机 data key + 当时 root 派生 key 包裹；
+ * 轮换若丢弃旧 root，全部历史快照不可解 = 「可回溯」目标自败（①-c 裁）。
+ * 归档只服务备份历史解密，**不参与任何 token 派生**（派生恒读当前 root-secret，
+ * 「全部一起换」语义不变）。安全注记：旧 root 与当前 root 同 ACL 同目录树，
+ * 同用户活体攻击者边界（T4）不变；归档文件权限宽于 0600 时拒绝消费（fail-closed）。
+ */
+export const ROOT_SECRET_HISTORY_SUFFIX = '.history';
+
+/** 归档的一条旧根密钥（fp = rootSecretFingerprint，供信封按指纹选根）。 */
+export interface RootSecretHistoryEntry {
+  ts: string;
+  fp: string;
+  secret: Buffer;
+}
+
+/**
+ * 读旧根密钥归档（不存在返回空；权限不安全返回空——fail-closed，不消费可能已
+ * 泄露的根密钥；坏行跳过，benign: 单行损坏只损失该 root 的历史解密能力，
+ * 当前 root 与其它归档行仍可用，错误经解密侧「无匹配 root」响亮暴露）。
+ */
+export function readRootSecretHistory(
+  file: string,
+  platform: string = process.platform,
+): RootSecretHistoryEntry[] {
+  const historyFile = `${file}${ROOT_SECRET_HISTORY_SUFFIX}`;
+  let stat: ReturnType<typeof statSync>;
+  try {
+    stat = statSync(historyFile);
+  } catch {
+    return [];
+  }
+  if (!stat.isFile() || isInsecureRootSecretMode(stat.mode, platform)) return [];
+  let raw: string;
+  try {
+    raw = readFileSync(historyFile, 'utf8');
+  } catch {
+    return [];
+  }
+  const entries: RootSecretHistoryEntry[] = [];
+  for (const line of raw.split('\n')) {
+    if (line.trim() === '') continue;
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (typeof parsed !== 'object' || parsed === null) continue;
+      const record = parsed as { ts?: unknown; fp?: unknown; secret?: unknown };
+      if (typeof record.ts !== 'string' || typeof record.fp !== 'string') continue;
+      if (typeof record.secret !== 'string') continue;
+      const secret = parseRootSecretMaterial(record.secret);
+      if (secret === undefined) continue;
+      entries.push({ ts: record.ts, fp: record.fp, secret });
+    } catch {
+      // benign: 坏行跳过（见函数头注记），不静默掩盖——解密侧无匹配 root 会响亮失败。
+    }
+  }
+  return entries;
+}
+
+/**
+ * 归档当前根密钥（轮换前调用，①-c）。追加 JSONL 一行，0600；失败返回错误码
+ * （调用方 fail-loud：归档失败则不轮换——静默丢旧 root = 静默断备份历史）。
+ */
+function archiveRootSecret(file: string, secret: Buffer): RootSecretError | null {
+  const historyFile = `${file}${ROOT_SECRET_HISTORY_SUFFIX}`;
+  const line = `${JSON.stringify({
+    ts: new Date().toISOString(),
+    fp: rootSecretFingerprint(secret),
+    secret: secret.toString('base64'),
+  })}\n`;
+  try {
+    appendFileSync(historyFile, line, { mode: 0o600 });
+    try {
+      chmodSync(historyFile, 0o600);
+    } catch {
+      // Windows / 只读文件系统：交给平台 ACL（writeRootSecret 同口径）。
+    }
+    return null;
+  } catch (error) {
+    return {
+      code: 'root_secret_write_failed',
+      message: `cannot archive old root secret to ${historyFile}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    };
+  }
 }
 
 /**
@@ -388,11 +496,20 @@ export function ensureRootSecret(
  * 语义是「**全部一起换**」：所有派生 token 立即失效（旧值一律 401）。
  * 显式配置的 token 不受影响（它们本来就不走派生）。在跑的 node 需要重启才能
  * 拿到新值 —— 调用方负责提示。
+ *
+ * ③-f ①-c additive：覆盖前把旧 root 归档进 `<file>.history`（只服务备份历史
+ * 解密，不参与派生）。归档失败 ⇒ 不轮换（fail-loud：静默丢旧 root = 静默断
+ * 备份历史）。旧 root 不存在/不可读时照常轮换（无旧可归档，既有语义不变）。
  */
 export function rotateRootSecret(
   file: string,
   platform: string = process.platform,
 ): RootSecretRead {
+  const existing = readRootSecret(file, platform);
+  if (existing.ok) {
+    const archiveError = archiveRootSecret(file, existing.value.secret);
+    if (archiveError !== null) return { ok: false, error: archiveError };
+  }
   const secret = randomBytes(ROOT_SECRET_BYTES);
   const writeError = writeRootSecret(file, secret);
   if (writeError !== null) return { ok: false, error: writeError };
