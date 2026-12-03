@@ -32,8 +32,10 @@ import { isValidScriptName } from './config.js';
 import { healthSubscriptionKey, isValidHealthTarget } from './health.js';
 import {
   busSubscriptionKey,
+  directorySubscriptionKey,
   implicitSubscriptionKey,
   isValidBusScope,
+  isValidDirectoryTarget,
   isValidImplicitTarget,
   isValidTeamLogTarget,
   teamLogSubscriptionKey,
@@ -146,8 +148,21 @@ export interface SubscriptionEntry {
    * 隐式源键空间见 implicit.ts（`inbox:*` / `bash-job:*` / `bus:<scope>` /
    * `teamlog:<team_id>`）。inbox/bash-job/bus 条目只在退订时落盘（muted=true，
    * lazy default-on D3）；team-log 是显式活动订阅（rev = offset 游标签名）。
+   * 'directory' 条目（F3 D1，additive）：状态键 = `directory:*`（directorySubscriptionKey，
+   * 单目标），path = '*'，rev = 成员集指纹（membershipSignature：排序限定 id 集 sha256）；
+   * members = 上次观察的限定 id 集（node:/agent:/peer: 前缀，diff 基准）；
+   * size / reads / snapshot / last_writer 不用；观察读宿主 directory-bridge 快照（directory.ts）。
    */
-  source?: 'file' | 'health' | 'script' | 'agent' | 'inbox' | 'bash-job' | 'bus' | 'team-log';
+  source?:
+    | 'file'
+    | 'health'
+    | 'script'
+    | 'agent'
+    | 'inbox'
+    | 'bash-job'
+    | 'bus'
+    | 'team-log'
+    | 'directory';
   /** 最近一次观察到的状态：sha256 hex / `deleted` / `too_large:<size>:<mtime>` / `binary:<hash>` */
   rev: string;
   /** 最近一次短通知里的 rev；`''` = 尚未通知 */
@@ -185,6 +200,13 @@ export interface SubscriptionEntry {
   last_writer?: ChangeOrigin;
   /** script 源执行事实（q-subscription-script）；其它源不用 */
   script?: ScriptEntryState;
+  /**
+   * directory 源成员集基准（F3 D1，additive）：上次观察的限定 id 集
+   * （`node:<node_id>` / `agent:<agent_id>` / `peer:<node_id>:<team_id>`，排序去重）。
+   * signature 游标不可重建前集 ⇒ diff（added/removed）以本字段为基准；
+   * 缺省 ⇒ 首观设基线零通知。其它源不用；防御解析有界（≤ MAX_DIRECTORY_MEMBERS）。
+   */
+  members?: string[];
 }
 
 /**
@@ -329,6 +351,21 @@ function normalizeScriptState(value: unknown, name: string): ScriptEntryState | 
   return block;
 }
 
+/**
+ * directory 成员集基准防御解析（F3 D1）：只留合法限定 id（node:/agent:/peer: 前缀），
+ * 去重排序，有界 ≤ MAX_DIRECTORY_MEMBERS（防手改/损坏状态膨胀；超限截断=基线漂移，
+ * 下次观察按截断集 diff，fail-soft 不崩）。非法整块 ⇒ undefined（首观重设基线）。
+ */
+export const MAX_DIRECTORY_MEMBERS = 1000;
+const DIRECTORY_MEMBER_RE = /^(?:node:[A-Za-z0-9_-]{1,64}|agent:[A-Za-z0-9_-]{1,64}|peer:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64})$/;
+function normalizeDirectoryMembers(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const ids = value.filter(
+    (id): id is string => typeof id === 'string' && DIRECTORY_MEMBER_RE.test(id),
+  );
+  return [...new Set(ids)].sort().slice(0, MAX_DIRECTORY_MEMBERS);
+}
+
 /** 把磁盘上的 JSON 规整成状态；任何结构问题都降级为空状态 */
 function normalizeState(sessionId: string, parsed: unknown): SessionSubscriptionState {
   if (!isRecord(parsed) || parsed.v !== 1 || !isRecord(parsed.subscriptions)) {
@@ -356,7 +393,9 @@ function normalizeState(sessionId: string, parsed: unknown): SessionSubscription
                   ? 'bus'
                   : value.source === 'team-log'
                     ? 'team-log'
-                    : 'file';
+                    : value.source === 'directory'
+                      ? 'directory'
+                      : 'file';
     if (source === 'health' && !isValidHealthTarget(canonical)) continue;
     if (source === 'script' && !isValidScriptName(canonical)) continue;
     if (source === 'agent' && !isValidAgentTarget(canonical)) continue;
@@ -366,6 +405,8 @@ function normalizeState(sessionId: string, parsed: unknown): SessionSubscription
       continue;
     if (source === 'bus' && !isValidBusScope(canonical)) continue;
     if (source === 'team-log' && !isValidTeamLogTarget(canonical)) continue;
+    // directory（F3 D1）：单目标 '*'（跨舰队 live directory phase2 不入）。
+    if (source === 'directory' && !isValidDirectoryTarget(canonical)) continue;
     const rev = readString(value, 'rev', '');
     const entry: SubscriptionEntry = {
       id: readString(value, 'id', '') || subscriptionId(canonical),
@@ -398,6 +439,11 @@ function normalizeState(sessionId: string, parsed: unknown): SessionSubscription
       const scriptState = normalizeScriptState(value.script, canonical);
       if (scriptState !== undefined) entry.script = scriptState;
     }
+    // directory 成员集基准（F3 D1，additive）：有值才落字段，旧状态字节不变。
+    if (source === 'directory') {
+      const members = normalizeDirectoryMembers(value.members);
+      if (members !== undefined) entry.members = members;
+    }
     const lastWriter = normalizeChangeOrigin(value.last_writer);
     if (lastWriter !== undefined) entry.last_writer = lastWriter;
     // 以 canonical path 为唯一键，避免手改/旧文件里的键与 path 漂移造成重复条目。
@@ -416,7 +462,9 @@ function normalizeState(sessionId: string, parsed: unknown): SessionSubscription
                 ? busSubscriptionKey(canonical)
                 : source === 'team-log'
                   ? teamLogSubscriptionKey(canonical)
-                  : canonical;
+                  : source === 'directory'
+                    ? directorySubscriptionKey()
+                    : canonical;
     subscriptions[key] = entry;
   }
   return {

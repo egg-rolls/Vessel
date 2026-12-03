@@ -42,6 +42,9 @@
  * - `doc-lag`：文档滞后检测（内置订阅脚本 doc-sync --quiet 的专词；q-subscription-script-p1，
  *   案 B 注册制：内置检测器精确卡头 + per-scope 节奏/通道，用户任意脚本仍共享 script）；
  * - `code-heaviness`：代码厚重检测（内置订阅脚本 code-size 的专词；同上案 B 注册制）；
+ * - `directory`：成员/拓扑变更（doc-subscription 的 directory 源订阅，F3 D1 第五显式源：
+ *   nodes 注册表 / roster 成员集 / federation.peers 配置集的成员面指纹变化，只报 added/removed
+ *   id 元数据；**不含 liveness**——进程活否归 health 源，①双源红线）；
  * - `context`：系统提示词 / Self Card 本身变了（可展开看完整快照）；上下文窗口事实也归它：
  *   超限 / 发送前闸「没发」卡，以及 50% 压力提醒卡（q-env-rotate-hint，建议 `agent(rotate)`，
  *   经 EU `appendNotice` 遵守 env_injection 的 off / ui-only 档位）；
@@ -79,6 +82,7 @@ export const ENV_INFO_SCOPES = [
   'doc-lag',
   'code-heaviness',
   'team-log',
+  'directory',
   'context',
   'trim',
   'pii',

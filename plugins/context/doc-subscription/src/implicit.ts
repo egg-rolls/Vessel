@@ -6,6 +6,7 @@
  * - `bus:<scope>`：按 scope 词表（config/permission/tools/mcp/update）；
  *   peer 词不入 bus 源——peer 通知属 agent 源隐式实例（agent:<child>，D-4）。
  * - `teamlog:<team_id>`：team-log 活动订阅（显式条目，offset 游标）。
+ * - `directory:*`：directory 成员/拓扑订阅（F3 D1 显式条目，signature 游标，单目标）。
  *
  * 无条目 = 默认开（不物化）；条目只在退订（muted）或 team-log 订阅时落盘。
  * 校验与键函数是 store 防御解析 / subscribe 工具 / 静音闸共用的唯一口径。
@@ -14,6 +15,7 @@
 import {
   AGENT_NOTICE_SCOPE,
   CODE_HEAVINESS_NOTICE_SCOPE,
+  DIRECTORY_NOTICE_SCOPE,
   DOC_LAG_NOTICE_SCOPE,
   HEALTH_NOTICE_SCOPE,
   SCRIPT_NOTICE_SCOPE,
@@ -48,7 +50,8 @@ export type BusSubscriptionScope = (typeof BUS_SUBSCRIPTION_SCOPES)[number];
  * envGranularity / envChannels 注入（src→plugins 合法向，bus-source 同范式）；
  * 插件 install 仍只读 install config 字面量，不 import config resolver（非法向不碰）。
  * 前六词派生自 notice.ts 线格式 scope 常量（零新字面量副本）；team-log 词现态
- * 是 hook.ts 字面量（无导出常量），随本表声明，加词须同步 hook 消费点。
+ * 是 hook.ts 字面量（无导出常量），随本表声明，加词须同步 hook 消费点；
+ * directory 词（F3 D1）派生 DIRECTORY_NOTICE_SCOPE 常量（同前六词范式）。
  */
 export const ENV_SCOPES = [
   SUBSCRIPTION_NOTICE_SCOPE,
@@ -58,6 +61,7 @@ export const ENV_SCOPES = [
   DOC_LAG_NOTICE_SCOPE,
   CODE_HEAVINESS_NOTICE_SCOPE,
   'team-log',
+  DIRECTORY_NOTICE_SCOPE,
 ] as const;
 
 /** bus scope 校验 */
@@ -81,4 +85,14 @@ export function isValidTeamLogTarget(target: string): boolean {
 /** team-log 条目状态键（`teamlog:<team_id>`） */
 export function teamLogSubscriptionKey(teamId: string): string {
   return `teamlog:${teamId}`;
+}
+
+/** directory 目标校验（F3 D1：单目标 '*'，本机成员/拓扑面；跨舰队 live directory phase2 不入） */
+export function isValidDirectoryTarget(target: string): boolean {
+  return target === IMPLICIT_TARGET_ALL;
+}
+
+/** directory 条目状态键（`directory:*`，单目标；与它源键空间隔离） */
+export function directorySubscriptionKey(): string {
+  return `directory:${IMPLICIT_TARGET_ALL}`;
 }

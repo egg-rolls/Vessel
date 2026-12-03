@@ -68,6 +68,17 @@ export const DOC_LAG_NOTICE_SCOPE = 'doc-lag';
 export const CODE_HEAVINESS_NOTICE_SCOPE = 'code-heaviness';
 
 /**
+ * 环境信息的 scope 词：成员/拓扑变更（F3 D1 directory 源，第五显式源，additive）。
+ *
+ * 与 `files` / `health` 同一形状（首行 `scope: 摘要` + `  · ` 明细行），Web 环境卡认得它，
+ * 卡头标签是「目录」。词表对拍范围同 health：agent `ENV_INFO_SCOPES` /
+ * config `DEFAULT_ENV_CADENCE` / Web 词表（R-10 派生）+ i18n `chat.env.scope.directory`。
+ * 事实边界=membership/topology（nodes 注册表/roster 成员集/peers 配置集），**不含 liveness**
+ * （进程活否归 health 源，①双源红线）；diff 行只报 added/removed id 元数据。
+ */
+export const DIRECTORY_NOTICE_SCOPE = 'directory';
+
+/**
  * 明细行标记：两个空格 + `·`。
  *
  * 必须与 `packages/agent/src/env-info-scope.ts` 的 `ENV_INFO_DETAIL_MARK` 逐字相同，也要与

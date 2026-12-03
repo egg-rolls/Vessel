@@ -58,6 +58,9 @@ const ENV_CADENCE_TABLE = {
   'code-heaviness': 'run',
   // team-log 活动订阅（q-sub-unify-p2 M6）：ndjson 尾追加 offset 观察；默认 run。
   'team-log': 'run',
+  // directory 成员/拓扑订阅（F3 D1，第五显式源）：本地快照 signature 观察；默认 run。
+  // 源级 debounce = cadence 合并窗（一 run 一观察，窗口内多次变更折叠一次 diff；零新 timer）。
+  directory: 'run',
   context: 'request',
   trim: 'run',
   pii: 'request',

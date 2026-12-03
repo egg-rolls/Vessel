@@ -1611,6 +1611,7 @@ export const messages = {
   'chat.env.scope.doc-lag': '文档滞后',
   'chat.env.scope.code-heaviness': '代码厚重',
   'chat.env.scope.team-log': '团队日志',
+  'chat.env.scope.directory': '目录',
   'chat.env.scope.model': '模型',
   'chat.env.scope.selfcard': '基础信息',
   'chat.env.scope.context': '上下文',
