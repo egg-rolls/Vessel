@@ -327,6 +327,10 @@ export async function loadTypeIndexSnapshot(
 /**
  * 读索引；任一文件缺失/损坏 ⇒ `undefined`（调用方应重建）。
  *
+ * **跨文件一致性守卫（E-N1-FU）**：三文件顺序 atomicWrite 跨文件非原子，加载后校验
+ * `max(各 run end_seq) == session.last_seq`，不一致（session 新/run 旧等中间态）同样
+ * `undefined`——索引是派生物，对不上就回落，绝不拿半套索引当判据。
+ *
  * `maxBytes` 是**增量路径的预算闸门**（第十一条）：三个文件的 `stat` 之和超过它 ⇒ 直接
  * 返回 `undefined`，调用方退回「读记录全量重建」。上界是常量，不随会话长大 —— 宁可让
  * 超大索引退回慢路径，也不许 `open()` 读一份不封顶的派生文件。
@@ -370,6 +374,16 @@ export async function loadIndexSnapshot(
   for (const ranges of runs.values()) {
     ranges.sort((a, b) => a.start_seq - b.start_seq);
   }
+
+  // 跨文件一致性守卫（E-N1-FU）：三文件顺序 atomicWrite，跨文件非原子事务——session 新 /
+  // run 旧的中间态真实存在。每条记录必属一个 run（run_id 必填），一致快照必有
+  // max(各 run end_seq) == session.last_seq；对不上 ⇒ 索引不可用，返回 undefined
+  // （调用方既有回落：读侧整份读 / 写者全量重建）。纯内存比对，零额外 I/O。
+  let maxRunEnd = 0;
+  for (const ranges of runs.values()) {
+    for (const range of ranges) if (range.end_seq > maxRunEnd) maxRunEnd = range.end_seq;
+  }
+  if (maxRunEnd !== session.last_seq) return undefined;
 
   const types = new Map<string, number[]>();
   for (const [type, seqs] of typeFile.types) types.set(type, seqs);
