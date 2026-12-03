@@ -1674,6 +1674,14 @@ async function runWithConfig(result: BootstrapResult) {
     // 单趟单算：apply 闭包算好暂存，备份端口消费（watch chain 串行化不变量保证
     // 同趟无交错）；回声趟（无 apply）由端口现算。
     let passAttribution: { value: ConfigBackupAttribution | undefined; fresh: boolean } | undefined;
+    // ②-d live 接线修（q-3f-danger-snapshot）：危险分类 / 空差异判定的 before 基线 =
+    // 本 watch 链上次消费内容的深快照（复用 sanitizeConfigForSnapshot 单源），只在
+    // apply 趟成功后推进。**不得在 apply 时捕获 liveConfig 引用**：plugin-watch 同监听
+    // 用户 config（300ms 去抖）且其 pluginsReload 先行 reloadVesselConfig，config-watch
+    // 的稳定闸使其 apply 恒晚到 ⇒ 捕获时 liveConfig 已被推进为新内容，before≡after
+    // 深相等 ⇒ dangers 恒空（canary R2/R5 live 零触发根因）；RPC 写路径（setToolPolicy）
+    // 也会在回声趟前同步重赋值 liveConfig。深快照基线对任何先行推进 / 原地 mutate 免疫。
+    let lastConsumedConfig: VesselConfig = sanitizeConfigForSnapshot(liveConfig);
     // 危险 notice 按域分组（单 scope 不变量：每域一条；域映射 = 分类器单源
     // dangerNoticeScope，与 R8 自静默检测共用同一映射，零词表副本）。
     const publishDangerNotices = (
@@ -1726,8 +1734,9 @@ async function runWithConfig(result: BootstrapResult) {
         const scopes = ['config', 'log', 'permission', 'tools', 'mcp'].filter(
           (scope) => scope === 'config' || registered.has(scope),
         );
-        // q-config-edit-bypass：捕获重载前的活配置，供「空差异但内容真变了」判定。
-        const before = liveConfig;
+        // q-config-edit-bypass + ②-d：before = 本链上次消费深快照（声明处注记根因），
+        // 供「空差异但内容真变了」判定与危险分类共用；不读 apply 时的 liveConfig。
+        const before = lastConsumedConfig;
         const outcome = await reloadRunner.reloadWithSummaries(scopes);
         // ③-e+②-d：归属解析 + 危险分类（纯只读检测告警，热应用语义不变——危险
         // 变更仍被应用，分类器不拒阻）。解析失败 = 增强层缺口：warn + 无归属继续
@@ -1746,6 +1755,9 @@ async function runWithConfig(result: BootstrapResult) {
         passAttribution = { value: attribution, fresh: true };
         const dangers = classifyDangerousChanges(before, liveConfig);
         if (dangers.length > 0) publishDangerNotices(dangers, attribution);
+        // 基线推进：本趟消费成功后才快照当前活配置（与 classify/changedConfigKeys 同趟
+        // 消费同一 before）；O6 回声趟跳过 apply 不推进，失败趟 liveConfig 未变推进幂等。
+        lastConsumedConfig = sanitizeConfigForSnapshot(liveConfig);
         // 每个 scope 的差异行汇总为一条 notice 的 details（最多 10 行由总线裁剪）。
         const lines = Object.entries(outcome.summaries)
           .filter(([, summary]) => summary.length > 0)
