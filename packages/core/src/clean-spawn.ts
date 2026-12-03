@@ -92,7 +92,17 @@ function buildWindowsCommandLine(opts: CleanSpawnOptions): string {
         key === 'LOCALAPPDATA'),
   );
   const sets = propagate.map(([key, value]) => `set "${key}=${value}" && `).join('');
-  const quoted = opts.argv.map((arg) => `"${arg.replace(/"/g, '\\"')}"`).join(' ');
+  // q-bash-interop-empty-path（主裁②，CRT 尾反斜杠双写单源修）：cmd.exe /d /s /c 包装下目标
+  // 进程按 CRT 规则解析 argv —— 闭合引号前的反斜杠须双写，否则尾部 `\"` 被解析成字面引号，
+  // arg 吞掉后续内容 → quote 碎裂 → 坏路径（B1 §3① 同型「找不到文件 '\\'」dialog 根机制）。
+  // 复用既有 `\"` 引号转义，只补反斜杠双写（不新增第二套转义，宪法 15.5）：① 每个引号前的
+  // 连续反斜杠双写再转义引号；② arg 尾部连续反斜杠双写（闭合引号前）。真机红绿确证：尾反斜杠
+  // arg `C:\some dir\` 修前实收 `C:\some dir" `（红）→ 修后逐字 `C:\some dir\`（绿）；嵌套引号
+  // arg 零回归。残余边界（预存，非本修面）：argv 含双引号 + cmd 元字符（&|）时 cmd 不识别 `\"`
+  // 仍碎裂 —— 真实消费方（bash-async 命令文本落脚本文件 / restart 纯路径）argv 恒不含双引号。
+  const quoted = opts.argv
+    .map((arg) => `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`)
+    .join(' ');
   const inner = `${sets}${quoted} >> "${opts.logPath}" 2>&1`;
   // /d 禁 AutoRun；/s 剥外层引号后原样执行内层（嵌套引号安全）。
   return `cmd.exe /d /s /c "${inner}"`;
