@@ -165,14 +165,15 @@ function ipv6ToBytes(ip: string): Uint8Array | null {
   if (head === null) return null;
   const tail = halves.length === 2 ? expand(halves[1] as string) : [];
   if (tail === null) return null;
-  const groups =
-    halves.length === 2
-      ? head.length + tail.length <= 7
+  let groups: number[] | null;
+  if (halves.length === 2) {
+    groups =
+      head.length + tail.length <= 7
         ? [...head, ...Array<number>(8 - head.length - tail.length).fill(0), ...tail]
-        : null
-      : head.length === 8
-        ? head
         : null;
+  } else {
+    groups = head.length === 8 ? head : null;
+  }
   if (groups === null) return null;
   const bytes = new Uint8Array(16);
   for (let i = 0; i < 8; i++) {
