@@ -28,14 +28,24 @@ import { writeStderrNotice } from '../log-hub.js';
  * `--check` 门禁锁与根一致，根 package.json 仍是唯一版本源（宪法 15.5）。
  * core 不可反向 import app 层 readPackageVersion，就地同款三行模式。
  * 不加平台注释（litellm 两环解析均丢弃，纯增字节零收益）。
+ *
+ * q-litellm-observability：模块级缓存——首次成功读取后进程内复用，消除每请求
+ * readFileSync + JSON.parse（probe §2.7 实测每 chat 一次同步磁盘读）。单源不变：
+ * 仍读同一镜像文件，版本镜像门禁（scripts/version.ts --check）不受影响；版本 bump
+ * 随进程重启生效（与发布节奏一致）。读取失败**不缓存**兜底值——下次请求重试，
+ * 与今天「每请求重读」的失败语义一致，不把 0.0.0 钉死整个进程。
  */
+let cachedUserAgent: string | undefined;
+
 export function vesselUserAgent(): string {
+  if (cachedUserAgent !== undefined) return cachedUserAgent;
   try {
     const raw = readFileSync(new URL('../../package.json', import.meta.url), 'utf-8');
     const pkg = JSON.parse(raw) as { version?: unknown };
     const version =
       typeof pkg.version === 'string' && pkg.version.length > 0 ? pkg.version : '0.0.0';
-    return `Vessel/${version}`;
+    cachedUserAgent = `Vessel/${version}`;
+    return cachedUserAgent;
   } catch {
     // benign: 镜像读取失败回退 0.0.0——UA 恒有值不发空（readPackageVersion 同款兜底）。
     return 'Vessel/0.0.0';
