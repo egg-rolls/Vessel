@@ -321,7 +321,7 @@ export async function joinCommand(
       direction: 'both',
       ...(remoteTeamId !== command.teamId ? { localTeamId: command.teamId } : {}),
       allowDirectory: command.allowDirectory,
-    });
+    }, { attribution: { kind: 'cli', confidence: 'authoritative' } });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     return failure(

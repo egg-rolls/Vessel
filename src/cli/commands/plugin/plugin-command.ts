@@ -357,7 +357,10 @@ export async function runPluginCommand(
     try {
       // 0.56.1 覆盖层语义：只写目标单条，不再物化全量默认集
       // （物化会漂移且静默排除此后新装的插件，见 setPluginEnabled 注释）。
-      await setPluginEnabled(command.name, command.kind === 'enable', { configPath });
+      await setPluginEnabled(command.name, command.kind === 'enable', {
+        configPath,
+        attribution: { kind: 'cli', confidence: 'authoritative' },
+      });
       const reloaded = await requestGatewayPluginReload(options);
       return {
         exitCode: 0,

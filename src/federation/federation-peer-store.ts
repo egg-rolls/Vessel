@@ -14,6 +14,7 @@
  */
 
 import {
+  type ConfigBackupAttribution,
   readUserConfigRoot,
   withConfigLock,
   writeUserConfigRoot,
@@ -122,6 +123,7 @@ export function peerEntryOf(input: FederationPeerEntryInput): Record<string, unk
 export async function upsertPeerEntry(
   configPath: string,
   input: FederationPeerEntryInput,
+  options: { attribution?: ConfigBackupAttribution } = {},
 ): Promise<{ created: boolean }> {
   let created = false;
   await withConfigLock(configPath, async () => {
@@ -139,7 +141,9 @@ export async function upsertPeerEntry(
       entries.push(entry);
       created = true;
     }
-    await writeUserConfigRoot(configPath, withPeerEntries(root, entries));
+    await writeUserConfigRoot(configPath, withPeerEntries(root, entries), {
+      ...(options.attribution !== undefined ? { attribution: options.attribution } : {}),
+    });
   });
   return { created };
 }

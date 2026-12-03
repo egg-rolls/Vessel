@@ -205,7 +205,10 @@ export async function configInitCommand(
   // （ENOENT → undefined）；备份失败 fail-loud 拒写（③-a）：exit 1 +
   // config_backup_failed，不落新字节。
   try {
-    await backupConfigFile(target, 'init');
+    await backupConfigFile(target, 'init', {
+      // ③-e kind 另标：init CLI 本进程直写（写者本人，authoritative）。
+      attribution: { kind: 'init', confidence: 'authoritative' },
+    });
   } catch (error) {
     return {
       exitCode: 1,

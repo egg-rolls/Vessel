@@ -13,6 +13,7 @@ import * as path from 'node:path';
 import { ENV_SCOPES as BASIC_TOOLS_ENV_SCOPES } from '@vessel-agent/basic-tools';
 import { ENV_SCOPES as DOC_SUBSCRIPTION_ENV_SCOPES } from '@vessel-agent/doc-subscription';
 import {
+  type ConfigBackupAttribution,
   type EnvInjectionConfig,
   type GuardrailConfig,
   getUserConfigPath,
@@ -85,6 +86,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export interface SetPluginEnabledOptions {
   /** 用户配置文件；缺省 `~/.vessel/config.yaml` */
   configPath?: string;
+  /** 写归属（③-e additive）：CLI 传 kind:'cli'；RPC 面缺省 = writer kind 级确证。 */
+  attribution?: ConfigBackupAttribution;
 }
 
 /**
@@ -120,7 +123,9 @@ export async function setPluginEnabled(
     }
 
     root.plugins = entries;
-    await writeUserConfigRoot(configPath, root);
+    await writeUserConfigRoot(configPath, root, {
+      ...(options.attribution !== undefined ? { attribution: options.attribution } : {}),
+    });
   });
 }
 
@@ -167,7 +172,7 @@ export async function setPluginConfigValue(
   name: string,
   key: string,
   value: string | number | boolean,
-  options: { configPath?: string } = {},
+  options: { configPath?: string; attribution?: ConfigBackupAttribution } = {},
 ): Promise<void> {
   if (name.trim() === '') throw new Error('plugin name must be non-empty');
   if (key.trim() === '') throw new Error('setting key must be non-empty');
@@ -188,7 +193,9 @@ export async function setPluginConfigValue(
     if (index >= 0) entries[index] = entry;
     else entries.push(entry);
     root.plugins = entries;
-    await writeUserConfigRoot(configPath, root);
+    await writeUserConfigRoot(configPath, root, {
+      ...(options.attribution !== undefined ? { attribution: options.attribution } : {}),
+    });
   });
 }
 

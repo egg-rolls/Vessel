@@ -266,7 +266,9 @@ async function peerAddCommand(
       if (command.url !== undefined) entry.url = command.url;
       if (command.localTeamId !== undefined) entry.local_team_id = command.localTeamId;
       if (command.caFile !== undefined) entry.ca_file = command.caFile;
-      await writeUserConfigRoot(target, withPeerEntries(root, [...entries, entry]));
+      await writeUserConfigRoot(target, withPeerEntries(root, [...entries, entry]), {
+        attribution: { kind: 'cli', confidence: 'authoritative' },
+      });
     });
   } catch (error) {
     if (error instanceof PeerCommandError) {
@@ -371,7 +373,9 @@ async function peerRemoveCommand(
         secretCleanup = { nodeId: removedIdentity.nodeId, teamId: removedIdentity.teamId };
       }
       const next = entries.filter((entry) => entry !== removed);
-      await writeUserConfigRoot(target, withPeerEntries(root, next));
+      await writeUserConfigRoot(target, withPeerEntries(root, next), {
+        attribution: { kind: 'cli', confidence: 'authoritative' },
+      });
     });
   } catch (error) {
     if (error instanceof PeerCommandError) {

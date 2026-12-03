@@ -151,7 +151,10 @@ async function mutateModels(
     const nextRoot = { ...root };
     if (Object.keys(models).length === 0) delete nextRoot.models;
     else nextRoot.models = models;
-    await writeUserConfigRoot(configPath, nextRoot);
+    await writeUserConfigRoot(configPath, nextRoot, {
+      // ③-e kind 另标：插件工具写路径（非 RPC caller 面；本进程插件执行，诚实不冒充 rpc）。
+      attribution: { kind: 'plugin', confidence: 'authoritative' },
+    });
     const readBack = await readUserConfigRoot(configPath);
     return { models: isRecord(readBack.models) ? readBack.models : {}, warnings };
   });

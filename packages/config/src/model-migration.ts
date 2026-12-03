@@ -491,7 +491,10 @@ export async function migrateUserConfigModels(options: {
         ),
       };
     }
-    await writeUserConfigRoot(configPath, nextRoot);
+    await writeUserConfigRoot(configPath, nextRoot, {
+      // ③-e kind 另标：模型迁移写路径（非 RPC；本进程迁移器，诚实不冒充 rpc caller）。
+      attribution: { kind: 'migration', confidence: 'authoritative' },
+    });
 
     const report: MigrationReport = {
       migratedAt: new Date().toISOString(),
