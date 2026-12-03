@@ -1,8 +1,8 @@
 ---
 title: 配置模型
 kind: current
-triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef, backup, config-backups, 快照, 备份, attribution, 写归属, 危险变更, publishSafety, 自静默]
-paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, packages/config/src/config-backup.ts, packages/config/src/config-write-context.ts, packages/config/src/user-config.ts, src/config/config-attribution.ts, src/config/config-danger.ts, src/runtime/runtime-notice.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts, src/cli/commands/config-command.ts, src/data/data-paths.ts]
+triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef, backup, config-backups, 快照, 备份, attribution, 写归属, 危险变更, publishSafety, 自静默, restore, 信封, 密文, git 历史, root 轮换, config-backup]
+paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, packages/config/src/config-backup.ts, packages/config/src/config-backup-envelope.ts, packages/config/src/config-backup-git.ts, packages/config/src/root-secret.ts, packages/config/src/config-write-context.ts, packages/config/src/user-config.ts, src/config/config-attribution.ts, src/config/config-danger.ts, src/runtime/runtime-notice.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts, src/cli/commands/config-command.ts, src/data/data-paths.ts]
 ---
 
 # 配置模型
@@ -150,22 +150,56 @@ secret 字段读面有**两种不可逆遮蔽态**，写回时均不得落盘：
 `isMcpSecretValue` 单源），故查全键（非仅 `isSensitiveKey` 名）——占位符落盘腐蚀凭据，
 fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/env key 全显供人批。
 
-## 写前快照（config-backups，q-config-backup-protection）
+## 写前快照（config-backups，q-config-backup-protection + 3f-hardening ③-f）
 
 通用 config 写前自动备份，单源 helper = `packages/config/src/config-backup.ts`（三 seam 共用）：
 
-- **落点**：`<configDir>/config-backups/config-<ISO时间戳>-<sha8>.yaml` + 伴生 `<同名>.meta.json`
-  （写者 pid + ts + 来源 writer/watch/init，L-064② 写归属可追）。时间戳 `:`/`.` 换 `-`（Windows
-  文件名安全），字典序 = 时间序；sha8 = 原始字节 sha256 前 8 位。目录随 configDir 隔离（隔离舰队
-  随各自根，不触生产）。原子写（tmp+rename）+ 0600。
+- **落点（③-f ①-b 密文信封单文件）**：`<configDir>/config-backups/config-<ISO时间戳>-<sha8>.enc.json`
+  ——config 原始字节 AES-256-GCM 密文 + **meta 明文嵌入**（pid/ts/source/sha256/configPath/
+  note/attribution，非机密 forensic 可读）。**明文 yaml 不再落盘**（T1 根治：备份目录读权
+  ≠ config 明文等价面）。时间戳 `:`/`.` 换 `-`（Windows 文件名安全），字典序 = 时间序；
+  sha8 = 原始字节 sha256 前 8 位。目录随 configDir 隔离（隔离舰队随各自根，不触生产）。
+  原子写（tmp+rename）+ 0600。**遗留明文 .yaml 快照（③-f 前）原样保留**（L-064① 基线
+  保护件），restore 仍消费、去重仍认，但绝不进 git（明文进历史 = T2 永久泄漏面）。
+- **加密信封（③-f ①-a/①-c，config-backup-envelope.ts）**：node:crypto 内置 AES-256-GCM，
+  零新密码依赖（age/libsodium 排除 reuse-first）；形状先例 = model-registry credentials.json
+  （{iv,tag,data} base64）。**每快照随机 data key + root 派生 key 包裹**（wrappedKey）：
+  key = HKDF(root, purpose `config-backup`)（TokenPurpose additive 扩员，冻结派生规则对
+  既有 purpose 零影响；purpose 隔离，进程内内部用途不经 `vessel token` CLI 解析面）。
+  `rootFp` = 包裹 root 单向指纹；**root 轮换旧根归档** `<dataDir>/root-secret.history`
+  （JSONL 0600，rotateRootSecret 覆盖前追加，归档失败 fail-loud 不轮换）⇒ 旧快照按指纹
+  选旧 root 持续可解（①-c 历史可回溯不自败）。归档只服务备份解密，**不参与 token 派生**
+  （「全部一起换」语义不变）。root-secret 路径派生（helper 单源，三 seam 不传 dataDir）：
+  env VESSEL_DATA_DIR → 快照字节 data_dir（best-effort）→ `<configDir>/root-secret`（隔离
+  布局）→ `<configDir>/data/root-secret`（生产布局）→ 生成位（ensureRootSecret 自愈）。
+  GCM auth tag ⇒ 篡改/错 root 一律 fail-loud 拒解。
+- **git 版本层（③-f ①-e/①-g，config-backup-git.ts，增强层）**：config-backups/ 内**新建**
+  git 仓（非复用既有——外层 fleets gitignore 矛盾测量在案）；每份密文快照 `git add+commit`
+  （message = source+sha8+ts+note，非机密；提交身份随命令 -c 注入不写持久 config）。
+  **helper 内串行队列**（模块级 promise 链按目录串行，防并发 index.lock；S1 锁内只落密文，
+  commit 入队异步不拉长锁持有）。**N=20 修剪退役，全历史保留**（密文 ≈9MB/年外推
+  【待测：长期实跑回填】；git 历史不可变 vs 修剪张力消解）。跨进程 index.lock 竞争 ⇒
+  降级不重试（下一份快照再试）。
 - **三 seam**：S1 writer 主层 = `writeUserConfigRoot` 锁内读旧字节→快照→写新（覆盖全部 RPC 写
   调用点）；S2 watch 兜底层 = `startConfigWatch` 启动基线快照 + 每趟 apply 成功/回声消费推进
   lastRaw 前落**内存前版**（watcher 读到已是写后字节，护外部直写）；S3 = `config init --force`
-  覆盖既有文件前快照（新建无旧可备）。
-- **语义**：备份失败 **fail-loud 拒写**（抛 `config_backup_failed`，S1 拒写 / S3 exit 1；S2 侧外部写
-  已发生无从拒写，等价口径 = logger.error + 失败 notice）。保留 N=20（measure-first 2026-12-02
-  实测定终值：生产 config 3187B、写频 ≈7 次/天 ⇒ ≈3 天窗 / ≈70KB 上限），超出删最旧（含 meta）；
-  同 sha8 去重（保留窗内同字节不重复落盘，O6 指纹同精神）。
+  覆盖既有文件前快照（新建无旧可备）。**③-f 三 seam 消费点零改动**（helper 单源红利）。
+- **两层失败语义（③-f ①-d architect 裁，勿混）**：
+  - **密文落盘 = 保护核心**：失败 **fail-loud 拒写**（抛 `config_backup_failed`，S1 拒写 /
+    S3 exit 1；S2 侧外部写已发生无从拒写，等价口径 = logger.error + 失败 notice）。
+  - **git commit = 增强层**：失败（git 缺席 ENOENT / 仓库损坏 / index.lock 竞争 / 超时）⇒
+    **E 形降级**（密文快照已在盘，无 git 历史）+ 降级广播（装配层 sink → noticeBus.publish
+    scope=config ok:false + logger.error，cli.ts 单点注册；一次性 CLI 进程缺省 stderr 响亮），
+    **绝不拒写**（可用性不耦合外部工具，T6）。
+  - 同 sha8 去重（目录内同字节不重复落盘，含遗留明文形状，O6 指纹同精神）。
+- **restore 面（③-f ①-h，L-051 容器论证：config 子命令族同域）**：`vessel config restore
+  --list | --at <时间戳前缀|sha8> [--json]`（config-command.ts 容器）。--list 全历史 listing
+  （只读信封明文 meta 段，不解密内容；归属措辞复用 describeAttribution 单源）；--at 唯一
+  匹配才写回（多匹配响亮拒绝），解密（当前 root + 历史归档）→ **经 S1 writer 写回**
+  （withConfigLock + writeUserConfigRoot，attribution kind:'cli' authoritative + note
+  `restore <selector>`）⇒ 写回本身又落写前快照，恢复动作可追溯。当前文件与选版字节逐字
+  相同 ⇒ 诚实 no-op（unchanged，dedup 不变量）。写回是 YAML 对象级语义恢复（writer 注释
+  保留对账），非逐字节复刻。
 - **纪律（L-064①）**：`config-backups/` 属**基线保护件**，卫生清理不得删（与 reports/ 基线副本
   同纪律）。
 - **写归属 attribution（q-config-backup-3f-hardening ③-e，L-064② 完整兑现）**：meta additive
@@ -189,8 +223,8 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
     隐私边界：只记身份 + 工具名，绝不记命令全文/参数值。
   - **失败语义分层（main 硬约束 b）**：meta 落盘属快照保护核心（写失败随 backupFailed
     fail-loud 拒写）；attribution **解析**失败是增强层缺口（warn + 无归属备份，绝不拒写）。
-  - **③-f 收编预告（L-019 互核注记）**：后续批信封改造（.enc.json 单文件）将原样收编本
-    attribution 形状进信封 meta——字段名/分级词在此冻结，③-f 不得另立第二套归属形状。
+  - **③-f 收编兑现（L-019 互核）**：信封改造（.enc.json 单文件）已原样收编本
+    attribution 形状进信封 meta——字段名/分级词冻结兑现，零第二套归属形状。
 - **watch 危险变更分类（②-d，检测告警非拒阻）**：`src/config/config-danger.ts` 纯函数
   `classifyDangerousChanges(before, after)`（typed config，stableValue 口径同 changedConfigKeys
   先例），R1-R8 内置单源（引用 isSensitiveKey / DEFAULT_NEVER_AUTO_APPROVE，零规则副本）；
@@ -206,7 +240,10 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
   会拿到已被推进的新内容 ⇒ before≡after ⇒ dangers 恒空（canary live 零触发根因）；
   RPC 写路径（setToolPolicy）回声趟前同步重赋值 liveConfig 同型。q-config-edit-bypass
   的 changedConfigKeys 同基线消费（空差异但内容真变了判定同受保护）。
-- **诚实边界**：只护机制部署后的写；部署前已丢失的字节不可恢复。git/加密版本历史（③-f）
-  后置另卡；舰队外直写归属物理不可追（无 OS 审计时）；启发式归属永不冒充确证。
+- **诚实边界**：只护机制部署后的写；部署前已丢失的字节不可恢复。**加密不防同用户活体
+  攻击者（T4）**：root-secret 与备份目录同用户 ACL——防的是副本/离线/异子树泄漏（T1/T2），
+  同权活体 compromise 不改变（config 本体仍明文）。旧 root 归档（.history）与当前 root
+  同 ACL 同树，安全面同此边界。legacy provider.api_key 源头迁信封另卡（①-f，model-registry
+  域）；舰队外直写归属物理不可追（无 OS 审计时）；启发式归属永不冒充确证。
 - **与写面 guard 正交**：q-config-mask-write-guard = ToolCall 面拒写遮蔽态在前（上节）；
   本机制 = config 包写前快照在后，互不覆盖。

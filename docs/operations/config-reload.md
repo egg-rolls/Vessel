@@ -22,9 +22,12 @@ vessel node reload --scope config                # 单 node
   （与 `gateway.reload` 的 reloadConfig 同源）。
 - `config-watch`（`fs.watch` 用户配置）：写入抖动 debounce 合并；校验通过后应用，差异行按行首
   scope token 分组、每组独立一条 notice；`config.set` 写盘有同步 trigger + 迟到 fs.watch 去重
-  （同一次写入不双应用）。**S2 写前快照兜底**（q-config-backup-protection）：启动落基线快照 +
-  每趟消费推进内存基准前落前版（护外部直写；同 sha8 去重），备份失败 logger.error + 失败 notice
-  （不阻断热应用）；机制见 [architecture/config.md](../architecture/config.md)「写前快照」节。
+  （同一次写入不双应用）。**S2 写前快照兜底**（q-config-backup-protection + ③-f）：启动落基线
+  快照 + 每趟消费推进内存基准前落前版（护外部直写；同 sha8 去重；③-f 起为密文信封
+  .enc.json + git 全历史），**密文落盘**失败 logger.error + 失败 notice（不阻断热应用）；
+  **git commit 失败**（增强层）E 形降级 + `config.backup.git_degraded` 日志 + scope=config
+  ok:false notice（快照已在盘，不拒写不阻断）；机制见
+  [architecture/config.md](../architecture/config.md)「写前快照」节。
 - 未知 scope 或读取失败返回非 0；请求未注册的 scope → `unknown reload scope`（不静默忽略）；
   单 scope applier 抛错不中断其余 scope（失败写进该 scope 摘要）。
 

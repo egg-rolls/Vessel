@@ -1,8 +1,8 @@
 ---
 title: 配置文件与优先级
 kind: current
-triggers: [配置文件, 配置优先级, vessel.yaml, 用户配置, 项目配置, --user-config, --data-dir, data_dir, 合并, 未知键, serve, node, 配置写锁, config_locked, DEFAULT_CONFIG, 多实例]
-paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/sources.ts, packages/config/src/user-config.ts, packages/config/src/config-lock.ts, packages/config/src/config-backup.ts, src/config/cli-overrides.ts]
+triggers: [配置文件, 配置优先级, vessel.yaml, 用户配置, 项目配置, --user-config, --data-dir, data_dir, 合并, 未知键, serve, node, 配置写锁, config_locked, DEFAULT_CONFIG, 多实例, restore, config restore, 备份恢复, 密文快照, .enc.json]
+paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/sources.ts, packages/config/src/user-config.ts, packages/config/src/config-lock.ts, packages/config/src/config-backup.ts, packages/config/src/config-backup-envelope.ts, packages/config/src/config-backup-git.ts, packages/config/src/root-secret.ts, src/cli/commands/config-command.ts, src/config/cli-overrides.ts]
 ---
 
 # 配置文件与优先级
@@ -91,12 +91,32 @@ security: {}                      # root_secret_env 可选；不配就用 <data_
   锚点 / 键序不丢**，含行尾注释），变化键就地替换值，删键 / 新键对账处理；无变化写回字节级不变。
 - 文件不存在 / 不可解析 / 根非对象时回退全量 stringify（旧行为）；原子写（同目录临时文件 + rename，
   `0600`）与错误码 `ui_settings_*` 不变。调用方只改目标块，其它块深相等 ⇒ 整块不动。
-- **写前快照**（q-config-backup-protection）：写盘前锁内读旧字节落 `<configDir>/config-backups/`
-  快照（`config-backup.ts` 单源，N=20 + 同 sha8 去重 + 伴生 meta 记 pid/ts/来源）；新建无旧可备；
-  备份失败抛 `config_backup_failed` **拒写**（fail-loud）。`config-backups/` 属基线保护件，
-  卫生清理不得删（L-064①）。**meta.pid = 落备份的进程非直写者**；写归属见 meta.attribution
-  分级字段（③-e，authoritative/heuristic/unknown，RPC caller 补全 + watch 工具事件关联；
-  ③-f 信封改造将收编此形状）。机制全量见 [architecture/config.md](../architecture/config.md)「写前快照」节。
+- **写前快照**（q-config-backup-protection + 3f-hardening ③-f）：写盘前锁内读旧字节落
+  `<configDir>/config-backups/` **密文信封快照** `config-<ISO时间戳>-<sha8>.enc.json`
+  （`config-backup.ts` 单源；AES-256-GCM，每快照随机 data key + root 派生 key 包裹，
+  meta 明文嵌入 pid/ts/来源/attribution；**明文 yaml 不再落盘**；同 sha8 去重；
+  **N=20 修剪退役，全历史保留** + 目录内新建 git 仓逐快照 commit）。新建无旧可备；
+  **密文落盘失败抛 `config_backup_failed` 拒写（fail-loud，保护核心）；git commit 失败
+  E 形降级 + notice 广播不拒写（增强层，两层勿混）**。`config-backups/` 属基线保护件，
+  卫生清理不得删（L-064①）；遗留明文 .yaml 快照原样保留（restore 仍消费，绝不进 git）。
+  **meta.pid = 落备份的进程非直写者**；写归属见 meta.attribution 分级字段
+  （③-e，authoritative/heuristic/unknown，RPC caller 补全 + watch 工具事件关联；
+  ③-f 已原样收编进信封 meta，L-019 冻结兑现）。机制全量见
+  [architecture/config.md](../architecture/config.md)「写前快照」节。
+
+## 备份恢复（`vessel config restore`，③-f ①-h）
+
+- `vessel config restore --list [--json]`：列出全部备份快照（全历史；密文信封只读明文
+  meta 段，不解密内容；遗留明文快照标 `legacy-plaintext`）。
+- `vessel config restore --at <时间戳前缀|sha8> [--json]`：选版恢复。sha8 精确或时间戳
+  前缀（如 `2026-12-03T02-08`）**唯一匹配才写回**，多匹配响亮拒绝（exit 2 列候选）。
+  解密选版（当前 root + 轮换历史归档，旧快照持续可解）→ 经 S1 writer 锁内写回 ⇒
+  写回本身又落一份写前快照（attribution kind:'cli' + note `restore <selector>`，
+  恢复动作可追溯）。当前文件与选版字节逐字相同 ⇒ 诚实 no-op（`unchanged:true`）。
+- 写回是 **YAML 对象级语义恢复**（writer 注释保留对账），非逐字节复刻：快照版本的
+  注释/键序不保证原样（保留的是当前文件的注释）。
+- 解密失败（root 轮换且旧根未归档 / 信封篡改损坏）fail-loud exit 1，不静默回落。
+- 目标随 `--user-config` / `VESSEL_USER_CONFIG`（隔离舰队随各自根，不触生产）。
 
 ## 排查
 
