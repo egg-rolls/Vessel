@@ -1,7 +1,7 @@
 ---
 title: 桌面壳（Electron，架构 A）
 kind: current
-triggers: [desktop, electron, 桌面, 壳, shell, tray, 托盘, auto-update, 自动更新, 更新检查通知, safeStorage, 连接设置, Squirrel, AppImage, dmg, 未签名, desktop.yml, vesselDesktop, preload, engine, supervisor, sidecar, auto-onboarding, adopt, drain, 引擎]
+triggers: [desktop, electron, 桌面, 壳, shell, tray, 托盘, auto-update, 自动更新, 更新检查通知, safeStorage, 连接设置, Squirrel, NSIS, electron-updater, latest.yml, AppImage, dmg, 未签名, desktop.yml, vesselDesktop, preload, engine, supervisor, sidecar, auto-onboarding, adopt, drain, 引擎]
 paths: [apps/desktop/**, .github/workflows/desktop.yml]
 ---
 
@@ -146,38 +146,61 @@ sessionStorage 自管）、mobile Web Push 并存多路消费，**不合并**（
   即恢复 mac 持久（存储/加解密路径已在位）。
 - 壳不另立桌面凭据体系：webui 页面内 bootstrap/session 单源自管，壳不碰。
 
-## 更新检查通知（三平台统一，用户裁 A；P1 验收「更新检查通知闭环」）
+## 更新机制（Win 自动更新 / mac+Linux 检查通知；q-desktop-win-nsis-installer main 裁）
 
-**三平台统一「检查新版 → 引导手动下载」**，单源 `updater.ts:checkViaReleases`
-（GitHub Releases API 过滤 desktop-v* tag + semver 比较）：启动 + 每 6h
-（未认证 API 60 次/小时/IP 限流）+ 菜单手动检查；发现新版弹窗引导前往
-GitHub Releases 手动下载。各平台无自动更新的原因：
+**Win = NSIS 包装器 + electron-updater 自动更新配对**（release 会签硬条件②）：
+github provider + `allowPrerelease` 直 fetch GitHub Release 资产 **latest.yml**，
+绕开 update.electronjs.org feed 结构性 BLOCKER（服务端 updates.ts:416 跳过一切
+prerelease release + tag 须裸 semver，desktop-v* tag + beta 旗标双杀，release lead
+官方源实证）。全量下载更新（NSIS 无 Squirrel delta 增量，标准体验优先 main 裁）；
+启动 + 每 6h + 菜单手动检查；下载毕提示重启安装（quitAndInstall），退出时亦自动
+安装（autoInstallOnAppQuit 缺省）。
+
+- **desktop-v* tag 命名空间适配**（`updater.ts` + `update-provider.ts`）：stock
+  GitHubProvider 的 allowPrerelease 选择循环以 `semver.valid(tag)` 为闸，desktop-v*
+  前缀 tag 整条被跳过（红实证：选中 npm v* tag ⇒ ERR_UPDATER_CHANNEL_FILE_NOT_FOUND）。
+  适配走官方 custom provider 扩展点（providerFactory `provider:"custom"`）：继承
+  GitHubProvider 全量复用选择/channel/semver 逻辑，Atom feed 剔除 npm 线条目 +
+  desktop-v→v 翻译，channel file/installer/blockmap 下载 URL 还原 desktop-v 前缀。
+  选择确定（与两线发布时序无关）；latest.yml 单源（beta.yml 不存在时父类回落）。
+- **feed 配置**：运行时 `setFeedURL`（custom 构造器不可序列化入 yml）；
+  electron-builder.yml publish 段（github）生成 resources/app-update.yml 为打包
+  元数据面。owner/repo 与 mac/Linux 检查路同单源 `updater.ts:REPO`。
+
+**mac/Linux 降级「检查新版 → 引导手动下载」不变**（用户裁 A），单源
+`updater.ts:checkViaReleases`（GitHub Releases API 过滤 desktop-v* tag + semver
+比较）：启动 + 每 6h（未认证 API 60 次/小时/IP 限流）+ 菜单手动检查。
 
 | 平台 | 自动更新不可行原因 |
 |---|---|
-| Windows | update.electronjs.org feed **结构性不可达**（release lead 官方源实证 BLOCKER）：服务端 updates.ts:416 跳过一切 prerelease release，且 tag 须裸 semver——desktop-v* tag + beta prerelease 旗标双杀。原 Squirrel autoUpdater 路已移除；squirrel/nupkg/RELEASES 包装产物保留无害（stable 线签名裁毕可复 feed，不预建） |
 | macOS 未签名 | Squirrel.Mac **硬不可行**（官方签名硬要求）；签名裁毕 additive 恢复候另裁 |
 | Linux | Electron 无内置 auto-update（AppImageUpdate 集成候后续卡） |
 
-版本比较 `updater.ts:compareVersions`（prerelease < 正式版，semver 核心口径，零第三方依赖）。
+版本比较：Win 归 electron-updater（semver 库）；mac/Linux `updater.ts:compareVersions`
+（prerelease < 正式版，semver 核心口径，零第三方依赖）。
 
 ## 打包分发
 
 - **electron-builder**（`apps/desktop/electron-builder.yml`）三平台 target：
-  Win `squirrel`(x64，Squirrel.Windows，26 起独立模块 electron-builder-squirrel-windows) /
+  Win `nsis`(x64，标准安装向导 oneClick=false：欢迎/许可/安装模式/路径/进度/完成页；
+  perUser 缺省，perMachine 不预建——allowElevation 向导页用户自选；
+  allowToChangeInstallationDirectory；许可页 = 仓根 MIT LICENSE 单源) /
   mac dmg(arm64+x64, identity:null 未签名) / Linux AppImage(x64)。
+  Squirrel/RELEASES/nupkg 更新面退役（latest.yml 单源）。
 - **版本单源**：根 package.json version 经 `scripts/package.ts` extraMetadata 注入；
   apps/desktop/package.json 的 0.0.0 只是 npm 安装占位（禁第二版本源）。
 - **sidecar 引擎运行时（B1 K1=S1）**：`scripts/sidecar.ts` 打包前 staging
   （bun 可执行 + vessel-agent npm 安装树，复用 npm 发布链脚本）→ electron-builder
   `extraResources`（sidecar → resources/sidecar，asar 外）。staging 目录 gitignore。
-  壳运行时依赖 = `yaml`（引擎 config 本地读，与根同库同线）；electron-builder
-  生产依赖收集入 asar。desktop-v* tag 与 npm beta 线正交（版本单源根 package.json）。
+  壳运行时依赖 = `yaml`（引擎 config 本地读，与根同库同线）+ `electron-updater`
+  （Win 自动更新）；electron-builder 生产依赖收集入 asar。desktop-v* tag 与 npm
+  beta 线正交（版本单源根 package.json）。
 - **品牌单源**：仓库根 assets/Vessel.svg → `scripts/generate-icons.ts`（resvg）渲染
   1024 PNG → electron-builder 派生 ico/icns（与 webui publicDir 同源）。
 - **资产命名空间 desktop-***（artifactName `desktop-${version}-${os}-${arch}.${ext}`，
-  Win exe 覆写 `desktop-${version}-win32.${ext}` 平台标识对齐 Squirrel feed 资产名
-  规则；Squirrel feed 文件 RELEASES/*.nupkg 随包保留无害），禁撞 npm latest.json feed。
+  Win exe 覆写 `desktop-${version}-win32.${ext}` 平台标识），禁撞 npm latest.json feed。
+  **latest.yml + blockmap** = electron-updater 更新元数据（NSIS target 自动产出，
+  上传归 desktop.yml release lead 管线）。
   模板无 executableName 变量⇒资产名与内部 exe 名解耦（AppImage x64 资产 arch 段
   按 builder 惯例展开 x86_64）。
 - **Linux executableName 单源**：`linux.executableName: vessel-desktop` 显式定死——

@@ -241,7 +241,7 @@ git push origin v<version>-beta.1
 - npm dist-tag：`beta`。
 - GitHub Release 标记为 prerelease。
 - 用户侧：`vessel update --channel beta` 或 `VESSEL_CHANNEL=beta`（客户端待实现）。
-- **桌面壳 desktop-v\* 预发布**：`desktop-v<version>-beta.N` tag 走 desktop.yml 独立管线，GitHub Release 同样标记 prerelease ⇒ Win Squirrel feed（update.electronjs.org）**结构性不可达**（服务端 updates.ts:416 跳过一切 prerelease，且 tag 须裸 semver——desktop-v* 前缀 + beta 旗标双杀）。壳三平台统一「更新检查通知 + 手动下载」；stable 线 feed 恢复候裁双轴（npm v* / desktop-v*）tag 管理，不预建。`latestDesktopRelease` 取最新 desktop-v* 不分 prerelease，现 beta 线正确；stable 线出现后须 channel 分离设计候裁。详见 [desktop-shell.md](../architecture/desktop-shell.md)。
+- **桌面壳 desktop-v\* 预发布**：`desktop-v<version>-beta.N` tag 走 desktop.yml 独立管线，GitHub Release 同样标记 prerelease。**Win 自动更新 = electron-updater**（github provider + allowPrerelease 直 fetch Release 资产 latest.yml，beta 线可达；desktop-v* tag 命名空间适配见 desktop-shell.md）——原 update.electronjs.org Squirrel feed 结构性不可达（服务端 updates.ts:416 跳过一切 prerelease + tag 须裸 semver 双杀）已被绕开，Squirrel/RELEASES/nupkg 更新面退役。**release 资产须含 latest.yml + blockmap**（NSIS target 自动产出，上传面归 release lead 管线）。mac/Linux 降级「更新检查通知 + 手动下载」；`latestDesktopRelease` 取最新 desktop-v* 不分 prerelease，现 beta 线正确。详见 [desktop-shell.md](../architecture/desktop-shell.md)。
 
 ## 6. 热修复
 
