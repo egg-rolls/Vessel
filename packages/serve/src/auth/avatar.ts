@@ -198,7 +198,7 @@ export function ipIsPrivate(ip: string): boolean {
   if (bytes === null) return true;
   const b = (i: number): number => bytes[i] as number;
   // ::1/128 回环 与 ::/128 未指定
-  if (bytes.every((x, i) => x === 0) || (bytes.slice(0, 15).every((x) => x === 0) && b(15) === 1))
+  if (bytes.every((x) => x === 0) || (bytes.slice(0, 15).every((x) => x === 0) && b(15) === 1))
     return true;
   if (b(0) === 0xfe && (b(1) & 0xc0) === 0x80) return true; // fe80::/10 链路本地
   if ((b(0) & 0xfe) === 0xfc) return true; // fc00::/7 ULA（精确掩码取代 fc/fd 前缀近似）
