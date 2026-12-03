@@ -26,6 +26,7 @@ import {
   buildConfigSnapshot,
   type ConfigBackupAttribution,
   DATA_DIR_CLI_MARKER_ENV,
+  drainConfigBackupGitQueue,
   getUserConfigPath,
   isLoopbackHostname,
   loadConfig,
@@ -322,7 +323,11 @@ installProcessErrorHandlers({
 // 首 token 是内置命令 / flag / 不是已发现的插件时，原样回落到 parseArgs。
 // 它在首 token 是内置命令或 flag 时立即返回，因此下面的 help 早退仍然零 IO。
 const pluginCli = await runPluginCliCommand(process.argv.slice(2));
-if (pluginCli.handled) process.exit(pluginCli.exitCode);
+if (pluginCli.handled) {
+  // OBS-1：local 执行后端在 CLI 进程内写 config ⇒ 退出前 drain git 队列（空队列零开销）。
+  await drainConfigBackupGitQueue();
+  process.exit(pluginCli.exitCode);
+}
 markStartup('plugin-cli');
 
 // q-cli-rpc-search：`vessel help --search <query>` 是 help 家族唯一的 live 分支
@@ -478,7 +483,11 @@ const isForegroundNode =
       : undefined;
   if (entrySpec !== undefined) {
     await applyCommandLocale();
-    process.exit((await (await entrySpec.load()).run(parsed, { useMock })) ?? 0);
+    const code = (await (await entrySpec.load()).run(parsed, { useMock })) ?? 0;
+    // OBS-1：一次性命令（restore/config set/token rotate 等）写 config 后 git
+    // commit 仍在飞，直接 process.exit 会静默丢慢成功 ⇒ 退出前 drain（bounded）。
+    await drainConfigBackupGitQueue();
+    process.exit(code);
   }
   const command =
     !isForegroundGateway && !isForegroundNode
@@ -486,7 +495,9 @@ const isForegroundNode =
       : undefined;
   if (command) {
     await applyCommandLocale();
-    process.exit((await command.run(parsed, { useMock })) ?? 0);
+    const code = (await command.run(parsed, { useMock })) ?? 0;
+    await drainConfigBackupGitQueue(); // OBS-1 同上
+    process.exit(code);
   }
 }
 // 0.49 G3b（CONTRACT §4.1）：非 legacy 的 `gateway start/restart` 前台只跑
@@ -915,6 +926,7 @@ async function runWithConfig(result: BootstrapResult) {
       uninstallPermissionAutoAllow?.();
       await result.shutdown();
     }
+    await drainConfigBackupGitQueue(); // OBS-1：run 期间 config 写可能在飞
     process.exit(exitCode);
   }
 
@@ -1856,6 +1868,7 @@ async function runWithConfig(result: BootstrapResult) {
       } catch {
         // 退出序列各步已自带日志（shutdown.failed / node.drain.failed）；失败不阻断退出。
       }
+      await drainConfigBackupGitQueue(); // OBS-1：信号/RPC 退出前等完在飞 git commit
       process.exit(0);
     };
     // safepoint blocked 后后台自治收口 ⇒ 走退出（仅当曾向调用方返回过 blocked）。
@@ -2466,6 +2479,7 @@ async function runWithConfig(result: BootstrapResult) {
   // 纯 0.3 serve 保持原来的自然退出（0）。
   if (shutdownSignal && args.feishu) {
     await finish();
+    await drainConfigBackupGitQueue(); // OBS-1：显式信号退出前等完在飞 git commit
     process.exit(signalExitCode(shutdownSignal));
   }
   await finish();

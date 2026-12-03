@@ -130,3 +130,37 @@ export function enqueueConfigBackupCommit(
     if (chains.get(dir) === task) chains.delete(dir);
   });
 }
+
+/**
+ * 退出前 drain 提交队列（OBS-1：一次性 CLI 的 fire-and-forget 与 process.exit
+ * 竞态，慢成功静默丢失）。await 全部在飞链（含 drain 期间新入队），上界
+ * timeoutMs（缺省 = 单命令超时）；超时 ⇒ stderr 响亮注记后返回 false，
+ * **绝不抛错反压退出**（密文快照已在盘，git 历史可能有界缺口）。
+ * 空队列立即返回 true（长驻进程无需调用；自然退出的进程事件循环自会等完）。
+ */
+export async function drainConfigBackupGitQueue(
+  timeoutMs: number = GIT_TIMEOUT_MS,
+): Promise<boolean> {
+  // ref 定时器（勿 unref，bun 1.3.9 unref 可能不触发，config-write-apply 同注）：
+  // bounded 兜底，最多让进程多活 timeoutMs。
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  const drainAll = (async (): Promise<true> => {
+    for (;;) {
+      const pending = [...chains.values()];
+      if (pending.length === 0) return true;
+      await Promise.all(pending); // 链自带 catch，永不 reject
+    }
+  })();
+  const drained = await Promise.race([drainAll, deadline]);
+  clearTimeout(timer);
+  if (!drained) {
+    process.stderr.write(
+      `config backup git drain timed out after ${timeoutMs}ms; pending commits may be lost ` +
+        '(snapshots kept on disk, git history may have a gap)\n',
+    );
+  }
+  return drained;
+}

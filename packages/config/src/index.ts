@@ -81,6 +81,7 @@ export {
 } from './config-backup-envelope.js';
 export {
   type ConfigBackupGitDegradation,
+  drainConfigBackupGitQueue,
   enqueueConfigBackupCommit,
   setConfigBackupGitDegradationSink,
 } from './config-backup-git.js';
