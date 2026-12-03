@@ -199,6 +199,13 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
   enforcement（效果恒在），分类器 = detection（尝试面告警；地板键删除报「尝试已中和」
   不报「效果失守」）。R1 现态注记：permission.default 由 headless 派生、validator 拒该键，
   规则防御性读 typed 面（现态无 live 触发面，诚实不缺位）。
+  **before 基线语义（q-3f-danger-snapshot 修）**：装配层 before = 本 watch 链**上次消费
+  内容的深快照**（`lastConsumedConfig`，sanitizeConfigForSnapshot 单源，apply 趟成功后
+  推进），**不是 apply 时的 liveConfig 引用**——plugin-watch 同监听用户 config 且其
+  pluginsReload 先行 reloadVesselConfig，config-watch 稳定闸使其 apply 恒晚到，引用捕获
+  会拿到已被推进的新内容 ⇒ before≡after ⇒ dangers 恒空（canary live 零触发根因）；
+  RPC 写路径（setToolPolicy）回声趟前同步重赋值 liveConfig 同型。q-config-edit-bypass
+  的 changedConfigKeys 同基线消费（空差异但内容真变了判定同受保护）。
 - **诚实边界**：只护机制部署后的写；部署前已丢失的字节不可恢复。git/加密版本历史（③-f）
   后置另卡；舰队外直写归属物理不可追（无 OS 审计时）；启发式归属永不冒充确证。
 - **与写面 guard 正交**：q-config-mask-write-guard = ToolCall 面拒写遮蔽态在前（上节）；
