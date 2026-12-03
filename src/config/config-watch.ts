@@ -47,7 +47,7 @@
 import { type FSWatcher, watch } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
-import { backupConfigBytes } from '../../packages/config/src/index';
+import { type ConfigBackupAttribution, backupConfigBytes } from '../../packages/config/src/index';
 import type { Logger } from '../../packages/core/src/index';
 import type { RuntimeNotice } from '../runtime/runtime-notice';
 
@@ -111,6 +111,23 @@ export interface ConfigWatchOptions {
   stabilizeMaxWaitMs?: number;
   /** O7：写后强制重读延迟毫秒；缺省 1000（到点重读，与应用捕获值不同就再走一趟）。 */
   verifyDelayMs?: number;
+  /**
+   * ③-e additive：写归属解析器（装配层注入，与 validate/apply/notify 同风格）。
+   * 变更消费备份（pre-apply / pre-echo）前调用，结果透传 backupConfigBytes 的
+   * options.attribution；启动基线（startup-baseline）不调用（非变更事件）。
+   *
+   * **watch 模块纯 fs 语义不动**（②-b 裁）：本模块零事件流依赖、零关联逻辑——
+   * 事件回看 / mtime 读取 / RPC 自写标记全在装配层解析器内。
+   *
+   * **失败语义分层**（main 硬约束 b，architect ①-d 裁同精神）：解析失败 = 增强层
+   * 缺口 ⇒ logger.warn + 无 attribution 备份（有界降级）；快照保护核心失败仍
+   * fail-loud（backupRaw 既有口径），绝不因归属解析失败拒写/拒备份。
+   */
+  attribution?: (info: {
+    configPath: string;
+    detectedAt: number;
+    note: string;
+  }) => Promise<ConfigBackupAttribution | undefined> | ConfigBackupAttribution | undefined;
 }
 
 export interface ConfigWatchHandle {
@@ -246,7 +263,26 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
    */
   const backupRaw = async (bytes: string, note: string): Promise<void> => {
     try {
-      await backupConfigBytes(target, bytes, 'watch', { note });
+      // ③-e：变更消费趟解析写归属（装配层注入；基线趟非变更事件不解析）。
+      // 失败语义分层：解析失败 = 增强层缺口，warn + 无归属备份（有界降级），
+      // 绝不阻断快照保护核心（下方 catch 的 fail-loud 口径只护备份本身）。
+      let attribution: ConfigBackupAttribution | undefined;
+      if (note !== 'startup-baseline' && options.attribution !== undefined) {
+        try {
+          attribution = await options.attribution({
+            configPath: target,
+            detectedAt: Date.now(),
+            note,
+          });
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          options.logger?.warn('config.watch.attribution_failed', { path: target, note, error: detail });
+        }
+      }
+      await backupConfigBytes(target, bytes, 'watch', {
+        note,
+        ...(attribution !== undefined ? { attribution } : {}),
+      });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       options.logger?.error('config.watch.backup_failed', { path: target, note, error: detail });
