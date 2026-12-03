@@ -57,6 +57,7 @@ import {
   createPluginHostManager,
   createPluginReloader,
   type PluginReloader,
+  pluginSettingsFor,
   syncInProcessRegistrationState,
 } from '../plugin/plugin-host-assembly';
 import { PluginLoader } from '../plugin/plugin-loader';
@@ -757,8 +758,12 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     // 顺手项①（设计稿 §5.3.5，与 cli 0.48 M4 对齐）：expose 授权随热应用变化——
     // 读 liveConfigRef.current（cli 热应用时同步）。纯本地 REPL 下 ref 不热更新
     // ⇒ 回退启动快照语义不变；serve 模式下本地 dispatcher 与网络面同一活配置。
-    // settingsFor 刻意不注入：child settings 启动钉死（本地语义）不在本批动。
     getConfig: () => liveConfigRef.current,
+    // L1-06 ②b（用户裁准 ask 94e03461）：child settings 统一 live 单权威——
+    // 与 cli 网络面同语义（q-plugin-lifecycle §6.5 P2）。settings 热改 → reload
+    // 指纹变 → child 重激活，spawn env 经 settingsFor 取新值（manager 单执行面）。
+    // 纯本地 REPL 下 ref 不热更新 ⇒ 回退启动快照语义不变（面 A 零损失）。
+    settingsFor: (id) => pluginSettingsFor(liveConfigRef.current, id),
     dataDir,
     logger,
   });
@@ -774,7 +779,10 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
   const reloadLocalPlugins = createPluginReloader({
     loader: bundle.pluginLoader,
     manager: localPluginHostManager,
-    getConfig: () => config,
+    // L1-06 B1：统一 live（原启动快照）。纯本地 REPL 下 liveConfigRef 不热更新
+    // ⇒ 读值 ≡ 启动快照，enable/disable 不热生效语义逐字不变（面 A）；serve 模式
+    // 下与 cli 网络面 reloader 同读活配置（reloadVesselConfig 双写同步，单 writer）。
+    getConfig: () => liveConfigRef.current,
   });
   // 顺手项②（设计稿 §5.3.5）：本地面补 cli 同款读写联动——本地 reload（plugins.reload
   // RPC / plugin-watch）之后按活配置同步 in-process 登记态（共享单实现
@@ -812,7 +820,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
   // 没有补 statuses 行 → marketplace/usage 等体验插件整行不可见；②opts 未传
   // pluginCatalog → serve 兜底 () => [] → 本地 plugins.catalog 恒空。
   // getConfig 读 liveConfigRef.current：本地读面从启动 config 升级为活配置（与 cli 同源）；
-  // child settings 启动钉死（plugin-host-assembly 本地语义）不在本批动，另议。
+  // child settings 统一 live（L1-06 ②b 用户裁准 94e03461，settingsFor 已注入 manager）。
   const pluginSurface = createPluginSurface({
     loader: bundle.pluginLoader,
     loadedPlugins: plugins,
@@ -1019,6 +1027,12 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     tenantId,
     tenantPaths,
     bundle,
+    // L1-06 B1（15.5 单源）：每进程单 plugin host manager + 单 reload 链（带 sync）。
+    // cli 网络面复用同一实例/rows，删第二实例（双 spawn 消）；shutdown 单口在
+    // createShutdownSequence（localPluginWatch.close + localPluginHostManager.stopAll）。
+    localPluginHostManager,
+    reloadLocalPlugins: localPluginReloader,
+    inProcessPluginRows,
     toolsEngine: { client: engineClient, supervisor: engineSupervisor, bridgeDeny: bridgeDenyRef },
     ...(agentControl !== undefined ? { agent: agentControl } : {}),
     // 运行期通知总线：serve 壳复用它（配置热应用 / 版本检查 / 成员停下同一条通路）。

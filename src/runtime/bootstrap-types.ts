@@ -21,6 +21,7 @@ import type {
   GatewayRestartInput,
   GatewayRestartResult,
   HubControlLike,
+  PluginHostManager,
   SelfRestartInput,
   SelfRestartResult,
 } from '../../packages/serve/src/index';
@@ -36,6 +37,7 @@ import type { NodeDrainAbortReport, NodeDrainMode, NodeDrainReport } from '../no
 import type { MetricsFactory } from '../observability/observability-wiring';
 import type { TraceControl, TraceRecorderFactory } from '../observability/trace-wiring';
 import type { McpControl } from '../plugin/mcp-wiring';
+import type { PluginReloader } from '../plugin/plugin-host-assembly';
 import type { RpcClient } from '../rpc/index';
 import type { DurableRunsControlLike } from '../run/durable-wiring';
 import type { SessionControl } from '../session/session-control';
@@ -165,6 +167,22 @@ export interface BootstrapResult {
   remote?: { tenantId: string; nodeId?: string; endpoint: string };
   /** 0.5 A-6：本地 tenant 的执行面；connect 模式为 undefined */
   bundle?: TenantRuntimeBundle;
+  /**
+   * L1-06 B1（15.5 单源）：每进程单 plugin host manager（bootstrap 装配，含
+   * onStartup 预激活 + in-process 登记）。cli 网络面复用同一实例，不再自建第二
+   * 实例（双 spawn 消）。shutdown 单口 = createShutdownSequence。connect 模式无。
+   */
+  localPluginHostManager?: PluginHostManager;
+  /**
+   * L1-06 B1：共享插件重载器（child 热重载 + in-process sync + restart_required
+   * 诚实追踪）。cli `plugins.reload` RPC 与 apply 闭包 plugins.* 驱动共消费此链。
+   */
+  reloadLocalPlugins?: PluginReloader;
+  /**
+   * L1-06 B1：in-process 能力插件登记基础行（bootstrap 单登记产出）。cli tools
+   * applier sync 与 pluginSurface 共消费同一份 rows（单源，不再 cli 独立登记）。
+   */
+  inProcessPluginRows?: Array<{ name: string; enabled: boolean }>;
   /**
    * tools-engine P2：engine 接入面（本地 bootstrap 才有；connect 模式无本地执行面）。
    * client = 转发/喂账本/回调关联（tools 热应用 applier 重接线用）；

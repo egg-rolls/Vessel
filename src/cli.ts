@@ -182,17 +182,9 @@ import {
   declarativePluginEntries,
   setPluginConfigValue,
 } from './plugin/plugin-config';
-import {
-  activateStartupPlugins,
-  createPluginHostManager,
-  createPluginReloader,
-  type PluginReloader,
-  pluginSettingsFor,
-  syncInProcessRegistrationState,
-} from './plugin/plugin-host-assembly';
+import { type PluginReloader, syncInProcessRegistrationState } from './plugin/plugin-host-assembly';
 import { FACTORY_PLUGINS } from './plugin/plugin-loader';
 import { createPluginSurface } from './plugin/plugin-surface';
-import { type PluginWatchHandle, startPluginWatch } from './plugin/plugin-watch';
 import { createRunControl } from './run/run-control';
 import { type BootstrapResult, bootstrap } from './runtime/bootstrap';
 import { hasBootRegistryKey, legacyPresentFromSources } from './runtime/model-registry-wiring';
@@ -857,14 +849,15 @@ async function runWithConfig(result: BootstrapResult) {
    * 的 diff 基线会一直滞后。
    */
   let liveConfig: VesselConfig = config;
-  /** 0.43：体验型 plugin 宿主（gateway 启动时构造；关闭时 stopAll）。 */
+  /**
+   * L1-06 B1（15.5 单源）：体验型 plugin 宿主 = bootstrap 单实例（result 暴露）。
+   * cli 不再自建第二 manager（双 spawn 消）；生命周期归 shutdown-sequence 单口。
+   */
   let pluginHostManager: PluginHostManager | undefined;
-  /** 0.43 E3：`plugins.reload` 的 rescan + manager.reload 实现。 */
+  /** 0.43 E3：`plugins.reload` = reloadVesselConfig + 共享 reloader.reload（显式 RPC 语义不变）。 */
   let pluginsReload: (() => Promise<PluginReloadResult>) | undefined;
-  /** q-plugin-lifecycle §6.2 R2：in-process 待重启追踪（pendingRestart 汇聚源之一）。 */
+  /** q-plugin-lifecycle §6.2 R2：共享 reloader（bootstrap 单链，带 in-process sync）。 */
   let pluginReloader: PluginReloader | undefined;
-  /** 0.43：项目/用户插件目录与 config 变更监听（关闭时停止）。 */
-  let pluginWatch: PluginWatchHandle | undefined;
   /**
    * A2：headless 不在这里直接 `process.exit`，否则会跳过末尾的
    * gateway / transport / shutdown 清理（`--serve --run` 会残留监听与
@@ -1041,8 +1034,8 @@ async function runWithConfig(result: BootstrapResult) {
       await result.shutdown();
       process.exit(1);
     }
-    // P1-w2d：已登记 in-process 能力插件的 plugins.list 基础行（provider 类不在
-    // bundle.plugins 里）；manager 创建后赋值，bundlePluginEntries 按 name 去重并入。
+    // L1-06 B1：in-process 能力插件登记基础行 = bootstrap 单登记产出（result 暴露，
+    // 单源）；cli 不再独立登记。tools applier sync 与 pluginSurface 共消费同一份。
     let inProcessPluginRows: Array<{ name: string; enabled: boolean }> = [];
 
     // 0.18：单流是唯一事件面；live hub 与 trace 同源（bundle.redactor 已组合 ext）。
@@ -1058,67 +1051,29 @@ async function runWithConfig(result: BootstrapResult) {
     }
 
     const dataDir = resolveDataDir(config);
-    // 0.43：体验型 plugin 宿主。v1 只用 default tenant 的配置 / settings；
-    // 只预激活声明 `onStartup` / `*` 的 child plugin；`onPage:` / `onCommand:`
-    // 等首次页面 / RPC 访问时由 serve 的 ensureActive 懒激活。
+    // L1-06 B1（15.5 单源）：体验型 plugin 宿主 = bootstrap 单实例。cli 不再自建
+    // 第二 manager / 独立登记 / 独立预激活 / 第二 watch（双 spawn + 双 reload 链消）。
+    // bootstrap 已完成：createPluginHostManager（settingsFor 统一 live，②b 用户裁准
+    // 94e03461）+ activateStartupPlugins + registerInProcessPlugins + createPluginReloader
+    // （getConfig=liveConfigRef，带 sync）+ startPluginWatch（插件根感知）。
     if (result.bundle !== undefined) {
-      pluginHostManager = createPluginHostManager({
-        loader: result.bundle.pluginLoader,
-        config: liveConfig,
-        // 0.48 M4：expose 授权随 config watcher / reload 重新读取。
-        getConfig: () => liveConfig,
-        dataDir,
-        logger,
-        // q-plugin-lifecycle §6.5 P2：settings 读 liveConfig（拆 C4 启动钉死）。
-        // 子进程重激活时 spawn 期 env 注入新值；settings 值已进 reload 指纹（descriptor.settings），
-        // 改 settings → 指纹变 → manager.reload 重激活 child，无需重启 gateway。
-        settingsFor: (id) => pluginSettingsFor(liveConfig, id),
-      });
-      // P1-w2d（D3）：install 后登记 in-process 能力插件的 RPC / 贡献面（w1a 接缝）。
-      inProcessPluginRows = gatewayBundle.registerInProcessPlugins(pluginHostManager, liveConfig);
-      const activated = await timeStartup(
-        'plugin.activate',
-        activateStartupPlugins(pluginHostManager, {
-          loader: result.bundle.pluginLoader,
-          config: liveConfig,
-          tenantId: result.tenantId,
-          logger,
-        }),
-      );
-      if (activated.length > 0) {
-        logger.info('plugin.activated', {
-          plugins: activated,
-          tenant: result.tenantId,
-        });
-        noteStartup('plugin.activated', activated.length);
+      const manager = result.localPluginHostManager;
+      const reloader = result.reloadLocalPlugins;
+      if (manager === undefined || reloader === undefined) {
+        console.error('Plugin host assembly is not initialized.');
+        await result.shutdown();
+        process.exit(1);
       }
-
-      // 0.43 E3：`plugins.reload` = 重新读配置 → rescan → manager.reload。
-      // 先 reloadVesselConfig 让 config.yaml 的 enable/disable 立即进入 liveConfig。
-      const reloader = createPluginReloader({
-        loader: result.bundle.pluginLoader,
-        manager: pluginHostManager,
-        getConfig: () => liveConfig,
-      });
+      pluginHostManager = manager;
+      inProcessPluginRows = result.inProcessPluginRows ?? [];
       pluginReloader = reloader;
+      // 0.43 E3：`plugins.reload` = 重新读配置 → rescan → manager.reload（显式 RPC
+      // 语义不变）。先 reloadVesselConfig 让 config.yaml 的 enable/disable 立即进入
+      // liveConfig（双写 liveConfigRef，单 writer）；共享 reloader 带 in-process sync。
       pluginsReload = async (): Promise<PluginReloadResult> => {
         await reloadVesselConfig();
         return reloader.reload();
       };
-
-      // 目录 / config 变更 → 300ms 去抖后执行同一 reload（gateway 会广播 plugin.changed）。
-      pluginWatch = startPluginWatch({
-        onChange: ({ paths }) => {
-          const reload = pluginsReload;
-          if (reload === undefined) return;
-          void reload().catch((error) => {
-            logger.warn('plugin.reload.failed', {
-              error: error instanceof Error ? error.message : String(error),
-              paths,
-            });
-          });
-        },
-      });
     }
     // 0.18：硬崩后 session 会永久停在 running（事件无终态）。启动 sweep + 读时兜底共用
     // 同一修复函数；锁活着 → 跳过，绝不误杀其它实例的活 run / resume。
@@ -1832,8 +1787,9 @@ async function runWithConfig(result: BootstrapResult) {
 
     // bootstrap P0（设计稿 §5）：plugins.list / plugins.catalog 与 bootstrap 本地面
     // 共用同一工厂（原三闭包纯移动进 createPluginSurface，网络面输出逐字节不变）。
-    // pluginHostManager / pluginReloader 是可变绑定（关闭路径置 undefined）：manager
-    // 经闭包委托读活值，与原闭包调用时求值语义一致（drain 窗口 manager 已回收 → 空行）。
+    // L1-06 B1：pluginHostManager / pluginReloader 指 bootstrap 单实例（生命周期归
+    // shutdown-sequence 单口，cli 关闭路径不再置 undefined）：manager 经闭包委托读
+    // 活值，drain 窗口读面如实反映子进程存活态（回收发生在 result.shutdown 内）。
     const pluginSurface = createPluginSurface({
       loader: gatewayBundle.pluginLoader,
       loadedPlugins: gatewayBundle.plugins,
@@ -2223,9 +2179,9 @@ async function runWithConfig(result: BootstrapResult) {
       gateway = startGateway(Object.assign(gatewayOptions, controlPlane) as GatewayOptions);
       markStartup('listen');
     } catch (error) {
-      // node 没起来：停 watcher 并回收 plugin 子进程。
-      pluginWatch?.close();
-      pluginWatch = undefined;
+      // node 没起来：回收 plugin 子进程（bootstrap 单实例，stopAll 幂等）。
+      // L1-06 B1 shutdown 单口：watcher 关闭归下方 result.shutdown() 的
+      // shutdown-sequence（localPluginWatch.close）；此处仅保留单次幂等 stopAll。
       await pluginHostManager?.stopAll();
       pluginHostManager = undefined;
       if (isAddressInUse(error)) {
@@ -2355,13 +2311,9 @@ async function runWithConfig(result: BootstrapResult) {
     // gateway-lifecycle-notice（P1，D2）：未捕获异常收尾路径受理即发
     // （幂等闸：exitProcess / finish 已受理则不重发）。
     result.lifecycle?.accept('stop');
-    // 0.43：先停 watcher 并回收 plugin 子进程（停订阅 / 动态 RPC / 子进程）。
-    pluginWatch?.close();
-    pluginWatch = undefined;
-    await runShutdownStep(shutdownStepEmit, 'cleanup.plugin.stopAll', async () => {
-      await pluginHostManager?.stopAll();
-    });
-    pluginHostManager = undefined;
+    // L1-06 B1 shutdown 单口收敛：plugin watcher 关闭 + 子进程回收归
+    // shutdown-sequence（shutdown.plugin.stopAll / localPluginWatch.close），
+    // 经下方 shutdownServeStack → result.shutdown 统一执行，cli 不再手动停。
     // 先停配置监听 / 版本检查与出站，避免 gateway drain 期间继续触发热应用或重连。
     gatewayUpdateCheck?.stop();
     gatewayUpdateCheck = undefined;
@@ -2452,13 +2404,8 @@ async function runWithConfig(result: BootstrapResult) {
     // 构建中被叫停：先把构建子进程**真的**杀掉并留一行 `web.build.interrupted`，
     // 再走原有关闭顺序（否则构建还在这台机器上往 dist 里写，人却以为已经停了）。
     interruptWebBuild(shutdownSignal ?? 'SIGTERM');
-    // 0.43：先停 watcher 并回收 plugin 子进程（停订阅 / 动态 RPC / 子进程）。
-    pluginWatch?.close();
-    pluginWatch = undefined;
-    await runShutdownStep(shutdownStepEmit, 'cleanup.plugin.stopAll', async () => {
-      await pluginHostManager?.stopAll();
-    });
-    pluginHostManager = undefined;
+    // L1-06 B1 shutdown 单口收敛：plugin watcher 关闭 + 子进程回收归
+    // shutdown-sequence（经下方 shutdownServeStack → result.shutdown 统一执行）。
     // 先停出站，避免 gateway drain 期间继续重连或刷新目录。
     await runShutdownStep(shutdownStepEmit, 'cleanup.hubOutbound.close', async () => {
       await hubNodeOutbound?.close();
