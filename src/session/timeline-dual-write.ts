@@ -107,7 +107,11 @@ import type {
 import { encodeSessionDirName, sessionDirPath } from '../../packages/core/src/index';
 import { loadIndexSnapshot, type SeqRange } from '../../packages/core/src/timeline/index';
 import { assertSessionFormatSupported } from '../../packages/core/src/timeline/legacy-format';
-import { TimelineEventLog, toSessionEventRecord, lastDurableSeq } from '../../packages/core/src/timeline/read-port';
+import {
+  lastDurableSeq,
+  TimelineEventLog,
+  toSessionEventRecord,
+} from '../../packages/core/src/timeline/read-port';
 import {
   CHUNK_FLUSH_MS,
   isNonFactEventType,
