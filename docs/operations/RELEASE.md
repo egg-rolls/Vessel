@@ -242,6 +242,7 @@ git push origin v<version>-beta.1
 - GitHub Release 标记为 prerelease。
 - 用户侧：`vessel update --channel beta` 或 `VESSEL_CHANNEL=beta`（客户端待实现）。
 - **桌面壳 desktop-v\* 预发布**：`desktop-v<version>-beta.N` tag 走 desktop.yml 独立管线，GitHub Release 同样标记 prerelease。**Win 自动更新 = electron-updater**（github provider + allowPrerelease 直 fetch Release 资产 latest.yml，beta 线可达；desktop-v* tag 命名空间适配见 desktop-shell.md）——原 update.electronjs.org Squirrel feed 结构性不可达（服务端 updates.ts:416 跳过一切 prerelease + tag 须裸 semver 双杀）已被绕开，Squirrel/RELEASES/nupkg 更新面退役。**release 资产须含 latest.yml + blockmap**（NSIS target 自动产出，上传面归 release lead 管线）。mac/Linux 降级「更新检查通知 + 手动下载」；`latestDesktopRelease` 取最新 desktop-v* 不分 prerelease，现 beta 线正确。详见 [desktop-shell.md](../architecture/desktop-shell.md)。
+  - **过渡态注记（q-desktop-win-nsis-installer，release lead 裁）**：现 desktop-v2.3.0-beta.5 Release 为 squirrel 时代产物（Win exe 155MB，无 latest.yml）——**不补传 NSIS latest.yml 入该 Release**（混代资产 sha512 失配 hazard：NSIS exe 164MB ≠ squirrel exe）；下一 desktop tag（NSIS merge 后）自然携 NSIS exe+latest.yml+blockmap 全链。已装 NSIS beta.5 壳的更新检查在携 latest.yml 的 Release 产出前 **fail-loud 非阻塞**（console.warn+6h 重试，壳运行不受影响）——诚实口径，不静默假绿。
 
 ## 6. 热修复
 

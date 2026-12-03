@@ -140,6 +140,7 @@ jobs:
           name: desktop-${{ matrix.os }}
           path: |
             apps/desktop/out/desktop-*
+            apps/desktop/out/latest.yml
             apps/desktop/out/squirrel-windows/desktop-*
             apps/desktop/out/squirrel-windows/RELEASES
             apps/desktop/out/squirrel-windows/*.nupkg
@@ -178,6 +179,7 @@ jobs:
           # both flat and nested layouts (root cause: run 47051311013 Win assets missing).
           files: |
             artifacts/**/desktop-*
+            artifacts/**/latest.yml
             artifacts/**/RELEASES
             artifacts/**/*.nupkg
         env:
