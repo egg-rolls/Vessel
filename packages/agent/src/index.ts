@@ -181,6 +181,7 @@ export {
   type BudgetTurnStartedInput,
   type BudgetWarning,
   type CloseBatchInput,
+  type CloseCallerContext,
   type CloseInput,
   type CloseResult,
   type ConversationBudgetEdge,

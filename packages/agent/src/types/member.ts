@@ -218,4 +218,11 @@ export interface PersistedAgentRecord {
   closed_at?: number;
   /** 0.53：释放原因（additive；`closed` = 显式 close，`idle_ttl` = 空闲回收） */
   close_reason?: string;
+  /**
+   * q-agent-self-close-deferred（additive；旧快照无此键 = 无待关意图，零迁移）：
+   * self-close 在调用者 active run 内受理时落盘的「待真 close」意图。实际 close 延迟到
+   * 本轮收口后执行；进程在 defer 窗口内 restart 时，启动对账据此恢复（无活轮即真 close，
+   * auto-resume 续轮则重新 arm 轮末钩子）。真 close 完成即清除此键。
+   */
+  pending_close?: true;
 }

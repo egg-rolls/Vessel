@@ -847,6 +847,8 @@ function recordFromStatus(status: PersistedAgentRecord, now: number): MemberReco
     // 0.53：释放时刻 / 原因随记录一起恢复（历史视图的唯一来源；缺省 = 未知，不补）
     ...(status.closed_at !== undefined ? { closedAt: status.closed_at } : {}),
     ...(status.close_reason !== undefined ? { closeReason: status.close_reason } : {}),
+    // q-agent-self-close-deferred：待真 close 意图随记录恢复（启动对账的唯一来源）。
+    ...(status.pending_close !== undefined ? { pendingClose: status.pending_close } : {}),
   };
 }
 

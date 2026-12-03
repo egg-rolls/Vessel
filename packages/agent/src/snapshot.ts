@@ -292,6 +292,8 @@ function parseMember(value: unknown, version: number): PersistedAgentRecord | un
   if (closedAt !== undefined) record.closed_at = closedAt;
   const closeReason = optionalString(value.close_reason);
   if (closeReason !== undefined) record.close_reason = closeReason;
+  // q-agent-self-close-deferred：待真 close 意图（additive；旧快照无此键 = 无意图）。
+  if (value.pending_close === true) record.pending_close = true;
   const currentBinding = parseBindingPointer(value.current_body);
   if (currentBinding !== undefined) record.current_body = currentBinding;
   const bindingHistory = parseBindingHistory(value.body_history);

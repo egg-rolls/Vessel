@@ -111,6 +111,13 @@ export interface MemberRecord {
    */
   closedAt?: number;
   closeReason?: string;
+  /**
+   * q-agent-self-close-deferred（持久化；`pending_close`）：self-close 在调用者 active
+   * run 内受理时记下的「待真 close」意图。受理只置 `entry.closing` + 本标记，不置 retired；
+   * 当前轮正常收口后由轮末钩子执行真 closeOne 并清除本标记。restart 跨窗口时启动对账据此
+   * 恢复（无活轮即真 close / auto-resume 续轮重新 arm）。缺省 = 无待关意图。
+   */
+  pendingClose?: true;
 }
 
 /** 允许的状态转移；stale 不再写入（仅保留 read-only legacy 键以维持类型完整性） */
@@ -301,6 +308,8 @@ export function toPersistedRecord(record: MemberRecord): PersistedAgentRecord {
     // 0.53：释放时刻 / 原因（additive；旧二进制忽略未知键）。历史视图的排序与展示来源。
     ...(record.closedAt !== undefined ? { closed_at: record.closedAt } : {}),
     ...(record.closeReason !== undefined ? { close_reason: record.closeReason } : {}),
+    // q-agent-self-close-deferred：待真 close 意图（additive；旧二进制忽略未知键）。
+    ...(record.pendingClose !== undefined ? { pending_close: record.pendingClose } : {}),
   };
 }
 

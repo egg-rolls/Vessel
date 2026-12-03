@@ -52,9 +52,36 @@ export interface ReplyResult {
   to: string;
 }
 
-/** 关闭结果；重复 close 幂等 */
+/**
+ * 关闭结果；重复 close 幂等。
+ *
+ * q-agent-self-close-deferred（additive，形状先例 SendResult.deferred）：self-close 在
+ * 调用者自身 active run 内受理时，实际 close 延迟到本轮收口后执行 —— 受理即承诺终态
+ * `closed`，但带 `deferred:true` + `run_id`（所等的轮）如实告知「尚未真关」。旧消费方
+ * 只读 `state:'closed'`，行为零变化。
+ */
 export interface CloseResult {
   state: 'closed';
+  /** additive：实际 close 在当前 run 结束后执行（受理先返回，调用方勿重发）。 */
+  deferred?: true;
+  /** additive：defer 所等的 run（观测 / 启动对账用）。 */
+  run_id?: string;
+}
+
+/**
+ * close 的内部调用者上下文（不是 wire 字段；形状先例 SessionCreateInternalOptions）。
+ *
+ * 单源 defer 判定（宪法 15.5）：内置 agent 工具传 `sessionId`(ctx.session_id) +
+ * `runId`(ctx.run_id)；RPC agents.close 传 `agentId`(principal.agent_id)。人类 / CLI
+ * principal 非成员 ⇒ 天然不命中 self。缺省（CLI / team-service 等他人 close）⇒ 立即执行。
+ */
+export interface CloseCallerContext {
+  /** 调用者成员 id（RPC principal.agent_id）。 */
+  agentId?: string;
+  /** 调用者 body session（工具 ctx.session_id）—— 精确定位 entry。 */
+  sessionId?: string;
+  /** 调用者当前 run id（工具 ctx.run_id）—— 校验 active run 就是本轮。 */
+  runId?: string;
 }
 
 /**
