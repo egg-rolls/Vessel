@@ -1231,9 +1231,7 @@ function detachAsyncJob(job: AsyncBashJob): void {
     });
     const cut = cutToTokenBudget(masked, MAX_ASYNC_PREVIEW_TOKENS);
     const preview =
-      cut.omittedChars === 0
-        ? masked
-        : `${cut.head}\n${omitMarker(cut, projection)}\n${cut.tail}`;
+      cut.omittedChars === 0 ? masked : `${cut.head}\n${omitMarker(cut, projection)}\n${cut.tail}`;
     const elapsed = Math.max(
       0,
       Math.round(((job.finishedAt ?? Date.now()) - job.startedAt) / 1000),
@@ -1350,9 +1348,7 @@ async function finalizeAsyncBash(job: AsyncBashJob): Promise<void> {
   });
   const cut = cutToTokenBudget(masked, MAX_ASYNC_PREVIEW_TOKENS);
   const preview =
-    cut.omittedChars === 0
-      ? masked
-      : `${cut.head}\n${omitMarker(cut, projection)}\n${cut.tail}`;
+    cut.omittedChars === 0 ? masked : `${cut.head}\n${omitMarker(cut, projection)}\n${cut.tail}`;
 
   const elapsed = Math.max(0, Math.round((job.finishedAt - job.startedAt) / 1000));
   const outcome = job.timedOut
