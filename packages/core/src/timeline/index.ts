@@ -294,6 +294,11 @@ export async function writeIndexSnapshot(
  * 口径与 {@link loadIndexSnapshot} 一致：任一文件缺失/损坏 ⇒ `undefined`（调用方退回
  * 尾窗回扫）。**索引在这里只用于定位，不是数据的证据**（ADR-105 §5）：调用方拿到 seq 后
  * 必须读回事实记录本身并逐条校验，索引错了最多让人多走一次兜底，读出的结果不会变。
+ *
+ * **跨文件一致性守卫（镜像 E-N1-FU）**：session.idx / type.idx 顺序 atomicWrite 跨文件
+ * 非原子，加载后校验 `max(各 type seq) == session.last_seq`，不一致（session 新 / type 旧
+ * 等中间态）同样 `undefined`——新鲜度闸门（read-port 纪律 2）只检 session.idx 是否覆盖
+ * wal.log，检不出 type.idx 整份旧；本守卫补该跨文件盲区，对不上就回落，绝不拿半套索引当判据。
  */
 export async function loadTypeIndexSnapshot(
   sessionDir: string,
@@ -312,6 +317,18 @@ export async function loadTypeIndexSnapshot(
 
   const types = new Map<string, number[]>();
   for (const [type, seqs] of typeFile.types) types.set(type, seqs);
+
+  // 跨文件一致性守卫（镜像 E-N1-FU loadIndexSnapshot）：session.idx / type.idx 顺序
+  // atomicWrite 跨文件非原子——session 新 / type 旧的中间态真实存在。type.idx 单文件
+  // atomicWrite 整份（全 type 一体）+ 写者 appendSeq 每记录 seq 入其 type 列表 ⇒ 一致快照
+  // 必有 max(各 type seq) == session.last_seq；对不上（type.idx 整份旧）⇒ 索引不可用，
+  // 返回 undefined（readLatestOfType 调用方既有回落：退尾窗回扫找新 latest）。纯内存
+  // 比对，零额外 I/O。
+  let maxTypeSeq = 0;
+  for (const seqs of types.values()) {
+    for (const seq of seqs) if (seq > maxTypeSeq) maxTypeSeq = seq;
+  }
+  if (maxTypeSeq !== session.last_seq) return undefined;
 
   return {
     session: {
