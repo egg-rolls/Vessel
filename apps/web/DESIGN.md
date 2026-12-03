@@ -199,10 +199,10 @@
 
 | 令牌 | 浅色 | 暗色 | 用途 |
 |---|---|---|---|
-| `--bg` | `#f7f7f8` | `#0b0b0c` | Canvas |
-| `--surface` | `#ffffff` | `#121214` | Band（应用栏/侧栏） |
-| `--surface-raised` | `#ffffff` | `#1a1a1d` | L2/L3/L4 表面 |
-| `--surface-sunken` | `#f1f1f2` | `#0e0e10` | 输入井、代码块、次级信息区 |
+| `--bg` | `#f7f7f8` | `#111114` | Canvas |
+| `--surface` | `#ffffff` | `#18181b` | Band（应用栏/侧栏） |
+| `--surface-raised` | `#ffffff` | `#202024` | L2/L3/L4 表面 |
+| `--surface-sunken` | `#f1f1f2` | `#141417` | 输入井、代码块、次级信息区 |
 | `--surface-deep` | `#e8e8ea` | `#08080a` | 更深的分区（少用） |
 
 浅色模式里“抬升 = 更亮”，暗色模式里“抬升 = 更亮一档”，两者方向一致。
@@ -240,13 +240,13 @@
 - 不用纯黑 `#000`；最低 `#08080a`。
 - 表面差异靠亮度阶梯，不靠描边。
 - 阴影更深、更不透明；但不要把“能否分层”全押在阴影上。
-- 语义 soft 底在暗色下提高不透明度（约 12%），避免糊成一片。
+- 语义 soft 底在暗色下提高不透明度（约 12%；accent-soft 18%，q-desktop-color-abc B），避免糊成一片。
 
 ### 5.6 交互态
 
 | 状态 | 表达 |
 |---|---|
-| hover | 背景加一层 ink 4%（暗色：white 6%），或语义色略深 |
+| hover | 背景加一层 ink 4%（暗色：accent mint 6%，q-desktop-color-abc B），或语义色略深 |
 | active/pressed | 背景再加一档（约 7–9%），或 `--elev-inset` |
 | focus-visible | `--focus-ring`，必须可见 |
 | selected/current | `--accent-soft` 底 + accent 文字/圆点；不是描边 |
