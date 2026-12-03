@@ -13,6 +13,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchAuthStatus } from '../../auth/auth-client';
 import { useConnection } from '../../gateway/ConnectionProvider';
+import { loadedManifest } from '../../state/capabilities';
+import { useConfigStore } from '../../stores/configStore';
 import {
   type AuthSummary,
   fetchAuthSummary,
@@ -71,8 +73,13 @@ export function useAccountData(open: boolean): AccountData {
 
     void (async () => {
       // 没有数据面就不可能问出汇总：直接降级，不发注定失败的请求。
+      // q-manifest-wave2 P1-2：取数时读 configStore 单缓存 manifest（连接时已拉，
+      // P1-1）；可得且无 auth.whoami ⇒ fetchAuthSummary 预检免 RPC，不可得 ⇒ 错误码回退。
       const result = hasToken
-        ? await fetchAuthSummary((method, params) => client.rpc(method, params))
+        ? await fetchAuthSummary(
+            (method, params) => client.rpc(method, params),
+            loadedManifest(useConfigStore.getState().capabilities),
+          )
         : ({ kind: 'degraded', failure: 'unreachable' } as const);
       if (generation.current !== mine) return;
 

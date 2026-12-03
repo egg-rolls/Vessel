@@ -22,6 +22,9 @@
  * @module web/domains/auth/auth-summary
  */
 
+import type { CapabilityManifest } from '../../gateway/types';
+import { manifestMissingMethod } from '../../state/capabilities';
+
 /** 汇总接口的 RPC 方法名（一处定义，换接口只改这里）。 */
 export const AUTH_SUMMARY_METHOD = 'auth.whoami';
 
@@ -220,8 +223,18 @@ export function isMissingSummaryError(error: unknown): boolean {
 
 /**
  * 取一次汇总。**永不抛错**：调用方拿到 `degraded` 就用现有事实画界面。
+ *
+ * q-manifest-wave2 P1-2：manifest 可得且无 `auth.whoami` ⇒ 直接 degraded(missing)，
+ * 免注定失败的 RPC（supportsToolPolicy 模式）；manifest 不可得 ⇒ 现态错误码判定
+ * （isMissingSummaryError，P0 收窄口径）不变。
  */
-export async function fetchAuthSummary(rpc: SummaryRpc): Promise<AuthSummaryResult> {
+export async function fetchAuthSummary(
+  rpc: SummaryRpc,
+  manifest?: Pick<CapabilityManifest, 'methods'> | null,
+): Promise<AuthSummaryResult> {
+  if (manifestMissingMethod(manifest, AUTH_SUMMARY_METHOD)) {
+    return { kind: 'degraded', failure: 'missing' };
+  }
   try {
     const summary = parseAuthSummary(await rpc(AUTH_SUMMARY_METHOD));
     return summary === null ? { kind: 'degraded', failure: 'invalid' } : { kind: 'ok', summary };
