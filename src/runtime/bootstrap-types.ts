@@ -37,7 +37,7 @@ import type { NodeDrainAbortReport, NodeDrainMode, NodeDrainReport } from '../no
 import type { MetricsFactory } from '../observability/observability-wiring';
 import type { TraceControl, TraceRecorderFactory } from '../observability/trace-wiring';
 import type { McpControl } from '../plugin/mcp-wiring';
-import type { PluginReloader } from '../plugin/plugin-host-assembly';
+import type { SharedPluginReloader } from '../plugin/plugin-host-assembly';
 import type { RpcClient } from '../rpc/index';
 import type { DurableRunsControlLike } from '../run/durable-wiring';
 import type { SessionControl } from '../session/session-control';
@@ -174,10 +174,11 @@ export interface BootstrapResult {
    */
   localPluginHostManager?: PluginHostManager;
   /**
-   * L1-06 B1：共享插件重载器（child 热重载 + in-process sync + restart_required
-   * 诚实追踪）。cli `plugins.reload` RPC 与 apply 闭包 plugins.* 驱动共消费此链。
+   * L1-06 B1/B2：共享插件重载器（child 热重载 + in-process sync + restart_required
+   * 诚实追踪；单飞包装 + apply 路 reloadAfterApply trailing 保序）。cli
+   * `plugins.reload` RPC 与 apply 闭包 plugins.* 驱动共消费此链。
    */
-  reloadLocalPlugins?: PluginReloader;
+  reloadLocalPlugins?: SharedPluginReloader;
   /**
    * L1-06 B1：in-process 能力插件登记基础行（bootstrap 单登记产出）。cli tools
    * applier sync 与 pluginSurface 共消费同一份 rows（单源，不再 cli 独立登记）。

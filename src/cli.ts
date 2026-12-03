@@ -182,7 +182,10 @@ import {
   declarativePluginEntries,
   setPluginConfigValue,
 } from './plugin/plugin-config';
-import { type PluginReloader, syncInProcessRegistrationState } from './plugin/plugin-host-assembly';
+import {
+  type SharedPluginReloader,
+  syncInProcessRegistrationState,
+} from './plugin/plugin-host-assembly';
 import { FACTORY_PLUGINS } from './plugin/plugin-loader';
 import { createPluginSurface } from './plugin/plugin-surface';
 import { createRunControl } from './run/run-control';
@@ -856,8 +859,8 @@ async function runWithConfig(result: BootstrapResult) {
   let pluginHostManager: PluginHostManager | undefined;
   /** 0.43 E3：`plugins.reload` = reloadVesselConfig + 共享 reloader.reload（显式 RPC 语义不变）。 */
   let pluginsReload: (() => Promise<PluginReloadResult>) | undefined;
-  /** q-plugin-lifecycle §6.2 R2：共享 reloader（bootstrap 单链，带 in-process sync）。 */
-  let pluginReloader: PluginReloader | undefined;
+  /** q-plugin-lifecycle §6.2 R2 / L1-06 B2：共享 reloader（bootstrap 单链，带 sync + 单飞 trailing）。 */
+  let pluginReloader: SharedPluginReloader | undefined;
   /**
    * A2：headless 不在这里直接 `process.exit`，否则会跳过末尾的
    * gateway / transport / shutdown 清理（`--serve --run` 会残留监听与
@@ -1666,11 +1669,11 @@ async function runWithConfig(result: BootstrapResult) {
     let passAttribution: { value: ConfigBackupAttribution | undefined; fresh: boolean } | undefined;
     // ②-d live 接线修（q-3f-danger-snapshot）：危险分类 / 空差异判定的 before 基线 =
     // 本 watch 链上次消费内容的深快照（复用 sanitizeConfigForSnapshot 单源），只在
-    // apply 趟成功后推进。**不得在 apply 时捕获 liveConfig 引用**：plugin-watch 同监听
-    // 用户 config（300ms 去抖）且其 pluginsReload 先行 reloadVesselConfig，config-watch
-    // 的稳定闸使其 apply 恒晚到 ⇒ 捕获时 liveConfig 已被推进为新内容，before≡after
-    // 深相等 ⇒ dangers 恒空（canary R2/R5 live 零触发根因）；RPC 写路径（setToolPolicy）
-    // 也会在回声趟前同步重赋值 liveConfig。深快照基线对任何先行推进 / 原地 mutate 免疫。
+    // apply 趟成功后推进。**不得在 apply 时捕获 liveConfig 引用**：RPC 写路径
+    // （config.set / setToolPolicy / plugins.reload）会在回声趟前同步重赋值 liveConfig，
+    // 捕获引用 ⇒ before≡after 深相等 ⇒ dangers 恒空。深快照基线对任何先行推进 /
+    // 原地 mutate 免疫（合法结构件，15.7）。L1-06 B2：原 plugin-watch 同监听用户
+    // config 的双 watcher 竞态根已结构消（configPaths 删，感知单源 = config-watch）。
     let lastConsumedConfig: VesselConfig = sanitizeConfigForSnapshot(liveConfig);
     // 危险 notice 按域分组（单 scope 不变量：每域一条；域映射 = 分类器单源
     // dangerNoticeScope，与 R8 自静默检测共用同一映射，零词表副本）。
@@ -1728,6 +1731,43 @@ async function runWithConfig(result: BootstrapResult) {
         // 供「空差异但内容真变了」判定与危险分类共用；不读 apply 时的 liveConfig。
         const before = lastConsumedConfig;
         const outcome = await reloadRunner.reloadWithSummaries(scopes);
+        // L1-06 B2：plugins.* diff → 共享 reloader（单飞 + trailing 保序，设计稿 §4）。
+        // 序不变量：plugin reload 恒晚于 permission/tools apply（reloadWithSummaries
+        // 已完成）；reloadAfterApply 不并入早于 apply 启动的 in-flight 趟。plugins.*
+        // 不在 RESTART_FIELDS，全热应用合法。失败折摘要行不阻断（同 scope 隔离语义）。
+        // config 推进只归 config-watch / 显式 RPC（plugin-watch 只感知插件发现根）。
+        let pluginReloadLines: string[] = [];
+        if (stableValue(before.plugins) !== stableValue(liveConfig.plugins)) {
+          try {
+            const pluginOutcome = await pluginReloader?.reloadAfterApply();
+            if (pluginOutcome !== undefined) {
+              pluginReloadLines = [
+                ...(pluginOutcome.added.length > 0
+                  ? [`plugins: added ${pluginOutcome.added.join(', ')}`]
+                  : []),
+                ...(pluginOutcome.removed.length > 0
+                  ? [`plugins: removed ${pluginOutcome.removed.join(', ')}`]
+                  : []),
+                ...(pluginOutcome.changed.length > 0
+                  ? [`plugins: changed ${pluginOutcome.changed.join(', ')}`]
+                  : []),
+                ...pluginOutcome.errors.map(
+                  (error) => `plugins: ${error.id} ${error.code} — ${error.message}`,
+                ),
+                ...(pluginOutcome.restart_required === true
+                  ? ['plugins: restart required (in-process code changed)']
+                  : []),
+              ];
+            }
+          } catch (error) {
+            logger.warn('config.watch.plugin_reload_failed', {
+              error: error instanceof Error ? error.message : String(error),
+            });
+            pluginReloadLines = [
+              `plugins: reload failed — ${error instanceof Error ? error.message : String(error)}`,
+            ];
+          }
+        }
         // ③-e+②-d：归属解析 + 危险分类（纯只读检测告警，热应用语义不变——危险
         // 变更仍被应用，分类器不拒阻）。解析失败 = 增强层缺口：warn + 无归属继续
         // （失败语义分层，硬约束 b；快照保护核心不受影响）。
@@ -1748,10 +1788,14 @@ async function runWithConfig(result: BootstrapResult) {
         // 基线推进：本趟消费成功后才快照当前活配置（与 classify/changedConfigKeys 同趟
         // 消费同一 before）；O6 回声趟跳过 apply 不推进，失败趟 liveConfig 未变推进幂等。
         lastConsumedConfig = sanitizeConfigForSnapshot(liveConfig);
-        // 每个 scope 的差异行汇总为一条 notice 的 details（最多 10 行由总线裁剪）。
-        const lines = Object.entries(outcome.summaries)
-          .filter(([, summary]) => summary.length > 0)
-          .flatMap(([, summary]) => summary);
+        // 每个 scope 的差异行汇总为一条 notice 的 details（最多 10 行由总线裁剪）；
+        // plugins.* 驱动摘要行并入（L1-06 B2，同 scope 隔离语义）。
+        const lines = [
+          ...Object.entries(outcome.summaries)
+            .filter(([, summary]) => summary.length > 0)
+            .flatMap(([, summary]) => summary),
+          ...pluginReloadLines,
+        ];
         // ③-e notice 补强：非 RPC 自写（外部直写/疑似成员工具）附归属摘要行；
         // RPC 回声不附（caller 已在 S1 meta，notice 逐字节零回归）。
         const attributionLine =

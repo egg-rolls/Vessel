@@ -357,6 +357,20 @@ export interface PluginReloader {
 }
 
 /**
+ * L1-06 B2（设计稿 §4）：共享 reloader 的单飞包装形状（复用 node-supervisor
+ * respawn 单 in-flight promise 先例 + dirty 布尔 trailing 变体，非新编排系统）。
+ * - `reload()`（watch 路 / 显式 RPC）：纯合并——并发调用 return 同 in-flight promise，
+ *   防 manager.reload 交错。
+ * - `reloadAfterApply()`（config-watch apply 路）：trailing 保序——in-flight 存在时
+ *   置 dirty，await 其完成后必跑一趟 trailing（启动于 apply 完成后，读 post-apply
+ *   活配置）；多请求合并一趟 trailing（dirty 消费一次）。序不变量：apply 路有效
+ *   reload 趟恒晚于 permission/tools apply。
+ */
+export interface SharedPluginReloader extends PluginReloader {
+  reloadAfterApply(): Promise<PluginReloadResult>;
+}
+
+/**
  * 创建共享 `reloadPlugins()`：`loader.rescan()` → 用当前配置重建 child
  * descriptor → `manager.reload(descriptors)`。
  *

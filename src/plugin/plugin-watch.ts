@@ -1,26 +1,23 @@
 /**
- * 插件目录 / 配置变更监听（0.43 热重载 gap，独立部分）。
+ * 插件发现根变更监听（0.43 热重载 gap，独立部分；L1-06 B2 感知收敛）。
  *
- * 监听 project / user 插件发现根与用户配置文件；事件在 300ms 窗口内去抖后
- * 回调一次 `onChange({ paths })`。
+ * 只监听 project / user 插件发现根（②独立域）；事件在 300ms 窗口内去抖后
+ * 回调一次 `onChange({ paths })`。**用户 config.yaml 感知单源 = config-watch**
+ * （CONTRACT-hot-apply 稳定闸 / O6 指纹 / S2 备份 / 危险分类 / notice）——本模块
+ * 不再监听用户 config（原 configPaths 选项已删，宪法 10.5 无显式传参方消死口子）。
  *
- * 当前**未接线**（N-serve 的 manager reload API 尚未落地）。接线点：
- *
- * ```ts
- * const handle = startPluginWatch({
- *   onChange: async () => {
- *     const descriptors = loader.rescan();          // 已实现
- *     await pluginHostManager.reload(descriptors);  // TODO(0.43 reload): N-serve API
- *   },
- * });
- * ```
+ * 接线点（全仓两处，均不传 configPaths）：
+ * - `src/runtime/bootstrap.ts`：localPluginWatch → 共享 localPluginReloader.reload()
+ *   （rescan + child 热重载 + in-process sync；getConfig=liveConfigRef）。
+ * - `src/cli.ts`：serve 网络面复用 bootstrap 单 watch（L1-06 B1 合一，cli 第二
+ *   watch 已删）；config.yaml 变更经 config-watch apply 闭包 plugins.* diff 驱动
+ *   同一共享 reloader（单飞 + trailing 保序）。
  *
  * @module vessel/plugin-watch
  */
 
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import * as path from 'node:path';
-import { getUserConfigPath } from '../../packages/config/src/index';
 import { defaultPluginRoots } from './plugin-loader';
 
 export interface PluginWatchChange {
@@ -31,8 +28,6 @@ export interface PluginWatchChange {
 export interface PluginWatchOptions {
   /** 覆盖监听根；缺省 project + user 插件发现根 */
   roots?: readonly string[];
-  /** 覆盖配置路径；缺省用户 `config.yaml` */
-  configPaths?: readonly string[];
   /** 去抖窗口，缺省 300ms */
   debounceMs?: number;
   onChange: (change: PluginWatchChange) => void;
@@ -56,7 +51,6 @@ function defaultWatchRoots(): string[] {
 export function startPluginWatch(options: PluginWatchOptions): PluginWatchHandle {
   const debounceMs = options.debounceMs ?? 300;
   const roots = options.roots ?? defaultWatchRoots();
-  const configPaths = options.configPaths ?? [getUserConfigPath()];
   const watchers: FSWatcher[] = [];
   const pending = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -84,21 +78,6 @@ export function startPluginWatch(options: PluginWatchOptions): PluginWatchHandle
       watchers.push(watcher);
     } catch {
       // 平台不支持 recursive watch：跳过该根。
-    }
-  }
-
-  for (const file of configPaths) {
-    const dir = path.dirname(file);
-    const base = path.basename(file);
-    if (!existsSync(dir)) continue;
-    try {
-      const watcher = watch(dir, (_event, filename) => {
-        if (filename === null || filename.toString() === base) schedule(file);
-      });
-      watcher.on('error', () => {});
-      watchers.push(watcher);
-    } catch {
-      // 配置目录不可 watch：跳过。
     }
   }
 

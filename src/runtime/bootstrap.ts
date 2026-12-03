@@ -25,7 +25,11 @@ import {
   type TenantPaths,
   toolOutputRoot,
 } from '../../packages/core/src/index';
-import { createGatewayEventHub, type LocalRpcDispatcher } from '../../packages/serve/src/index';
+import {
+  createGatewayEventHub,
+  type LocalRpcDispatcher,
+  type PluginReloadResult,
+} from '../../packages/serve/src/index';
 
 import { resolveAgentWiring } from '../agent/agent-wiring';
 import type { PeerNoticeRouter } from '../agent/peer-notices';
@@ -58,6 +62,7 @@ import {
   createPluginReloader,
   type PluginReloader,
   pluginSettingsFor,
+  type SharedPluginReloader,
   syncInProcessRegistrationState,
 } from '../plugin/plugin-host-assembly';
 import { PluginLoader } from '../plugin/plugin-loader';
@@ -803,10 +808,50 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     },
     pendingInProcessRestart: () => reloadLocalPlugins.pendingInProcessRestart(),
   };
-  // 0.43 E3：本地模式同样监听项目/用户插件目录与 config，变更即 rescan + reload。
+  // L1-06 B2（设计稿 §4）：共享 reloader 单飞合并 + trailing 保序（复用
+  // node-supervisor respawn 单 in-flight promise 先例 + dirty 布尔，非新编排系统）。
+  // watch 路（插件根）与 apply 路（config-watch plugins.* diff）并发时：watch 互相
+  // 合并防 manager.reload 交错；apply 路不并入早于 permission/tools apply 启动的
+  // in-flight 趟——置 dirty，待其完成后必跑 trailing（读 post-apply liveConfigRef）。
+  let reloadInFlight: Promise<PluginReloadResult> | undefined;
+  let reloadDirty = false;
+  const startReloadPass = (): Promise<PluginReloadResult> => {
+    const run = localPluginReloader.reload();
+    reloadInFlight = run;
+    void run.finally(() => {
+      if (reloadInFlight === run) reloadInFlight = undefined;
+    });
+    return run;
+  };
+  const sharedPluginReloader: SharedPluginReloader = {
+    // watch 路 / 显式 RPC：纯合并（并发同 intent，return 同 in-flight promise）。
+    reload: () => reloadInFlight ?? startReloadPass(),
+    // apply 路：trailing 保序。无 in-flight → 立即跑（读 post-apply config）；
+    // 有 → 置 dirty，await 完成后消费 dirty 跑一趟 trailing（多请求合并一趟）。
+    reloadAfterApply: async () => {
+      if (reloadInFlight === undefined) return startReloadPass();
+      reloadDirty = true;
+      try {
+        await reloadInFlight;
+      } catch {
+        // 先行趟失败不阻断 trailing（同 scope 隔离语义；失败趟自有 notice）。
+      }
+      if (reloadDirty) {
+        reloadDirty = false;
+        // 醒来时若有新趟已在飞（先行趟完成后新到的合并请求），其启动亦晚于
+        // apply 完成 ⇒ 读 post-apply config，直接并入即满足序不变量。
+        return reloadInFlight ?? startReloadPass();
+      }
+      // dirty 已被另一 apply 请求消费（trailing 已启动/完成）：并入同一趟。
+      return reloadInFlight ?? startReloadPass();
+    },
+    pendingInProcessRestart: () => localPluginReloader.pendingInProcessRestart(),
+  };
+  // 0.43 E3 / L1-06 B2：只监听项目/用户插件发现根（②独立域）；用户 config.yaml
+  // 感知单源 = config-watch（apply 闭包 plugins.* diff 驱动同一共享 reloader）。
   const localPluginWatch = startPluginWatch({
     onChange: ({ paths }) => {
-      void localPluginReloader.reload().catch((error) => {
+      void sharedPluginReloader.reload().catch((error) => {
         logger.warn('plugin.reload.failed', {
           error: error instanceof Error ? error.message : String(error),
           paths,
@@ -829,7 +874,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     getConfig: () => liveConfigRef.current,
     startupConfig: bundle.config,
     surfaces: bundle.pluginSurfaces,
-    pendingInProcessRestart: () => localPluginReloader.pendingInProcessRestart(),
+    pendingInProcessRestart: () => sharedPluginReloader.pendingInProcessRestart(),
   });
 
   // ── P2 声明式收集器（ADR-107）──────────────────────
@@ -867,8 +912,9 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     liveConfigRef,
     bundle,
     localPluginHostManager,
-    // 顺手项②：RPC plugins.reload 与 plugin-watch 走同一带 sync 的 reload 链路。
-    reloadLocalPlugins: localPluginReloader,
+    // 顺手项② / L1-06 B2：RPC plugins.reload 与 plugin-watch 走同一带 sync 的
+    // 共享 reload 链路（单飞包装；apply 路经 reloadAfterApply trailing 保序）。
+    reloadLocalPlugins: sharedPluginReloader,
     context,
     finalPluginHost,
     localAuth,
@@ -1031,7 +1077,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     // cli 网络面复用同一实例/rows，删第二实例（双 spawn 消）；shutdown 单口在
     // createShutdownSequence（localPluginWatch.close + localPluginHostManager.stopAll）。
     localPluginHostManager,
-    reloadLocalPlugins: localPluginReloader,
+    reloadLocalPlugins: sharedPluginReloader,
     inProcessPluginRows,
     toolsEngine: { client: engineClient, supervisor: engineSupervisor, bridgeDeny: bridgeDenyRef },
     ...(agentControl !== undefined ? { agent: agentControl } : {}),
