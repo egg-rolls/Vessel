@@ -23,7 +23,8 @@ const tokensPath = join(repoRoot, 'apps', 'web', 'src', 'styles', 'tokens.css');
 const componentsPath = join(packageRoot, 'scripts', 'shell-components.css');
 const outPath = join(packageRoot, 'src', 'renderer', 'shell.css');
 
-/** 冻结规范 §4.2 functional token 子集（禁扩缩，修订须 main 裁）。 */
+/** 冻结规范 §4.2 functional token 子集 + shape base 族（G1 裁：26 原 subset +
+ *  --shape-xs..xl，radius-sm/md 闭包必需；--radius-pill 不入，候 main 裁）。 */
 const SUBSET = [
   '--bg',
   '--surface',
@@ -45,6 +46,11 @@ const SUBSET = [
   '--press-tint',
   '--font-sans',
   '--font-mono',
+  '--shape-xs',
+  '--shape-sm',
+  '--shape-md',
+  '--shape-lg',
+  '--shape-xl',
   '--radius-sm',
   '--radius-md',
   '--ease',
@@ -110,6 +116,54 @@ function renderBlock(values: Map<string, string>, indent: string): string {
   return lines.join('\n');
 }
 
+/** 窗口 chrome 生成产物（G2 裁认：同管线两产物，window.ts import 消手抄镜像）。 */
+const chromeOutPath = join(packageRoot, 'src', 'main', 'chrome-tokens.ts');
+
+/** 从 tokens.css 提取 --appbar-h（overlay 高度单源）。 */
+function appbarHeight(light: Map<string, string>): number {
+  const raw = light.get('--appbar-h');
+  if (raw === undefined) throw new Error('tokens.css missing --appbar-h (fail-loud)');
+  const px = /^(\d+(?:\.\d+)?)px$/.exec(raw.trim());
+  if (px === null) throw new Error(`tokens.css --appbar-h not a px literal: ${raw} (fail-loud)`);
+  return Number(px[1]);
+}
+
+function renderChromeTokens(
+  light: Map<string, string>,
+  dark: Map<string, string>,
+  height: number,
+): string {
+  const pick = (map: Map<string, string>, name: string): string => {
+    const value = resolveValue(name, map, new Set());
+    if (!/^#[0-9a-f]{6}$/i.test(value)) {
+      throw new Error(`chrome token ${name} not a hex literal: ${value} (fail-loud)`);
+    }
+    return value;
+  };
+  return `/**
+ * GENERATED — 禁手改（G2 裁认：D-E 同管线 generation，tokens.css 单源）。
+ * 重生成：bun run scripts/generate-shell-css.ts（build.ts 自动调用）。
+ * 窗口 chrome 常量（titleBarOverlay/backgroundColor，主进程原生 API 消费）。
+ */
+
+export const CHROME = {
+  light: {
+    surface: '${pick(light, '--surface')}',
+    ink: '${pick(light, '--ink')}',
+    bg: '${pick(light, '--bg')}',
+  },
+  dark: {
+    surface: '${pick(dark, '--surface')}',
+    ink: '${pick(dark, '--ink')}',
+    bg: '${pick(dark, '--bg')}',
+  },
+} as const;
+
+/** overlay 高度 = --appbar-h（tokens.css 单源）。 */
+export const APPBAR_H = ${height};
+`;
+}
+
 export function generateShellCss(): void {
   const tokens = readFileSync(tokensPath, 'utf8');
   // 亮档 = 首个 :root；暗档 = prefers-color-scheme: dark media 内层
@@ -146,6 +200,9 @@ ${renderBlock(dark, '    ')}
 ${components}`;
   writeFileSync(outPath, out);
   console.log(`[desktop] shell.css generated (${SUBSET.length} tokens × 2 tiers) → ${outPath}`);
+  // G2：同管线第二产物——窗口 chrome 常量（window.ts import，消手抄镜像）。
+  writeFileSync(chromeOutPath, renderChromeTokens(light, dark, appbarHeight(light)));
+  console.log(`[desktop] chrome-tokens.ts generated → ${chromeOutPath}`);
 }
 
 if (import.meta.main) {

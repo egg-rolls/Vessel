@@ -4,3 +4,5 @@ resources/icon.png
 sidecar/
 # shell.css = D-E 构建期生成产物（tokens.css 单源，scripts/generate-shell-css.ts）
 src/renderer/shell.css
+# chrome-tokens.ts = G2 同管线生成产物（window.ts 消费，禁手改）
+src/main/chrome-tokens.ts

@@ -1,9 +1,18 @@
 /* ─────────────────────────────────────────────────────────────
-   桌面壳 additive 面（D-A 定案，冻结规范 §2.2；架构 A 回归判据：
-   浏览器态无 bridge ⇒ AppBar 无 data-desktop-shell 属性 ⇒ 本文件零生效，
-   逐字不变）。仅 no-drag 岛规则；drag 根与平台内衬走 AppBar inline style
-   （内衬需胜 Tailwind utilities 层的 px-*，legacy 层优先级不够）。
+   桌面壳 additive 面（D-A 定案 + §2.2 修订，冻结规范；架构 A 回归判据：
+   浏览器态无 bridge ⇒ AppBar 无 data-desktop-shell 属性 ⇒ 本文件零命中，
+   逐字不变）。纯 CSS（零 JS 探测/零新桥 API）：drag 根 + 交互子 no-drag 岛 +
+   平台内衬 env(titlebar-area-*) 动态安全区优先 + 固定 mac72/Win138 兜底 +
+   高度 env(titlebar-area-height) ≡ --appbar-h。
+   导入 utilities 层：内衬/高度须胜 Tailwind px 与 h 系 utilities（同层比
+   特异性，header[attr][attr] > .px-5）。
    ───────────────────────────────────────────────────────────── */
+
+/* drag 根 + 单带高度（WCO env 优先，--appbar-h 兜底）。 */
+header[data-desktop-shell="true"] {
+  -webkit-app-region: drag;
+  height: env(titlebar-area-height, var(--appbar-h));
+}
 
 /* 交互子元素 no-drag 岛（保可点；drag 不干扰交互）。 */
 header[data-desktop-shell="true"] button,
@@ -12,4 +21,19 @@ header[data-desktop-shell="true"] input,
 header[data-desktop-shell="true"] [role="menu"],
 header[data-desktop-shell="true"] [data-no-drag] {
   -webkit-app-region: no-drag;
+}
+
+/* mac：traffic lights 左内衬（env 优先；mac env 可用性候 live 验，72px 保现态）。 */
+header[data-desktop-shell="true"][data-shell-platform="darwin"] {
+  padding-left: env(titlebar-area-x, 72px);
+}
+
+/* Win/Linux：原生 overlay 窗控右内衬（env 动态安全区优先，138px 兜底）。 */
+header[data-desktop-shell="true"][data-shell-platform="win32"],
+header[data-desktop-shell="true"][data-shell-platform="linux"] {
+  padding-right: calc(
+    100vw -
+    env(titlebar-area-x, 0px) -
+    env(titlebar-area-width, calc(100vw - 138px))
+  );
 }

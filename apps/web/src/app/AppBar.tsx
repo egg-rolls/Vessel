@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { WEB_BUILD } from '../build-info';
 import { Tooltip } from '../components/Tooltip';
 import { agentsListHash, agentTargetHash } from '../domains/agents/agent-url';
@@ -67,26 +67,11 @@ export function AppBar({
   return (
     <header
       className="flex h-[var(--appbar-h)] flex-none items-center gap-3 bg-surface px-5 max-compact:gap-2 max-compact:px-3"
-      // D-A additive（冻结规范 §2.2）：壳态 AppBar 即标题栏单带——根 drag +
-      // 交互子 no-drag 岛（desktop-shell.css）+ 平台内衬（G3 裁：W3C WCO
-      // env(titlebar-area-*) 优先，固定 mac 72px / Win/Linux 138px 兜底）。
-      // 浏览器态无 bridge ⇒ 无属性无 inline ⇒ 逐字不变（架构 A 回归判据）。
-      {...(shell
-        ? {
-            'data-desktop-shell': 'true',
-            'data-shell-platform': platform,
-            style: {
-              WebkitAppRegion: 'drag',
-              ...(platform === 'darwin' ? { paddingLeft: 'env(titlebar-area-x, 72px)' } : {}),
-              ...(platform === 'win32' || platform === 'linux'
-                ? {
-                    paddingRight:
-                      'calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)))',
-                  }
-                : {}),
-            } as CSSProperties,
-          }
-        : {})}
+      // D-A additive（冻结规范 §2.2 修订）：壳态 AppBar 即标题栏单带——
+      // drag 根/交互子 no-drag 岛/平台内衬/高度全纯 CSS（desktop-shell.css，
+      // env(titlebar-area-*) 动态安全区优先 + 固定 mac72/Win138 兜底，零 JS 探测）。
+      // 浏览器态无 bridge ⇒ 无属性 ⇒ CSS 零命中，逐字不变（架构 A 回归判据）。
+      {...(shell ? { 'data-desktop-shell': 'true', 'data-shell-platform': platform } : {})}
     >
       {drawerToggle && (
         <Tooltip label={drawerToggle.label}>

@@ -16,6 +16,8 @@
 
 import { join } from 'node:path';
 import { BrowserWindow, nativeTheme, screen, shell } from 'electron';
+// G2 裁认：chrome 常量构建期自 tokens.css 生成（D-E 同管线，禁手改）。
+import { APPBAR_H, CHROME } from './chrome-tokens';
 import { checkGatewayUrl, isSameGatewayOrigin } from './security';
 import { loadSettings, saveSettings, type WindowBounds } from './settings-store';
 
@@ -24,18 +26,6 @@ const MIN_WIDTH = 940;
 const MIN_HEIGHT = 600;
 const DEFAULT_WIDTH = 1280;
 const DEFAULT_HEIGHT = 800;
-
-/**
- * 窗口 chrome token（D-A：titleBarOverlay 原生窗控色随主题）。
- * 值权威 = apps/web/src/styles/tokens.css（--surface/--ink/--bg 亮/暗档）；
- * 主进程原生 API 需字面值（非 CSS 消费面），改皮时与 tokens.css 同步。
- */
-const CHROME = {
-  light: { surface: '#ffffff', ink: '#101012', bg: '#f7f7f8' },
-  dark: { surface: '#121214', ink: '#f2f2f3', bg: '#0b0b0c' },
-};
-/** overlay 高度 = --appbar-h（tokens.css:122，单带合一）。 */
-const APPBAR_H = 56;
 
 function chromeTokens(): { surface: string; ink: string; bg: string } {
   return nativeTheme.shouldUseDarkColors ? CHROME.dark : CHROME.light;
