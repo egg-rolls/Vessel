@@ -58,7 +58,7 @@ export interface CorrelateConfigWriteInput {
 function normalizePath(value: string): string {
   let text = value.replace(/\\/g, '/').trim();
   const wsl = /^\/mnt\/([a-z])\//i.exec(text);
-  if (wsl !== null) text = `${wsl[1].toLowerCase()}:/${text.slice('/mnt/x/'.length)}`;
+  if (wsl !== null) text = `${(wsl[1] ?? '').toLowerCase()}:/${text.slice('/mnt/x/'.length)}`;
   const resolved = path.resolve(text);
   const normalized = resolved.replace(/\\/g, '/');
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
