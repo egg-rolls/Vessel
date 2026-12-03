@@ -1058,10 +1058,11 @@ function asyncBashStartText(job: AsyncBashJob): string {
           '超时行为：到点不杀进程（kill_on_timeout=false）——立即回报超时，进程继续跑，输出继续追加进日志。',
         ]
       : []),
-    `日志：${job.logPath}（输出实时追加，中途可 read；结束后补记退出码行）`,
+    // G8：raw log 降内部诊断件（0600），起步文本不再广告 raw 路径 / 诱导中途 read——
+    // 全文指引改指收口通知里的遮蔽投影件（writeToolOutput 单源）。
     '本轮不等待：继续做别的事，不要轮询、不要重复启动同一条命令。',
-    '命令结束时会有一条 runtime 消息（退出码 + 头尾输出 + 日志路径）注入你这个会话的下一轮上下文；',
-    '若本轮已结束，它在该会话下一次 run 的第一轮到达。中途想看进度就直接 read 上面的日志文件。',
+    '命令结束时会有一条 runtime 消息（退出码 + 头尾输出 + 遮蔽全文输出文件路径）注入你这个会话的下一轮上下文；',
+    '若本轮已结束，它在该会话下一次 run 的第一轮到达。',
     '注意：本进程真退出时仍在跑的后台命令会被一并终止；已超时 detach 的作业（kill_on_timeout=false）活过重启，重启后自动重 attach。',
     ...(asyncWriteWarning === undefined ? [] : [asyncWriteWarning]),
     ...(piiQuoteWarning === undefined ? [] : [piiQuoteWarning]),
@@ -1722,7 +1723,12 @@ export interface AsyncBashJobStart {
   command: string;
   pid?: number;
   startedAt: number;
-  logPath: string;
+  /**
+   * G8：raw logPath 不再随起作业通知下发——占位卡 payload 曾带 log_path，重启对账
+   * （reconcile lost 文案）会把它广告进模型上下文。raw 降内部 operator 诊断件（0600），
+   * operator 面经 jobs.list / jobs.logTail RPC 取路径；模型面全文指引只指遮蔽投影件。
+   */
+  logPath?: string;
 }
 
 export type AsyncBashStartSink = (start: AsyncBashJobStart) => void | Promise<void>;
@@ -1757,7 +1763,8 @@ function notifyAsyncBashStarted(job: AsyncBashJob): void {
     sessionId: job.sessionId,
     command: oneLineText(job.command),
     startedAt: job.startedAt,
-    logPath: job.logPath,
+    // G8：不传 raw logPath（占位卡 payload 不再带 log_path ⇒ reconcile lost 文案不再
+    // 广告 raw 路径进模型上下文）；raw 留内部诊断，operator 经 jobs.list/logTail 取。
     ...(job.runId !== undefined ? { runId: job.runId } : {}),
     ...(job.pid !== undefined ? { pid: job.pid } : {}),
   };
