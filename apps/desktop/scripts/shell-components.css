@@ -1,0 +1,271 @@
+/* ─────────────────────────────────────────────────────────────
+   壳页组件类手写区（D-E：拼接进 shell.css 生成产物尾部）。
+   只引用生成区 token（禁裸 hex/裸毫秒）；细线分节非 border 盒；
+   状态点+一句话；诊断 sunken 井 mono；克制按钮；mint spinner。
+   冻结规范 §2.1/§4.2 方向（禁塑料边框盒/禁 GitHub-dark）。
+   ───────────────────────────────────────────────────────────── */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 壳页顶部同高 drag 带（§2.2：与 webui AppBar 单带视觉一致）。
+   高度 = --appbar-h（tokens.css:122，子集外结构常量，修订须 main 裁）。 */
+.shell-titlebar {
+  height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  background: var(--surface);
+  -webkit-app-region: drag;
+}
+.shell-titlebar button,
+.shell-titlebar a,
+.shell-titlebar input {
+  -webkit-app-region: no-drag;
+}
+.shell-titlebar .brand-mark {
+  height: 22px;
+  width: auto;
+}
+.shell-titlebar .brand-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* 细线分节（非 border 盒）：标题小字距 faint，内容留白。 */
+.section {
+  padding: 20px 0;
+}
+.section + .section {
+  border-top: 1px solid var(--line);
+}
+.section-title {
+  margin: 0 0 12px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+/* 状态行：点 + 一句话（主表面禁 raw 技术 dump，S5）。 */
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+  flex: none;
+}
+.dot.ok {
+  background: var(--ok);
+}
+.dot.busy {
+  background: var(--amber);
+}
+.dot.err {
+  background: var(--danger);
+}
+
+/* 克制按钮：control-h 高、细线或 accent-soft 底；primary 非实心塑料。 */
+button {
+  height: var(--control-h);
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease);
+}
+button:hover:not(:disabled) {
+  background: var(--hover-tint);
+}
+button:active:not(:disabled) {
+  background: var(--press-tint);
+}
+button.primary {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 文本链接（splash 错误态重试/设置入口，非 chunky 按钮）。 */
+a,
+.linklike {
+  color: var(--accent-ink);
+  text-decoration: none;
+  font-size: 12.5px;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  height: auto;
+  font-family: inherit;
+}
+a:hover,
+.linklike:hover {
+  text-decoration: underline;
+}
+
+input[type='text'],
+input[type='password'],
+input[type='url'] {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+input:focus {
+  border-color: var(--accent);
+}
+
+details {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+summary {
+  cursor: pointer;
+  color: var(--muted);
+  user-select: none;
+}
+summary:hover {
+  color: var(--ink);
+}
+
+/* 诊断面（S5 技术事实唯一归处，默认折叠）：mono 小字 sunken 井。 */
+.diagnostics {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted);
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+
+.error-text {
+  color: var(--danger);
+  font-size: 12.5px;
+  margin: 10px 0 0;
+  white-space: pre-wrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+.faint {
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+/* 极简过渡 spinner（mint 弧，reduced-motion 静止）。 */
+.spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: shell-spin 0.9s linear infinite;
+}
+@keyframes shell-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+    border-top-color: var(--line);
+  }
+}
+
+/* splash（§2.3：全窗 --bg 底，居中品牌时刻，零输入零 dump）。 */
+.splash-body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.splash-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.splash-mark {
+  width: 64px;
+  height: 64px;
+}
+.splash-wordmark {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.splash-status {
+  font-size: 13px;
+  color: var(--muted);
+}
+.splash-actions {
+  display: flex;
+  gap: 16px;
+}
+
+/* 管理页布局（引擎管理/连接高级面：非居中塑料卡，留白分节）。 */
+.page-body {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 8px 24px 32px;
+}
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.field {
+  margin-top: 12px;
+}
+.field label {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
