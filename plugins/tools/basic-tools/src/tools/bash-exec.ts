@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { unlinkSync, writeFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ToolContext } from '@vessel-agent/core';
@@ -279,10 +279,12 @@ export async function persistBashOutput(payload: {
 }
 
 /**
- * 把完整 bash 输出写到**指定**路径（异步作业用）。
+ * 把完整 bash 输出写到**指定**路径（异步作业的内部 raw 诊断件，G8）。
  *
- * 异步作业在启动时就把路径给模型了（并写一行 `# status: running` 占位），收口时覆盖它 ——
- * 只有这样才能让「日志路径」从第一秒起就成立。失败返回 undefined，通知里退化成只有预览。
+ * G8（q-g8-bash-async-raw-log-pii）：raw log 降**内部 operator 诊断件**——真值保留
+ * （遮蔽只增不减：operator 诊断面不遮），0600 权限（node.log 先例），**不再广告模型**
+ * （起步文本/收口通知的全文指引改指 writeToolOutput 遮蔽投影件）。收口时覆盖启动占位。
+ * 失败返回 undefined，通知里退化成只有预览。
  */
 export async function persistBashOutputAt(
   target: string,
@@ -299,7 +301,9 @@ export async function persistBashOutputAt(
 ): Promise<string | undefined> {
   try {
     await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, bashOutputBody(payload), 'utf-8');
+    await writeFile(target, bashOutputBody(payload), { encoding: 'utf-8', mode: 0o600 });
+    // mode 只在新建时生效；覆盖已有文件用 chmod 兜底（Windows/umask 尽力而为，session-lock 先例）。
+    await chmod(target, 0o600).catch(() => undefined); // benign: chmod 兜底失败不阻断落盘（writeFile 已设 mode）。
     return target;
   } catch {
     return undefined;
