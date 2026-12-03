@@ -56,6 +56,8 @@
  * @module @vessel-agent/agent
  */
 
+import { ENV_CARD_DETAIL_MARK } from '@vessel-agent/core';
+
 /**
  * scope 词表。
  *
@@ -100,14 +102,13 @@ export type EnvInfoScope = (typeof ENV_INFO_SCOPES)[number];
 export const ENV_INFO_MESSAGE_NAME = 'vessel:notice';
 
 /**
- * details 行的线格式前缀：两个空格 + `·`。
+ * details 行的线格式前缀：两个空格 + `·` —— 派生 core 契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源）。
  *
- * **必须**与 `src/runtime/runtime-notice-hook.ts` 的 `NOTICE_DETAIL_MARK` 逐字相同 —— Web 的
- * `env-notice.ts` 按这个标记认「这一行是明细」；对不上时整条消息会被读成一整行（明细全挤进
- * 卡头的单行 ellipsis，展开区空着）。两边分属 packages 与应用层，不能互相 import，
- * 改动任一侧时人工核对另一侧逐字相同，防止哪天单边改动。
+ * Web 的 `env-notice.ts` 按这个标记认「这一行是明细」；对不上时整条消息会被读成一整行
+ * （明细全挤进卡头的单行 ellipsis，展开区空着）。各生产方同叶派生，字面值逐字不变；
+ * Web 解析侧属独立域保留自有字面量（双源审计已裁）。
  */
-export const ENV_INFO_DETAIL_MARK = '  · ';
+export const ENV_INFO_DETAIL_MARK = ENV_CARD_DETAIL_MARK;
 
 /**
  * 一条环境信息最多带多少行明细。

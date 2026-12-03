@@ -10,18 +10,19 @@
  *
  * 这张卡把「哪几张图、因为什么没内联」以既有 env 卡通道（`vessel:notice`，追加不改写）
  * 讲给模型与用户：首行 scope `context`，明细行 `  · `，与 `context-notice.ts` /
- * agent `formatEnvInfo` 同一线格式（对拍义务同 `renderToolSurfaceNotice`：core 不能
- * import agent，字面量复用）。
+ * agent `formatEnvInfo` 同一线格式（明细标记派生 core 叶 env-card-wire，L3-04 单源；
+ * scope 词仍是字面量副本：core 不能 import agent）。
  *
  * 确定性：同一份 drops 永远拼出同一字符串（无时间 / 随机字段）；时间戳与 message_id
  * 由 `appendNotice` 统一盖，不在文案里。
  */
 
+import { ENV_CARD_DETAIL_MARK } from '../context/env-card-wire.js';
 import type { DroppedImage } from '../types/vision.js';
 import { imageDropLabel } from './plan.js';
 
-/** 明细行前缀；与 agent `ENV_INFO_DETAIL_MARK` / Web 明细标记逐字相同（两空格 + `·`）。 */
-const DETAIL_MARK = '  · ';
+/** 明细行前缀；派生 core 契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源，两空格 + `·`）。 */
+const DETAIL_MARK = ENV_CARD_DETAIL_MARK;
 
 /**
  * 图片明细行上限。8 图 + 1 行「and N more」+ 1 行指引 = 10 = agent `ENV_INFO_DETAILS_MAX`

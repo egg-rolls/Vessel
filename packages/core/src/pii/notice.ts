@@ -18,6 +18,7 @@
  * 与其它环境卡提示一致；前端卡头标签走 web 的 i18n key `chat.env.scope.pii`）。
  */
 
+import { ENV_CARD_DETAIL_MARK } from '../context/env-card-wire.js';
 import type { PiiCategory } from './types.js';
 import type { PiiInvalidationCause } from './vault.js';
 
@@ -50,16 +51,14 @@ const DEAD_REFERENCES_OMITTED: Record<PiiNoticeLocale, (omitted: number) => stri
 };
 
 /**
- * 环境信息卡的**明细行线格式前缀**：两个空格 + `·`。
+ * 环境信息卡的**明细行线格式前缀**：两个空格 + `·` —— 派生 core 契约叶
+ * ENV_CARD_DETAIL_MARK（L3-04 单源，与 agent `ENV_INFO_DETAIL_MARK` 同源）。
  *
- * **必须**与 `packages/agent/src/env-info-scope.ts` 的 `ENV_INFO_DETAIL_MARK` 以及 Web
- * 的 `apps/web/src/domains/chat/env-notice.ts` 的 `NOTICE_DETAIL_MARK` 逐字相同：对不上时
+ * Web 的 `apps/web/src/domains/chat/env-notice.ts` 按这个标记认明细行：对不上时
  * 整条消息会被读成一整行（明细全挤进卡头的单行 ellipsis，展开区空着）。
- *
- * core 不能 import agent（依赖方向反了），所以这是一份**字面量副本**，
- * 与 `plugins/context/doc-subscription` 里的副本同性质。
+ * Web 解析侧属独立域保留自有字面量（双源审计已裁），本叶值逐字不变即兼容。
  */
-export const PII_ENV_DETAIL_MARK = '  · ';
+export const PII_ENV_DETAIL_MARK = ENV_CARD_DETAIL_MARK;
 
 /**
  * 追加的「失效引用」**环境信息卡**正文（`vessel:notice`，Web 走 EnvCard 渲染族）。

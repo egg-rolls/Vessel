@@ -10,6 +10,7 @@
 
 import { createDefaultTraceRedactor } from '../observability/trace-redactor.js';
 import type { Message } from '../types/provider.js';
+import { ENV_CARD_DETAIL_MARK } from './env-card-wire.js';
 
 /** 旧版（< 0.34）清空占位；只用于识别历史事件，不再写入。 */
 const LEGACY_CLEARED_TOOL_RESULT = '[Old tool result content cleared]';
@@ -166,8 +167,8 @@ export function normalizeClearedToolCallIds(value: unknown): string[] | undefine
 /** env 卡作用域词：工具结果占位（`apps/web` 的 `ENV_NOTICE_SCOPES` 同步登记）。 */
 export const TRIM_ENV_SCOPE = 'trim';
 
-/** env 卡明细行前缀；与 `packages/agent` 的 env 卡保持同一格式（core 侧字面量复用）。 */
-export const TRIM_ENV_DETAIL_MARK = '  · ';
+/** env 卡明细行前缀；派生 core 契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源）。 */
+export const TRIM_ENV_DETAIL_MARK = ENV_CARD_DETAIL_MARK;
 
 /** 卡里最多点名几个 call id（其余折成 `+N`），别让卡本身再把上下文撑大。 */
 const TRIM_NOTICE_MAX_IDS = 8;

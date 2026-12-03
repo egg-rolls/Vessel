@@ -15,6 +15,7 @@
  * @module vessel/commands/federation-peer
  */
 
+import { NODE_ID_RE, TEAM_ID_RE } from '@vessel-agent/core';
 import {
   getUserConfigPath,
   isLoopbackHostname,
@@ -33,9 +34,7 @@ import { ui } from '../output';
 import type { CommandResult } from './agent/agent-command';
 import type { FederationCommandOptions } from './federation';
 
-/** 与 config validator 同形（NODE_ID_RE / ENV_NAME_RE 在 validator/shared.ts；TEAM_ID_RE 在 validator/models.ts，未导出；均不进 config barrel，语法单源归契约叶批 ③F6）。 */
-const NODE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const TEAM_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** NODE_ID_RE / TEAM_ID_RE 派生 core 契约叶（L3-04 单源）；ENV_NAME_RE 仍为 config validator/shared.ts 形状本地副本（非本批叶面）。 */
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 export interface FederationPeerCommandOptions extends FederationCommandOptions {

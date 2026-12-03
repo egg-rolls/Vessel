@@ -4,13 +4,14 @@
  * 与 `pii/notice.ts` / `context-notice.ts` 同一套路：core 直接写出一张 `vessel:notice`
  * 尾消息（追加，不改历史），正文首行 `model: <A> → <B>`，明细行以 `  · ` 开头。
  * 线格式与 scope 词的唯一真相是 `packages/agent/src/env-info-scope.ts`
- * （`ENV_INFO_SCOPES` / `ENV_INFO_DETAIL_MARK` / `formatEnvInfo`）；core 不能 import agent
- * （依赖方向反了），所以这里是**字面量副本**，与 `pii/notice.ts` 的副本同性质。
+ * （`ENV_INFO_SCOPES` / `ENV_INFO_DETAIL_MARK` / `formatEnvInfo`）；明细标记派生 core 叶
+ * `env-card-wire.ts`（L3-04 单源，与 agent 同源）；scope 词仍是字面量副本（core 不能
+ * import agent，依赖方向反了）。
  *
  * **对拍义务**（原 C3 对拍脚本已按宪法删除，改动本文件时人工核对，
  * 口径见 `docs/architecture/env-info-append-only.md`）：
- * - {@link MODEL_CHANGE_DETAIL_MARK} 必须与 `ENV_INFO_DETAIL_MARK` 及 Web
- *   `apps/web/src/domains/chat/env-notice.ts` 的明细标记逐字相同（两空格 + `·`）；
+ * - {@link MODEL_CHANGE_DETAIL_MARK} 派生 core 叶 ENV_CARD_DETAIL_MARK（与 `ENV_INFO_DETAIL_MARK`
+ *   同源）；Web `apps/web/src/domains/chat/env-notice.ts` 的明细标记为解析侧独立字面量，值逐字不变；
  * - 首词 `model` 必须在 `ENV_INFO_SCOPES` 与 Web `ENV_NOTICE_SCOPES` 里都认得
  *   （卡头标签走 i18n `chat.env.scope.model`，en / zh-CN）；
  * - 值裁长口径与 agent `self-card-delta.ts` 的 `valueText` 一致（≤60 字符，防脏数据撑爆行）。
@@ -24,11 +25,12 @@
  */
 
 import type { Message } from '../types/provider.js';
+import { ENV_CARD_DETAIL_MARK } from './env-card-wire.js';
 
 /**
- * 明细行线格式前缀：两个空格 + `·`。**字面量副本**，对拍义务见文件头注释。
+ * 明细行线格式前缀：两个空格 + `·`。派生 core 契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源）。
  */
-export const MODEL_CHANGE_DETAIL_MARK = '  · ';
+export const MODEL_CHANGE_DETAIL_MARK = ENV_CARD_DETAIL_MARK;
 
 /** 单个 model 值的最大长度（口径同 self-card-delta 的 VALUE_MAX：名字都很短，防脏数据）。 */
 const MODEL_VALUE_MAX = 60;

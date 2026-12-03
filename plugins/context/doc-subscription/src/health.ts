@@ -17,14 +17,15 @@
  * - checked_at **不**进签名（每次探测都刷新，进签名会每 run 误报）。
  * 快照缺失（watcher 尚未探测 / 未装配）⇒ 无观察，游标不动（与文件读失败同语义）。
  *
- * 目标语法（字面量副本；生产侧真相在 src/federation/federation-address.ts 与
- * src/gateway/node-registry.ts 的 NODE_ID_RE，改任一侧人工对拍）：
- * - 本机 node_id：`[A-Za-z0-9_-]{1,64}`；
- * - 远程联邦地址：`<principal>@<node_id>:<team_id>`（三段）。
+ * 目标语法：
+ * - 本机 node_id：派生 core 契约叶 NODE_ID_RE（L3-04 单源，零字面副本）；
+ * - 远程联邦地址：`<principal>@<node_id>:<team_id>`（三段；复合语法本地字面量，
+ *   收敛另候裁，设计稿 §3 / 候裁点③）。
  */
 
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { NODE_ID_RE } from '@vessel-agent/core';
 
 /** 宿主写入的 node 健康快照（防御解析；未知键忽略） */
 export interface HealthSnapshot {
@@ -51,9 +52,7 @@ export interface HealthSnapshot {
   error?: string;
 }
 
-/** 本机 node_id 语法（node-registry NODE_ID_RE 的字面量副本） */
-const NODE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-/** 联邦地址三段语法（federation-address.ts 的字面量副本；principal 允许 human 保留值） */
+/** 联邦地址三段语法（复合语法本地字面量，收敛另候裁；principal 允许 human 保留值） */
 const FEDERATION_ADDRESS_RE = /^[A-Za-z0-9_-]{1,64}@[A-Za-z0-9_-]{1,64}:[a-z0-9][a-z0-9-]{0,63}$/;
 
 /** 目标是否合法（本机 node_id 或三段联邦地址） */

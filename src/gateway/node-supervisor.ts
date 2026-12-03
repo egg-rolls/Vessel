@@ -29,7 +29,7 @@ import {
   tokenFingerprint,
   type VesselConfig,
 } from '@vessel-agent/config';
-import { atomicWrite, withDeadline } from '@vessel-agent/core';
+import { atomicWrite, sameDataDir, withDeadline } from '@vessel-agent/core';
 import { readHubLockFile } from '../hub/runtime';
 import { SAFEPOINT_BUDGET_MS } from '../node/node-drain';
 import { effectiveNodeToken } from '../node/token-derive';
@@ -570,7 +570,7 @@ export async function resolveNodeStopCredential(options: {
       if (loaded !== undefined && loaded.validation.errors.length === 0) config = loaded.config;
     } else if (
       options.implicitConfig !== undefined &&
-      path.relative(path.resolve(options.dataDir), path.resolve(options.registryDataDir)) === ''
+      sameDataDir(options.dataDir, options.registryDataDir)
     ) {
       config = options.implicitConfig;
     }

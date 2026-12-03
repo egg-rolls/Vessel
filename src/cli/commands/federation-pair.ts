@@ -16,7 +16,7 @@
  */
 
 import { join, resolve } from 'node:path';
-import { startDeadline } from '@vessel-agent/core';
+import { NODE_ID_RE, startDeadline, TEAM_ID_RE } from '@vessel-agent/core';
 import {
   classifyOrigin,
   getUserConfigPath,
@@ -36,10 +36,6 @@ import { ui } from '../output';
 import type { CommandResult } from './agent/agent-command';
 import type { FederationCommandOptions } from './federation';
 import { peerUrlError, reloadLines, tryReloadGateway } from './federation-peer';
-
-/** 与 config validator 同口径。 */
-const NODE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const TEAM_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 const PAIR_PATH = '/v1/federation/pair';
 const DEFAULT_TIMEOUT_MS = 10_000;

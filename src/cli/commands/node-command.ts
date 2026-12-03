@@ -14,6 +14,7 @@
 
 import * as path from 'node:path';
 import { killBackgroundJobsForExit } from '@vessel-agent/basic-tools';
+import { sameDataDir } from '@vessel-agent/core';
 import {
   DATA_DIR_CLI_MARKER_ENV,
   loadConfig,
@@ -251,10 +252,6 @@ async function nodeStatusCommand(
   }
   printErr(ui.err(t('node.notRunning')));
   return 1;
-}
-
-function sameDataDir(a: string, b: string): boolean {
-  return path.relative(path.resolve(a), path.resolve(b)) === '';
 }
 
 function nonEmptyStr(value: string | undefined): string | undefined {

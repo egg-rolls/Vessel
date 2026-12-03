@@ -14,7 +14,7 @@
 
 import { readFile, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
-import { atomicWrite, type Logger } from '@vessel-agent/core';
+import { atomicWrite, type Logger, NODE_ID_RE } from '@vessel-agent/core';
 import type { VesselConfig } from '../../packages/config/src/index';
 import { expandHome, resolveDataDir } from '../data/data-paths';
 import { nodeJsonPath, resolveNodeIdentity } from '../node/node-identity';
@@ -60,7 +60,6 @@ export class NodeRegistryError extends Error {
 
 export type NodeRegistryLoad = { kind: 'missing' } | { kind: 'ready'; registry: NodeRegistry };
 
-const NODE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const NODE_NAME_MAX_LENGTH = 64;
 const CONTROL_CHARS_RE = /\p{Cc}/gu;
 

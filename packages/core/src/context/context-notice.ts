@@ -5,18 +5,20 @@
  * 正文首行是 `scope: summary`，明细行以 `  · ` 开头。作用域词 `context` 的定义是
  * 「系统提示词 / Self Card / 上下文本身变了」，见 `packages/agent/src/env-info-scope.ts`。
  * 本文件也产出 scope `tools` 的卡（tools-body-snapshot：请求 tools[] 是会话起点快照，
- * 中途工具面变化只追加卡）——线格式是 agent `formatEnvInfo` 的**字面量副本**，
- * 对拍义务见 `renderToolSurfaceNotice` 的注释（core 不能 import agent，依赖方向反了）。
+ * 中途工具面变化只追加卡）——线格式与 agent `formatEnvInfo` 一致：明细标记派生 core 叶
+ * `env-card-wire.ts`（L3-04 单源）；scope 词仍是字面量副本（core 不能 import agent，依赖方向反了）。
  *
  * 语言：模型侧默认 en，UI 侧按用户语言渲染同一份文案。
  *
  * 为什么不带 provider 原文：超限错误正文里可能带一段请求片段，卡是模型与用户都能看到的
  * 消息，宁可不带；原始错误照旧走日志与 `llm.*` 事件。
  */
+import { ENV_CARD_DETAIL_MARK } from './env-card-wire.js';
+
 export type ContextNoticeLocale = 'en' | 'zh-CN';
 
-/** 明细行前缀；与 `packages/agent` 的 env 卡保持同一格式（core 侧字面量复用）。 */
-const DETAIL_MARK = '  · ';
+/** 明细行前缀；派生 core 契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源）。 */
+const DETAIL_MARK = ENV_CARD_DETAIL_MARK;
 
 /**
  * 系统提示词 / 工具表 / 模型变了时的环境信息卡（0.52 R6）。
@@ -184,7 +186,8 @@ function toolDescriptionText(description: string): string {
  * 口径见 `docs/architecture/env-info-append-only.md`）：
  * - 首词 `tools` 必须在 agent `ENV_INFO_SCOPES` 与 Web `ENV_NOTICE_SCOPES` 里都认得
  *   （卡头标签走 i18n `chat.env.scope.tools`，en / zh-CN）；
- * - {@link DETAIL_MARK} 必须与 `ENV_INFO_DETAIL_MARK` 及 Web 明细标记逐字相同（两空格 + `·`）；
+ * - {@link DETAIL_MARK} 派生 core 叶 ENV_CARD_DETAIL_MARK（与 `ENV_INFO_DETAIL_MARK` 同源，
+ *   L3-04 单源）；Web 明细标记为解析侧独立字面量，值逐字不变；
  * - {@link TOOL_SURFACE_DETAILS_MAX} 行收口 + 「and N more」与 `formatEnvInfo` 同形。
  *
  * 文案 en（模型侧默认，与 renderModelChangeNotice 一致）；名字集合由调用方排序，

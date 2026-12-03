@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@vessel-agent/config": "workspace:*",
+    "@vessel-agent/core": "workspace:*",
     "@vessel-agent/plugin-sdk": "workspace:*",
     "yaml": "^2.9.0"
   },

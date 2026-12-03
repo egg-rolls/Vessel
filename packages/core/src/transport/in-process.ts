@@ -9,9 +9,7 @@
 
 import type { AgentMessage, AgentStatus, PeerInfo, Transport } from '../kernel/types.js';
 import type { Unsubscribe } from '../types/event.js';
-
-/** 节点 id 合法字符集（U1/A11） */
-const NODE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+import { NODE_ID_RE as NODE_ID_PATTERN } from './wire-ids.js';
 
 /** InProcessTransport 选项 */
 export interface InProcessTransportOptions {

@@ -6,7 +6,8 @@
  * 退出码：0 成功 / 1 运行期失败 / 2 用法错。
  */
 
-import * as path from 'node:path';
+// dataDir 相等判定：派生 core 契约叶（L3-04 单源；原「与宿主同口径」本地副本已删）。
+import { sameDataDir as sameDataDirPath } from '@vessel-agent/core';
 import type { FleetInventoryReport, LocalCliContext } from '@vessel-agent/plugin-sdk';
 import { createT, type T } from './i18n';
 import {
@@ -163,13 +164,6 @@ export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
     }
   }
   return failed > 0 ? 1 : 0;
-}
-
-/** dataDir 相等判定（与宿主 fleet-index.sameDataDir 同口径：resolve + win32 忽略大小写）。 */
-function sameDataDirPath(left: string, right: string): boolean {
-  const a = path.resolve(left);
-  const b = path.resolve(right);
-  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 /** up：逐舰队幂等启动（声明顺序串行；失败继续不回滚；聚合 0/1/2）。 */

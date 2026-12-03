@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { loadConfig } from '@vessel-agent/config';
+import { sameDataDir } from '@vessel-agent/core';
 import { parse as parseYaml } from 'yaml';
 
 export interface ComposeFleet {
@@ -118,7 +119,8 @@ export async function loadComposeManifest(manifestPath: string): Promise<Compose
       const declared = path.resolve(
         resolveFromManifest(manifestDir, requireString(entry.data_dir, `${field}.data_dir`)),
       );
-      if (configuredDataDir !== undefined && declared !== configuredDataDir) {
+      // 相等判定派生 core 叶 sameDataDir（resolve + win32 fold）：win32 大小写分歧不误拒。
+      if (configuredDataDir !== undefined && !sameDataDir(declared, configuredDataDir)) {
         throw new Error(
           `${field}.data_dir "${declared}" disagrees with config.dataDir "${configuredDataDir}" (config is authoritative)`,
         );

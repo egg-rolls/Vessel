@@ -24,6 +24,7 @@ import {
   boundToolResult,
   createStderrLogger,
   cutToTokenBudget,
+  ENV_CARD_DETAIL_MARK,
   HookType,
   isolationSeamEnv,
   omitMarker,
@@ -125,12 +126,12 @@ const MAX_ASYNC_RECORDS = 16;
 const MAX_ASYNC_PREVIEW_TOKENS = 1_200;
 
 /**
- * 明细行标记：两个空格 + `·`。
- * 必须与 `src/runtime-notice-hook.ts` 的 `NOTICE_DETAIL_MARK` / `packages/agent/src/env-info-scope.ts`
- * 的 `ENV_INFO_DETAIL_MARK` 逐字相同：Web 的 `env-notice.ts` 按它认「这一行是明细」，
- * 对不上时整条通知会被读成一整行（明细全挤进卡头并截断）。
+ * 明细行标记：两个空格 + `·` —— 派生 core 契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源，
+ * 与 runtime-notice-hook `NOTICE_DETAIL_MARK` / agent `ENV_INFO_DETAIL_MARK` 同源）。
+ * Web 的 `env-notice.ts` 按它认「这一行是明细」，对不上时整条通知会被读成一整行
+ * （明细全挤进卡头并截断）；Web 解析侧独立字面量，值逐字不变即兼容。
  */
-const ASYNC_NOTICE_DETAIL_MARK = '  · ';
+const ASYNC_NOTICE_DETAIL_MARK = ENV_CARD_DETAIL_MARK;
 
 /** 异步作业的 hook 注册名（幂等注册用：热应用的旁路 host 会重复 install 同一个插件）。 */
 export const ASYNC_BASH_NOTICE_HOOK = 'bash-async-notice';

@@ -4,7 +4,7 @@
  */
 
 import * as path from 'node:path';
-import { ENV_CADENCE_VALUES, ENV_CHANNEL_VALUES } from '@vessel-agent/core';
+import { ENV_CADENCE_VALUES, ENV_CHANNEL_VALUES, TEAM_ID_RE } from '@vessel-agent/core';
 import { DEFAULT_ENV_CADENCE, PINNED_REQUEST_SCOPES } from '../env-injection.js';
 import {
   hitsEntryRef,
@@ -511,9 +511,6 @@ export function validateTeams(teams: unknown, errors: ConfigValidationError[]): 
     }
   });
 }
-
-/** Team / federation team id 字符集（slug 结果；含哈希后缀）。 */
-const TEAM_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 /** federation peer 允许的键（camelCase；YAML snake 已由 loader 转换）。 */
 const FEDERATION_PEER_KEYS = new Set([

@@ -4,11 +4,12 @@
  * 为什么单独一个文件：
  * - 通知正文的形状是跨包契约（Web 的 `apps/web/src/domains/chat/env-notice.ts` 按**行首
  *   token** 认 scope、按行首 `  · ` 认明细行），但生产者住在插件包里，**不能** import
- *   `packages/agent`（依赖方向反了：插件依赖 core，不依赖 agent 包）。所以词表在这里存
- *   一份字面量：scope 词必须是 `ENV_INFO_SCOPES` 认识的词、明细标记必须与
- *   `packages/agent/src/env-info-scope.ts` 的 `ENV_INFO_DETAIL_MARK` 逐字相同，
- *   改任何一侧都要同步另一侧（Web 渲染按行解析，对不上就整条挤进卡头 ellipsis）。
- * - 零 import：线格式不依赖宿主模块实例，.tgz 插件单独加载也不会崩。
+ *   `packages/agent`（依赖方向反了：插件依赖 core，不依赖 agent 包）。明细标记派生 core
+ *   契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源，与 agent `ENV_INFO_DETAIL_MARK` 同源）；
+ *   scope 词仍在这里存字面量：必须是 `ENV_INFO_SCOPES` 认识的词，改动须与 agent 侧同步
+ *   （Web 渲染按行解析，对不上就整条挤进卡头 ellipsis）。
+ * - 依赖仅 core 契约叶（插件本就依赖 core）：线格式不依赖宿主 src/ 模块实例，
+ *   .tgz 插件单独加载也不会崩。
  *
  * line-level 阅读订阅（蜂群协作增强）：内容用**既有行格式**承载（`  · <diff line>` 明细行），
  * scope 仍 `files`，总行数 ≤11（Web `ENV_NOTICE_DETAILS_MAX` 按全部行计数）；超出行/字节
@@ -16,6 +17,8 @@
  *
  * @module @vessel-agent/doc-subscription/notice
  */
+
+import { ENV_CARD_DETAIL_MARK } from '@vessel-agent/core';
 
 /**
  * 环境信息的 scope 词：文件变更。
@@ -79,13 +82,11 @@ export const CODE_HEAVINESS_NOTICE_SCOPE = 'code-heaviness';
 export const DIRECTORY_NOTICE_SCOPE = 'directory';
 
 /**
- * 明细行标记：两个空格 + `·`。
- *
- * 必须与 `packages/agent/src/env-info-scope.ts` 的 `ENV_INFO_DETAIL_MARK` 逐字相同，也要与
- * Web 解析侧的 `DETAIL_MARK` 对得上；对不上时整条通知会被读成一整行（明细全挤进卡头的
- * 单行 ellipsis，展开区空着）。旧 C3/parity 门禁已按宪法删除不重建，改动时人工核对另两侧逐字相同。
+ * 明细行标记：两个空格 + `·` —— 派生 core 契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源，
+ * 与 agent `ENV_INFO_DETAIL_MARK` 同源）。Web 解析侧的 `DETAIL_MARK` 为独立域字面量，
+ * 本叶值逐字不变即兼容（对不上时整条通知会被读成一整行，明细全挤进卡头 ellipsis）。
  */
-export const SUBSCRIPTION_NOTICE_DETAIL_MARK = '  · ';
+export const SUBSCRIPTION_NOTICE_DETAIL_MARK = ENV_CARD_DETAIL_MARK;
 
 /**
  * 一条通知最多列几个文件。

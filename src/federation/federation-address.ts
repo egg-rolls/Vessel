@@ -20,15 +20,16 @@ import {
   HUMAN_PRINCIPAL,
   MAX_ADDRESS_LENGTH,
 } from '@vessel-agent/agent';
+import {
+  NODE_ID_RE as FEDERATION_NODE_ID_RE,
+  TEAM_ID_RE as FEDERATION_TEAM_ID_RE,
+} from '@vessel-agent/core';
 
 /** principal：present 成员名或 `human`；1..64 位字母 / 数字 / `_` / `-` */
 export const FEDERATION_PRINCIPAL_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** node_id：与 `resolveNodeId()` 的形状一致 */
-export const FEDERATION_NODE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-
-/** team_id：与 Team slug 一致 */
-export const FEDERATION_TEAM_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** node_id / team_id：派生 core 契约叶（L3-04 单源）；导出名保留零 breaking。 */
+export { FEDERATION_NODE_ID_RE, FEDERATION_TEAM_ID_RE };
 
 /**
  * 三段最长情形；超过此长度直接拒绝，不进入逐段正则。

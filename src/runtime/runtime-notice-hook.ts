@@ -32,7 +32,12 @@ import type {
   Message,
   SessionEventLogPort,
 } from '../../packages/core/src/index';
-import { getPiiVault, HookType, noticeMessageIdOf } from '../../packages/core/src/index';
+import {
+  ENV_CARD_DETAIL_MARK,
+  getPiiVault,
+  HookType,
+  noticeMessageIdOf,
+} from '../../packages/core/src/index';
 import {
   NOTICE_DETAILS_MAX,
   type RuntimeNotice,
@@ -47,13 +52,13 @@ export const RUNTIME_NOTICE_HOOK = 'runtime-notice';
 export const NOTICE_INJECT_LIMIT = 5;
 
 /**
- * details 行的线格式前缀：两个空格 + `·`。
+ * details 行的线格式前缀：两个空格 + `·` —— 派生 core 契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源）。
  *
  * 为什么要前缀：Web 的 `env-notice.ts` 按**行首 token** 认 scope（`config:` / `agent:` …），
  * 若 details 行自己不带任何标记，某条 detail 恰好以 scope 词开头就会被误当成另一条通知。
  * 带一个 `·` 之后每条 detail 都落在 `context` 兜底里，卡头仍由首行 summary 决定。
  */
-export const NOTICE_DETAIL_MARK = '  · ';
+export const NOTICE_DETAIL_MARK = ENV_CARD_DETAIL_MARK;
 
 /**
  * 一条注入消息的**总行数**上限（含每条通知的 `[runtime] …` 首行）。

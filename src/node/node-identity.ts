@@ -17,10 +17,8 @@ import { readFile } from 'node:fs/promises';
 import { hostname as osHostname } from 'node:os';
 import { join } from 'node:path';
 import type { Logger } from '@vessel-agent/core';
-import { atomicWrite } from '@vessel-agent/core';
+import { atomicWrite, NODE_ID_RE } from '@vessel-agent/core';
 
-/** node_id 合法形状：1-64 位字母、数字、`_`、`-` */
-const NODE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** 展示名上限（字符）。 */
 const NODE_NAME_MAX_LENGTH = 64;
 /** Unicode 控制字符（C0 / C1）。 */

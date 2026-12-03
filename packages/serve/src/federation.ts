@@ -16,6 +16,8 @@
  */
 
 import { timingSafeEqual } from 'node:crypto';
+import { isLoopbackHostname } from '@vessel-agent/config';
+import { NODE_ID_RE, TEAM_ID_RE } from '@vessel-agent/core';
 import type {
   TeamControlLike,
   TeamDetailLike,
@@ -80,14 +82,6 @@ interface PairRequest {
   allowDirectory: boolean;
 }
 
-/** 回环 hostname（与 config validator.isLoopbackHostname 同口径）。 */
-function pairLoopbackHostname(host: string): boolean {
-  const normalized = host.trim().toLowerCase();
-  if (normalized === 'localhost' || normalized === '::1' || normalized === '[::1]') return true;
-  const match = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(normalized);
-  return match?.slice(1).every((part) => Number(part) <= 255) === true;
-}
-
 /** 严格解析 pair 请求；URL 规则与 validator 同口径（loopback 允许 http）。 */
 function parsePairRequest(
   record: Record<string, unknown>,
@@ -109,7 +103,7 @@ function parsePairRequest(
   if (parsed.username !== '' || parsed.password !== '') return { ok: false };
   if (parsed.pathname !== '/' && parsed.pathname !== '') return { ok: false };
   if (parsed.search !== '' || parsed.hash !== '') return { ok: false };
-  if (!pairLoopbackHostname(parsed.hostname) && parsed.protocol !== 'https:') return { ok: false };
+  if (!isLoopbackHostname(parsed.hostname) && parsed.protocol !== 'https:') return { ok: false };
   if (record.code !== undefined && (typeof record.code !== 'string' || record.code === '')) {
     return { ok: false };
   }
@@ -139,9 +133,7 @@ const DEDUPE_LIMIT = 1024;
 const MAX_ENVELOPE_BYTES = 128 * 1024;
 const MAX_CONTENT_BYTES = 65_536;
 
-const NODE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const PRINCIPAL_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const TEAM_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MESSAGE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 /** 每 peer 入站速率：缺省每分钟 60；`0` = 不限制。 */

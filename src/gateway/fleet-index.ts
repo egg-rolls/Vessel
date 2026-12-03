@@ -21,7 +21,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { atomicWrite } from '@vessel-agent/core';
+import { atomicWrite, sameDataDir } from '@vessel-agent/core';
 import { resolveIsolatedConfigRoot } from '../data/data-paths';
 import { type GatewayStateKind, isValidGatewayInstance, normalizeGatewayInstance } from './pid';
 
@@ -121,12 +121,8 @@ export function parseFleetIndex(raw: unknown): FleetIndexFile | null {
   return { v: FLEET_INDEX_VERSION, fleets };
 }
 
-/** dataDir 相等判定：resolve 后比较；win32 忽略大小写（sameHostName 先例）。 */
-export function sameDataDir(left: string, right: string): boolean {
-  const a = path.resolve(left);
-  const b = path.resolve(right);
-  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
-}
+/** dataDir 相等判定：派生 core 契约叶（L3-04 单源；resolve + win32 fold 权威形）；导出名保留零 breaking。 */
+export { sameDataDir };
 
 /** 条目主键相等（data_dir + kind + instance）。 */
 export function sameFleetIndexKey(

@@ -11,7 +11,7 @@ import type {
   Message,
   ToolContext,
 } from '@vessel-agent/core';
-import { HookType } from '@vessel-agent/core';
+import { ENV_CARD_DETAIL_MARK, HookType } from '@vessel-agent/core';
 import type { BasicToolsConfig } from './config.js';
 import { resolveCallCwd } from './path-boundary.js';
 import {
@@ -29,9 +29,10 @@ import { acquireWriteLock, type WriteLock, WriteLockError, writeLockPath } from 
 // （与 async bash / doc-subscription 同一条通道）。**工具失败语义不变**：记录点仍返回原
 // 错误文本，卡是 additive 表面（今天这两类事实没有卡 ⇒ 非回归）。
 //
-// scope 词与明细标记是跨包契约的字面量副本（插件不 import agent）：必须与
-// `packages/agent/src/env-info-scope.ts` 的 ENV_INFO_SCOPES / ENV_INFO_DETAIL_MARK 逐字相同，
-// Web 的 `env-notice.ts` 按行首 token 认 scope、按行首标记认明细行。改任一侧人工核对另一侧。
+// scope 词是跨包契约的字面量副本（插件不 import agent）：必须与
+// `packages/agent/src/env-info-scope.ts` 的 ENV_INFO_SCOPES 逐字相同，
+// Web 的 `env-notice.ts` 按行首 token 认 scope、按行首标记认明细行。改 scope 词须人工核对 agent 侧；
+// 明细标记派生 core 契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源，与 agent ENV_INFO_DETAIL_MARK 同源）。
 
 /** 环境信息 scope 词：工作区写锁争用 / 超时 / 不可用 */
 export const WRITE_LOCK_SCOPE = 'lock';
@@ -49,8 +50,8 @@ export const WRITE_CONFLICT_SCOPE = 'conflict';
  */
 export const ENV_SCOPES = [WRITE_LOCK_SCOPE, WRITE_CONFLICT_SCOPE] as const;
 
-/** 明细行标记：两个空格 + `·`（与 agent ENV_INFO_DETAIL_MARK 逐字同） */
-const ENV_DETAIL_MARK = '  · ';
+/** 明细行标记：两个空格 + `·` —— 派生 core 契约叶 ENV_CARD_DETAIL_MARK（L3-04 单源） */
+const ENV_DETAIL_MARK = ENV_CARD_DETAIL_MARK;
 
 /** 写协调通知的 hook 注册名（幂等注册用，口径同 ASYNC_BASH_NOTICE_HOOK） */
 export const WRITE_COORD_NOTICE_HOOK = 'write-coord-notice';
