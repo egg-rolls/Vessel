@@ -17,9 +17,11 @@ import { writeNavPreference } from '../../../app/nav-preference';
 import { useToast } from '../../../components/ToastProvider';
 import { useConnection } from '../../../gateway/ConnectionProvider';
 import { setLocale, t } from '../../../i18n';
+import { loadedManifest, manifestMissingMethod } from '../../../state/capabilities';
 import { readDisplayValue } from '../../../state/display-settings';
 import type { SettingDef } from '../../../state/settings-registry';
 import { normalizeTheme, type Theme } from '../../../state/theme';
+import { useConfigStore } from '../../../stores/configStore';
 import { useUiStore } from '../../../stores/uiStore';
 import { useConfigStoreApi } from '../../../stores/useConfigStoreApi';
 
@@ -33,8 +35,10 @@ function errorMessage(error: unknown): string {
 /** 写面不可用 = 方法级信号（q-manifest-first P0，E1 D4 口径）：
  * 旧 gateway 无方法 → method_not_found/method_not_allowed；未注入 writer →
  * not_supported（serve config.set / plugins.config.set 实际发射码）。
- * 资源 not_found 不再触发 writeUnavailable——那是业务错误，走 saveFailed。 */
-function isUnavailable(error: unknown): boolean {
+ * 资源 not_found 不再触发 writeUnavailable——那是业务错误，走 saveFailed。
+ * q-manifest-wave2 P1-2：本判定是 manifest 不可得时的回退路（manifest 可得时
+ * save 内预检免 RPC）；方法在清单内但 writer 未注入仍由本判定兜住 not_supported。 */
+export function isUnavailable(error: unknown): boolean {
   const code = (error as { code?: unknown }).code;
   return code === 'method_not_found' || code === 'method_not_allowed' || code === 'not_supported';
 }
@@ -95,7 +99,8 @@ export interface SettingsWriter {
   /** 恢复默认：核心 = 写 default；local = 移除存储键回内置默认（R8）。 */
   reset: (def: SettingDef, scope?: 'user' | 'project') => Promise<void>;
   savingKey: string | undefined;
-  /** 写面未注入（not_found）→ 只读 + 原因；refresh 给一次复位。 */
+  /** 写面不可用（manifest 预检缺方法 / 未注入 writer not_supported / 旧 gateway
+   * method_not_found|method_not_allowed）→ 只读 + 原因；refresh 给一次复位。 */
   writeUnavailable: boolean;
   refresh: () => void;
   /** local 写入后自增，驱动弹窗重读 localStorage。 */
@@ -148,10 +153,19 @@ export function useSettingsWriter(): SettingsWriter {
         saveLocal(def, raw);
         return;
       }
+      // q-manifest-wave2 P1-2：写前读 configStore 单缓存 manifest（连接时已拉，P1-1）。
+      // 可得且写方法不在清单 ⇒ writeUnavailable，免注定失败的写 RPC；不可得 ⇒
+      // 现态错误码回退（isUnavailable）。writer 未注入（not_supported）两路都兜住。
+      const manifest = loadedManifest(useConfigStore.getState().capabilities);
       // S4：插件键 → plugins.config.set；确认源 = plugins.list[].config（E10）。
       if (def.pluginId !== undefined) {
         const pluginValue = toSettingConfigValue(def, raw);
         if (pluginValue === undefined) return;
+        if (manifestMissingMethod(manifest, 'plugins.config.set')) {
+          setWriteUnavailable(true);
+          toast.error(t('settings.dialog.writeUnavailable'));
+          return;
+        }
         setSettingsPending({ [def.id]: raw });
         setSavingKey(def.id);
         try {
@@ -194,6 +208,11 @@ export function useSettingsWriter(): SettingsWriter {
       }
       const value = toSettingConfigValue(def, raw);
       if (value === undefined) return;
+      if (manifestMissingMethod(manifest, 'config.set')) {
+        setWriteUnavailable(true);
+        toast.error(t('settings.dialog.writeUnavailable'));
+        return;
+      }
       // 乐观 overlay：旧快照到达时仍显示用户选择，直到服务端值确认。
       setSettingsPending({ [def.key]: raw });
       setSavingKey(def.id);
