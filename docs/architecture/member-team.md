@@ -2,7 +2,7 @@
 title: AgentService、Body 与 Team
 kind: current
 triggers: [agent, member, team, body, session, dispatch, send, rotate, create, spawn, peer, contractor, owner, freeze, presence, membership, visibility, roster, budget, 成员, 团队, 派生, 冻结, 预算, 投递, 轮换, 花名册, 可见性]
-paths: [packages/agent/src/service.ts, packages/agent/src/tool.ts, packages/agent/src/types.ts, packages/agent/src/types/**, packages/agent/src/team*.ts, packages/agent/src/inbox.ts, packages/agent/src/registry.ts, packages/agent/src/runtime.ts, packages/agent/src/conversation-budget.ts, packages/agent/src/conversation-store.ts, packages/agent/src/refs.ts, src/agent/agent-service-wiring.ts, src/cli/commands/team-command.ts, src/agent/peer-notices.ts, src/federation/federation-address.ts, src/agent/agent-control.ts, src/run/run-control.ts, src/agent/team-human-delivery.ts]
+paths: [packages/agent/src/service.ts, packages/agent/src/async-job.ts, packages/agent/src/tool.ts, packages/agent/src/types.ts, packages/agent/src/types/**, packages/agent/src/team*.ts, packages/agent/src/inbox.ts, packages/agent/src/registry.ts, packages/agent/src/runtime.ts, packages/agent/src/conversation-budget.ts, packages/agent/src/conversation-store.ts, packages/agent/src/refs.ts, src/agent/agent-service-wiring.ts, src/cli/commands/team-command.ts, src/agent/peer-notices.ts, src/federation/federation-address.ts, src/agent/agent-control.ts, src/run/run-control.ts, src/agent/team-human-delivery.ts]
 ---
 
 # AgentService、Body 与 Team
@@ -13,6 +13,7 @@ paths: [packages/agent/src/service.ts, packages/agent/src/tool.ts, packages/agen
 
 - `packages/agent` 是唯一成员能力实现：注册表、body registry、准入、状态机、可见性、权限 bridge 与快照都在包内；入口（REPL / CLI / Gateway / Web）只解析输入、调用 `AgentService`、渲染事件。装配在 `src/agent/agent-service-wiring.ts`，执行经每 node 一个 `InProcessScheduler`。所有 agent（含 `main`）走同一条 `admit`，不得在入口或插件里复制第二套成员生命周期或第二套队列。
 - 执行内核是 `MemberExecutionHost`（`MemberExecutionHostOptions`，实现 `MemberExecutionPort`）；它不再自己构造 EU，而是用装配层注入的 per-node `Runtime` 取/建成员 EU。成员 run 的 `RunRecord` 由单 node profile 的 `journalFactory` 写入，`RunRecord.agent_id` 是 resume 路由键。
+- **async-job 域协作者**（Wave3 首域）：`packages/agent/src/async-job.ts` 的 `AsyncJobCoordinator` 持 `insertAsyncPlaceholder` / `completeAsyncJob` / `reconcileAsyncJobs`（自 service.ts 逐字搬移，服务脊柱留一行委托，`AgentService` 接口面零变更）。构造期注入窄上下文 ports（AgentSnapshotStore 先例同构）；域专属幂等闸 `asyncJobReconcileDone` 随迁协作者（每服务实例 1:1），跨域共享面 `noticeDirty` 留服务经引用注入；`RECOVER_LIST_CONCURRENCY` 单源在 service.ts（recovery 域同消费）经上下文传数值。
 
 <a id="identity-body"></a>
 
