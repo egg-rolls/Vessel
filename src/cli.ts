@@ -20,9 +20,11 @@
  */
 
 import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
   buildConfigSnapshot,
+  type ConfigBackupAttribution,
   DATA_DIR_CLI_MARKER_ENV,
   getUserConfigPath,
   isLoopbackHostname,
@@ -30,6 +32,7 @@ import {
   resolveEffectiveApiKey,
   resolveGatewayNodePorts,
   resolveServeProxySecret,
+  takeRecentConfigWrite,
   type VesselConfig,
 } from '../packages/config/src/index';
 import {
@@ -91,6 +94,8 @@ import {
   toConfigReloadOutcome,
 } from './config/config-watch';
 import { createWrittenConfigApplier } from './config/config-write-apply';
+import { correlateConfigWrite, describeAttribution } from './config/config-attribution';
+import { classifyDangerousChanges, type DangerousChange } from './config/config-danger';
 import {
   applyRegistrations,
   createMcpApplier,
@@ -1629,6 +1634,78 @@ async function runWithConfig(result: BootstrapResult) {
       },
     });
 
+    // ── ③-e+②-d watch 归属/危险分类接线（q-config-backup-3f-hardening，装配层落点）──
+    // 事件回看源：与 noticeBus 同源（gateway runtime 事件流承载 tool.call.started）。
+    const watchEvents = result.bundle?.runtimeEvents ?? ctx.events;
+    const watchTargetPath = nodeConfigPath ?? hotApplyConfigPath;
+    // RPC 自写标记新鲜窗：覆盖 debounce(300ms)+稳定闸(≤2s)+写后验证(1s) 收敛。
+    // 诚实注记：窗内并发外部写可能与 RPC 写合并进同一趟（O6 消费终值），标记优先
+    // 归 RPC——并发歧义与 δ 关联窗同精神（heuristic 分级承载，不冒充确证）。
+    const SELF_WRITE_WINDOW_MS = 5_000;
+    const resolveWatchAttribution = async (info: {
+      configPath: string;
+      detectedAt: number;
+    }): Promise<ConfigBackupAttribution | undefined> => {
+      // RPC 回声拦截：writer 单缝自写标记（authoritative），先于事件关联。
+      const selfWrite = takeRecentConfigWrite(info.configPath, SELF_WRITE_WINDOW_MS, info.detectedAt);
+      if (selfWrite !== undefined) return selfWrite;
+      // 舰队工具事件关联（heuristic）；mtime 读不到用检测时刻兜底（诚实降级）。
+      let mtimeMs: number | undefined;
+      try {
+        mtimeMs = (await stat(info.configPath)).mtimeMs;
+      } catch {
+        // benign: mtime 读不到以检测时刻为窗锚（correlator 缺省口径）。
+      }
+      return correlateConfigWrite({
+        configPath: info.configPath,
+        detectedAt: info.detectedAt,
+        ...(mtimeMs !== undefined ? { mtimeMs } : {}),
+        events: watchEvents?.getHistory() ?? [],
+      });
+    };
+    // 单趟单算：apply 闭包算好暂存，备份端口消费（watch chain 串行化不变量保证
+    // 同趟无交错）；回声趟（无 apply）由端口现算。
+    let passAttribution: { value: ConfigBackupAttribution | undefined; fresh: boolean } | undefined;
+    // 危险 notice 按域分组（单 scope 不变量：每域一条；R4 按键路径域归属）。
+    const dangerScopeOf = (change: DangerousChange): string => {
+      if (change.rule === 'R1' || change.rule === 'R2' || change.rule === 'R3') return 'permission';
+      if (change.rule === 'R6') return 'mcp';
+      if (change.rule === 'R4') {
+        if (change.keyPath.startsWith('permission')) return 'permission';
+        if (change.keyPath.startsWith('mcpServers')) return 'mcp';
+      }
+      return 'config';
+    };
+    const publishDangerNotices = (
+      dangers: DangerousChange[],
+      attribution: ConfigBackupAttribution | undefined,
+    ): void => {
+      const groups = new Map<string, DangerousChange[]>();
+      for (const change of dangers) {
+        const scope = dangerScopeOf(change);
+        const bucket = groups.get(scope);
+        if (bucket === undefined) groups.set(scope, [change]);
+        else bucket.push(change);
+      }
+      for (const [scope, items] of groups) {
+        noticeBus.publishSafety({
+          scope,
+          // 契约 additive（硬约束 c）：ok:true 语义不变——危险变更**已应用**，
+          // 检测告警非拒阻（硬约束 d）；严重度经 summary 前缀 + details 表达，
+          // 不加 severity 字段（③-d 裁）。措辞「已应用，请核」非「已拦截」（D6 诚实）。
+          summary: `⚠ dangerous: ${items.length} change(s) applied — review required (not blocked)`,
+          details: [
+            // 归属摘要合流（外部直写 + 危险变更 + 疑似归属 = 一条高信息 notice）。
+            ...(attribution !== undefined
+              ? [`attribution: ${describeAttribution(attribution)}`]
+              : []),
+            ...items.map((d) => `[${d.rule} ${d.severity}] ${d.keyPath}: ${d.detail}`),
+          ],
+          ok: true,
+        });
+      }
+    };
+
     // 配置监听（CONTRACT-hot-apply §2）：校验通过才应用，失败只记日志 + 发失败 notice。
     // gateway 启动后再挂监听（此时 reload 面已就绪）；关闭时在 activeCleanup 里取消。
     configWatch = startConfigWatch({
@@ -1652,20 +1729,54 @@ async function runWithConfig(result: BootstrapResult) {
         // q-config-edit-bypass：捕获重载前的活配置，供「空差异但内容真变了」判定。
         const before = liveConfig;
         const outcome = await reloadRunner.reloadWithSummaries(scopes);
+        // ③-e+②-d：归属解析 + 危险分类（纯只读检测告警，热应用语义不变——危险
+        // 变更仍被应用，分类器不拒阻）。解析失败 = 增强层缺口：warn + 无归属继续
+        // （失败语义分层，硬约束 b；快照保护核心不受影响）。
+        let attribution: ConfigBackupAttribution | undefined;
+        try {
+          attribution = await resolveWatchAttribution({
+            configPath: watchTargetPath,
+            detectedAt: Date.now(),
+          });
+        } catch (error) {
+          logger.warn('config.watch.attribution_failed', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        passAttribution = { value: attribution, fresh: true };
+        const dangers = classifyDangerousChanges(before, liveConfig);
+        if (dangers.length > 0) publishDangerNotices(dangers, attribution);
         // 每个 scope 的差异行汇总为一条 notice 的 details（最多 10 行由总线裁剪）。
         const lines = Object.entries(outcome.summaries)
           .filter(([, summary]) => summary.length > 0)
           .flatMap(([, summary]) => summary);
-        if (lines.length > 0) return lines;
+        // ③-e notice 补强：非 RPC 自写（外部直写/疑似成员工具）附归属摘要行；
+        // RPC 回声不附（caller 已在 S1 meta，notice 逐字节零回归）。
+        const attributionLine =
+          attribution !== undefined && attribution.kind !== 'rpc'
+            ? [`config: write attribution — ${describeAttribution(attribution)}`]
+            : [];
+        if (lines.length > 0) return [...lines, ...attributionLine];
         // 所有 applier 都报空差异，但配置内容其实变了（ui.* / envInjection 非 cadence
         // 字段等没有专属差异行的键）：如实报 hot-applied + 变化的顶层键，不发无内容的
         // reloaded 让读者误以为「没生效 / 被旁路」（canary O7 直写验的 cosmetic 误读根因）。
         const changed = changedConfigKeys(before, liveConfig);
-        if (changed.length > 0) return [`config: hot-applied (changed: ${changed.join(', ')})`];
-        return [`config: reloaded ${outcome.reloaded.join(', ') || 'nothing'}`];
+        if (changed.length > 0) {
+          return [`config: hot-applied (changed: ${changed.join(', ')})`, ...attributionLine];
+        }
+        return [`config: reloaded ${outcome.reloaded.join(', ') || 'nothing'}`, ...attributionLine];
       },
       notify: (notice) => {
         noticeBus.publish(notice);
+      },
+      // ③-e 归属注入口（watch 纯 fs 语义不动）：apply 趟消费暂存（单趟单算），
+      // 回声趟现算；解析失败由 watch 侧增强层降级（warn + 无归属备份）。
+      attribution: (info) => {
+        if (passAttribution?.fresh === true) {
+          passAttribution.fresh = false;
+          return passAttribution.value;
+        }
+        return resolveWatchAttribution(info);
       },
     });
     if (configWatch === undefined) {
