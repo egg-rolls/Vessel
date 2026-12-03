@@ -1,16 +1,18 @@
 # Vessel 桌面壳打包配置（electron-builder）。
 #
-# 三平台 target（brief 验收项）：
-# - Win：squirrel（Squirrel.Windows，electron-builder 26 拆出独立模块
-#   electron-builder-squirrel-windows）。更新语义已降级「检查通知+手动下载」
-#   （update.electronjs.org feed 对 prerelease+desktop-v* tag 结构性不可达，
-#   见 src/main/updater.ts）；squirrel/nupkg/RELEASES 产物保留无害，
-#   未来 stable 线签名裁毕可复 feed（不预建）。
+# 三平台 target：
+# - Win：nsis（标准安装向导，q-desktop-win-nsis-installer main 裁：
+#   oneClick=false 欢迎/许可/安装模式/路径/进度/完成页；perUser 缺省，
+#   perMachine 不预建——向导内用户自选安装模式）。auto-update =
+#   electron-updater github provider + allowPrerelease（latest.yml 单源，
+#   绕 update.electronjs.org feed 结构性 BLOCKER，见 src/main/updater.ts）；
+#   Squirrel/RELEASES/nupkg 更新面退役。
 # - mac：dmg（arm64 + x64；未签名 identity:null，Squirrel.Mac 硬不可行 ⇒
 #   检查新版降级，见 updater.ts）
 # - Linux：AppImage（无内置 auto-update ⇒ 检查新版降级）
 #
-# 资产命名空间 desktop-*（禁撞 npm release 的 latest.json feed）。
+# 资产命名空间 desktop-*（禁撞 npm release 的 latest.json feed）；
+# latest.yml + blockmap = electron-updater 更新元数据（release lead 管线上传）。
 # 版本单源 = 根 package.json version，scripts/package.ts 构建时经
 # extraMetadata.version 注入（本文件不写死版本，apps/desktop/package.json
 # 的 0.0.0 只是占位）。
@@ -32,24 +34,36 @@ extraResources:
 # mac/Linux 资产名模板；Win exe 覆写为 -win32 标识（见 win 段）。
 artifactName: desktop-${version}-${os}-${arch}.${ext}
 npmRebuild: false
-publish: null
+# github provider = electron-updater feed 单源：打包时生成 resources/app-update.yml
+#（壳运行时 autoUpdater 读取）+ latest.yml/blockmap 更新元数据。
+# 上传不在打包机发生（package.ts 恒 --publish never）；release 资产上传归
+# desktop.yml release lead 管线。allowPrerelease 在壳代码侧（updater.ts）。
+publish:
+  provider: github
+  owner: egg-rolls
+  repo: Vessel
 
 win:
-  # exe 资产名用平台标识 win32（对齐 Squirrel feed 平台段命名规则；
-  # 覆写顶层 ${os}-${arch} 模板，只出 x64 单架构无歧义）。
+  # exe 资产名用平台标识 win32（README/CI 资产约定；覆写顶层 ${os}-${arch}
+  # 模板，只出 x64 单架构无歧义）。
   artifactName: desktop-${version}-win32.${ext}
   target:
-    - target: squirrel
+    - target: nsis
       arch:
         - x64
   icon: resources/icon.png
 
-squirrelWindows:
-  # Squirrel.Windows 安装态应用名（%LocalAppData%\<name>）；nupkg/RELEASES
-  # 产物保留无害（feed 当前不可达，stable 线恢复候裁）。
-  name: vessel-desktop
-  # 安装时快捷方式图标 URL（Squirrel 硬要求）：仓内公开品牌资产单源。
-  iconUrl: https://raw.githubusercontent.com/egg-rolls/Vessel/main/assets/favicon.ico
+nsis:
+  # 标准安装向导（main 裁 squirrel→nsis）：欢迎/许可/安装模式/路径/进度/完成页。
+  oneClick: false
+  # perUser 缺省免管理员；perMachine 不预建——allowElevation 向导页让用户
+  # 自选「仅为我安装 / 为所有用户安装」（安装模式选择面）。
+  perMachine: false
+  allowElevation: true
+  # 安装路径可选（向导目录页）。
+  allowToChangeInstallationDirectory: true
+  # 许可页：仓库根 MIT LICENSE 单源（相对 apps/desktop 项目目录解析）。
+  license: ../../LICENSE
 
 mac:
   target:

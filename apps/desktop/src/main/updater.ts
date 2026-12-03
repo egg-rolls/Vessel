@@ -1,17 +1,21 @@
 /**
- * 壳更新 —— 三平台统一「检查新版 → 引导手动下载」（用户裁 A，P1 验收口径
- * 「更新检查通知闭环」）：
+ * 壳更新 —— 分平台路（q-desktop-win-nsis-installer main 裁 squirrel→nsis）：
  *
- * - **Win**：原 Squirrel.Windows + update.electronjs.org feed 自动更新路**移除**。
- *   feed 结构性不可达（release lead 官方源实证 BLOCKER）：update.electronjs.org
- *   服务端 updates.ts:416 跳过一切 prerelease release，且 tag 须裸 semver——
- *   本仓 desktop-v* tag + beta prerelease 旗标双杀，非「待测」而是不可达。
- *   包装产物 squirrel/nupkg/RELEASES 保留无害（未来 stable 线签名裁毕可复 feed，
- *   不预建）。
- * - **mac 未签名**：Squirrel.Mac 硬不可行（官方签名硬要求）。
- * - **Linux**：Electron 无内置 auto-update（AppImageUpdate 集成候后续卡）。
+ * - **Win**：NSIS 包装器 + electron-updater 自动更新**配对**（release 会签
+ *   硬条件②）。github provider + allowPrerelease 直 fetch GitHub Release 资产
+ *   latest.yml，绕开 update.electronjs.org feed 结构性 BLOCKER（服务端
+ *   updates.ts:416 跳过一切 prerelease release + tag 须裸 semver，desktop-v*
+ *   tag + beta prerelease 旗标双杀，release lead 官方源实证）。全量下载更新
+ *   （NSIS 无 Squirrel delta 增量，标准体验优先 main 裁）；feed = github
+ *   provider custom 扩展点子类（desktop-v* tag 命名空间适配，单源
+ *   update-provider.ts）+ allowPrerelease。下载毕提示重启安装
+ *   （quitAndInstall），退出时亦自动安装（autoInstallOnAppQuit 缺省 true）。
+ * - **mac 未签名**：Squirrel.Mac 硬不可行（官方签名硬要求）⇒ 检查新版引导
+ *   手动下载（用户裁 A 降级不变）。
+ * - **Linux**：Electron 无内置 auto-update（AppImageUpdate 集成候后续卡）
+ *   ⇒ 同 mac 降级。
  *
- * 三平台同走 GitHub Releases API 检查（desktop-v* tag 过滤 + semver 比较，
+ * mac/Linux 同走 GitHub Releases API 检查（desktop-v* tag 过滤 + semver 比较，
  * 单源 checkViaReleases）：启动 + 每 6h 复查（未认证 API 60 次/小时/IP 限流）+
  * 菜单手动检查；发现新版弹窗引导前往 GitHub Releases 手动下载。
  *
@@ -22,10 +26,12 @@
  */
 
 import { app, dialog, shell } from 'electron';
+import { autoUpdater } from 'electron-updater';
+import { desktopFeedOptions } from './update-provider';
 
 const REPO = 'egg-rolls/Vessel';
 const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=100`;
-/** 三平台走 GitHub API（未认证 60 次/小时/IP），周期放宽到 6 小时防限流。 */
+/** GitHub API 未认证 60 次/小时/IP，周期放宽到 6 小时防限流（Win electron-updater 同 API 面）。 */
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /** desktop-v* tag → 版本；其余 tag（npm v*）返回 null。 */
@@ -37,6 +43,7 @@ function desktopTagVersion(tag: string): string | null {
  * 语义版本比较（本仓 tag 形态：X.Y.Z[-prerelease.N]）。
  * 返回 >0 = a 更新。prerelease < 同版本正式版；prerelease 段按点分逐段比
  * （数字段数值比，字母段字典比）——与 semver 核心口径一致，不引第三方依赖。
+ * mac/Linux 手动路消费；Win 版本比较归 electron-updater（semver 库）。
  */
 export function compareVersions(a: string, b: string): number {
   const parse = (v: string): { nums: number[]; pre: string[] } => {
@@ -93,7 +100,7 @@ async function latestDesktopRelease(): Promise<ReleaseInfo | null> {
   return null;
 }
 
-/** 三平台统一路径：检查新版 → 引导手动下载。manual=true 时「已是最新」也弹窗。 */
+/** mac/Linux 降级路：检查新版 → 引导手动下载。manual=true 时「已是最新」也弹窗。 */
 async function checkViaReleases(manual: boolean): Promise<void> {
   try {
     const release = await latestDesktopRelease();
@@ -126,9 +133,7 @@ async function checkViaReleases(manual: boolean): Promise<void> {
       detail:
         process.platform === 'darwin'
           ? '未签名版不支持自动更新（Squirrel.Mac 要求签名）。请手动下载新安装包覆盖安装。'
-          : process.platform === 'win32'
-            ? '当前版本线不提供自动更新（更新服务不支持 prerelease 版本）。请手动下载新安装包覆盖安装。'
-            : 'Linux 无内置自动更新。请手动下载新 AppImage 替换旧文件。',
+          : 'Linux 无内置自动更新。请手动下载新 AppImage 替换旧文件。',
       buttons: ['前往下载', '稍后'],
       defaultId: 0,
       cancelId: 1,
@@ -149,9 +154,93 @@ async function checkViaReleases(manual: boolean): Promise<void> {
   }
 }
 
-/** 启动时调用：三平台统一首次检查 + 周期复查。 */
+// ── Win：electron-updater（NSIS 配对，github provider + allowPrerelease）──
+
+/** 手动检查旗标：事件回调区分手动（无更新/失败也弹窗）与自动（静默日志）。 */
+let winManualCheck = false;
+let winEventsWired = false;
+
+function wireWinUpdaterEvents(): void {
+  if (winEventsWired) return;
+  winEventsWired = true;
+  autoUpdater.on('update-available', (info) => {
+    void dialog.showMessageBox({
+      type: 'info',
+      title: '发现新版本',
+      message: `Vessel 桌面版 ${info.version} 开始后台下载（当前 ${app.getVersion()}）。`,
+      detail: '下载完成后将提示重启安装。',
+      buttons: ['知道了'],
+    });
+  });
+  autoUpdater.on('update-not-available', () => {
+    if (winManualCheck) {
+      void dialog.showMessageBox({
+        type: 'info',
+        title: '检查更新',
+        message: `已是最新版本（${app.getVersion()}）。`,
+      });
+    }
+    winManualCheck = false;
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    winManualCheck = false;
+    void dialog
+      .showMessageBox({
+        type: 'info',
+        title: '更新已就绪',
+        message: `Vessel 桌面版 ${info.version} 已下载完成。`,
+        detail: '立即重启安装，或稍后退出时自动安装。',
+        buttons: ['立即重启安装', '稍后'],
+        defaultId: 0,
+        cancelId: 1,
+      })
+      .then((result) => {
+        if (result.response === 0) autoUpdater.quitAndInstall();
+      });
+  });
+  autoUpdater.on('error', (error) => {
+    if (winManualCheck) {
+      void dialog.showMessageBox({
+        type: 'warning',
+        title: '检查更新失败',
+        message: error.message,
+      });
+    } else {
+      console.warn('[desktop] update check failed:', error);
+    }
+    winManualCheck = false;
+  });
+}
+
+/** Win 检查入口：autoDownload/autoInstallOnAppQuit 缺省 true（下载+退出安装）。 */
+function checkWinUpdates(manual: boolean): void {
+  winManualCheck = manual;
+  // rejection 与 error 事件同源（事件侧已给反馈）；catch 仅防 unhandled rejection。
+  autoUpdater.checkForUpdates().catch((error: unknown) => {
+    console.warn('[desktop] update check failed:', error);
+  });
+}
+
+/** 启动时调用：Win electron-updater / mac+Linux 检查通知，首次 + 周期复查。 */
 export function startUpdateLoop(): void {
   if (!app.isPackaged) return; // dev 态不检查（版本号是占位，比较无意义）。
+  if (process.platform === 'win32') {
+    // desktop-v* tag 命名空间适配（stock github provider semver 闸跳过前缀
+    // tag，红发现见 update-provider.ts）：官方 custom 扩展点注入子类，
+    // owner/repo 与 mac/Linux 路同单源 REPO。app-update.yml（publish 段生成）
+    // 为打包元数据面；运行时 feed 以本 setFeedURL 为准（custom 构造器不可序列化）。
+    autoUpdater.setFeedURL(desktopFeedOptions(REPO));
+    // beta prerelease 线：allowPrerelease 使 github provider 纳入 prerelease
+    // release（feed BLOCKER 绕行核心旗标）；latest.yml 单源（beta.yml 回落）。
+    autoUpdater.allowPrerelease = true;
+    // 全量 NSIS installer（非 web installer）：免 web installer 分支+警告。
+    autoUpdater.disableWebInstaller = true;
+    autoUpdater.logger = console;
+    wireWinUpdaterEvents();
+    checkWinUpdates(false);
+    setInterval(() => checkWinUpdates(false), CHECK_INTERVAL_MS);
+    return;
+  }
   void checkViaReleases(false);
   setInterval(() => void checkViaReleases(false), CHECK_INTERVAL_MS);
 }
@@ -164,6 +253,10 @@ export function checkForUpdatesManual(): void {
       title: '检查更新',
       message: '开发态（未打包）不检查更新。',
     });
+    return;
+  }
+  if (process.platform === 'win32') {
+    checkWinUpdates(true);
     return;
   }
   void checkViaReleases(true);

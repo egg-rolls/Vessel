@@ -19,6 +19,7 @@
     "package:linux": "bun run scripts/package.ts --linux"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "yaml": "^2.9.0"
   },
   "devDependencies": {
@@ -26,7 +27,6 @@
     "@types/node": "^24.10.1",
     "electron": "^45.6.0",
     "electron-builder": "^26.0.12",
-    "electron-builder-squirrel-windows": "^26.0.12",
     "typescript": "^5.9.3"
   }
 }
