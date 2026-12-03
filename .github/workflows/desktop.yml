@@ -152,15 +152,21 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
 
+      - name: List downloaded artifact layout (diagnostic)
+        run: find artifacts -type f | sort
+
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
           name: ${{ github.ref_name }}
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+          # Recursive globs: upload-artifact LCA varies with matched-file layout
+          # (Win squirrel-windows/ subdir may be preserved or stripped); ** matches
+          # both flat and nested layouts (root cause: run 47051311013 Win assets missing).
           files: |
-            artifacts/desktop-*
-            artifacts/RELEASES
-            artifacts/*.nupkg
+            artifacts/**/desktop-*
+            artifacts/**/RELEASES
+            artifacts/**/*.nupkg
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
