@@ -23,10 +23,13 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState, StaleNotice } from '../../components/States';
 import { useToast } from '../../components/ToastProvider';
 import { Badge, Button, Section, Select } from '../../components/ui';
+import { useConnection } from '../../gateway/ConnectionProvider';
 import type { TeamControl } from '../../gateway/team-control';
 import type { SubscriptionCatalogResult, SubscriptionEntry } from '../../gateway/types';
 import { t } from '../../i18n';
+import { loadedManifest, manifestMissingMethod } from '../../state/capabilities';
 import { resourceData } from '../../state/useResource';
+import { useConfigStore } from '../../stores/configStore';
 import { teamSubscriptionsKey, useTeamStore } from '../../stores/teamStore';
 import { usePolledAction } from '../../stores/usePolledAction';
 import { agentErrorText } from '../agents/agent-errors';
@@ -84,6 +87,9 @@ export function SubscriptionPanel({
   nodeKey?: string;
 }) {
   const toast = useToast();
+  // q-manifest-wave2 P1-2：configStore manifest 属当前连接 client——面板目标远端
+  // 节点（teamControl(node) HTTP 适配器）时不得拿本节点清单预检，身份闸见 load。
+  const { client: currentClient } = useConnection();
   // 订阅注册表归 teamStore 单源（SWR §7 G9b，消本地 useState 副本）：视图渲染
   // 派生自 resourceData，tab 切换 remount 不再归零 loading（条款 1/2）。
   const loadSubscriptions = useTeamStore((state) => state.loadSubscriptions);
@@ -108,6 +114,18 @@ export function SubscriptionPanel({
   const load = useCallback(async () => {
     // 注册表走 store 单源（generation guard + 失败保留旧 data 在 store-resource）。
     await loadSubscriptions(nodeKey, agentId, client);
+    // q-manifest-wave2 P1-2：manifest 可得且无 subscription.catalog ⇒ 直接降级，
+    // 免无效 RPC（发现面永不阻断注册表视图——注册表已先落地）。仅当前连接节点
+    // 可预检（client 身份闸）；远端节点 / manifest 不可得 ⇒ 现态 RPC + benign 降级。
+    const manifest =
+      client === currentClient
+        ? loadedManifest(useConfigStore.getState().capabilities)
+        : undefined;
+    if (manifestMissingMethod(manifest, 'subscription.catalog')) {
+      setCatalog(null);
+      setCatalogDegraded(true);
+      return;
+    }
     // catalog 独立降级：旧 gateway 无该方法不影响已订视图。
     try {
       setCatalog(await client.subscriptionCatalog());
@@ -117,7 +135,7 @@ export function SubscriptionPanel({
       setCatalog(null);
       setCatalogDegraded(true);
     }
-  }, [client, agentId, nodeKey, loadSubscriptions]);
+  }, [client, currentClient, agentId, nodeKey, loadSubscriptions]);
 
   usePolledAction(() => void load(), {
     enabled: hasToken,
