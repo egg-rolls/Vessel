@@ -44,9 +44,11 @@ config 侧消费点一律派生（`Object.keys`）——ui-settings `ENV_GRANULA
 serve `SETTABLE_KEYS`、Web `settings-registry` / `env-notice` 词表，漂移结构上不可能；类型层用
 `EnvScopeWord`（与值表同一对象派生）。agent 词表 `ENV_INFO_SCOPES`（有序子集，顺序即同轮落盘顺序）
 与插件字面量副本（依赖方向不能 import config）仍**人工核对**：加词时同步 agent 数组、config 表、
-i18n 标签（`chat.env.scope.*`）与插件副本（`SUBSCRIPTION_NOTICE_SCOPE` / `HEALTH_NOTICE_SCOPE` /
-`SCRIPT_NOTICE_SCOPE` / `DOC_LAG_NOTICE_SCOPE` / `CODE_HEAVINESS_NOTICE_SCOPE` / `SUBSCRIPTION_NOTICE_DETAIL_MARK` /
-`ENV_INFO_DETAIL_MARK` / `NOTICE_DETAIL_MARK` 逐字相同）。生产者加了词而 config 表没加，卡头静默退化「上下文」。
+i18n 标签（`chat.env.scope.*`）与插件 scope 词副本（`SUBSCRIPTION_NOTICE_SCOPE` / `HEALTH_NOTICE_SCOPE` /
+`SCRIPT_NOTICE_SCOPE` / `DOC_LAG_NOTICE_SCOPE` / `CODE_HEAVINESS_NOTICE_SCOPE` 逐字相同）。
+明细标记（`SUBSCRIPTION_NOTICE_DETAIL_MARK` / `ENV_INFO_DETAIL_MARK` / `NOTICE_DETAIL_MARK` 等）
+L3-04 起派生 core 契约叶 `ENV_CARD_DETAIL_MARK`（`core/context/env-card-wire.ts` 单源），人工对拍义务消解；
+Web 解析侧字面量独立保留（值逐字不变即兼容）。生产者加了词而 config 表没加，卡头静默退化「上下文」。
 Web 另留老词 `config` / `permission` / `mcp` / `update` / `peer` / `selfcard`（历史消息里都在用；
 ★D5 起成员停下通知新消息走 `agent` 词统一卡，`peer` 仅历史存量解析保留）。
 
