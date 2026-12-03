@@ -1,7 +1,7 @@
 ---
 title: CLI 配置命令与 config.set
 kind: current
-triggers: [config path, config init, config show, config set, config explain, config.get, config.set, config.sources, 白名单, 溯源, sources, 写配置, settable, ui-settings]
+triggers: [config path, config init, config show, config set, config explain, config restore, config.get, config.set, config.sources, 白名单, 溯源, sources, 写配置, settable, ui-settings, 备份恢复]
 paths: [src/cli/commands/config-command.ts, src/config/ui-settings.ts, src/gateway/gateway-config-control.ts, packages/config/src/explain.ts]
 ---
 
@@ -18,12 +18,20 @@ vessel config init [--force] [--json]       # 内嵌模板写用户配置；默�
 vessel config show [--sources] [--json]     # 合并后配置；--sources 标注每键来自 cli|env|project|user|default
 vessel config set <key> <value> [--json]    # 只写白名单键（见下）
 vessel config explain <key> [--json]        # 配置溯源：逐层值 + 谁赢（WINNER）+ effective
+vessel config restore --list [--json]       # 列出全部备份快照（全历史；密文信封只读明文 meta）
+vessel config restore --at <ts|sha8> [--json] # 选版恢复（唯一匹配才经 S1 writer 写回，又落快照可追溯）
 ```
 
 - `config init` 模板只写 `api_key_env`，不写真实密钥。
 - `config init --force` 覆盖既有文件前自动落写前快照（`<configDir>/config-backups/`，S3 seam，
-  q-config-backup-protection）；新建无旧可备。备份失败 **exit 1 拒写**（`config_backup_failed`，
-  fail-loud），不落新字节。机制全量见 [architecture/config.md](../architecture/config.md)「写前快照」节。
+  q-config-backup-protection + ③-f 密文信封 .enc.json）；新建无旧可备。**密文落盘**失败
+  **exit 1 拒写**（`config_backup_failed`，fail-loud 保护核心），不落新字节；git commit
+  失败（增强层）降级广播不拒写。机制全量见 [architecture/config.md](../architecture/config.md)「写前快照」节。
+- `config restore`（③-f ①-h）：`--list` 全历史 listing（遗留明文快照标 legacy-plaintext）；
+  `--at` 时间戳前缀/sha8 选版，多匹配 exit 2 列候选、无匹配 exit 1；解密（当前 root +
+  轮换历史归档）后经 S1 writer 锁内写回（attribution kind:'cli' + note `restore <selector>`，
+  写回又落写前快照）；当前文件与选版字节相同 ⇒ 诚实 no-op（unchanged）。用法与语义恢复
+  注记见 [config-files.md](config-files.md)「备份恢复」节。
 - `config show` **有校验错误时 exit 1**；密钥永不输出解析后的值，只输出 `"<set>"` / `"<unset>"`。
 - `config explain`（`explain.ts:explainConfigKey`）：每层「该层实际贡献的键值」（`_env` 已解析），
   不是合并结果；未设置的键不出现。`env_file` 不是独立层（注入环境变量，体现在 env 层），溯源结合
