@@ -357,7 +357,8 @@ function normalizeScriptState(value: unknown, name: string): ScriptEntryState | 
  * 下次观察按截断集 diff，fail-soft 不崩）。非法整块 ⇒ undefined（首观重设基线）。
  */
 export const MAX_DIRECTORY_MEMBERS = 1000;
-const DIRECTORY_MEMBER_RE = /^(?:node:[A-Za-z0-9_-]{1,64}|agent:[A-Za-z0-9_-]{1,64}|peer:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64})$/;
+const DIRECTORY_MEMBER_RE =
+  /^(?:node:[A-Za-z0-9_-]{1,64}|agent:[A-Za-z0-9_-]{1,64}|peer:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64})$/;
 function normalizeDirectoryMembers(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const ids = value.filter(
