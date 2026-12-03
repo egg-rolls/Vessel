@@ -75,6 +75,8 @@ export {
   estimateMessagesTokens,
   estimateMessageTokens,
   estimateTokens,
+  INTRA_RUN_KEEP_RECENT_MAX,
+  INTRA_RUN_REFREEZE_MIN_NEW_RESULTS,
   IncrementalClearedToolResultPlanner,
   KEEP_RECENT_MAX,
   KEEP_RECENT_TOKEN_RATIO,

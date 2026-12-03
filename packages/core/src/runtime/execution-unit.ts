@@ -19,10 +19,13 @@ import {
   decideProjectionRunMode,
   effectiveToolResultWhitelist,
   estimateMessagesTokensUpperBound,
+  estimateMessageTokens,
   estimateRequestViewTokens,
   estimateTokens,
   filterWhitelistedToolResults,
   formatCompactionStub,
+  INTRA_RUN_KEEP_RECENT_MAX,
+  INTRA_RUN_REFREEZE_MIN_NEW_RESULTS,
   measureArchivedToolResults,
   measureToolResultPressure,
   modelChangeAlreadyAnnounced,
@@ -44,6 +47,8 @@ import {
   setWindowProjectionMode,
   shouldCompactForToolResultVolume,
   shouldPublishSystemContext,
+  TOOL_RESULT_VOLUME_THRESHOLD_RATIO,
+  type ToolResultKeepOptions,
   type ToolResultPressureReport,
   trimNoticeSignature,
   windowProjectionMode,
@@ -1560,6 +1565,19 @@ export class ExecutionUnit {
   private readonly segmentClearPlans = new WeakMap<object, readonly string[]>();
 
   /**
+   * 上次冻结点的基线（ADR-104 §2.4.1 run 内滞回重冻结），按窗口对象索引。
+   *
+   * 与 `segmentClearPlans` 同一生命周期：窗口换了就失效。`stored` 是冻结时的会话状态
+   * 快照（声明/审计链来源，run 内不可变）；`toolCount` 是冻结时窗口内 tool 消息条数 ——
+   * 滞回判据「距上次冻结 ≥N 条新结果」用它做差。每次冻结（段起点 / run 内重冻结）
+   * 在 `freezeSegmentClearedToolResults` 里单点刷新，请求期只读。
+   */
+  private readonly segmentFreezeBaselines = new WeakMap<
+    object,
+    { stored: SessionState | null; toolCount: number }
+  >();
+
+  /**
    * 段起点冻结的**投射决策**（0.53 U2），按窗口对象索引。
    *
    * 与 `segmentClearPlans` 同一生命周期：窗口换了就失效（新 run / `pop` / 换会话）。
@@ -1963,7 +1981,9 @@ export class ExecutionUnit {
    *
    * - 集合在段起点算一次，随 session 落盘（`SessionState.cleared_tool_call_ids`，
    *   RunJournal 单写口，两 backend 都写）；
-   * - 请求期只读（`buildRequestMessages`），段内一个字都不再改；
+   * - 请求期只读（`buildRequestMessages`），段内**滞回稳定**（ADR-104 §2.4.1 errata：
+   *   原「段内一个字都不再改」扩为「两次重冻结之间逐字节稳定」；run 内保留体积超线且
+   *   距上次冻结 ≥N 条新结果时经 `maybeRefreezeIntraRun` 重冻结一次，禁逐请求重算）；
    * - `pop`（回退 / 分支切换）之后基准重置，下一个段起点按新基准重算并覆盖。
    *
    * 清理必须可见：新增 call id 时追加一张 env 卡（scope `trim`）+ 一条
@@ -1976,16 +1996,26 @@ export class ExecutionUnit {
    * `passthrough` 下集合恒为空：没有占位、没有 trim 卡、没有 trim 事件 —— 请求与
    * 「完全没有投射机制」逐字节相同。
    */
-  private freezeSegmentClearedToolResults(execution: Run, stored: SessionState | null): void {
+  private freezeSegmentClearedToolResults(
+    execution: Run,
+    stored: SessionState | null,
+    keepOptions?: ToolResultKeepOptions,
+  ): void {
     const window = execution.workingContext;
     const messages = window.messages;
     // 0.53 U2：模式先定，集合再算（顺序不能反：passthrough 下不该跑 plan）。
-    const projection = this.freezeSegmentProjection(execution, stored);
+    const projection = this.freezeSegmentProjection(execution, stored, keepOptions);
     const ids = projection.ids;
     // `archive_notice` 不改写任何正文 ⇒ 请求视图一条都不替换 ⇒ 落盘的 `cleared_tool_call_ids`
     // 必须是空集（`saveSessionState` 就是拿这份当「审计集合」写的）。把归档集合写进去等于
     // 伪造「这批被换成占位了」，C1g（请求视图 vs 审计集合）会当场红。
     this.segmentClearPlans.set(window, projection.effective_mode === 'archive_notice' ? [] : ids);
+    // ADR-104 §2.4.1：冻结基线单点刷新（段起点与 run 内重冻结共用此写口）。
+    // toolCount 供滞回判据做差；stored 快照供重冻结复用声明/审计链（run 内不可变）。
+    this.segmentFreezeBaselines.set(window, {
+      stored,
+      toolCount: messages.filter((message) => message.role === 'tool').length,
+    });
     // 0.53 U3：归档模式只做一件事 —— 新增归档时追加一张归档卡（不替换、不删历史）。
     if (projection.effective_mode === 'archive_notice') {
       this.announceArchivedToolResults(execution, messages, projection);
@@ -2037,6 +2067,63 @@ export class ExecutionUnit {
         segment: 'context_trim',
       },
     });
+  }
+
+  /**
+   * run 内滞回重冻结触发（ADR-104 §2.4.1，context-slim 候选 A）。
+   *
+   * 请求构建路径（`buildRequestMessages` 前）调用，复用现五件套全链零新机制，只扩触发时机：
+   *
+   * 1. 仅 `placeholder` 模式（窗口钉死模式，M1 源头闸已在段起点判过）；passthrough /
+   *    archive_notice 不投射，直接返回。
+   * 2. 滞回防抖：距上次冻结的新 tool 结果 < `INTRA_RUN_REFREEZE_MIN_NEW_RESULTS` ⇒ 返回
+   *    （两次重冻结之间前缀逐字节稳定，**禁逐请求重算** —— 0.51 病灶，ADR-104 §1.2）。
+   * 3. 体积触发线：**请求视图保留的** tool_results 原文体积（冻结集合补集，est 口径
+   *    `estimateMessageTokens`，与 M6 `measureRetainedToolResultVolume` 同源，绝不混 ub）
+   *    占窗口预算 > `TOOL_RESULT_VOLUME_THRESHOLD_RATIO`（0.20，恰好等于不触发，同 M6）。
+   * 4. 触发 ⇒ 重跑一次 `freezeSegmentClearedToolResults`（保留上限经既有
+   *    `ToolResultKeepOptions` 放大为 run 内口径 `INTRA_RUN_KEEP_RECENT_MAX`）覆盖
+   *    `segmentClearPlans`；白名单 M5 后过滤、trim 卡 + `context.cleared_tool_result` 事件、
+   *    审计 / 落盘全走现链（append-only 不动，占位仍是视图副本）。
+   *
+   * 重冻结传入的 stored 快照取冻结基线的声明 / 审计链，`cleared_tool_call_ids` 刷新为
+   * 当前冻结集合 ⇒ fresh 差集 = 本轮新增占位（不是 run 起点全量），trim 卡只讲增量。
+   * 重冻结后基线 toolCount 单点刷新 ⇒ N 条内不再触发；保留体积回落触发线下 ⇒ 双重防抖。
+   * plan_hash 只在重冻结点变（`context.cleared_tool_result` 事件标识），重冻结间稳定。
+   */
+  private maybeRefreezeIntraRun(execution: Run): void {
+    const window = execution.workingContext;
+    if (windowProjectionMode(window) !== 'placeholder') return;
+    const frozenIds = this.segmentClearPlans.get(window);
+    if (frozenIds === undefined) return; // 尚未冻结（段起点冻结先于任何请求）
+    const baseline = this.segmentFreezeBaselines.get(window);
+    if (baseline === undefined) return;
+    const messages = window.messages;
+    const threshold = baseline.toolCount + INTRA_RUN_REFREEZE_MIN_NEW_RESULTS;
+    let toolCount = 0;
+    for (const message of messages) {
+      if (message.role !== 'tool') continue;
+      toolCount += 1;
+      if (toolCount >= threshold) break;
+    }
+    if (toolCount < threshold) return;
+    const maxTokens = window.maxTokens ?? 0;
+    if (maxTokens <= 0) return;
+    const frozen = new Set(frozenIds);
+    let retainedTokens = 0;
+    for (const message of messages) {
+      if (message.role !== 'tool') continue;
+      const id = message.tool_call_id;
+      if (typeof id === 'string' && frozen.has(id)) continue; // 视图里已是占位
+      retainedTokens += estimateMessageTokens(message);
+    }
+    if (retainedTokens / maxTokens <= TOOL_RESULT_VOLUME_THRESHOLD_RATIO) return;
+    const stored = baseline.stored;
+    this.freezeSegmentClearedToolResults(
+      execution,
+      stored === null ? null : { ...stored, cleared_tool_call_ids: [...frozenIds] },
+      { keepRecentMax: INTRA_RUN_KEEP_RECENT_MAX },
+    );
   }
 
   /**
@@ -2136,6 +2223,7 @@ export class ExecutionUnit {
   private freezeSegmentProjection(
     execution: Run,
     stored: SessionState | null,
+    keepOptions?: ToolResultKeepOptions,
   ): FrozenProjectionDecision {
     const window = execution.workingContext;
     const messages = window.messages;
@@ -2148,10 +2236,12 @@ export class ExecutionUnit {
     // planClearedToolResults / 增量规划器一字不动（确定性/增量/reset 合同保留）；
     // compaction 的摘要/移除照常（不抗 compaction），落盘永远原文。
     // `archive_notice` 不过滤：该模式本就不换占位、原文恒可见，归档登记照旧。
+    // `keepOptions` 只在 run 内滞回重冻结时传入（ADR-104 §2.4.1：保留上限放大为 run 内
+    // 口径）；段起点恒为 undefined ⇒ 默认预算（≤10 / 5%）逐字节不变。
     const planned =
       decided.effective_mode === 'passthrough'
         ? []
-        : planClearedToolResults(messages, window.maxTokens ?? 0);
+        : planClearedToolResults(messages, window.maxTokens ?? 0, keepOptions);
     const ids =
       decided.effective_mode === 'placeholder'
         ? filterWhitelistedToolResults(
@@ -4060,7 +4150,12 @@ export class ExecutionUnit {
       ...(inputRefs !== undefined && inputRefs.length > 0 ? { inputRefs } : {}),
       window: {
         addMessage: (m, id) => this.addContext(m, id),
-        buildRequestMessages: (o) => this.buildRequestMessages(o, execution.workingContext),
+        buildRequestMessages: (o) => {
+          // ADR-104 §2.4.1：run 内滞回重冻结检查在请求视图构建前（触发才重冻结，
+          // 否则冻结集合只读、前缀逐字节稳定）。rebuildMessages 重试路径同经此口。
+          this.maybeRefreezeIntraRun(execution);
+          return this.buildRequestMessages(o, execution.workingContext);
+        },
         appendInjectedMessages: (id, m) => this.appendInjectedMessages(execution, id, m),
         appendPiiDeadNotice: () => this.appendPiiDeadNotice(execution.sessionId),
         appendToolSurfaceNotice: () => this.appendToolSurfaceNotice(execution),
