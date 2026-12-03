@@ -1205,7 +1205,6 @@ export function PendingStrip({
               )}
             </div>
           </div>
-
         </div>
       </div>
     </section>
