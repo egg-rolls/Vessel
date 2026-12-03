@@ -438,7 +438,7 @@ export interface AgentControlLike {
   /** 批量更新；条目并行，结果与输入同序。 */
   update(inputs: AgentUpdateLikeInput[]): Promise<AgentLifecycleBatchResultLike>;
   /** 批量关闭；条目并行，结果与输入同序。 */
-  close(agentIds: string[]): Promise<AgentCloseBatchResultLike>;
+  close(agentIds: string[], caller?: { agentId?: string }): Promise<AgentCloseBatchResultLike>;
   /** 按成员 id / 当前 Binding session 查找（忽略可见性）；未知返回 undefined。 */
   get(agentId: string): Promise<AgentStatusLike | undefined>;
   /** 成员列表；viewer 决定 private 可见性。 */

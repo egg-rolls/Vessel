@@ -224,8 +224,15 @@ export function createAgentControl(
         ...(result.applies_to !== undefined ? { applies_to: result.applies_to } : {}),
       }));
     },
-    async close(agentIds: string[]): Promise<AgentCloseBatchResultLike> {
-      const batch = await service.close({ members: agentIds });
+    async close(
+      agentIds: string[],
+      caller?: { agentId?: string },
+    ): Promise<AgentCloseBatchResultLike> {
+      // q-agent-self-close-deferred：principal 透传给单源判定（缺省 = 他人 close，立即执行）。
+      const batch = await service.close(
+        { members: agentIds },
+        caller?.agentId !== undefined ? { agentId: caller.agentId } : undefined,
+      );
       return {
         results: await Promise.all(
           batch.results.map(async (item, index) => {

@@ -755,6 +755,9 @@ export async function finishAgentAssembly(
             }
           });
         }
+        // q-agent-self-close-deferred：启动对账——auto-resume / recoverPendingInputs 之后，
+        // pending_close 记录无活轮即真 close（续轮起跳已 re-arm，轮末钩子收口）；失败不阻断启动。
+        await wiring.service.reconcilePendingCloses();
       } catch (error) {
         // 恢复失败不阻断启动：条目仍是 unread，标记仍落盘，下次启动再试。
         logger.warn('agent.inbox.recover_failed', {

@@ -1513,7 +1513,9 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
           .filter((entry): entry is { input: string } => 'input' in entry)
           .map((entry) => entry.input);
         if (ids.length === 0) return mergeBatchResults(prepared, []);
-        const batch = await control.close(ids);
+        // q-agent-self-close-deferred：传 principal（成员 id）由 service.closeOne 单源判定
+        // self ∧ active-run；人类 / CLI principal 无 agent_id ⇒ 天然不命中 self，立即 close。
+        const batch = await control.close(ids, { agentId: ctx.principal.agent_id });
         return mergeBatchResults(prepared, batch.results);
       },
     },
