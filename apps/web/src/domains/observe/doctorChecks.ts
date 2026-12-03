@@ -135,8 +135,7 @@ export function buildDoctorChecks(input: DoctorCheckInput): DoctorCheck[] {
       source: 'config.get',
       detail: t('observe.diagnostics.doctor.provider.detail', {
         provider: nonEmpty(provider?.name) ?? (registered ? 'registry' : '—'),
-        model:
-          nonEmpty(provider?.model) ?? nonEmpty(asRecord(configRoot.models)?.default) ?? '—',
+        model: nonEmpty(provider?.model) ?? nonEmpty(asRecord(configRoot.models)?.default) ?? '—',
         key: registered ? t('observe.diagnostics.doctor.registered') : setMarker(keySet),
       }),
     });

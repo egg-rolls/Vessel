@@ -171,16 +171,6 @@ export {
   transformLegacyModels,
 } from './model-migration.js';
 export {
-  findPlaintextApiKeys,
-  type LegacyProviderTransformInput,
-  type LegacyProviderTransformResult,
-  type PlaintextApiKey,
-  type PlaintextApiKeyPath,
-  type SecretMigrationReport,
-  secretMigrationReportPath,
-  transformLegacyProviderToRegistered,
-} from './secret-migration.js';
-export {
   type DefaultModelIdentity,
   defaultModeFor,
   defaultModelRefOf,
@@ -258,6 +248,16 @@ export {
   tokenEquals,
   tokenFingerprint,
 } from './root-secret.js';
+export {
+  findPlaintextApiKeys,
+  type LegacyProviderTransformInput,
+  type LegacyProviderTransformResult,
+  type PlaintextApiKey,
+  type PlaintextApiKeyPath,
+  type SecretMigrationReport,
+  secretMigrationReportPath,
+  transformLegacyProviderToRegistered,
+} from './secret-migration.js';
 export {
   isSensitiveKey,
   type ResolveEnvRefsResult,

@@ -13,7 +13,12 @@
  */
 
 import * as readline from 'node:readline';
-import type { ConfigValidationError, ModelsConfig, ProviderConfig, UserConfig } from '@vessel-agent/config';
+import type {
+  ConfigValidationError,
+  ModelsConfig,
+  ProviderConfig,
+  UserConfig,
+} from '@vessel-agent/config';
 import {
   credentialToYaml,
   entryToYaml,
@@ -87,10 +92,11 @@ async function writeRegisteredConfig(
   await withConfigLock(configPath, async () => {
     const root = await readUserConfigRoot(configPath);
     // 既有 models snake→camel（map 键保留：凭证 id / 条目键 / env 名）。
-    const existing = snakeToCamel<{ models?: ModelsConfig }>(
-      { models: root.models },
-      { preserveKey: preserveConfigMapKeys },
-    ).models ?? {};
+    const existing =
+      snakeToCamel<{ models?: ModelsConfig }>(
+        { models: root.models },
+        { preserveKey: preserveConfigMapKeys },
+      ).models ?? {};
     const nextModels: ModelsConfig = {
       ...existing,
       default: model,

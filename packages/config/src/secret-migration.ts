@@ -158,7 +158,8 @@ export function transformLegacyProviderToRegistered(
     input.models?.default !== undefined &&
     (Object.hasOwn(entries, input.models.default) || aliases.has(input.models.default));
   const wire =
-    nonEmpty(provider?.model) ?? (registeredDefault ? undefined : defaultModelForProvider(providerName));
+    nonEmpty(provider?.model) ??
+    (registeredDefault ? undefined : defaultModelForProvider(providerName));
   let entryKey: string | undefined;
   const refMap = new Map<string, string>();
   if (wire !== undefined) {

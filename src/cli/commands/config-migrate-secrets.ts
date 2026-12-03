@@ -32,8 +32,8 @@ import {
   findPlaintextApiKeys,
   getUserConfigPath,
   type ModelsConfig,
-  preserveConfigMapKeys,
   type ProviderConfig,
+  preserveConfigMapKeys,
   readUserConfigRoot,
   rewriteAgentPins,
   type SecretMigrationReport,
@@ -221,9 +221,7 @@ export async function configMigrateSecretsCommand(
     if (options.json) {
       return { exitCode: 0, stdout: JSON.stringify(payload, null, 2), stderr: '' };
     }
-    const lines = planned.map(
-      (p) => `  ${p.path} -> ${p.action} (${p.credentialId})`,
-    );
+    const lines = planned.map((p) => `  ${p.path} -> ${p.action} (${p.credentialId})`);
     lines.push(`  entry: ${transform.entryKey ?? '(existing default kept)'}`);
     lines.push(`  models.default: ${transform.models.default ?? '(unchanged)'}`);
     for (const note of [...transform.notes, ...idNotes]) lines.push(`  note: ${note}`);
@@ -276,7 +274,10 @@ export async function configMigrateSecretsCommand(
       report.valueRecorded = true;
     } catch (error) {
       // 信封写失败 ⇒ config 零改动 fail-loud（明文仍在，重跑幂等）。
-      return fail(1, `migrate-secrets: credential write failed (config untouched): ${messageOf(error)}`);
+      return fail(
+        1,
+        `migrate-secrets: credential write failed (config untouched): ${messageOf(error)}`,
+      );
     }
   }
 
@@ -289,7 +290,10 @@ export async function configMigrateSecretsCommand(
   if (transform.models.default !== undefined) diskModels.default = transform.models.default;
   if (transform.models.credentials !== undefined) {
     diskModels.credentials = Object.fromEntries(
-      Object.entries(transform.models.credentials).map(([id, cred]) => [id, credentialToYaml(cred)]),
+      Object.entries(transform.models.credentials).map(([id, cred]) => [
+        id,
+        credentialToYaml(cred),
+      ]),
     );
   }
   if (transform.models.entries !== undefined) {
