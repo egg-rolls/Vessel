@@ -129,6 +129,16 @@ gateway 生命周期与包级自更新的发布说明需要额外确认：
 - **Web 内联权限**：权限卡片在 run 卡片内，跨 session 用顶部待处理条；`ask` 仍是全局弹窗。release notes 不得宣称所有交互都已内联。
 - **状态栏**：`Ctrl+T` / `Ctrl+G` / `Ctrl+R` 与新下栏在 release notes 中列出；`ui.statusBars`（YAML `status_bars`）可持久化显隐，`VESSEL_STATUS_BARS` 只作启动初值。终端 `<40` 列不显示下栏、`<18` 行默认隐藏。
 
+## 2.5 lock-sync 前置（bun.lock ↔ manifest 版本对齐，q-lock-sync-beta5）
+
+**每次 bump 后、publish 前必核**：`bun pm pack` 把 `workspace:*` 重写为 **bun.lock 内 workspace 版本字段**（非 manifest 版本）——lock 漂移时发布 tarball 会 pin 旧版子包（beta.5 bump 后 lock 仍 beta.4 ⇒ 装者 npm 嵌套拉 registry 旧 config，缺新导出如 fetchWithEnvProxy ⇒ CLI SyntaxError 风险；B1 守门发现，2026-12-03 实证）。
+
+- **核法**：`grep -c "<旧版本>" bun.lock` 应为 0（workspace 段 `"version"` 字段）；或 pack 任一子包后 `tar -xzf *.tgz -O package/package.json` 看 vessel deps pin ≡ 当前版本。
+- **修法**：`bun install` / `--force` **不重写** workspace 版本字段（bun 1.3.9 行为）——surgical 替换 lock 内 workspace 段 `"version": "<旧>"` → `"<新>"`（仅 workspace 段，registry 段第三方 beta 字样勿动），替换后 `bun install` 应 no changes（一致性证）。
+- **证伪（L-083 live 内容判据，非仅 lock diff）**：pack-for-publish 根包 → 干净 temp prefix `npm i <tgz>` → `vessel --version` + `VESSEL_MOCK=1 vessel --tools` 实跑无 SyntaxError + 装态子包 package.json 版本 ≡ 当前 + 新导出符号 grep 活体在。
+- **工具注记**：bun 1.3.9 `bun pm pack --destination` 报成功但不落盘（bug）——无 destination 默认落 cwd，用后清理勿入库。
+- apps/web package-lock 漂移另单（feature lead 域），勿混。
+
 ## 3. 版本脚本
 
 ```bash
