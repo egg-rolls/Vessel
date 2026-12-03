@@ -21,6 +21,7 @@ import { buildPathBoundary } from '@vessel-agent/basic-tools';
 import type { Plugin, PluginHost } from '@vessel-agent/core';
 import { createAutoSubscribeHook } from './auto-sub.js';
 import { type DocSubscriptionConfig, parseDocSubscriptionConfig } from './config.js';
+import type { DirectoryPort } from './directory.js';
 import { type AgentEventsPort, registerFriendEdges } from './friend-edges.js';
 import { createBeforeLlmHook } from './hook.js';
 import { registerLifecycleListener } from './lifecycle-listener.js';
@@ -44,6 +45,19 @@ export {
   type ScriptSpec,
 } from './config.js';
 export { type UnifiedDiffOptions, type UnifiedDiffResult, unifiedDiff } from './diff.js';
+export {
+  type DirectoryAgentRow,
+  type DirectoryNodeRow,
+  type DirectoryNoticeEntry,
+  type DirectoryObservation,
+  type DirectoryPeerRow,
+  type DirectoryPort,
+  describeDirectoryRev,
+  directoryMemberIds,
+  type MembershipSnapshot,
+  membershipSignature,
+  observeDirectoryEntry,
+} from './directory.js';
 export {
   type AgentEventsPort,
   type AgentRegistryState,
@@ -70,10 +84,12 @@ export {
   BUS_SUBSCRIPTION_SCOPES,
   type BusSubscriptionScope,
   busSubscriptionKey,
+  directorySubscriptionKey,
   ENV_SCOPES,
   IMPLICIT_TARGET_ALL,
   implicitSubscriptionKey,
   isValidBusScope,
+  isValidDirectoryTarget,
   isValidImplicitTarget,
   isValidTeamLogTarget,
   SOURCE_LEVEL_IMPLICIT_SOURCES,
@@ -85,8 +101,10 @@ export { registerLifecycleListener } from './lifecycle-listener.js';
 export { mutedKeysOf, type SubscriptionMutePort } from './mute.js';
 export {
   CODE_HEAVINESS_NOTICE_SCOPE,
+  DIRECTORY_NOTICE_SCOPE,
   DOC_LAG_NOTICE_SCOPE,
   fitDiffContentLines,
+  formatDirectoryNotice,
   formatHealthNotice,
   formatScriptNotice,
   formatSubscriptionNotice,
@@ -107,7 +125,7 @@ export {
   scriptFlightKey,
   scriptSubscriptionKey,
 } from './script.js';
-export { agentSource, fileSource, healthSource } from './sources.js';
+export { agentSource, directorySource, fileSource, healthSource } from './sources.js';
 export {
   type ChangeOrigin,
   emptyState,
@@ -186,6 +204,15 @@ function isTeamLogPort(value: unknown): value is TeamLogPort {
   );
 }
 
+/** directory 端口形状守卫（F3 D1；缺省 / 非法 ⇒ 无观察不可订，零回归）。 */
+function isDirectoryPort(value: unknown): value is DirectoryPort {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as DirectoryPort).snapshot === 'function'
+  );
+}
+
 /**
  * 创建插件实例。
  * 显式传入的 install options.config 优先于工厂 options.config；
@@ -254,6 +281,14 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
           : undefined;
       const teamLog = isTeamLogPort(rawTeamLog) ? rawTeamLog : undefined;
 
+      // directory 源端口（F3 D1）：装配层注入宿主知识（snapshot 按 viewer 可见性
+      // fail-closed 过滤）；缺省 / 非法 ⇒ 无观察不可订（零回归）。
+      const rawDirectory =
+        typeof rawConfig === 'object' && rawConfig !== null
+          ? (rawConfig as Record<string, unknown>).directory
+          : undefined;
+      const directory = isDirectoryPort(rawDirectory) ? rawDirectory : undefined;
+
       // 好友边自动互记（q-sub-unify-p1 M6）：装配层注入 agentEvents 端口（晚绑定
       // fan-out bridge）；缺省 ⇒ 不记边（裸宿主 / 旧装配零回归）。写入走本实例 store
       // 的 per-session 串行链，零竞态。
@@ -273,9 +308,18 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
       }
 
       // 工具 deps 单份（q-subscription-control）：工具 / hook / 控制面 attach 共用
-      // 同一份 boundary/config/liveConfig/runner/teamLog——RPC add/remove/catalog
+      // 同一份 boundary/config/liveConfig/runner/teamLog/directory——RPC add/remove/catalog
       // 复用工具面校验与活配置，不造第二套。
-      const toolDeps = { boundary, store, config, liveConfig, runner, teamLog, registryStateOf };
+      const toolDeps = {
+        boundary,
+        store,
+        config,
+        liveConfig,
+        runner,
+        teamLog,
+        directory,
+        registryStateOf,
+      };
       if (mutePort !== undefined) mutePort.attach(store, toolDeps);
       host.registerTool(createSubscribeTool(toolDeps));
       host.registerHook(createBeforeLlmHook(toolDeps));

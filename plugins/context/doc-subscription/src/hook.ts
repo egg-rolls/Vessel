@@ -47,6 +47,7 @@ import {
   type ScriptSpec,
 } from './config.js';
 import { splitDisplayLines, unifiedDiff } from './diff.js';
+import { type DirectoryPort, observeDirectoryEntry } from './directory.js';
 import type { AgentRegistryState } from './friend-edges.js';
 import {
   type HealthSnapshot,
@@ -54,10 +55,11 @@ import {
   healthSubscriptionKey,
   readHealthSnapshot,
 } from './health.js';
-import { teamLogSubscriptionKey } from './implicit.js';
+import { directorySubscriptionKey, teamLogSubscriptionKey } from './implicit.js';
 import { consumeClearedToolResults } from './lifecycle.js';
 import {
   formatAgentNotice,
+  formatDirectoryNotice,
   formatHealthNotice,
   formatScriptNotice,
   formatSubscriptionNotice,
@@ -101,6 +103,8 @@ export interface BeforeLlmHookDeps {
   runner?: ScriptRunner;
   /** team-log 源端口（q-sub-unify-p2 M6，装配注入）；缺省 ⇒ 无观察（零回归） */
   teamLog?: TeamLogPort;
+  /** directory 源端口（F3 D1，装配注入）；缺省 ⇒ 无观察（零回归） */
+  directory?: DirectoryPort;
   /**
    * 注册态读（q-subscription-lifecycle B3 N2，装配经 agentEvents 端口注入）：
    * evaluateTargetDeath 的 registry-missing 判据（§6.1）用；缺省 ⇒ 无此判据（零回归）。
@@ -605,6 +609,9 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
   const processedAgentRuns = new Set<string>();
   // team-log 源（q-sub-unify-p2 M6）：独立 run gate（同 health / agent 框架）。
   const processedTeamLogRuns = new Set<string>();
+  // directory 源（F3 D1）：独立 run gate（同 team-log 框架）；cadence 合并窗 = 源级
+  // debounce（一 run 一观察，窗口内多次变更折叠一次 baseline→current diff；零新 timer）。
+  const processedDirectoryRuns = new Set<string>();
   // script 源独立 run gate（q-subscription-script）：schedule='run' 的 kickoff 时机。
   const processedScriptRuns = new Set<string>();
   // 执行器：装配层注入（dispose 可达）；裸宿主缺省自建。
@@ -669,6 +676,8 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       const agentCadence = config.envGranularity?.agent ?? 'run';
       // team-log 检测节奏（q-sub-unify-p2 M6，同框架）：缺省 'run'；独立 gate。
       const teamLogCadence = config.envGranularity?.['team-log'] ?? 'run';
+      // directory 检测节奏（F3 D1，同框架）：缺省 'run'；独立 gate（cadence 合并窗）。
+      const directoryCadence = config.envGranularity?.directory ?? 'run';
       // script 检测节奏（同框架）：per-scope（通用兜底词 script + 内置专词 doc-lag /
       // code-heaviness，案 B 注册制，q-subscription-script-p1），缺省 'run'；某词 off ⇒
       // 该词下订阅整段静默（不 kickoff / drain / 出卡），词与词互不拖累。
@@ -682,6 +691,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
         healthCadence === 'off' &&
         agentCadence === 'off' &&
         teamLogCadence === 'off' &&
+        directoryCadence === 'off' &&
         !scriptAnyActive
       )
         return;
@@ -697,6 +707,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       const healthDue = runGate(healthCadence, processedHealthRuns);
       const agentDue = runGate(agentCadence, processedAgentRuns);
       const teamLogDue = runGate(teamLogCadence, processedTeamLogRuns);
+      const directoryDue = runGate(directoryCadence, processedDirectoryRuns);
       // script 段：drain 每请求（结果完成即投递，ambient）；kickoff 时机另按 schedule gate。
       // 便宜路径：run 边界必查；mid-run 只在 runner 有工作（drain）或 allowlist 声明了
       // request 调度（需每请求检查）时才 load —— 无脚本订阅时零额外开销。
@@ -707,7 +718,8 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       );
       const scriptHasWork =
         scriptAnyActive && (scriptRunDue || runner.hasWork() || scriptNeedsRequestCheck);
-      if (!filesDue && !healthDue && !agentDue && !teamLogDue && !scriptHasWork) return;
+      if (!filesDue && !healthDue && !agentDue && !teamLogDue && !directoryDue && !scriptHasWork)
+        return;
 
       const sessionId = ctx.session_id ?? 'default';
 
@@ -759,6 +771,9 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       let agentChangedCount = 0;
       // team-log 源（q-sub-unify-p2 M6）：按 team 分组各一张卡（同 script scope 分组范式）。
       const teamLogGroups = new Map<string, { lines: string[]; total: number }>();
+      // directory 源（F3 D1）：单目标 '*' ⇒ 单卡（同 agent 清单范式）；diff 行 +kind:id/-kind:id。
+      const directoryLines: string[] = [];
+      let directoryChangedCount = 0;
       // script 源（q-subscription-script）：按 scope 分组（案 B 专词 vs 通用兜底词），
       // 同 scope 折叠一条消息，不同 scope 各一张卡（q-subscription-script-p1）。
       const scriptNoticeGroups = new Map<string, { entries: ScriptNoticeEntry[]; total: number }>();
@@ -906,6 +921,44 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             notified_rev: teamLogObservation.rev,
             notified_at: now,
             mtime_ms: now,
+          };
+          dirty = true;
+          continue;
+        }
+        // directory 分支（F3 D1）：signature 游标成员集 diff；照抄 agent 分支
+        // （muted ⇒ 观察推进但不出卡）。单目标 '*' 单卡；无自改抑制（本 agent
+        // spawn/close 自身引起的 roster 变更照常通知——成员面事实，设计 §3）。
+        if (entry.source === 'directory') {
+          if (!directoryDue) continue;
+          let directoryObservation: Awaited<ReturnType<typeof observeDirectoryEntry>>;
+          try {
+            directoryObservation = await observeDirectoryEntry(
+              entry,
+              effectiveDeps.directory,
+              sessionId,
+            );
+          } catch {
+            directoryObservation = undefined;
+          }
+          if (directoryObservation === undefined) continue;
+          // signature 未变：不通知、不写盘（零噪音）。
+          if (directoryObservation.rev === entry.notified_rev) continue;
+          if (entry.muted !== true) {
+            directoryChangedCount += directoryObservation.entries.length;
+            for (const item of directoryObservation.entries) {
+              if (directoryLines.length >= MAX_NOTICE_ENTRIES) break;
+              const sign = item.action === 'added' ? '+' : '-';
+              const nameSuffix = item.name !== undefined ? ` (${item.name})` : '';
+              directoryLines.push(`${sign}${item.kind}:${item.id}${nameSuffix}`);
+            }
+          }
+          state.subscriptions[directorySubscriptionKey()] = {
+            ...entry,
+            rev: directoryObservation.rev,
+            notified_rev: directoryObservation.rev,
+            notified_at: now,
+            mtime_ms: now,
+            members: directoryObservation.members,
           };
           dirty = true;
           continue;
@@ -1183,6 +1236,31 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
                 ...message,
                 message_id: `${runId}:team-log-notice:${teamId}:${String(now)}`,
               },
+            },
+            ts: now,
+          });
+        } else {
+          ctx.messages = [...(ctx.messages ?? []), message];
+        }
+      }
+
+      // directory 通知（F3 D1）：同一 vessel:notice 通道，scope 词 'directory' 决定卡头
+      // 标签；单目标单卡（channel per-scope 热改同口径）；事实=membership/topology 不含 liveness。
+      if (directoryChangedCount > 0) {
+        const message = {
+          role: 'user' as const,
+          name: SUBSCRIPTION_NOTICE_MESSAGE_NAME,
+          content: formatDirectoryNotice(directoryLines, directoryChangedCount),
+          timestamp: now,
+        };
+        if (config.envChannels?.directory === 'ui-only' && ctx.emitFact !== undefined) {
+          ctx.emitFact({
+            type: 'message.injected',
+            run_id: runId,
+            data: {
+              run_id: runId,
+              session_id: ctx.session_id,
+              message: { ...message, message_id: `${runId}:directory-notice:${String(now)}` },
             },
             ts: now,
           });
