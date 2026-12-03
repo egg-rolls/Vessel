@@ -9,7 +9,7 @@
  */
 
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
@@ -626,6 +626,7 @@ export async function configExplainCommand(
  *
  * 诚实注记：写回是 YAML 对象级语义恢复（经 writer 注释保留对账），非逐字节
  * 复刻——快照版本的注释/键序不保证原样（writer 保留的是**当前文件**的注释）。
+ * 当前文件与选版字节逐字相同时诚实 no-op（unchanged，不写不快照——dedup 不变量）。
  * 遗留明文 .yaml 快照（③-f 改造前）同样可 list/restore（只读消费）。
  */
 export async function configRestoreCommand(
@@ -754,6 +755,35 @@ export async function configRestoreCommand(
       stderr: `config restore: snapshot ${chosen.file} is not valid YAML: ${
         error instanceof Error ? error.message : String(error)
       }`,
+    };
+  }
+
+  // 同字节 no-op 前置检查：当前文件与选版字节逐字相同 ⇒ 无需写（字节已在快照
+  // 链中，dedup 不变量不破坏；若仍走 writer，写前快照会被同 sha8 去重吞掉，
+  // restore note 追溯反而丢失）。诚实报告 unchanged，不假装写了一趟。
+  let currentBytes: string | undefined;
+  try {
+    currentBytes = await readFile(target, 'utf-8');
+  } catch {
+    currentBytes = undefined;
+  }
+  if (currentBytes === bytes) {
+    if (options.json === true) {
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({
+          restored: chosen.file,
+          sha8: chosen.sha8,
+          path: target,
+          unchanged: true,
+        }),
+        stderr: '',
+      };
+    }
+    return {
+      exitCode: 0,
+      stdout: ui.ok(`already at ${chosen.sha8} (${chosen.file}); no write needed`),
+      stderr: '',
     };
   }
 
