@@ -36,6 +36,7 @@ import {
   MemoryPluginHost,
   MemoryWorkingContext,
   type Message,
+  neverScopedHit,
   noopLogger,
   type PluginHost,
   type RunEvent,
@@ -2375,7 +2376,7 @@ export class MemberExecutionHost implements MemberExecutionPort {
       checkPermission: async (input, ctx) => {
         const decision = check ? await check(input, ctx) : this.fallbackDecision(tool.name);
         if (decision !== 'ask') return decision;
-        if (this.autoApproved(tool.name)) return 'allow';
+        if (this.autoApproved(tool.name, input)) return 'allow';
         if (mode === 'bridge' && this.parentEvents !== undefined) return 'ask';
         this.logger.warn('agent.member.permission_ask_denied', {
           member_id: memberId,
@@ -2386,9 +2387,23 @@ export class MemberExecutionHost implements MemberExecutionPort {
     };
   }
 
-  /** 用户显式免确认（`neverAutoApprove` 的精确工具名命中优先，永远否决）。 */
-  private autoApproved(toolName: string): boolean {
-    if (this.permission?.neverAutoApprove?.includes(toolName) === true) return false;
+  /**
+   * 用户显式免确认（`neverAutoApprove` 命中优先，永远否决）。
+   *
+   * q-mcp-write-ask-runtime-bypass（方案 A）：否决判定升级为 **scoped-aware**——
+   * 精确工具名之外，args 派生的 scoped never 键（`agent.close` / `vessel.mcp.set-server`）
+   * 同样否决提前折叠。键派生消费 core 导出纯函数 `neverScopedHit`（单源，零第二份逻辑）。
+   * 命中 ⇒ 不折成 allow，保持 ask 交后续 bridge/deny 收口：bridge 档 core authorize
+   * 自己经 autoApprove 升 allow（source='auto'）再被 scoped never 降 ask 发卡；
+   * 非 bridge 档 deny 收口（fail-closed 防挂死语义不变）。
+   * 工具 checkPermission 的**显式 allow**（如 agent 关自有 contractor / self-close）
+   * 不经此路（decision !== 'ask' 早返回），免批语义保持。
+   * `args` 缺省（fallbackDecision 无参路）时只做精确名判定，行为不变。
+   */
+  private autoApproved(toolName: string, args?: unknown): boolean {
+    const never = this.permission?.neverAutoApprove;
+    if (never?.includes(toolName) === true) return false;
+    if (never !== undefined && neverScopedHit(toolName, args, new Set(never))) return false;
     return this.permission?.autoApprove?.includes(toolName) === true;
   }
 
