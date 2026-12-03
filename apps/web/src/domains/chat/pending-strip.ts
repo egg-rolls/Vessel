@@ -1,5 +1,5 @@
 /**
- * 待处理条带的排序与折叠（纯函数，无 React / DOM）。
+ * 待处理条带的排序与平铺（纯函数，无 React / DOM）。
  *
  * **数据来源是服务端持久真相**：`agents.inbox{ session_id }` 的条目（服务端已按会话归属
  * 等值过滤，客户端再用 {@link ownedBySession} 断一次归属）。不再来自
@@ -9,25 +9,22 @@
  *
  * 来源**不过滤**（agent 源的条目也上条带）：能不能写由 UI 层按来源分档 —— human 源三颗
  * （收回编辑 / 取消排队 / 我已处理），其余源一颗「取消 hold 留档」（{@link canUnhold}）。
- * 排序与折叠不关心是谁发的。
+ * 排序与平铺不关心是谁发的。
  *
- * 口径（与 main 的裁决一致）：
- * - `held` 在前、按 ts 升序；其余（unread）按 ts 升序 —— 只做「谁在等」的稳定排序，
- *   不假装能拖拽换序（条目的先后只有 `ts` 是权威的，落盘后没有队列序号）。
- * - 条带三态（用户裁定，见 {@link PendingStripMode}）：收起只留 badge 计数；默认展示前
- *   `PREVIEW_COUNT` 组（数量可经组件 prop 配置），其余折叠；展开给完整列表（限高 + 滚动）。
- * - **同源重复折叠**：相邻两条 `from` 相同、状态相同、且正文互为前缀或一条包含另一条
- *   时并成一组（组头显示一条摘要 + 「N 条」，可展开看全部）。这是**纯展示**折叠：
- *   `ordered` 仍是逐条的真实条目，数据不删。
+ * 口径（q-inbox-flat-hierarchy 用户裁定，覆盖旧「held 在前 + 同源折叠」口径）：
+ * - **全平铺单层级 chronological**：所有消息按 `ts` 升序平铺（同 ts 用 `message_id`
+ *   兜底保证稳定），零分组头、零折叠 —— 每条消息各自是一张完整的卡，不再有
+ *   「同源并组 + 『N 条』线程头 + 展开嵌套层」的双层级结构。条目的先后只有 `ts`
+ *   是权威的（落盘后没有队列序号），`held | unread` 不再参与排序。
+ * - 条带两态（见 {@link PendingStripMode}）：收起只留 badge 计数；展开展示**全部**
+ *   条目（限高 + 滚动）。没有「前 N 组预览 + 展开全部」的中间档 —— 全平铺就是全量。
  *
  * - **身份（0.51）**：卡头那格「谁」由 {@link pendingIdentityOf} 决定 —— 人类 / ask /
  *   bash / system 固定标签走 i18n 文案、有 `from_name` 走 `agent:<name>`、没有就退成
  *   短 id（{@link shortSenderId}）。
- *   折叠组的显示名用 {@link groupSenderName} 取（组头优先、组内兜底）：组里明明有同一个
- *   发送者的名字时，组头不该因为「恰好排第一的是老条目」就退回短 id。
  *
- * `status` 仍按 `held | unread` 两档描述「已排进队列 / 未读」：条带只做排序与折叠，
- * 不关心条目来自哪里；这套排序口径同时被 `scripts/check-transcript-items.ts`（F15）钉着。
+ * `status` 仍按 `held | unread` 两档描述「已排进队列 / 未读」：条带只做排序与平铺，
+ * 不关心条目来自哪里。
  */
 
 /**
@@ -49,7 +46,7 @@ export function ownedBySession<T extends { session_id?: string }>(
 }
 
 /**
- * 条带的一项：只带排序 / 折叠需要的字段（结构上是 inbox 条目的子集）。
+ * 条带的一项：只带排序 / 平铺需要的字段（结构上是 inbox 条目的子集）。
  *
  * 与 `AgentInboxEntry` 同形，所以同一套纯函数直接吃 RPC 读回来的条目（F15 门禁用例）。
  */
@@ -60,16 +57,16 @@ export interface PendingStripEntry {
   status: 'unread' | 'held';
   ts: number;
   /**
-   * 发送者显示名（additive，0.51）：折叠与排序不看它，只用来**显示身份**。
+   * 发送者显示名（additive，0.51）：排序不看它，只用来**显示身份**。
    *
    * 缺省 = 老条目 / 发送方没有本机成员名 ⇒ 身份行退化成短 id（见
-   * {@link pendingIdentityOf}）；折叠判据仍是 `from`，不要求显示名相同。
+   * {@link pendingIdentityOf}）。
    */
   from_name?: string;
   /**
    * 异步作业占位元数据（q-async-bash-viz additive，kind 无关）：running 占位走专属沉底卡
    * （AsyncJobCard 按 kind 分派）；done/failed 已返回 = 同步消息，走通用排队卡路径
-   * （q-bash-inbox-integrate）。缺省 = 普通消息。折叠 / 排序不看它。
+   * （q-bash-inbox-integrate）。缺省 = 普通消息。排序不看它。
    */
   async_job?: {
     job_id: string;
@@ -209,10 +206,6 @@ export function senderLabelOfPrincipal(principal: string): string {
  *
  * `agentLabel` 同理由 UI 层注入 i18n 模板（`chat.pending.identity.agent`），缺省就是
  * `agent:<name>` —— 本模块自己不查词典，探针断言的是「传什么模板就出什么串」。
- *
- * `fallbackName` 是**同源折叠组的兜底显示名**：组头那条可能是加字段之前落盘的老条目，
- * 而组里其它条目有名字 —— 同一个发送者，组头不该因为「恰好排在第一」就退回短 id。
- * 人类源不看它（人类的身份是那个文案，不是名字）。
  */
 export function pendingIdentityOf(
   entry: { from: string; from_name?: string },
@@ -226,7 +219,6 @@ export function pendingIdentityOf(
     systemLabel?: string;
     /** agent 身份的字面：拿名字换一串可显示文本（缺省 `agent:<name>`）。 */
     agentLabel?: (name: string) => string;
-    fallbackName?: string;
   },
 ): string | undefined {
   const from = typeof entry.from === 'string' ? entry.from.trim() : '';
@@ -237,7 +229,7 @@ export function pendingIdentityOf(
   // 落进名字分支就是「自己发给自己」（见 BASH_SOURCE 注释）。
   if (from === BASH_SOURCE) return options.bashLabel ?? shortSenderId(from);
   if (from === SYSTEM_SOURCE) return options.systemLabel ?? shortSenderId(from);
-  const name = nameOf(entry.from_name) ?? nameOf(options.fallbackName);
+  const name = nameOf(entry.from_name);
   if (name !== undefined) return (options.agentLabel ?? defaultAgentLabel)(name);
   // q-inbox-ux-fix：联邦来源剥掉 `federation:` 前缀，让 principal 段（发送者名 / uuid）
   // 直接露出 —— 旧逻辑这里把整段地址截成 `federati…`，名字被前缀挡掉。名字走 agent 身份
@@ -259,124 +251,35 @@ function defaultAgentLabel(name: string): string {
 }
 
 /**
- * 一组同源条目的显示名：组头优先，组内其它条目兜底（见 `pendingIdentityOf` 的
- * `fallbackName`）。整个组都没有名字时返回 `undefined`，由身份函数退成短 id。
- */
-export function groupSenderName(group: PendingStripGroup): string | undefined {
-  for (const entry of group.entries) {
-    const name = nameOf(entry.from_name);
-    if (name !== undefined) return name;
-  }
-  return undefined;
-}
-
-/**
- * 条带里默认展示的摘要条数（其余折叠）。
- *
- * 这是**缺省值**：宿主可经 `PendingStrip` 的 `previewCount` prop 覆盖（用户裁定
- * 「默认显示 3 条，数量可配置」）；展开态不受它限制（完整列表 + 限高滚动）。
- */
-export const PREVIEW_COUNT = 3;
-
-/**
- * 条带的三态展示（用户裁定）：
+ * 条带的两态展示（q-inbox-flat-hierarchy 用户裁定，废「默认预览 N 组」中间档）：
  *
  * - `collapsed`：只留 badge 计数（「收件箱 · N」那一行），不画任何卡片；
- * - `default`（缺省）：展示前 `previewCount` 组，其余折叠成「展开全部（还有 N 条）」；
- * - `expanded`：完整列表，高度上限 + 滚动（条带不该把输入区挤出屏幕）。
+ * - `expanded`（缺省）：**全部**条目平铺，高度上限 + 滚动（条带不该把输入区挤出屏幕）。
  *
- * 展示状态本身不改条目；collapsed→非 collapsed 由宿主附加一次重读（D-5/R4）。
- * 同源折叠组（「N 条」）在三态里各自独立开合。
+ * 展示状态本身不改条目；collapsed→expanded 由宿主附加一次重读（D-5/R4）。
  */
-export type PendingStripMode = 'collapsed' | 'default' | 'expanded';
+export type PendingStripMode = 'collapsed' | 'expanded';
 
-/** held 在前（ts 升序），其余按 ts 升序；同 ts 用 message_id 兜底保证稳定。 */
+/**
+ * chronological 时间序（q-inbox-flat-hierarchy）：纯 ts 升序，同 ts 用 message_id
+ * 兜底保证稳定。`held | unread` 不参与排序 —— 全平铺单层级，消息的先后只有时间。
+ */
 export function orderPendingEntries(entries: readonly PendingStripEntry[]): PendingStripEntry[] {
   return [...entries].sort((a, b) => {
-    const aHeld = a.status === 'held';
-    const bHeld = b.status === 'held';
-    if (aHeld !== bHeld) return aHeld ? -1 : 1;
     if (a.ts !== b.ts) return a.ts - b.ts;
     return a.message_id < b.message_id ? -1 : a.message_id > b.message_id ? 1 : 0;
   });
 }
 
 export interface PendingStripView {
-  /** 排序后的完整列表（点开「全部」时用）。 */
+  /** 时间序平铺的完整列表（零分组：每条消息各自一行）。 */
   ordered: PendingStripEntry[];
-  /** 前 `PREVIEW_COUNT` 组（同源重复并成一组；组内 >= 2 时前端显示「N 条」）。 */
-  preview: PendingStripGroup[];
-  /** 折叠掉的条数（按**条目**计，不含预览里的那些）。 */
-  hidden: number;
   /** 总条数（= ordered.length，供「收件箱 · N」，D-2：held+unread+客户端行同口径）。 */
   total: number;
 }
 
-/** 一组同源待处理项（只影响展示；组内条目仍是真实的逐条项）。 */
-export interface PendingStripGroup {
-  /** 组稳定 key：首条 message_id（=`ordered` 里同一位置）。 */
-  key: string;
-  /** 组头（摘要 / from / status 都从它取；身份另见 `groupSenderName`）。 */
-  head: PendingStripEntry;
-  /** 组内条目，顺序与 `ordered` 一致；长度 >= 1。 */
-  entries: PendingStripEntry[];
-}
-
-/**
- * 相邻两条是否「同源重复」：`from` 与状态都相同，且正文互为前缀或一条包含另一条。
- *
- * 状态也要求相同：同源折叠的语义是「同一个人、同一种等待状态下的同一段话」，
- * 把 held 与 unread 折进同一组会让组头那些字段变成假信息。
- *
- * `from` 不同一律不并组：human 源与 agent 源的两段文字哪怕正文互为前缀，也不是
- * 「同一个人说了同一件事」，折成一组会把身份那格弄成假信息（由 F29 钉住）。
- */
-export function sameSourcePrefix(a: PendingStripEntry, b: PendingStripEntry): boolean {
-  if (a.from !== b.from || a.status !== b.status) return false;
-  const left = a.summary.trim();
-  const right = b.summary.trim();
-  if (left.length === 0 || right.length === 0) return false;
-  if (left === right) return true;
-  const shorter = left.length <= right.length ? left : right;
-  const longer = left.length <= right.length ? right : left;
-  // 前缀是「包含」的特例，一个 includes 就够（互为前缀 ⇔ 短的被长的包含）。
-  return longer.includes(shorter);
-}
-
-/** 排序后的条目 → 相邻同源重复并组（连续同类会继续并进同一组）。 */
-export function groupPendingEntries(ordered: readonly PendingStripEntry[]): PendingStripGroup[] {
-  const groups: PendingStripGroup[] = [];
-  let current: PendingStripGroup | undefined;
-  let last: PendingStripEntry | undefined;
-  for (const entry of ordered) {
-    if (current !== undefined && last !== undefined && sameSourcePrefix(last, entry)) {
-      current.entries.push(entry);
-      last = entry;
-      continue;
-    }
-    current = {
-      key: entry.message_id,
-      head: entry,
-      entries: [entry],
-    };
-    groups.push(current);
-    last = entry;
-  }
-  return groups;
-}
-
-/** 排序 + 折叠视图；空列表时 total = 0（调用方据此不渲染条带）。 */
-export function pendingStripView(
-  entries: readonly PendingStripEntry[],
-  previewCount = PREVIEW_COUNT,
-): PendingStripView {
+/** 排序 + 平铺视图；空列表时 total = 0（调用方据此不渲染条带）。 */
+export function pendingStripView(entries: readonly PendingStripEntry[]): PendingStripView {
   const ordered = orderPendingEntries(entries);
-  const preview = groupPendingEntries(ordered).slice(0, previewCount);
-  const shownEntries = preview.reduce((sum, group) => sum + group.entries.length, 0);
-  return {
-    ordered,
-    preview,
-    hidden: Math.max(0, ordered.length - shownEntries),
-    total: ordered.length,
-  };
+  return { ordered, total: ordered.length };
 }
