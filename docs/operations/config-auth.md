@@ -1,7 +1,7 @@
 ---
 title: WebUI 登录（auth 块）
 kind: current
-triggers: [auth, 登录, password, TOTP, 恢复码, 引导码, bootstrap, github_oauth, gitee_oauth, microsoft_oauth, 口令, argon2id, 会话, cookie, CSRF, credentials.json, lockout, 出站代理, HTTPS_PROXY, NO_PROXY, avatar, refresh_token]
+triggers: [auth, 登录, password, TOTP, 恢复码, 引导码, bootstrap, github_oauth, gitee_oauth, microsoft_oauth, 口令, argon2id, 会话, cookie, CSRF, credentials.json, lockout, 出站代理, HTTPS_PROXY, NO_PROXY, avatar, refresh_token, SSRF, DNS, rebinding]
 paths: [packages/config/src/auth.ts, packages/config/src/auth-strategies/registry.ts, packages/config/src/auth-strategies/password.ts, packages/config/src/auth-strategies/github.ts, packages/config/src/auth-strategies/gitee.ts, packages/config/src/auth-strategies/microsoft.ts, packages/config/src/auth-strategies/shapes.ts, packages/config/src/auth-strategies/avatar-ref.ts, packages/config/src/auth-strategies/match.ts, packages/config/src/auth-strategies/oauth-exchange.ts, packages/config/src/auth-strategies/index.ts, packages/config/src/auth-strategies/types.ts, packages/serve/src/auth/routes.ts, packages/serve/src/auth/oauth.ts, packages/serve/src/auth/avatar.ts]
 ---
 
@@ -45,6 +45,25 @@ auth:
   无新 config 键、无全局 fetch 注入；注入 `fetchImpl`（验收桩）原样保留；未设代理 env 时行为与直连逐字一致。直连
   login.microsoftonline.com 被 TLS 指纹拦截的部署（GFW/企业代理）设 env 即可登录，登录后续腿
   （refresh / avatar）不再超时。
+- **avatar 代取 SSRF 闸（两道 + 逐跳 + pin，q-avatar-ssrf-dns-rebinding）**：url 形头像
+  （IdP `avatar_url`，恶意/被 compromise IdP 可控）代取前过两道闸——①字面拒
+  `isPublicHttpUrl`（同步字符串闸，localhost/`.localhost`/`.internal` + IP 字面段核）；
+  ②DNS resolved IP 核 `assertPublicResolved`：`node:dns/promises` `lookup {all:true,verbatim:true}`
+  取**全部** A/AAAA 逐条跑段核单源 `ipIsPrivate`（纯函数，字面/解析/逐跳共用勿副本），
+  任一私网/保留/不可判 ⇒ 拒 `unsafe_url`；解析失败/超时/无记录一律 **fail-closed 拒**，绝不回落放行。
+  必拒段：v4 `127/8、0/8、10/8、172.16/12、192.168/16、169.254/16（云元数据）、100.64/10（CGNAT）、
+  224/4、240/4、255.255.255.255`；v6 `::1/128、::/128、fe80::/10、fc00::/7（精确位掩码）、
+  ::ffff:0:0/96（剥内嵌 IPv4 再跑 v4 核）`。可选段（TEST-NET/基准/文档段、`ff00::/8`、`2001:db8::/32`）
+  默认不纳入（裁点落地：过宽恐误拒罕见合法 CDN，需纳入另报 lead 裁）。
+  redirect 改 `manual` **逐跳**过「字符串闸 + DNS 核」再跟随，自限 5 跳（头像 CDN 正常 ≤2 跳，
+  超限 fail-closed 拒）；post-hoc 落点二次闸保留。**B2 pin 防 TOCTOU rebinding**：缺省 seam 路径
+  fetch 直连已核 resolved IP（首个，verbatim OS 优选序），`Host` header / TLS SNI（`tls.serverName`）
+  保原域名——核与连同一次解析结果，fetch 不再二次解析；bun 1.3.9 实证 Host/SNI/代理路径均通
+  （B1 connect 钩子 bun fetch 不支持，实证忽略）。注入 `fetchImpl` 桩路径**不 pin**（URL/init 原样，
+  桩无真实 socket）；`resolveImpl` 注入 seam additive（与 fetchImpl 同形，缺省 node:dns lookup），
+  验收 harness 合成解析用。DNS 核仅缓存 miss 真要 fetch 时做（正缓存命中直返）；负缓存 5min 不动。
+  闸只作用 avatar 代取一条路径；oauth token/user/refresh 端点 = config 信任边界（admin 设定），
+  刻意不设此闸，共享 seam `fetchWithEnvProxy` 本体不动。
 - 解析器（`auth.ts`）不抛错不读密钥：配置写了一半降级成「未启用登录」+ 告警，不把运维锁在外面。
 
 ## 口令后端
