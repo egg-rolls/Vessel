@@ -23,6 +23,7 @@ import {
   type YAMLMap,
 } from 'yaml';
 import { type ConfigBackupAttribution, backupConfigFile } from './config-backup.js';
+import { recordConfigWrite } from './config-write-context.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -193,4 +194,6 @@ export async function writeUserConfigRoot(
   await chmod(target, 0o600).catch(() => {
     // 平台不保证 mode：忽略
   });
+  // ③-e 自写标记：写成功后记录（watch 归属解析器拦截 RPC 回声，单缝覆盖双表面）。
+  recordConfigWrite(target, options.attribution ?? { kind: 'rpc', confidence: 'authoritative' });
 }

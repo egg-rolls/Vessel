@@ -67,6 +67,7 @@ export {
   configBackupSha8,
 } from './config-backup.js';
 export { type ConfigLockOptions, isConfigLockHeld, withConfigLock } from './config-lock.js';
+export { recordConfigWrite, takeRecentConfigWrite } from './config-write-context.js';
 export {
   DEFAULT_CONFIG,
   DEFAULT_DATA_DIR,
