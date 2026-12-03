@@ -6,6 +6,9 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+> **Your company. Your machine. Your rules.**
+> One person, one company — a multi-agent organization that runs on your own machine. No vendor cloud in the middle: your data flows point to point only between your own machines and the trusted peers you authorize.
+
 **A multi-agent runtime designed for Agent Experience (AX).** Teams form around working directories inside a node; members can spawn, message each other directly, and rotate bodies. Nodes discover each other through a Hub and talk directly over federation. Agents are first-class residents, not just workloads — they can observe themselves, diagnose their environment, discover capabilities, and gracefully restart themselves with work continued.
 
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange)](#status)

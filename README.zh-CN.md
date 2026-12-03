@@ -6,6 +6,9 @@
 
 [English](README.md) | **简体中文**
 
+> **你的公司，开在你自己的机器上。**
+> 一个人，一家公司——数据不经厂商云，只在你自己的机器与你授权的信任伙伴之间点对点流动。
+
 **多 agent 运行时，为 Agent Experience 而设计。** 一个节点内按工作目录组成 Team，成员可派生、定向通信、轮换身体；节点之间通过 Hub 与 federation 直接寻址。Agent 不只是被运行的对象——它能观测自己、诊断环境、发现能力、优雅地重启自己并续作。
 
 > A multi-agent runtime designed for Agent Experience (AX): teams form around working directories, members can spawn, message each other, and rotate bodies; nodes discover each other through a Hub and talk directly over federation. Agents are first-class residents, not just workloads — they can observe themselves, diagnose their environment, discover capabilities, and gracefully restart themselves with work continued.
