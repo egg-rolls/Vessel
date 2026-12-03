@@ -24,9 +24,14 @@ npm run package      # 当前平台打包（版本 = 根 package.json 注入；�
 
 本地起壳（dev）：`npx electron .`（需先 build）。B1 auto-onboarding：未配置 origin
 首屏＝引擎状态页，自动检测/启动本地引擎（sidecar）；已在跑的引擎只连接不重复启动。
+**设计纠偏候规范**：用户产品裁「启动即见 webui 无墙 / frameless / 引擎管理归设置页 /
+专业设计语言延续 webui」——UI 视觉面 gated 候 frontend-ux 设计规范冻结后重做；
+engine/packaging 逻辑面不受影响（现态引擎页是冻结前产物）。
 开发态 sidecar 需先 staging（`bun run scripts/sidecar.ts`，前置：仓根
 `bun install` + apps/web 构建）；未 staging 时引擎页明示 sidecar 缺失（fail-loud）。
 手动连接远端 gateway 走引擎页「高级」折叠区 → 连接设置页（既有工作流保留）。
+实例隔离（dev/验证）：`VESSEL_DESKTOP_INSTANCE_SUFFIX=<后缀>` ⇒ userData 加后缀
+（缺省行为不变；与已安装实例并行验证用）。
 
 本地打包网络注记（中国大陆网络实证）：Electron 二进制与 electron-builder 工具集
 从 github 直连会挂起，需设镜像环境变量：
