@@ -75,6 +75,12 @@ paths: [apps/desktop/**, .github/workflows/desktop.yml]
   与 release.yml 安装解析闸同形）；版本单源闸（staging 版本 ≡ 根 package.json）+
   产品运行时判定（staging bun 跑 vessel --version）。extraResources 落 asar 外
   （可执行必须出 asar 才能 spawn）。前置 apps/web/dist 已构建（缺失 fail-loud）。
+  **布局约束（首件实证）**：安装树必须嵌套 `sidecar/engine/node_modules/`——
+  electron-builder createFilter 硬排 copy 源根级 node_modules（与 filter 配置
+  无关），根级布局会被静默丢树；package.ts 打包后逐产物核 sidecar 完整性
+  （bun + cli 入口 + 版本单源，缺失 fail-loud）。overrides 强制 workspace 子包
+  解析到本地 tarball（bun.lock 漂移时 bun pm pack 按 lock 改写精确旧版会令
+  npm 嵌套走 registry 旧子包——漂移本身归发布线 lock-sync 裁定）。
 
 ## 壳原生面数据面（平台 token，ADR-101 双 token）
 
