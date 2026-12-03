@@ -208,21 +208,25 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0b0b0c;
-    --surface: #121214;
-    --surface-raised: #1a1a1d;
+    /* q-desktop-color-abc（用户裁 A+B+C，D vibrant 不取）：C 表面亮度 +2.5-2.8%
+       （阶梯 bg<sunken<surface<raised 守）；A faint 提亮达 AA（on raised 5.11:1）；
+       B accent-soft 12%→18% + hover-tint 混 accent（见下）。light 档不变。 */
+    --bg: #111114;
+    --surface: #18181b;
+    --surface-raised: #202024;
     /* 卡片 hover：亮色变暗 / 暗色变亮；两套值。 */
     --surface-hover: #313134;
-    --surface-sunken: #0e0e10;
+    --surface-sunken: #141417;
     --surface-deep: #08080a;
     --ink: #f2f2f3;
     --muted: #a1a1a6;
-    --faint: #7e7e84;
-    --line: #242428;
+    --faint: #909096;
+    /* surface 提亮后 line 随提（#242428→#2c2c31），守 line/surface 原亮度差。 */
+    --line: #2c2c31;
     --line-strong: #34343a;
     --accent: #1effc7;
     --accent-ink: #6bffd8;
-    --accent-soft: rgba(30, 255, 199, 0.12);
+    --accent-soft: rgba(30, 255, 199, 0.18);
     /* depth-color dark 档（media 与显式 data-theme 双档同值）：L0.85/C0.13 区分度优先（D2）。 */
     --depth-l: var(--depth-l-dark, 0.85);
     --depth-c: var(--depth-c-dark, 0.13);
@@ -245,7 +249,8 @@
     --elev-3: 0 0 #0000;
     --elev-4: 0 0 #0000;
     --elev-inset: inset 0 0 #0000;
-    --hover-tint: rgba(255, 255, 255, 0.06);
+    /* B hover 微增：同 6% 幅度白 tint 换 accent 色相（mint 显现，克制；spec §3）。 */
+    --hover-tint: rgba(30, 255, 199, 0.06);
     --press-tint: rgba(255, 255, 255, 0.09);
     --scrim: rgba(0, 0, 0, 0.7);
   }
@@ -253,21 +258,23 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0b0b0c;
-  --surface: #121214;
-  --surface-raised: #1a1a1d;
+  /* q-desktop-color-abc（用户裁 A+B+C）：与上面 media 档逐字同值（宪 15.5 单源双档同步）。 */
+  --bg: #111114;
+  --surface: #18181b;
+  --surface-raised: #202024;
   /* 卡片 hover：亮色变暗 / 暗色变亮；两套值。 */
   --surface-hover: #313134;
-  --surface-sunken: #0e0e10;
+  --surface-sunken: #141417;
   --surface-deep: #08080a;
   --ink: #f2f2f3;
   --muted: #a1a1a6;
-  --faint: #7e7e84;
-  --line: #242428;
+  --faint: #909096;
+  /* surface 提亮后 line 随提（#242428→#2c2c31），守 line/surface 原亮度差。 */
+  --line: #2c2c31;
   --line-strong: #34343a;
   --accent: #1effc7;
   --accent-ink: #6bffd8;
-  --accent-soft: rgba(30, 255, 199, 0.12);
+  --accent-soft: rgba(30, 255, 199, 0.18);
   /* depth-color 显式暗色档：与上面 media 档同值（L0.85/C0.13，D2）。 */
   --depth-l: var(--depth-l-dark, 0.85);
   --depth-c: var(--depth-c-dark, 0.13);
@@ -289,7 +296,8 @@
   --elev-3: 0 0 #0000;
   --elev-4: 0 0 #0000;
   --elev-inset: inset 0 0 #0000;
-  --hover-tint: rgba(255, 255, 255, 0.06);
+  /* B hover 微增：与 media 档同值（mint 6%，spec §3）。 */
+  --hover-tint: rgba(30, 255, 199, 0.06);
   --press-tint: rgba(255, 255, 255, 0.09);
   --scrim: rgba(0, 0, 0, 0.7);
 }
