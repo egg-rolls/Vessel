@@ -35,9 +35,9 @@ import {
   DERIVED_TOKEN_PREFIX,
   derivePurposeToken,
   ensureRootSecret,
+  ROOT_SECRET_BYTES,
   readRootSecret,
   readRootSecretHistory,
-  ROOT_SECRET_BYTES,
   rootSecretFingerprint,
   rootSecretPath,
 } from './root-secret.js';
@@ -131,9 +131,7 @@ export function decryptConfigBackup(
   envelope: ConfigBackupEnvelope,
   roots: Iterable<Buffer>,
 ): string {
-  const root = [...roots].find(
-    (candidate) => rootSecretFingerprint(candidate) === envelope.rootFp,
-  );
+  const root = [...roots].find((candidate) => rootSecretFingerprint(candidate) === envelope.rootFp);
   if (root === undefined) {
     throw new Error(
       `config_backup_decrypt_failed: no root secret matches fingerprint ${envelope.rootFp} ` +

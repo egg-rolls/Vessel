@@ -636,7 +636,11 @@ export async function configRestoreCommand(
   const target = path.resolve(options.userConfigPath ?? getUserConfigPath());
   const selector = (options.at ?? '').trim();
   if (options.list === true && selector !== '') {
-    return { exitCode: 2, stdout: '', stderr: 'config restore: --list and --at are mutually exclusive' };
+    return {
+      exitCode: 2,
+      stdout: '',
+      stderr: 'config restore: --list and --at are mutually exclusive',
+    };
   }
   if (options.list !== true && selector === '') {
     return {
@@ -812,7 +816,9 @@ export async function configRestoreCommand(
   }
   return {
     exitCode: 0,
-    stdout: ui.ok(`restored ${chosen.sha8} from ${chosen.file} -> ${target} (pre-restore bytes snapshotted)`),
+    stdout: ui.ok(
+      `restored ${chosen.sha8} from ${chosen.file} -> ${target} (pre-restore bytes snapshotted)`,
+    ),
     stderr: '',
   };
 }

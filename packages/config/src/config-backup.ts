@@ -315,7 +315,13 @@ export async function listConfigBackups(configPath: string): Promise<ConfigBacku
       } catch {
         // benign: 遗留伴生 meta 缺失/损坏只损失 listing 展示字段，快照本体仍在。
       }
-      listings.push({ file, path: filePath, shape: 'legacy-yaml', sha8, ...(meta ? { meta } : {}) });
+      listings.push({
+        file,
+        path: filePath,
+        shape: 'legacy-yaml',
+        sha8,
+        ...(meta ? { meta } : {}),
+      });
     }
   }
   return listings;
