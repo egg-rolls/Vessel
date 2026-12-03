@@ -63,6 +63,33 @@ function declarations(block: string): Map<string, string> {
   return map;
 }
 
+/**
+ * var() 传递闭包解析（G1 必修，arch 裁）：SUBSET 语义面不变，但值内
+ * var(--shape-sm) 等依赖须内联落值——否则生成区悬空引用致 border-radius
+ * 静默归零（违 §4.2 computed-style 逐值验收）。依赖 token 不必入生成区
+ * （内联即消副本）；环引用/缺失 fail-loud。
+ */
+function resolveValue(name: string, map: Map<string, string>, seen: Set<string>): string {
+  const raw = map.get(name);
+  if (raw === undefined) {
+    throw new Error(`tokens.css missing required token: ${name} (fail-loud, 禁静默缺省)`);
+  }
+  if (seen.has(name)) {
+    throw new Error(`tokens.css var() cycle at ${name} (fail-loud)`);
+  }
+  seen.add(name);
+  const resolved = raw.replace(
+    /var\(\s*(--[a-z0-9-]+)\s*(?:,\s*([^)]*))?\)/gi,
+    (_all, dep: string, fallback: string | undefined) => {
+      if (map.has(dep)) return resolveValue(dep, map, seen);
+      if (fallback !== undefined) return fallback.trim();
+      throw new Error(`tokens.css dangling var(${dep}) in ${name} (fail-loud)`);
+    },
+  );
+  seen.delete(name);
+  return resolved;
+}
+
 /** 取第一个 `marker` 之后到首个行首 `}` 的块文本。 */
 function blockAfter(text: string, marker: string): string {
   const start = text.indexOf(marker);
@@ -76,10 +103,8 @@ function blockAfter(text: string, marker: string): string {
 function renderBlock(values: Map<string, string>, indent: string): string {
   const lines: string[] = [];
   for (const name of SUBSET) {
-    const value = values.get(name);
-    if (value === undefined) {
-      throw new Error(`tokens.css missing required token: ${name} (fail-loud, 禁静默缺省)`);
-    }
+    // var() 闭包内联（G1）：生成区只落字面值，零悬空引用。
+    const value = resolveValue(name, values, new Set());
     lines.push(`${indent}${name}: ${value};`);
   }
   return lines.join('\n');
