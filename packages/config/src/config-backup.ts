@@ -1,8 +1,13 @@
 /**
- * 用户配置写前快照（q-config-backup-protection，三 seam 共享单源）。
+ * 用户配置写前快照（q-config-backup-protection 三 seam 共享单源；
+ * q-config-backup-3f-hardening ③-f 加密信封 + git 版本历史改造）。
  *
- * 落 `<configDir>/config-backups/config-<ISO时间戳>-<sha8>.yaml` + 伴生
- * `<同名>.meta.json`（写者 pid + ts + 来源，L-064② 写归属可追）。三个消费 seam：
+ * 落 `<configDir>/config-backups/config-<ISO时间戳>-<sha8>.enc.json`——
+ * **密文信封单文件含 meta**（①-b）：config 原始字节经 AES-256-GCM 加密
+ * （每快照随机 data key + root 派生 key 包裹，①-c；见 config-backup-envelope.ts），
+ * meta 明文嵌入（pid/ts/source/sha256/configPath/note/attribution，非机密，
+ * forensic 可读）。**明文 yaml 不再落盘**（T1 根治：备份目录内无明文）。
+ * 三个消费 seam（消费点零改动，helper 单源红利）：
  *
  * - **S1 writer 主层**：`writeUserConfigRoot`（user-config.ts）锁内写前快照，
  *   覆盖全部 RPC 写调用点；
@@ -11,30 +16,42 @@
  * - **S3 init 直写 seam**：`config init --force`（src/cli/commands/config-command.ts）
  *   覆盖既有文件前快照。
  *
- * 语义裁定（probe §4 ③-a..③-e，main endorse + architect 会签 PASS）：
+ * 语义裁定（probe §4 ①-a..h，architect endorse + steward 守门 + main 设计裁 PASS）：
  *
- * - **fail-loud 拒写**（③-a）：备份失败抛 `config_backup_failed`，调用方拒写——
- *   备份是保护机制，静默跳过 = 重蹈污染事故（DECISION-020 不静默回落同精神）。
- *   S2 侧外部写已发生无从拒写，等价口径 = logger.error + 失败 notice（响亮可观测）。
- * - **保留 N=20**（③-b measure-first，2026-12-02 实测定终值：写频 ≈7 次/天、
- *   config 3187B ⇒ ≈3 天窗 / ≈70KB 上限，见 CONFIG_BACKUP_RETENTION）：超出删最旧
- *   （含伴生 meta）。
+ * - **两层失败语义（①-d，勿混）**：**密文落盘 = 保护核心**，任何失败抛
+ *   `config_backup_failed`，调用方拒写（fail-loud，③-a 既有口径不变；
+ *   S2 侧外部写已发生无从拒写，等价口径 = logger.error + 失败 notice）。
+ *   **git commit = 增强层**，失败 E 形降级（密文快照无 git）+ 降级广播，
+ *   **不拒写**（git 缺席/损坏同降级，可用性不耦合外部工具 T6；见 config-backup-git.ts）。
+ * - **全历史保留（①-e）**：N=20 修剪退役——git 全历史可回溯，密文磁盘
+ *   ≈9MB/年外推【待测：长期实跑回填】，修剪张力消解。遗留明文 .yaml 快照
+ *   （本改造前落的）**原样保留不删不改**（L-064① 基线保护件），restore 仍消费，
+ *   但绝不进 git（明文进历史 = T2 永久泄漏面）。
  * - **同 sha 去重**（③-b / O6 指纹同精神）：内容指纹 = 原始字节 sha256 前 8 位；
- *   保留窗内已有同 sha8 快照 ⇒ 不重复落盘（字节已可恢复）。
+ *   目录内已有同 sha8 快照（含遗留明文形状）⇒ 不重复落盘（字节已可恢复）。
  * - **目录随 config 路径隔离**（③-d）：`<configDir>/config-backups/`，隔离舰队
- *   随各自 configDir，不触生产。
+ *   随各自 configDir，不触生产。git 仓**新建**于本目录内（①-e，非复用既有）。
  *
  * **基线保护件纪律（L-064①）**：`config-backups/` 属基线保护件，卫生清理不得删
  * （与 reports/ 基线副本同纪律）。
  *
  * 诚实边界：本机制只护部署后的写；机制部署前已丢失的字节不可恢复。
+ * 加密不防同用户活体攻击者（T4，root-secret 同 ACL；防副本/离线/异子树泄漏）。
  *
  * @module @vessel-agent/config
  */
 
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import {
+  collectBackupRoots,
+  decryptConfigBackup,
+  encryptConfigBackup,
+  ensureBackupRoot,
+  parseConfigBackupEnvelope,
+} from './config-backup-envelope.js';
+import { enqueueConfigBackupCommit } from './config-backup-git.js';
 
 /** 备份来源（meta.source）：writer = RPC 写单源；watch = 热重载消费/基线；init = CLI 直写。 */
 export type ConfigBackupSource = 'writer' | 'watch' | 'init';
@@ -54,8 +71,8 @@ export type ConfigBackupSource = 'writer' | 'watch' | 'init';
  * 隐私边界（probe §2.4）：只记 agent/session/runId + 工具名，**绝不记 bash 命令全文/
  * 参数值**（可能含 secret，isSensitiveKey 同精神）。
  *
- * **③-f 收编预告（L-019 互核注记）**：后续批信封改造（.enc.json 单文件）将把本形状
- * 原样收编进信封 meta——字段名/分级词在此冻结，③-f 不得另立第二套归属形状。
+ * **③-f 收编（L-019 互核兑现）**：本形状已原样收编进信封 meta（.enc.json 单文件）——
+ * 字段名/分级词冻结，零第二套归属形状。
  */
 export interface ConfigBackupAttribution {
   kind: 'rpc' | 'member-tool' | 'unknown-external' | 'init' | 'cli' | 'migration' | 'plugin';
@@ -83,22 +100,29 @@ export interface ConfigBackupAttribution {
 }
 
 /**
- * 保留份数（③-b measure-first，2026-12-02 实测定终值 N=20）：生产 config 3187B，
- * node-Soulkiller.log 2026-11-09→12-02 共 164 趟 config.watch.applied ≈ 7 次/天
- * ⇒ 20 份 ≈ 3 天保留窗，磁盘上限 ≈ 20×(3.2KB+meta) ≈ 70KB（占用极小，维持初值）。
- * 调保留窗只改本常量（单点）。
+ * 快照 meta（首批冻结形状，③-f 原样收编进信封 meta 明文段，L-019）。
+ * **pid 语义 = 落备份的进程，非直写者**（派生记录；真实写者见 attribution）。
  */
-export const CONFIG_BACKUP_RETENTION = 20;
+export interface ConfigBackupMeta {
+  pid: number;
+  ts: string;
+  source: ConfigBackupSource;
+  sha256: string;
+  configPath: string;
+  note?: string;
+  attribution?: ConfigBackupAttribution;
+}
 
 /** 备份目录名（③-d：随 configDir 隔离；L-064① 基线保护件，卫生清理不得删）。 */
 export const CONFIG_BACKUP_DIRNAME = 'config-backups';
 
-/** 快照文件名形状：config-<ISO时间戳>-<sha8>.yaml（时间戳文件系统安全化，见 backupTimestamp）。 */
-const BACKUP_FILE_PATTERN = /^config-(.+)-([0-9a-f]{8})\.yaml$/;
+/** 密文快照文件名形状（①-b）：config-<ISO时间戳>-<sha8>.enc.json。 */
+const BACKUP_ENC_PATTERN = /^config-(.+)-([0-9a-f]{8})\.enc\.json$/;
+
+/** 遗留明文快照形状（③-f 改造前；只读消费 + 去重，不再新落，绝不进 git）。 */
+const BACKUP_LEGACY_PATTERN = /^config-(.+)-([0-9a-f]{8})\.yaml$/;
 
 export interface ConfigBackupOptions {
-  /** 保留份数覆盖（缺省 CONFIG_BACKUP_RETENTION）。 */
-  retention?: number;
   /** meta 附加说明（如 watch 侧 'startup-baseline' / 'pre-apply'）。 */
   note?: string;
   /**
@@ -110,11 +134,11 @@ export interface ConfigBackupOptions {
 }
 
 export interface ConfigBackupResult {
-  /** 快照文件绝对路径（deduped 时为既有同 sha8 快照）。 */
+  /** 快照文件绝对路径（deduped 时为既有同 sha8 快照，可能是遗留明文形状）。 */
   path: string;
   /** 内容指纹：原始字节 sha256 前 8 位。 */
   sha8: string;
-  /** true = 保留窗内已有同 sha8 快照，未重复落盘。 */
+  /** true = 目录内已有同 sha8 快照，未重复落盘。 */
   deduped: boolean;
 }
 
@@ -128,7 +152,7 @@ function backupFailed(target: string, error: unknown): Error {
 }
 
 /**
- * ISO 时间戳的文件系统安全形：`:` / `.` 换 `-`（Windows 文件名禁 `:`）。
+ * ISO 时间戳的文件系统安全化：`:` / `.` 换 `-`（Windows 文件名禁 `:`）。
  * 字典序 = 时间序（定长 ISO），保留排序直接按文件名。
  */
 function backupTimestamp(date: Date): string {
@@ -140,8 +164,13 @@ export function configBackupSha8(bytes: string): string {
   return createHash('sha256').update(bytes, 'utf-8').digest('hex').slice(0, 8);
 }
 
-/** 列出保留窗内快照（文件名升序 = 时间升序）；目录不存在返回空。 */
-async function listSnapshots(dir: string): Promise<string[]> {
+/** 文件名 → sha8（两种形状；非本机制形状返回 undefined）。 */
+function sha8OfFileName(name: string): string | undefined {
+  return (name.match(BACKUP_ENC_PATTERN) ?? name.match(BACKUP_LEGACY_PATTERN))?.[2];
+}
+
+/** 列出目录内全部快照（密文 + 遗留明文；文件名升序 = 时间升序）；目录不存在返回空。 */
+async function listSnapshotFiles(dir: string): Promise<string[]> {
   let entries: string[];
   try {
     entries = await readdir(dir);
@@ -149,15 +178,19 @@ async function listSnapshots(dir: string): Promise<string[]> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
-  return entries.filter((name) => BACKUP_FILE_PATTERN.test(name)).sort();
+  return entries
+    .filter((name) => BACKUP_ENC_PATTERN.test(name) || BACKUP_LEGACY_PATTERN.test(name))
+    .sort();
 }
 
 /**
- * 把既有配置字节落一份时间戳快照（写前调用）。
+ * 把既有配置字节落一份时间戳密文快照（写前调用）。
  *
- * 原子写（同目录 tmp + rename，S4 迁移 .bak 先例口径）+ 0600（config 可能含密钥）；
- * 同 sha8 去重；超出保留份数删最旧（含伴生 meta）。任何失败抛 `config_backup_failed`
- * （fail-loud，③-a）——调用方据此拒写，绝不静默跳过。
+ * 信封加密（保护核心）+ 原子写（同目录 tmp + rename）+ 0600；同 sha8 去重
+ * （含遗留明文形状）；**全历史保留，无修剪**（①-e）。密文落盘任何失败抛
+ * `config_backup_failed`（fail-loud，①-d 保护核心）——调用方据此拒写，绝不静默跳过。
+ * git commit 入队异步（①-g 串行队列，S1 锁持有时间不拉长），失败 E 形降级
+ * 广播不拒写（①-d 增强层）。
  */
 export async function backupConfigBytes(
   configPath: string,
@@ -167,12 +200,11 @@ export async function backupConfigBytes(
 ): Promise<ConfigBackupResult> {
   const target = path.resolve(configPath);
   const dir = path.join(path.dirname(target), CONFIG_BACKUP_DIRNAME);
-  const retention = options.retention ?? CONFIG_BACKUP_RETENTION;
   const sha8 = configBackupSha8(bytes);
   try {
-    const existing = await listSnapshots(dir);
-    // 同 sha 去重：保留窗内已有同字节的快照 ⇒ 字节已可恢复，不重复落盘。
-    const duplicate = existing.find((name) => name.match(BACKUP_FILE_PATTERN)?.[2] === sha8);
+    const existing = await listSnapshotFiles(dir);
+    // 同 sha 去重：目录内已有同字节快照（含遗留明文）⇒ 字节已可恢复，不重复落盘。
+    const duplicate = existing.find((name) => sha8OfFileName(name) === sha8);
     if (duplicate !== undefined) {
       return { path: path.join(dir, duplicate), sha8, deduped: true };
     }
@@ -180,9 +212,9 @@ export async function backupConfigBytes(
     await mkdir(dir, { recursive: true });
     const now = new Date();
     const base = `config-${backupTimestamp(now)}-${sha8}`;
-    const snapshotPath = path.join(dir, `${base}.yaml`);
-    const metaPath = path.join(dir, `${base}.meta.json`);
-    const meta = {
+    const fileName = `${base}.enc.json`;
+    const snapshotPath = path.join(dir, fileName);
+    const meta: ConfigBackupMeta = {
       // pid = 落备份的进程（非直写者；写归属见 attribution，③-e 语义注记）。
       pid: process.pid,
       ts: now.toISOString(),
@@ -196,30 +228,24 @@ export async function backupConfigBytes(
       // 缺口，装配层降级为「无 attribution + 响亮日志」，绝不因归属解析失败拒写。
       ...(options.attribution !== undefined ? { attribution: options.attribution } : {}),
     };
-    const tmpSuffix = `.tmp-${process.pid}-${Date.now()}`;
-    const snapshotTmp = `${snapshotPath}${tmpSuffix}`;
-    const metaTmp = `${metaPath}${tmpSuffix}`;
-    await writeFile(snapshotTmp, bytes, { encoding: 'utf-8', mode: 0o600 });
-    await writeFile(metaTmp, `${JSON.stringify(meta, null, 2)}\n`, {
+    // 保护核心（①-d）：根密钥取/生成 + 信封加密 + 密文落盘，任何失败上抛拒写。
+    const root = ensureBackupRoot(target, bytes);
+    const envelope = encryptConfigBackup(bytes, root, meta);
+    const tmp = `${snapshotPath}.tmp-${process.pid}-${Date.now()}`;
+    await writeFile(tmp, `${JSON.stringify(envelope, null, 2)}\n`, {
       encoding: 'utf-8',
       mode: 0o600,
     });
-    await rename(snapshotTmp, snapshotPath);
-    await rename(metaTmp, metaPath);
+    await rename(tmp, snapshotPath);
 
-    // 保留策略：超出 N 删最旧（文件名升序 = 时间升序），伴生 meta 同删。
-    // 只认本机制的文件名形状，绝不触碰目录内其它文件。
-    const snapshots = await listSnapshots(dir);
-    const excess = snapshots.length - retention;
-    for (const name of snapshots.slice(0, Math.max(0, excess))) {
-      await unlink(path.join(dir, name));
-      await unlink(path.join(dir, `${name.slice(0, -'.yaml'.length)}.meta.json`)).catch(
-        (error: unknown) => {
-          // 伴生 meta 缺失（历史半写）不阻塞修剪；其它失败 fail-loud。
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        },
-      );
-    }
+    // 增强层（①-d/①-g）：git 提交入队异步串行；失败降级广播，绝不反压拒写。
+    // commit message 非机密（source+sha8+ts+note）；只提交本密文文件。
+    enqueueConfigBackupCommit(
+      target,
+      dir,
+      fileName,
+      `config backup ${source} ${sha8} ${meta.ts}${options.note !== undefined ? ` ${options.note}` : ''}`,
+    );
     return { path: snapshotPath, sha8, deduped: false };
   } catch (error) {
     throw backupFailed(target, error);
@@ -246,4 +272,77 @@ export async function backupConfigFile(
     throw backupFailed(target, error);
   }
   return backupConfigBytes(target, bytes, source, options);
+}
+
+/** restore --list 的一条快照 listing（meta 明文段；遗留明文形状 meta 可能缺失）。 */
+export interface ConfigBackupListing {
+  /** 文件名（config-<ts>-<sha8>.enc.json / .yaml）。 */
+  file: string;
+  /** 绝对路径。 */
+  path: string;
+  /** enc = 密文信封（③-f）；legacy-yaml = 遗留明文（改造前）。 */
+  shape: 'enc' | 'legacy-yaml';
+  /** 内容指纹（文件名段）。 */
+  sha8: string;
+  /** 快照 meta（明文段；遗留形状伴生 meta 缺失/损坏时 undefined，best-effort）。 */
+  meta?: ConfigBackupMeta;
+}
+
+/**
+ * 列出 config 的全部备份快照（restore --list 消费；全历史，①-e）。
+ * 密文信封只解析明文 meta 段（不解密内容）；遗留明文读伴生 meta.json
+ * （缺失/损坏 ⇒ meta undefined，listing 仍在——快照本体可恢复性不受影响）。
+ * 信封形状损坏 ⇒ 上抛（fail-loud：list 都不完整就是保护面缺口，不静默吞）。
+ */
+export async function listConfigBackups(configPath: string): Promise<ConfigBackupListing[]> {
+  const target = path.resolve(configPath);
+  const dir = path.join(path.dirname(target), CONFIG_BACKUP_DIRNAME);
+  const files = await listSnapshotFiles(dir);
+  const listings: ConfigBackupListing[] = [];
+  for (const file of files) {
+    const sha8 = sha8OfFileName(file);
+    if (sha8 === undefined) continue;
+    const filePath = path.join(dir, file);
+    if (BACKUP_ENC_PATTERN.test(file)) {
+      const envelope = parseConfigBackupEnvelope(await readFile(filePath, 'utf-8'));
+      listings.push({ file, path: filePath, shape: 'enc', sha8, meta: envelope.meta });
+    } else {
+      let meta: ConfigBackupMeta | undefined;
+      try {
+        const raw = await readFile(`${filePath.slice(0, -'.yaml'.length)}.meta.json`, 'utf-8');
+        const parsed: unknown = JSON.parse(raw);
+        if (typeof parsed === 'object' && parsed !== null) meta = parsed as ConfigBackupMeta;
+      } catch {
+        // benign: 遗留伴生 meta 缺失/损坏只损失 listing 展示字段，快照本体仍在。
+      }
+      listings.push({ file, path: filePath, shape: 'legacy-yaml', sha8, ...(meta ? { meta } : {}) });
+    }
+  }
+  return listings;
+}
+
+/**
+ * 读一份快照的原始配置字节（restore --at 消费）。
+ *
+ * 密文信封 ⇒ 收集候选根（当前 + 历史归档，①-c 轮换历史续）解密，GCM 篡改/
+ * 错 root fail-loud；遗留明文 ⇒ 直接读（改造前的快照，只读消费）。
+ * 只认本机制文件名形状，其它路径拒绝（不越权读任意文件）。
+ */
+export async function readConfigBackupBytes(
+  configPath: string,
+  file: string,
+  dataDir?: string,
+): Promise<string> {
+  const target = path.resolve(configPath);
+  const dir = path.join(path.dirname(target), CONFIG_BACKUP_DIRNAME);
+  if (path.dirname(path.resolve(file)) !== dir || sha8OfFileName(path.basename(file)) === undefined) {
+    throw new Error(`config_backup_restore_failed: not a snapshot of ${target}: ${file}`);
+  }
+  const filePath = path.join(dir, path.basename(file));
+  const raw = await readFile(filePath, 'utf-8');
+  if (BACKUP_ENC_PATTERN.test(path.basename(file))) {
+    const envelope = parseConfigBackupEnvelope(raw);
+    return decryptConfigBackup(envelope, collectBackupRoots(target, dataDir));
+  }
+  return raw;
 }

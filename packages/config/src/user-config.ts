@@ -150,6 +150,11 @@ export interface WriteUserConfigOptions {
    * **必须显式另标 kind**（probe ②-a：kind 另标，勿冒充 RPC caller）。
    */
   attribution?: ConfigBackupAttribution;
+  /**
+   * 快照 meta.note 透传（③-f additive，缺省不落字段零回归）：restore 写回标
+   * `restore <selector>`，恢复动作在快照链可追溯。
+   */
+  note?: string;
 }
 
 /** 原子写入（同目录临时文件 + rename）；保留文件其它内容与既有 YAML 注释 */
@@ -170,6 +175,7 @@ export async function writeUserConfigRoot(
   // 拒写（fail-loud，③-a）——绝不静默跳过保护。
   await backupConfigFile(target, 'writer', {
     attribution: options.attribution ?? { kind: 'rpc', confidence: 'authoritative' },
+    ...(options.note !== undefined ? { note: options.note } : {}),
   });
   const body =
     (await renderPreservingComments(target, root)) ?? stringifyYaml(root, { lineWidth: 0 });

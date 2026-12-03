@@ -59,13 +59,31 @@ export {
   backupConfigBytes,
   backupConfigFile,
   CONFIG_BACKUP_DIRNAME,
-  CONFIG_BACKUP_RETENTION,
   type ConfigBackupAttribution,
+  type ConfigBackupListing,
+  type ConfigBackupMeta,
   type ConfigBackupOptions,
   type ConfigBackupResult,
   type ConfigBackupSource,
   configBackupSha8,
+  listConfigBackups,
+  readConfigBackupBytes,
 } from './config-backup.js';
+export {
+  type ConfigBackupEnvelope,
+  collectBackupRoots,
+  decryptConfigBackup,
+  encryptConfigBackup,
+  ensureBackupRoot,
+  type GcmBox,
+  parseConfigBackupEnvelope,
+  resolveBackupRootFile,
+} from './config-backup-envelope.js';
+export {
+  type ConfigBackupGitDegradation,
+  enqueueConfigBackupCommit,
+  setConfigBackupGitDegradationSink,
+} from './config-backup-git.js';
 export { type ConfigLockOptions, isConfigLockHeld, withConfigLock } from './config-lock.js';
 export { recordConfigWrite, takeRecentConfigWrite } from './config-write-context.js';
 export {
@@ -212,12 +230,16 @@ export {
   purposeLabel,
   ROOT_SECRET_BYTES,
   ROOT_SECRET_FILE_NAME,
+  ROOT_SECRET_HISTORY_SUFFIX,
   ROOT_SECRET_SALT,
   type RootSecretError,
   type RootSecretErrorCode,
+  type RootSecretHistoryEntry,
   type RootSecretRead,
   type RootSecretValue,
   readRootSecret,
+  readRootSecretHistory,
+  rootSecretFingerprint,
   rootSecretPath,
   rotateRootSecret,
   type TokenPurpose,
