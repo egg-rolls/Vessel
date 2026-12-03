@@ -17,6 +17,7 @@
  */
 
 import {
+  type ConfigBackupAttribution,
   DEFAULT_ENV_CADENCE,
   type EnvScopeWord,
   getUserConfigPath,
@@ -82,6 +83,8 @@ const DEPTH_COLOR_RANGES: Readonly<
 export interface UiSettingsStoreOptions {
   /** 用户配置文件路径；缺省 `~/.vessel/config.yaml` */
   configPath?: string;
+  /** 写归属（③-e additive）：RPC caller 经装配层传入；缺省 = writer 单源 kind 级确证。 */
+  attribution?: ConfigBackupAttribution;
 }
 
 /**
@@ -492,7 +495,9 @@ export async function setUserConfigValue(
       blockMap[target.yamlKey] = value;
     }
     root[target.block] = blockMap;
-    await writeUserConfigRoot(configPath, root);
+    await writeUserConfigRoot(configPath, root, {
+      ...(options.attribution !== undefined ? { attribution: options.attribution } : {}),
+    });
   });
 }
 

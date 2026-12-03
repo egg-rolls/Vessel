@@ -49,6 +49,9 @@ export interface ConfigSetRequest {
   value: string | boolean | number;
   /** S5 additive（vscode-settings-design §2.3）：写入层级；缺省 user。 */
   scope?: 'user' | 'project';
+  /** caller 归属（③-e，L-064②；照 mcp.set-server 先例）：装配层/桥注入，非模型必填。 */
+  session_id?: string;
+  agent_id?: string;
 }
 
 export interface ConfigGatewayOptionsLike {

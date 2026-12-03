@@ -17,6 +17,9 @@ export interface GatewayConfigSetRequest {
   value: string | boolean | number;
   /** S5 additive：写入层级；缺省 user。project 未注入路径 → not_found。 */
   scope?: 'user' | 'project';
+  /** caller 归属（③-e，L-064②；照 mcp.set-server 先例）：serve handler/桥注入。 */
+  session_id?: string;
+  agent_id?: string;
 }
 
 export interface GatewayConfigSetOptions {
@@ -48,6 +51,16 @@ export function createGatewayConfigSet(
     if (targetPath === undefined) {
       throw codedError('not_supported', 'Project config write is not available');
     }
-    await setUserConfigValue(request.key, request.value, { configPath: targetPath });
+    await setUserConfigValue(request.key, request.value, {
+      configPath: targetPath,
+      // ③-e RPC caller 归属（authoritative）：caller 字段缺省 = 人类 RPC/未注入，
+      // kind 级确证由 writer 单源缺省承载（诚实不猜）。
+      attribution: {
+        kind: 'rpc',
+        confidence: 'authoritative',
+        ...(request.agent_id !== undefined ? { agent: request.agent_id } : {}),
+        ...(request.session_id !== undefined ? { session: request.session_id } : {}),
+      },
+    });
   };
 }

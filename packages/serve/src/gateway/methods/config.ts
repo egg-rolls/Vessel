@@ -489,6 +489,9 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           value: {},
           // S5 additive：写入层级（project = 工作区覆盖，优先于 user）；缺省 user。
           scope: { type: 'string', enum: ['user', 'project'] },
+          // caller 归属（③-e，照 mcp.set-server 先例）：桥注入 session，principal 注入 agent。
+          session_id: { type: 'string' },
+          agent_id: { type: 'string' },
         },
       },
       result_schema: {
@@ -500,7 +503,7 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           value: {},
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const control = configControl();
         if (typeof control.set !== 'function') {
           throw new RpcError('not_supported', 'Config write is not available');
@@ -508,8 +511,19 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
         const key = stringParam(params, 'key');
         const value = normalizeConfigValue(key, params.value);
         const scope = params.scope === 'project' ? 'project' : 'user';
+        // caller 归属（③-e，L-064②）：agent_id 缺省从 RPC principal 注入
+        // （loopback owner 传输携 agent 身份；human/gateway token 缺省 = undefined）。
+        const agentId =
+          typeof params.agent_id === 'string' ? params.agent_id : ctx.principal.agent_id;
         try {
-          await control.set({ tenantId: deps.defaultTenantId, key, value, scope });
+          await control.set({
+            tenantId: deps.defaultTenantId,
+            key,
+            value,
+            scope,
+            ...(typeof params.session_id === 'string' ? { session_id: params.session_id } : {}),
+            ...(agentId !== undefined ? { agent_id: agentId } : {}),
+          });
         } catch (error) {
           if (error instanceof RpcError) throw error;
           throw new RpcError(

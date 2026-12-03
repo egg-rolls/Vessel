@@ -323,12 +323,30 @@ export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaS
               : {}),
           };
         }
+        // ③-e（L-064②）：config.set caller 归属补注——与 mcp.set-server 同口径，
+        // ctx.session_id 填进缺省参数（显式传入优先）；agent_id 由 serve handler
+        // 从 RPC principal 注入。additive，只影响本方法。
+        if (method === 'config.set') {
+          const record = isRecord(params) ? params : {};
+          params = {
+            ...record,
+            ...(readString(record.session_id) === undefined &&
+            ctx.session_id !== undefined &&
+            ctx.session_id !== ''
+              ? { session_id: ctx.session_id }
+              : {}),
+          };
+        }
         return executeRpc(options.getLocalRpc(), method, params);
       }
       if (op === 'set_config') {
         return executeRpc(options.getLocalRpc(), 'config.set', {
           key: args.key,
           value: args.value,
+          // ③-e caller 归属（与 op=rpc config.set 同口径）：session 自 ToolContext。
+          ...(ctx.session_id !== undefined && ctx.session_id !== ''
+            ? { session_id: ctx.session_id }
+            : {}),
         });
       }
       if (op === 'call_tool') {
