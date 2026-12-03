@@ -25,11 +25,13 @@ import {
   createStderrLogger,
   cutToTokenBudget,
   ENV_CARD_DETAIL_MARK,
+  getPiiVault,
   HookType,
   isolationSeamEnv,
   omitMarker,
   safeSegment,
   toolOutputRoot,
+  writeToolOutput,
 } from '@vessel-agent/core';
 // q-restart-pa B'：WMI 干净父系 spawn 原样复用（句柄防护 / ShowWindow=0 不绕不新造）。
 // q-clean-spawn-publish-import：单源已下沉 @vessel-agent/core（发布 tarball 可达，
@@ -802,7 +804,11 @@ async function startFileBasedAsyncBash(options: {
     }
     let detail = '';
     try {
-      detail = readFileSync(logPath, 'utf-8').slice(-400);
+      // G8：起步失败详情同样是 model-facing raw 读面——全文 protectDeep 单源（遮蔽只增不减）。
+      detail = getPiiVault().protectDeep(
+        readFileSync(logPath, 'utf-8').slice(-400),
+        options.ctx.session_id,
+      );
     } catch {
       // benign
     }
@@ -885,7 +891,8 @@ export async function startAsyncBash(options: {
 
   const id = randomUUID().slice(0, 8);
   const logPath = path.join(asyncLogDir(options.ctx.session_id), `bash-async-${id}.log`);
-  // 先落一行 started：路径从第一秒起就存在，模型中途 read 也不会误判成「文件不存在」。
+  // 先落一行 started：路径从第一秒起就存在（内部 raw 诊断件，G8：0600，不广告模型；
+  // fileBased 路 cmd.exe `>>` 追加与 POSIX 泵追加都落在这同一文件）。
   try {
     await mkdir(path.dirname(logPath), { recursive: true });
     await writeFile(
@@ -897,7 +904,7 @@ export async function startAsyncBash(options: {
         '# status: running（输出实时追加；结束后补记退出码行）',
         '',
       ].join('\n'),
-      'utf-8',
+      { encoding: 'utf-8', mode: 0o600 },
     );
   } catch {
     // 落盘不可用：作业照跑，通知里会带输出预览（只是没有全文）
