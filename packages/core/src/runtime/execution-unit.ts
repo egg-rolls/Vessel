@@ -4472,6 +4472,15 @@ export class ExecutionUnit {
             ts: Date.now(),
           });
         },
+        // q-litellm-observability（measure-first）：传输层两数（TTFB / 请求体字节）
+        // 由 provider 在响应头到达时回调，存进段状态随本次请求首段的 summary 落盘。
+        // 每次 attempt 重新构造请求 ⇒ 重试链各 attempt 的观测互不串。
+        on_transport_metrics: (metrics) => {
+          this.streamSegmentState(execution).pendingTransportMetrics = {
+            ttfbMs: metrics.ttfb_ms,
+            requestBodyBytes: metrics.request_body_bytes,
+          };
+        },
       };
 
       this.logger.debug('llm call', {
@@ -4630,6 +4639,12 @@ export class ExecutionUnit {
         open.ttftMs = Math.max(0, now - state.pendingTtftBase);
         state.pendingTtftBase = undefined;
       }
+      // 传输层两数同生命周期：响应头先于任何增量到达，首段开段时必已就绪；用完即清。
+      if (state.pendingTransportMetrics !== undefined) {
+        open.ttfbMs = state.pendingTransportMetrics.ttfbMs;
+        open.requestBodyBytes = state.pendingTransportMetrics.requestBodyBytes;
+        state.pendingTransportMetrics = undefined;
+      }
       state.open = open;
     }
     open.chunkCount += 1;
@@ -4668,6 +4683,11 @@ export class ExecutionUnit {
         started_at: open.startedAt,
         ended_at: open.endedAt,
         ...(open.ttftMs !== undefined ? { ttft_ms: open.ttftMs } : {}),
+        // q-litellm-observability：additive 两数（只在该次请求首段有值；缺省不落键）。
+        ...(open.ttfbMs !== undefined ? { ttfb_ms: open.ttfbMs } : {}),
+        ...(open.requestBodyBytes !== undefined
+          ? { request_body_bytes: open.requestBodyBytes }
+          : {}),
       },
       ts: open.endedAt,
     });

@@ -200,6 +200,18 @@ export interface LlmStreamSummaryPayload extends BaseEventPayload {
   ended_at: number;
   /** 本次请求发出 → 该段首个增量的毫秒数；只在该次请求的首段上有值 */
   ttft_ms?: number;
+  /**
+   * fetch 发起 → 响应头到达（首字节）的毫秒数（additive，q-litellm-observability）；
+   * 只在该次请求的首段上有值。与 ttft_ms 的差 = 首字节 → 首个流式增量
+   * （上游 prefill / 网关排队的主要可观测段）；缺省 = 该请求无传输观测。
+   */
+  ttfb_ms?: number;
+  /**
+   * 本次请求体 JSON.stringify 后的 UTF-8 字节数（additive，q-litellm-observability）；
+   * 只在该次请求的首段上有值。区别于 `bytes`（该段**增量**的字节数）：
+   * 这是**上行请求体**的真值（journal 的 llm.request 落盘副本是裁剪件，量不出它）。
+   */
+  request_body_bytes?: number;
 }
 
 /**

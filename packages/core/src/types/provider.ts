@@ -188,6 +188,15 @@ export interface ChatRequest {
    */
   on_chunk?: (chunk: StreamChunk) => void;
   /**
+   * 传输层观测回调（additive，q-litellm-observability，measure-first）。
+   * fetch resolve（响应头到达 = 首字节可得）后 Provider 回调一次：
+   * `ttfb_ms` = fetch 发起 → 响应头到达的毫秒数（区别于 TTFT 的首个流式增量）；
+   * `request_body_bytes` = JSON.stringify 后请求体的 UTF-8 字节数。
+   * **只有适配器写它、只有 EU 读它**（落 `llm.stream.summary` 首段）；
+   * 缺省 = 不观测，请求形状与行为零变化。fetch 拒绝（无响应头）不回调。
+   */
+  on_transport_metrics?: (metrics: { ttfb_ms: number; request_body_bytes: number }) => void;
+  /**
    * 这一轮要发的图（additive，0.56）。**只有适配器读它**，`Message` 一个字节不变。
    *
    * 由 `ExecutionUnit` 在请求期算出来（`vision/plan.ts`），随 `chat()` 传下去；

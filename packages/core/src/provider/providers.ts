@@ -503,12 +503,22 @@ export class OpenAICompatibleProvider implements LLMProvider {
     );
     if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
 
+    // q-litellm-observability（measure-first）：序列化一次复用（请求体逐字节不变），
+    // fetch 前记起点、resolve（响应头到达）后回调 TTFB + body 字节；无观测方零开销。
+    const serializedBody = JSON.stringify(body);
+    const fetchStartedAt = Date.now();
     const response = await fetch(url, {
       method: 'POST',
       headers,
       signal: req.signal,
-      body: JSON.stringify(body),
+      body: serializedBody,
     });
+    if (req.on_transport_metrics) {
+      req.on_transport_metrics({
+        ttfb_ms: Math.max(0, Date.now() - fetchStartedAt),
+        request_body_bytes: Buffer.byteLength(serializedBody, 'utf8'),
+      });
+    }
 
     if (!response.ok) {
       const error = await response.text();
@@ -606,12 +616,21 @@ export class OpenAICompatibleProvider implements LLMProvider {
     );
     if (this.apiKey) streamHeaders.Authorization = `Bearer ${this.apiKey}`;
 
+    // q-litellm-observability：与非流式分支同口径（序列化一次复用，逐字节不变）。
+    const serializedStreamBody = JSON.stringify(streamBody);
+    const streamFetchStartedAt = Date.now();
     const response = await fetch(url, {
       method: 'POST',
       headers: streamHeaders,
       signal: req.signal,
-      body: JSON.stringify(streamBody),
+      body: serializedStreamBody,
     });
+    if (req.on_transport_metrics) {
+      req.on_transport_metrics({
+        ttfb_ms: Math.max(0, Date.now() - streamFetchStartedAt),
+        request_body_bytes: Buffer.byteLength(serializedStreamBody, 'utf8'),
+      });
+    }
 
     if (!response.ok) {
       const error = await response.text();

@@ -66,6 +66,10 @@ export interface OpenStreamSegment {
   endedAt: number;
   /** 本次请求发出 → 该段首个增量的毫秒数（只在该次请求的首段上有值） */
   ttftMs?: number;
+  /** fetch 发起 → 响应头到达（首字节）的毫秒数（只在该次请求的首段上有值） */
+  ttfbMs?: number;
+  /** 本次请求体 JSON.stringify 后的 UTF-8 字节数（只在该次请求的首段上有值） */
+  requestBodyBytes?: number;
 }
 
 /**
@@ -86,6 +90,12 @@ export interface StreamSegmentState {
    * 请求入口写入，保证 ttft 只属于本次请求的首个增量。
    */
   pendingTtftBase?: number;
+  /**
+   * 本次请求的传输层观测（q-litellm-observability）：provider 在响应头到达时经
+   * `ChatRequest.on_transport_metrics` 写入；下一次「打开新段」时随 ttft 一并
+   * 带出后清空（同 pendingTtftBase 生命周期：只属于本次请求的首段）。
+   */
+  pendingTransportMetrics?: { ttfbMs: number; requestBodyBytes: number };
   /** 当前打开的段；`undefined` = 没有打开中的段 */
   open?: OpenStreamSegment;
 }
