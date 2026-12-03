@@ -425,9 +425,7 @@ export class AvatarService {
    * - 通过且缺省 seam 路径 ⇒ 返回 B2 pin 请求形（连已核 IP，Host/SNI 保原域名，
    *   fetch 不再二次解析 ⇒ TOCTOU rebinding 根除；bun 1.3.9 实证见终报）。
    */
-  private async assertPublicResolved(
-    raw: string,
-  ): Promise<
+  private async assertPublicResolved(raw: string): Promise<
     | {
         ok: true;
         requestUrl: string;
