@@ -11,7 +11,7 @@
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
-import { stringify as stringifyYaml } from 'yaml';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
   backupConfigFile,
   buildConfigSnapshot,
@@ -21,15 +21,20 @@ import {
   explainConfigKey,
   getUserConfigDir,
   getUserConfigPath,
+  listConfigBackups,
   loadConfig,
   PINNED_REQUEST_SCOPES,
+  readConfigBackupBytes,
   redactSourcePaths,
+  withConfigLock,
+  writeUserConfigRoot,
 } from '../../../packages/config/src/index';
 import {
   ENV_CADENCE_VALUES,
   ENV_CHANNEL_VALUES,
   loggingEnvOverrides,
 } from '../../../packages/core/src/index';
+import { describeAttribution } from '../../config/config-attribution';
 import { formatConfigError, formatConfigErrors } from '../../config/config-error-format';
 import {
   isSettableConfigKey,
@@ -87,6 +92,17 @@ export interface ConfigSetOptions {
 export interface ConfigExplainOptions {
   json?: boolean;
   configPath?: string;
+  userConfigPath?: string;
+  env?: EnvMap;
+}
+
+/** `config restore` 选项（q-config-backup-3f-hardening ③-f ①-h） */
+export interface ConfigRestoreOptions {
+  /** 列出全部备份快照（全历史，①-e；meta 明文段，不解密内容）。 */
+  list?: boolean;
+  /** 选版恢复：sha8 精确或时间戳前缀（唯一匹配才写回）。 */
+  at?: string;
+  json?: boolean;
   userConfigPath?: string;
   env?: EnvMap;
 }
@@ -596,4 +612,177 @@ export async function configExplainCommand(
   if (lines.length > 0) lines.push('');
   lines.push(explained.keys.map(formatKeyExplanation).join('\n\n'));
   return { exitCode: 0, stdout: lines.join('\n'), stderr: '' };
+}
+/**
+ * `vessel config restore --list | --at <ts|sha8> [--json]`（③-f ①-h，L-051
+ * 容器论证：config 子命令族同域，归 config-command 容器，非新容器）。
+ *
+ * - `--list`：全历史快照 listing（①-e 修剪退役）；密文信封只读明文 meta 段
+ *   （不解密内容），归属措辞复用 describeAttribution 单源（分级词冻结）。
+ * - `--at`：sha8 精确 / 时间戳前缀选版（唯一匹配才写回，多匹配响亮拒绝）；
+ *   解密（当前 root + 历史归档，①-c 轮换历史续）→ **经 S1 writer 写回**
+ *   （withConfigLock + writeUserConfigRoot）⇒ 写回本身又落一份写前快照，
+ *   恢复动作可追溯（attribution kind:'cli' authoritative + note 'restore <sel>'）。
+ *
+ * 诚实注记：写回是 YAML 对象级语义恢复（经 writer 注释保留对账），非逐字节
+ * 复刻——快照版本的注释/键序不保证原样（writer 保留的是**当前文件**的注释）。
+ * 遗留明文 .yaml 快照（③-f 改造前）同样可 list/restore（只读消费）。
+ */
+export async function configRestoreCommand(
+  options: ConfigRestoreOptions = {},
+): Promise<ConfigCommandResult> {
+  const env = options.env ?? process.env;
+  const target = path.resolve(options.userConfigPath ?? getUserConfigPath());
+  const selector = (options.at ?? '').trim();
+  if (options.list === true && selector !== '') {
+    return { exitCode: 2, stdout: '', stderr: 'config restore: --list and --at are mutually exclusive' };
+  }
+  if (options.list !== true && selector === '') {
+    return {
+      exitCode: 2,
+      stdout: '',
+      stderr: 'Usage: vessel config restore --list | --at <timestamp-prefix|sha8> [--json]',
+    };
+  }
+
+  let listings: Awaited<ReturnType<typeof listConfigBackups>>;
+  try {
+    listings = await listConfigBackups(target);
+  } catch (error) {
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  if (options.list === true) {
+    if (options.json === true) {
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({ path: target, snapshots: listings }),
+        stderr: '',
+      };
+    }
+    if (listings.length === 0) {
+      return { exitCode: 0, stdout: `no backups for ${target}`, stderr: '' };
+    }
+    const lines = listings.map((entry) => {
+      const meta = entry.meta;
+      const parts = [
+        entry.file,
+        `sha8=${entry.sha8}`,
+        entry.shape === 'legacy-yaml' ? 'legacy-plaintext' : 'encrypted',
+        meta?.ts ?? '-',
+        meta?.source ?? '-',
+      ];
+      if (meta?.note !== undefined) parts.push(`note=${meta.note}`);
+      if (meta?.attribution !== undefined) parts.push(describeAttribution(meta.attribution));
+      return parts.join('  ');
+    });
+    return { exitCode: 0, stdout: lines.join('\n'), stderr: '' };
+  }
+
+  // 选版：sha8 精确，或 meta.ts / 文件名时间戳段前缀（ISO 的 : . 已安全化为 -）。
+  const normalized = selector.replace(/[:.]/g, '-');
+  const matches = listings.filter(
+    (entry) =>
+      entry.sha8 === selector ||
+      (entry.meta?.ts ?? '').startsWith(selector) ||
+      entry.file.startsWith(`config-${normalized}`),
+  );
+  if (matches.length === 0) {
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: `config restore: no snapshot matches "${selector}" (use --list to see ${listings.length} snapshots)`,
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      exitCode: 2,
+      stdout: '',
+      stderr: `config restore: "${selector}" is ambiguous (${matches.length} matches):\n${matches
+        .map((entry) => `  ${entry.file}`)
+        .join('\n')}`,
+    };
+  }
+  const chosen = matches[0];
+  if (chosen === undefined) {
+    return { exitCode: 1, stdout: '', stderr: 'config restore: snapshot selection failed' };
+  }
+
+  // 解密候选根随当前 config 的 dataDir（config 损坏/缺失时 loadConfig 可能失败——
+  // 正是要恢复的场景，落布局候选兜底，不在此拒）。
+  let dataDir: string | undefined;
+  try {
+    const { config } = await loadConfig({ userConfigPath: target, env });
+    dataDir = resolveDataDir(config, env);
+  } catch {
+    dataDir = undefined;
+  }
+
+  let bytes: string;
+  try {
+    bytes = await readConfigBackupBytes(target, chosen.file, dataDir);
+  } catch (error) {
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  let root: Record<string, unknown>;
+  try {
+    const parsed: unknown = parseYaml(bytes);
+    if (parsed === null || parsed === undefined) {
+      root = {};
+    } else if (typeof parsed === 'object' && !Array.isArray(parsed)) {
+      root = parsed as Record<string, unknown>;
+    } else {
+      return {
+        exitCode: 1,
+        stdout: '',
+        stderr: `config restore: snapshot ${chosen.file} is not a YAML object`,
+      };
+    }
+  } catch (error) {
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: `config restore: snapshot ${chosen.file} is not valid YAML: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    };
+  }
+
+  // 经 S1 writer 写回（①-h）：锁内写前快照 ⇒ 恢复动作本身可追溯。
+  try {
+    await withConfigLock(target, async () => {
+      await writeUserConfigRoot(target, root, {
+        attribution: { kind: 'cli', confidence: 'authoritative' },
+        note: `restore ${selector}`,
+      });
+    });
+  } catch (error) {
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  if (options.json === true) {
+    return {
+      exitCode: 0,
+      stdout: JSON.stringify({ restored: chosen.file, sha8: chosen.sha8, path: target }),
+      stderr: '',
+    };
+  }
+  return {
+    exitCode: 0,
+    stdout: ui.ok(`restored ${chosen.sha8} from ${chosen.file} -> ${target} (pre-restore bytes snapshotted)`),
+    stderr: '',
+  };
 }

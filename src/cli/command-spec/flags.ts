@@ -208,6 +208,13 @@ export const FLAG_DEFS = {
   '--errors': { flag: '--errors', value: { kind: 'boolean' }, help: 'flag.errors' },
   '--rpc': { flag: '--rpc', value: { kind: 'boolean' }, help: 'flag.rpc' },
   '--sources': { flag: '--sources', value: { kind: 'boolean' }, help: 'flag.sources' },
+  // q-config-backup-3f-hardening ③-f ①-h：config restore --list / --at
+  '--list': { flag: '--list', value: { kind: 'boolean' }, help: 'flag.list' },
+  '--at': {
+    flag: '--at',
+    value: { kind: 'string', placeholder: '<timestamp-prefix|sha8>' },
+    help: 'flag.at',
+  },
   '--dry-run': { flag: '--dry-run', value: { kind: 'boolean' }, help: 'flag.dryRun' },
   '--apply': { flag: '--apply', value: { kind: 'boolean' }, help: 'flag.apply' },
   '--interactive': { flag: '--interactive', value: { kind: 'boolean' }, help: 'flag.interactive' },

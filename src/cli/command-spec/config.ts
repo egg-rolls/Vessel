@@ -21,7 +21,7 @@ export const CONFIG_SCHEMA: readonly CommandSpec[] = [
     summary: 'help.group.config',
     positional: '<sub>',
     positionalErrors: {
-      missing: 'Missing config subcommand (path|init|show|set|explain)',
+      missing: 'Missing config subcommand (path|init|show|set|explain|restore)',
       extra: (token) => `Unknown config subcommand: ${token}`,
     },
     validate: (p) =>
@@ -170,6 +170,37 @@ export const CONFIG_SCHEMA: readonly CommandSpec[] = [
         run: async (parsed) =>
           printCommandResult(
             await configExplainCommand(parsed.positionals[0] ?? '', {
+              json: parsed.flags['--json'],
+            }),
+          ),
+      };
+    },
+  }),
+  // q-config-backup-3f-hardening ③-f ①-h：restore 归 config 子命令族容器（L-051
+  // 同域论证：备份/恢复是 config 文件生命周期面，非新容器）。
+  defineCommand({
+    path: ['config', 'restore'],
+    surface: 'one-shot',
+    flags: ['--list', '--at', '--json'],
+    positionalErrors: { extra: (token) => `Unknown argument for config restore: ${token}` },
+    validate: (p) => {
+      const list = p.flags['--list'] === true;
+      const at = (p.flags['--at'] ?? '').trim() !== '';
+      if (list && at) return 'config restore: --list and --at are mutually exclusive';
+      if (!list && !at) {
+        return 'Usage: vessel config restore --list | --at <timestamp-prefix|sha8> [--json]';
+      }
+      return null;
+    },
+    load: async () => {
+      const { configRestoreCommand } = await import('../commands/config-command');
+      const { printCommandResult } = await import('../command-support');
+      return {
+        run: async (parsed) =>
+          printCommandResult(
+            await configRestoreCommand({
+              list: parsed.flags['--list'],
+              at: parsed.flags['--at'],
               json: parsed.flags['--json'],
             }),
           ),

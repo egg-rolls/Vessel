@@ -32,6 +32,7 @@ import {
   resolveEffectiveApiKey,
   resolveGatewayNodePorts,
   resolveServeProxySecret,
+  setConfigBackupGitDegradationSink,
   takeRecentConfigWrite,
   type VesselConfig,
 } from '../packages/config/src/index';
@@ -1224,6 +1225,21 @@ async function runWithConfig(result: BootstrapResult) {
         tenantId: result.tenantId,
       });
     registerRuntimeNoticeHook(ctx.pluginHost, noticeBus, undefined, () => liveConfig.envInjection);
+    // ③-f ①-d：config 备份 git 版本层降级广播出口（增强层失败 E 形降级不拒写，
+    // 保护降级被广播而非隐藏；S1/S2 同 bus 同口径）。一次性 CLI 进程不注册 ⇒
+    // helper 缺省 stderr 响亮。首批机制（分类器/关联器/publishSafety）零触。
+    setConfigBackupGitDegradationSink((degradation) => {
+      logger.error('config.backup.git_degraded', {
+        path: degradation.configPath,
+        file: degradation.file,
+        error: degradation.reason,
+      });
+      noticeBus.publish({
+        scope: 'config',
+        summary: `config backup git history degraded (snapshot kept): ${degradation.reason}`,
+        ok: false,
+      });
+    });
     // 0.52：附件引用的环境信息行（同一 host、同一 BeforeLlm 阶段）。
     // 0.56 P1：视觉面探针——有 `provider.vision` 且没被 kill switch 关时，尾注改说
     // 「图已随本条消息附上，不要再读」（否则模型会把图再读一遍 = 双倍花费）。
