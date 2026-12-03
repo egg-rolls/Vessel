@@ -360,10 +360,19 @@ function classifyPlugins(
 // ── R8：自静默检测（D5，与危险变更同批才报） ──────
 
 /**
- * 危险 notice 的承载 scope（bus legacy 词）：静默其中任何一个都可能吞掉本批告警。
- * 与 runtime-notice hook 的 finestCadence 词表同域（config/permission/tools/mcp）。
+ * 一条危险变更的 notice 承载 scope（单源：装配层 publishDangerNotices 与 R8
+ * 共用同一映射，零词表副本）。R1-R3 permission 域；R6 mcp 域；R4 按键路径域；
+ * 其余（R5 federation / R7 plugins / R8 envInjection）归 config 兜底。
  */
-const SAFETY_CARRIER_SCOPES = ['config', 'permission', 'tools', 'mcp'] as const;
+export function dangerNoticeScope(change: DangerousChange): string {
+  if (change.rule === 'R1' || change.rule === 'R2' || change.rule === 'R3') return 'permission';
+  if (change.rule === 'R6') return 'mcp';
+  if (change.rule === 'R4') {
+    if (change.keyPath.startsWith('permission')) return 'permission';
+    if (change.keyPath.startsWith('mcpServers')) return 'mcp';
+  }
+  return 'config';
+}
 
 function classifySelfSilencing(
   before: VesselConfig,
@@ -381,7 +390,9 @@ function classifySelfSilencing(
   if (beforeEnv?.default !== 'off' && afterEnv?.default === 'off') {
     silenced.push('env_injection.default=off');
   }
-  for (const scope of SAFETY_CARRIER_SCOPES) {
+  // 只查**本批危险 notice 实际承载的 scope**（dangerNoticeScope 单源派生，
+  // 零硬编码词副本）：静默其它无关 scope 不构成本批自静默，不报（精确防噪音）。
+  for (const scope of new Set(changes.map(dangerNoticeScope))) {
     const beforeCadence = beforeEnv?.scopes?.[scope];
     const afterCadence = afterEnv?.scopes?.[scope];
     if (beforeCadence !== 'off' && afterCadence === 'off') {

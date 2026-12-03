@@ -95,7 +95,11 @@ import {
 } from './config/config-watch';
 import { createWrittenConfigApplier } from './config/config-write-apply';
 import { correlateConfigWrite, describeAttribution } from './config/config-attribution';
-import { classifyDangerousChanges, type DangerousChange } from './config/config-danger';
+import {
+  classifyDangerousChanges,
+  type DangerousChange,
+  dangerNoticeScope,
+} from './config/config-danger';
 import {
   applyRegistrations,
   createMcpApplier,
@@ -1666,23 +1670,15 @@ async function runWithConfig(result: BootstrapResult) {
     // 单趟单算：apply 闭包算好暂存，备份端口消费（watch chain 串行化不变量保证
     // 同趟无交错）；回声趟（无 apply）由端口现算。
     let passAttribution: { value: ConfigBackupAttribution | undefined; fresh: boolean } | undefined;
-    // 危险 notice 按域分组（单 scope 不变量：每域一条；R4 按键路径域归属）。
-    const dangerScopeOf = (change: DangerousChange): string => {
-      if (change.rule === 'R1' || change.rule === 'R2' || change.rule === 'R3') return 'permission';
-      if (change.rule === 'R6') return 'mcp';
-      if (change.rule === 'R4') {
-        if (change.keyPath.startsWith('permission')) return 'permission';
-        if (change.keyPath.startsWith('mcpServers')) return 'mcp';
-      }
-      return 'config';
-    };
+    // 危险 notice 按域分组（单 scope 不变量：每域一条；域映射 = 分类器单源
+    // dangerNoticeScope，与 R8 自静默检测共用同一映射，零词表副本）。
     const publishDangerNotices = (
       dangers: DangerousChange[],
       attribution: ConfigBackupAttribution | undefined,
     ): void => {
       const groups = new Map<string, DangerousChange[]>();
       for (const change of dangers) {
-        const scope = dangerScopeOf(change);
+        const scope = dangerNoticeScope(change);
         const bucket = groups.get(scope);
         if (bucket === undefined) groups.set(scope, [change]);
         else bucket.push(change);
