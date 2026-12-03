@@ -57,6 +57,15 @@ export interface StoredNotice {
   notice: RuntimeNotice;
   ts: number;
   /**
+   * 安全告警标记（q-config-backup-3f-hardening ②-d，**内部字段不进契约 §3 payload**，
+   * broadcast 只发 `{...notice}`）：publishSafety 入队的通知豁免三道用户侧闸——
+   * publish 入口 off 闸 / hook 侧 channels ui-only 收窄 / isMuted 订阅静音。
+   * D5 自静默防护：危险变更不可被同批 config 变更静默（地板哲学在 notice 面的同构）。
+   * **安全例外成文**（main 硬约束 d）：isMuted 不豁免安全告警——用户静音让位于
+   * 安全送达（静音是「不想看」，安全告警是「必须知道」；两者分清，例外只此一类）。
+   */
+  safety?: boolean;
+  /**
    * 定向：只注入该 session（缺省 = 所有 session 的下一轮都能看到）。
    *
    * 成员停下这种「只对某一个父级有意义」的通知必须定向，否则先跑起来的别的
@@ -152,6 +161,19 @@ export interface RuntimeNoticeBus {
    */
   publish(notice: RuntimeNotice, target?: RuntimeNoticeTarget): number;
   /**
+   * 安全告警发布（q-config-backup-3f-hardening ②-d，D5 自静默防护，additive）。
+   *
+   * 与 `publish` 的唯一差异：**跳过 publish 入口 off 闸**（resolveEnvCadence off
+   * 不再整段丢弃），入队 + 广播恒执行，StoredNotice 打 `safety` 内部标记。
+   * 契约 §3 形状零变更（ok:true 语义不变——危险变更**已应用**；严重度经 summary
+   * 前缀 + details 表达，不加 severity 字段）。下游豁免（channels ui-only / isMuted）
+   * 由 hook 与 takeEntries 按 safety 标记执行，见各消费点注记。
+   *
+   * 用途：watch 危险变更告警（分类器是唯一告警面，直写绕过 RPC 权限）——危险变更
+   * 同批把 envInjection 设 off 静默自己告警的攻击形状（D5）在此被旁路捕获。
+   */
+  publishSafety(notice: RuntimeNotice, target?: RuntimeNoticeTarget): number;
+  /**
    * 取出该 session 尚未消费的通知（最多 `limit` 条），并推进该 session 的游标。
    * 不传 sessionId 时用 `_` 作为匿名游标。定向给别的 session 的通知不取。
    */
@@ -162,6 +184,14 @@ export interface RuntimeNoticeBus {
    * 游标语义与 `take` 完全一致（两者共用同一实现），只是返回粒度更细。
    */
   takeStored(sessionId: string | undefined, limit?: number): StoredNotice[];
+  /**
+   * 只取 safety 标记通知（hook cadence off 时的安全专用取口，②-d additive）。
+   *
+   * 游标语义与 takeStored 一致（推进到已取出的最后一条）。cadence off 时非 safety
+   * 通知本就被 publish 入口 off 闸丢弃（六词全 off ⇒ 无新非安全通知入队）；历史残留
+   * 非安全通知被游标越过 = 按 off 意图静默（与入口闸同语义，诚实注记）。
+   */
+  takeSafetyStored(sessionId: string | undefined, limit?: number): StoredNotice[];
   /** 已入队通知的只读快照（诊断 / 测试） */
   recent(): StoredNotice[];
 }
@@ -191,13 +221,20 @@ export function createRuntimeNoticeBus(options: RuntimeNoticeBusOptions = {}): R
   /**
    * 取该 session 未消费的通知（`take` / `takeStored` 的唯一实现，保证两者游标语义一致）。
    */
-  const takeEntries = (sessionId: string | undefined, limit: number): StoredNotice[] => {
+  const takeEntries = (
+    sessionId: string | undefined,
+    limit: number,
+    safetyOnly = false,
+  ): StoredNotice[] => {
     const key = sessionId !== undefined && sessionId !== '' ? sessionId : '_';
     const cursor = cursors.get(key) ?? 0;
     // 定向给别的 session 的通知对本 session 不可见（它们各自的游标仍小于该 id，
-    // 仍会在目标 session 的下一轮命中）。
+    // 仍会在目标 session 的下一轮命中）。safetyOnly = cadence off 时的安全专用取口。
     const pending = retained.filter(
-      (entry) => entry.id > cursor && (entry.to === undefined || entry.to === key),
+      (entry) =>
+        entry.id > cursor &&
+        (entry.to === undefined || entry.to === key) &&
+        (!safetyOnly || entry.safety === true),
     );
     if (pending.length === 0) return [];
     const selected = pending.slice(0, Math.max(0, limit));
@@ -209,11 +246,41 @@ export function createRuntimeNoticeBus(options: RuntimeNoticeBusOptions = {}): R
     }
     // q-sub-unify-p2 M3b（§4.3）：静音闸——游标已推进，muted scope 内容丢弃
     // （take/takeStored 共用此实现，两口径一致；缺省 port ⇒ 原样返回零回归）。
+    // **安全例外**（②-d，main 硬约束 d 成文）：safety 通知不豁免于送达——isMuted
+    // 过滤跳过 safety 条目（用户静音让位安全告警；例外只此一类，普通通知语义不动）。
     if (options.isMuted !== undefined && sessionId !== undefined && sessionId !== '') {
       const isMuted = options.isMuted;
-      return selected.filter((entry) => !isMuted(sessionId, entry.notice.scope));
+      return selected.filter(
+        (entry) => entry.safety === true || !isMuted(sessionId, entry.notice.scope),
+      );
     }
     return selected;
+  };
+
+  /** publish / publishSafety 共享入队体（契约形状裁剪 + 环形保留 + 广播）。 */
+  const enqueue = (input: RuntimeNotice, target: RuntimeNoticeTarget | undefined, safety: boolean): number => {
+    const notice = normalizeNotice(input);
+    const ts = now();
+    const id = nextId;
+    nextId += 1;
+    const to = target?.to;
+    const meta = normalizeMeta(target?.meta);
+    retained.push({
+      id,
+      notice,
+      ts,
+      ...(to !== undefined ? { to } : {}),
+      ...(meta !== undefined ? { meta } : {}),
+      // safety 是内部标记（不进契约 payload，broadcast 只发 {...notice}）。
+      ...(safety ? { safety: true } : {}),
+    });
+    // 环形裁剪：只保留最近 N 条；同时把游标推进到裁剪后的最小 id 之前，
+    // 避免游标落后于缓冲窗口时把旧通知反复当成「未读」。
+    if (retained.length > MAX_RETAINED_NOTICES) {
+      retained.splice(0, retained.length - MAX_RETAINED_NOTICES);
+    }
+    broadcast(notice, ts);
+    return id;
   };
 
   return {
@@ -228,25 +295,20 @@ export function createRuntimeNoticeBus(options: RuntimeNoticeBusOptions = {}): R
         });
         return 0;
       }
-      const ts = now();
-      const id = nextId;
-      nextId += 1;
-      const to = target?.to;
-      const meta = normalizeMeta(target?.meta);
-      retained.push({
-        id,
-        notice,
-        ts,
-        ...(to !== undefined ? { to } : {}),
-        ...(meta !== undefined ? { meta } : {}),
-      });
-      // 环形裁剪：只保留最近 N 条；同时把游标推进到裁剪后的最小 id 之前，
-      // 避免游标落后于缓冲窗口时把旧通知反复当成「未读」。
-      if (retained.length > MAX_RETAINED_NOTICES) {
-        retained.splice(0, retained.length - MAX_RETAINED_NOTICES);
+      return enqueue(input, target, false);
+    },
+
+    publishSafety(input, target) {
+      // D5 自静默旁路（②-d）：off 闸豁免——危险变更同批设 envInjection off 静默
+      // 自己告警的攻击形状在此被捕获。仍走事件流 + 模型注入（hook 侧 channels/
+      // isMuted 豁免见各消费点）；off 时留诊断日志（旁路事实可观测，不静默）。
+      if (resolveEnvCadence(input.scope, options.envInjection?.()) === 'off') {
+        options.logger?.debug('runtime.notice safety bypass (scope off)', {
+          scope: input.scope,
+          summary: input.summary,
+        });
       }
-      broadcast(notice, ts);
-      return id;
+      return enqueue(input, target, true);
     },
 
     take(sessionId, limit = 5) {
@@ -255,6 +317,10 @@ export function createRuntimeNoticeBus(options: RuntimeNoticeBusOptions = {}): R
 
     takeStored(sessionId, limit = 5) {
       return takeEntries(sessionId, limit);
+    },
+
+    takeSafetyStored(sessionId, limit = 5) {
+      return takeEntries(sessionId, limit, true);
     },
 
     recent() {

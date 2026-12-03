@@ -216,9 +216,16 @@ export function createRuntimeNoticeHook(options: RuntimeNoticeHookOptions): Hook
       // live resolver：cadence 是闭包则每次发射实时求值（热改即时生效）；静态值原样用。
       const cadence = typeof options.cadence === 'function' ? options.cadence() : options.cadence;
       // off（P2）：整 hook 静默（finestCadence 全 off ⇒ 'off'）。不取通知、不推游标。
-      if (cadence === 'off') return;
-      if (cadence === 'run' && (ctx.request_index ?? 0) > 0) return;
-      const stored = options.bus.takeStored(ctx.session_id, limit);
+      // **安全例外**（q-config-backup-3f-hardening ②-d，D5 极端形状 = 六词全 off）：
+      // safety 告警仍送达——改走 takeSafetyStored 只取安全条目（非安全通知本就被
+      // publish 入口 off 闸丢弃；历史残留被游标越过 = 按 off 意图静默，诚实注记）。
+      // run 闸（request_index>0）是**延迟非静默**：安全告警候下一 run 首请求照常取
+      // （UI 事件流在 publish 时已广播，人面即时可见），不另开旁路。
+      const safetyOnly = cadence === 'off';
+      if (!safetyOnly && cadence === 'run' && (ctx.request_index ?? 0) > 0) return;
+      const stored = safetyOnly
+        ? options.bus.takeSafetyStored(ctx.session_id, limit)
+        : options.bus.takeStored(ctx.session_id, limit);
       if (stored.length === 0) return;
       const runId = typeof ctx.run_id === 'string' ? ctx.run_id : '';
       let seen = runId === '' ? undefined : injectedByRun.get(runId);
@@ -242,8 +249,11 @@ export function createRuntimeNoticeHook(options: RuntimeNoticeHookOptions): Hook
           seen.add(block);
         }
         // P2 轴 C：ui-only ⇒ 只落 UI 卡事实（下方 emit），不进模型上下文。游标已推进。
-        if (options.channel?.(entry.notice.scope) === 'ui-only') uiOnly.push(entry);
-        else kept.push(entry);
+        // **安全例外**（②-d，D5）：safety 告警豁免 ui-only 收窄——模型必须收到
+        // （危险变更同批把 channels 设 ui-only 静默模型面告警的攻击形状在此被旁路）。
+        if (entry.safety !== true && options.channel?.(entry.notice.scope) === 'ui-only') {
+          uiOnly.push(entry);
+        } else kept.push(entry);
       }
       // ui-only 卡：按 scope 分组（与注入同口径，单 scope 一条），经 ctx.emitFact 落
       // message.injected 事实 ⇒ Web 既有投影渲染 EnvCard（live + 回放）。缺省 emitFact
