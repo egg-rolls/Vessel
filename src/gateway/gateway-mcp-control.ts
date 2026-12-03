@@ -204,7 +204,16 @@ export function createGatewayMcpSetServer(
         throw codedError('invalid_config', 'mcpServers must be a YAML object');
       }
       root.mcpServers = { ...(existing ?? {}), [request.name]: server };
-      await writeUserConfigRoot(configPath, root);
+      // ③-e RPC caller 归属（authoritative，L-064②）：caller 已在请求面
+      // （serve handler principal 注入 + vessel-meta session 补注），直接透传。
+      await writeUserConfigRoot(configPath, root, {
+        attribution: {
+          kind: 'rpc',
+          confidence: 'authoritative',
+          ...(request.agent_id !== undefined ? { agent: request.agent_id } : {}),
+          ...(request.session_id !== undefined ? { session: request.session_id } : {}),
+        },
+      });
     });
 
     // 8. provenance journal（L-064：caller + ts + 校验结果留痕）。

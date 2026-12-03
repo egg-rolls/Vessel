@@ -1803,8 +1803,18 @@ async function runWithConfig(result: BootstrapResult) {
           };
         },
         // q-env-card-visibility-fix：写盘走 withConfigLock（async），与 config.set 同一把锁。
-        setToolPolicy: async ({ tool, policy }) => {
-          const written = await setToolPolicy(tool, policy, { configPath: hotApplyConfigPath });
+        setToolPolicy: async ({ tool, policy, caller }) => {
+          const written = await setToolPolicy(tool, policy, {
+            configPath: hotApplyConfigPath,
+            // ③-e RPC caller 归属（authoritative）：serve handler 注入；人类 Web
+            // 面 caller 缺省 = 诚实「人类 RPC」（kind 级确证由 writer 缺省承载）。
+            attribution: {
+              kind: 'rpc',
+              confidence: 'authoritative',
+              ...(caller?.agent_id !== undefined ? { agent: caller.agent_id } : {}),
+              ...(caller?.session_id !== undefined ? { session: caller.session_id } : {}),
+            },
+          });
           // 写盘成功后同步活配置（重新赋值而非原地修改），让随后的 config.get 返回新数组。
           liveConfig = {
             ...liveConfig,

@@ -56,6 +56,8 @@ export interface PermissionsControl {
   setToolPolicy(input: {
     tool: string;
     policy: ToolPolicy;
+    /** caller 归属（③-e additive，L-064②）：serve handler 从 principal/params 注入。 */
+    caller?: { agent_id?: string; session_id?: string };
   }): ToolPolicyWriteResult | Promise<ToolPolicyWriteResult>;
   /**
    * 读面（additive，可选）：当前有效规则。缺省 / 未实现 ⇒ `permissions.show`
@@ -146,6 +148,9 @@ export function createPermissionsMethods(deps: PermissionsMethodsDeps): RpcMetho
         properties: {
           tool: { type: 'string', minLength: 1 },
           policy: { type: 'string', enum: [...TOOL_POLICIES] },
+          // caller 归属（③-e，照 mcp.set-server 先例）：桥注入 session，principal 注入 agent。
+          session_id: { type: 'string' },
+          agent_id: { type: 'string' },
         },
       },
       result_schema: {
@@ -159,13 +164,21 @@ export function createPermissionsMethods(deps: PermissionsMethodsDeps): RpcMetho
           never_auto_approve: { type: 'array', items: { type: 'string' } },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const control = deps.permissions;
         if (control === undefined) {
           throw new RpcError('not_supported', 'Permission policy write is not available');
         }
         const tool = stringParam(params, 'tool');
         const policy = policyParam(params);
+        // caller 归属（③-e）：本方法在 vessel 自服务 denylist（人类 Web 面专属），
+        // principal 通常无 agent_id（人类调用者）——缺省即诚实「人类 RPC」。
+        const agentId =
+          typeof params.agent_id === 'string' ? params.agent_id : ctx.principal.agent_id;
+        const caller = {
+          ...(agentId !== undefined ? { agent_id: agentId } : {}),
+          ...(typeof params.session_id === 'string' ? { session_id: params.session_id } : {}),
+        };
         let commonNames: string[] = [];
         try {
           commonNames = deps.commonToolNames?.() ?? [];
@@ -175,7 +188,7 @@ export function createPermissionsMethods(deps: PermissionsMethodsDeps): RpcMetho
         assertKnownTool(tool, deps.pluginHost(), commonNames);
         let written: ToolPolicyWriteResult;
         try {
-          written = await control.setToolPolicy({ tool, policy });
+          written = await control.setToolPolicy({ tool, policy, caller });
         } catch (error) {
           if (error instanceof RpcError) throw error;
           throw new RpcError(

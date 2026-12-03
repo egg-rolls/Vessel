@@ -20,6 +20,7 @@
  */
 
 import {
+  type ConfigBackupAttribution,
   getUserConfigPath,
   readUserConfigRoot,
   withConfigLock,
@@ -32,6 +33,8 @@ import { DEFAULT_NEVER_AUTO_APPROVE, mergeNeverAutoApprove } from '../config/per
 export interface PermissionStoreOptions {
   /** 用户配置文件路径；缺省 `~/.vessel/config.yaml` */
   configPath?: string;
+  /** 写归属（③-e additive）：RPC caller 经装配层传入；缺省 = writer 单源 kind 级确证。 */
+  attribution?: ConfigBackupAttribution;
 }
 
 /** 免确认规则（旧接口；`permission.auto_approve`） */
@@ -114,6 +117,7 @@ async function writeRulesInLock(
   configPath: string,
   root: Record<string, unknown>,
   rules: readonly string[],
+  attribution?: ConfigBackupAttribution,
 ): Promise<string[]> {
   const normalized = normalizeRules(rules);
   const existing = root.permission;
@@ -125,7 +129,9 @@ async function writeRulesInLock(
   delete permission.autoApprove;
   permission.auto_approve = normalized;
   root.permission = permission;
-  await writeUserConfigRoot(configPath, root);
+  await writeUserConfigRoot(configPath, root, {
+    ...(attribution !== undefined ? { attribution } : {}),
+  });
   return normalized;
 }
 
@@ -239,6 +245,7 @@ async function writePolicyInLock(
   configPath: string,
   root: Record<string, unknown>,
   snapshot: ToolPolicySnapshot,
+  attribution?: ConfigBackupAttribution,
 ): Promise<ToolPolicySnapshot> {
   const autoApprove = normalizeRules(snapshot.autoApprove);
   const neverAutoApprove = normalizeRules(snapshot.neverAutoApprove);
@@ -253,7 +260,9 @@ async function writePolicyInLock(
   permission.auto_approve = autoApprove;
   permission.never_auto_approve = neverAutoApprove;
   root.permission = permission;
-  await writeUserConfigRoot(configPath, root);
+  await writeUserConfigRoot(configPath, root, {
+    ...(attribution !== undefined ? { attribution } : {}),
+  });
   return { autoApprove, neverAutoApprove };
 }
 
@@ -275,7 +284,7 @@ export async function addAutoApproveRule(
     const root = await readUserConfigRoot(configPath);
     const rules = readRules(root);
     if (!rules.includes(name)) rules.push(name);
-    return writeRulesInLock(configPath, root, rules);
+    return writeRulesInLock(configPath, root, rules, options.attribution);
   });
 }
 
@@ -289,7 +298,7 @@ export async function removeAutoApproveRule(
   return withConfigLock(configPath, async () => {
     const root = await readUserConfigRoot(configPath);
     const rules = readRules(root).filter((rule) => rule !== name);
-    return writeRulesInLock(configPath, root, rules);
+    return writeRulesInLock(configPath, root, rules, options.attribution);
   });
 }
 
@@ -301,7 +310,7 @@ export async function setAutoApproveRules(
   const configPath = resolveConfigPath(options);
   return withConfigLock(configPath, async () => {
     const root = await readUserConfigRoot(configPath);
-    return writeRulesInLock(configPath, root, rules);
+    return writeRulesInLock(configPath, root, rules, options.attribution);
   });
 }
 
@@ -344,7 +353,12 @@ export async function setToolPolicy(
       autoApprove: readRules(root),
       neverAutoApprove: readNeverRulesRaw(root),
     };
-    return writePolicyInLock(configPath, root, applyToolPolicy(current, name, policy));
+    return writePolicyInLock(
+      configPath,
+      root,
+      applyToolPolicy(current, name, policy),
+      options.attribution,
+    );
   });
 }
 
