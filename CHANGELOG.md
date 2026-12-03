@@ -10,6 +10,47 @@
 > 版本 = 代码契约身份，不绑发版节奏。major=2（单一真相源架构 breaking）。
 > 管理规则见 [`docs/DOC-MANAGEMENT.md`](docs/DOC-MANAGEMENT.md)。
 
+## [2.3.0-beta.5] - 2026-12-03
+
+> 自 beta.4 以来 179 提交（feat 51 / fix 63〔含 5 条 fix(web)! 内部 breaking〕/ docs 45 / style 14 / refactor 2 / build 2 / ci 1 / assets 1），冻结点 81923518（main 终裁显式定死=2fc6b56a 已验面+用户 png 资产批）：双安全 fix（obs2 never 安全地板 + FAIL-2 mcp-write-ask 绕过）+ 安全批 G4/G6/G7 + fed-health-retry + config 备份保护 + lifecycle 通知面 + desktop Electron 壳 P1 + Vela 五态 + SWR 批 3 + manifest-first 收口 + inbox-flat + **用户亲改 vela mascot 资产×8（裁 B b49202ec）**。canary 窗 #3 双安全 fix 增量验闭环 PASS（FAIL-2 五面红绿 cards=0→1 asked 铁证 + obs2 七面 union 活体 + fed-health-retry 误报复现验）。
+
+### Fixed
+- **obs2 never 安全地板（q-never-auto-approve-safety-floor，高 severity）**：mergeNeverAutoApprove union 纯函数 + 三消费点接入（resolveRuntimePermission / 成员 wiring / raw-effective 分离 guard）+ neverScopedHit 派生单源 + restrictPermissions scoped-aware——显式 never_auto_approve 替换 DEFAULT 不再静默丢安全键（pii_reveal 人批绕过堵死）。
+- **FAIL-2 mcp-write-ask runtime 绕过（q-mcp-write-ask-runtime-bypass，高 severity）**：mcp.set-server write→ask 方法级权限 + hitsNeverScoped vessel-meta 增补 + caller 归属注入（provenance）+ 注入两表面（local-rpc-surface + cli 网络面）+ gateway 写逻辑单源（validateMcpServer 形状闸）——never 键在位不再直执零卡。
+- **安全批 G4/G6/G7**：G4 bash 专用 env boundary（vault.substituteEnv deref + sidecar 读取 + command 句柄换 ${VESSEL_PI…} + POSIX spawnBash extraEnv + sync spawn env 接线 + sidecar 落盘副本句柄化 protectByValue 三档）；G6 background-jobs.json 写前 command protectDeep 遮蔽；G7 interactions 落盘副本 permission input protectDeep 遮蔽。
+- **config 写面 fail-closed ToolCall guardrail**（redact-secrets 拒真值写 config）+ isSensitiveKey 单源导出。
+- **health-watch federation probe**：retry + 二次确认（D1 2s retry / D2 误报复现验）+ 已 declare down 目标跳过 tick 内 retry + G2b http-client body 读纳入超时预算。
+- **mcp 热应用**：configure 全量对账（command/args/url/env 变更）+ createMcpControl byName live 查 + stdio command 存在性预检 + Windows shim 识别 + log-format error 路径类 200 上限。
+- **perm-F2/F3**：scoped auto_approve 对称读路径（hitsAutoScoped）+ ask/notify never 自锁解除（NON_BLOCKING_TOOLS）+ bootstrap 成员 wiring 归并。
+- **agent 消息链完整性**：interrupt new-content 携 refs + message_id rebuild 携 refs + restore/urgent-reinject 保 distress+refs + wake delivery 携 triggered_by + preempted-active-urgent 保 from_name/team_message_ + drain-window strict gone fence 投递 + sendOne deferred honest。
+- **隔离 seam**：compose index 路随隔离派生单源 + config init 写侧默认随 data dir + fail-loud 生产写守卫 + env 隔离透传集双边界同修 + WSLENV 扩面。
+- **OAuth**：refresh 腿 + avatar 代取接 config 共享 seam fetchWithProxy + 出站代理 env HTTPS_PROXY/HTTP_PROXY。
+- **desktop**：Linux executableName 显式 vessel-desktop（AppImage 白名单拒 @ 修）+ Win 资产名 -win32 平台标识 + RELEASES_API per_page=100 + Win 更新降级三平台统一「检查通知+手动下载」（update.electronjs.org prerelease/裸 semver 双杀官方源实证）+ 导航守卫只闸主框架 + electron-builder 26 打包链路修正。
+- **web SWR 批 3**：G5 hub 手动 retry 保留旧目录 + G6 F5 stale hydration + G9c BodyTranscript 最小修；runs 取消/恢复乐观在途态 + reconcileTransitions interrupted 不误判终态 + groupSessionsByDay 全局按日桶 + Logs 深层页刷新保留 Pager + InlineRefChip PDF aria-label + hydrateSwrCache 类型收窄 + VelaArt a11y + LoadingState 居中对齐。
+- **inbox-flat（q-inbox-flat-hierarchy）**：PendingStrip 渲染层全平铺单层级 + chronological 纯函数层 + 死键拆除（sameSource/expandAll/collapseList）。
+- **manifest-first 信号收窄**：isTraceUnavailable/isMissingSummaryError/useSettingsWriter/searchSessions/DiagnosticsView 五面方法级信号 + catch-all 收窄 fail-loud + reloadCapabilities force epoch 同键 + tui 冻结码表 core 单源派生 + transport.token 客户端末位兜底删。
+- sessions G2 归属反查透传 viewer（sessions.list/get agent 绑定）。
+
+### Added
+- **gateway lifecycle 通知面（q-restart-notice-design P1/P2/P3）**：后端发射面（受理即发 gateway.stop/restart/error）+ error 面 + self-restart 协同 + 平台 4001 关码 intent 透传；web lifecycle overlay（纯模块 + React 绑定 Provider + shellNoticeItems 压制规则 + event-visibility 登记 + i18n zh-CN/en 六键 + classifyCloseCode 4001→stopping）。
+- **desktop Electron 壳 P1（Track 2，架构 A）**：顶层窗口 loadURL gateway webui（apps/web+serve 零改动）+ apps/desktop 独立包 + desktop.yml 独立三平台 matrix 管线（desktop-v* tag/dispatch 独立 trigger 失败域隔离 + desktop-* 资产命名空间 + 版本单源闸 + 零签名 secrets；未签名分发诚实口径：mac Gatekeeper/Win SmartScreen UX 文档化，三平台更新检查通知+手动下载）。
+- **Vela mascot 五态插图槽**：像素资产五件程序化派生（锚点同源）+ motion/主题档/reduced-motion + 五态槽接线。
+- **UA 单源 vesselUserAgent()**（Vessel/<ver> 镜像版本）：4 LLM 主路 fetch base 头 + 3 辅助点同身份。
+- **config 备份保护（q-config-backup-protection S1/S2/S3）**：writer 主层写前快照 + watch 兜底层基线前版快照 + init --force 覆盖前快照 + 共享 backup helper 单源。
+- **mcp.set-server RPC 面**（permission write→ask 方法级）+ validateMcpServer/MCP_SERVER_NAME_RE/isSensitiveKey 导出。
+- **manifest-first P2**：平台 capabilities.list additive + web 连接建立拉 manifest 入 configStore 单缓存 + 审批卡 mcp.set-server env secret 值遮蔽显示。
+- **分页重 work（q-pagination-rework）**：usage by_day 前端分片（30/页共享 Pager）+ Logs cursor 离散页导航 + skills 连续卡片流滚动分页（sentinel）。
+- workspace 目录选择面板（picker B1）+ 创建表单默认值单源 placeholder（create-form B2）+ teams.create params_schema default 注解单源派生。
+- SSE 共享基线调整（q-sse-shared-pa）：roster 20s→60s + 活动 run 详情 2s→10s + nodes 组本机可达性 WS 推导。
+- invariants 横切债产品码断言（fallbacks fail-loud + live 面）。
+- asm dep reconnect 注入两表面。
+
+### Changed
+- **用户亲改 vela mascot 资产批×8**（裁 B b49202ec 现在提交；纯二进制零代码，webAutoBuild rebuild 生效 web 面=用户意图）。
+- **内部 web legacy 回退删除（q-manifest-first，5 条 fix(web)! 内部 breaking；公开 npm 包 API 无 breaking）**：runs 域 WS legacy/durable REST 回退 + integrations 域 WS legacy/REST 回退 + listSessions WS legacy 回退 + canFallbackToLegacyRuns/canFallbackToRest helper + auth-summary unsupported_method 旧码。
+- 版本线 2.3.0-beta.4 → 2.3.0-beta.5（31 manifest 统一 + 4 插件 vessel.version 同步；plugin-sdk 独立线 1.0.0 不动）。
+- 搭车明注：inbox-flat 纯前端 additive（Track 2 功能面，core/安全面≡b0a9cbb8 canary 已验面）；fed-health-retry ride tag（生产生效候 restart 窗 #3）。
+
 ## [2.3.0-beta.4] - 2026-12-02
 
 > 自 beta.3 以来 25 提交，冻结点 a8cab137（main endorse 显式定死）：watcher gap 治本批（B1/A1）+ PII 堵漏批（G1/G2/G3=b）+ 存量订阅迁移 routine。**含 Track 2 mobile P1 前端 additive（功能归属 2.4.x，版本线不 bump）**——serve/core 零 diff，成熟度验证面≡canary 已验面（868x@377d7bcb 全 PASS+PII 专项全 PASS）。
