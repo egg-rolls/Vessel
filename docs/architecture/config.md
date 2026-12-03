@@ -1,8 +1,8 @@
 ---
 title: 配置模型
 kind: current
-triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef, backup, config-backups, 快照, 备份]
-paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, packages/config/src/config-backup.ts, packages/config/src/user-config.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts, src/cli/commands/config-command.ts, src/data/data-paths.ts]
+triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef, backup, config-backups, 快照, 备份, attribution, 写归属, 危险变更, publishSafety, 自静默]
+paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, packages/config/src/config-backup.ts, packages/config/src/config-write-context.ts, packages/config/src/user-config.ts, src/config/config-attribution.ts, src/config/config-danger.ts, src/runtime/runtime-notice.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts, src/cli/commands/config-command.ts, src/data/data-paths.ts]
 ---
 
 # 配置模型
@@ -168,7 +168,38 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
   同 sha8 去重（保留窗内同字节不重复落盘，O6 指纹同精神）。
 - **纪律（L-064①）**：`config-backups/` 属**基线保护件**，卫生清理不得删（与 reports/ 基线副本
   同纪律）。
-- **诚实边界**：只护机制部署后的写；部署前已丢失的字节不可恢复。git/加密版本历史、直写归属
-  根治、watch 危险变更识别均后置另卡。
+- **写归属 attribution（q-config-backup-3f-hardening ③-e，L-064② 完整兑现）**：meta additive
+  扩 `attribution` 字段（`ConfigBackupAttribution`，config-backup.ts 单源形状）：
+  `{kind, confidence, agent?, session?, runId?, tool?, windowMs?, candidates?, windowDegraded?}`。
+  - **meta.pid 语义注记**：pid 恒 = **落备份的进程**，非直写者（S2 watch 侧 pid = gateway
+    进程，真实写者见 attribution；派生记录）。
+  - **分级铁律**：`authoritative`（装配层已知事实：RPC caller / 本进程 cli/init/migration/plugin）
+    / `heuristic`（舰队工具事件时间窗关联的**疑似**归属，多候选全列 candidates，永不冒充确证）
+    / `unknown`（舰队外直写，无 OS 审计时物理不可追，诚实态绝不猜）。
+  - **S1 RPC caller**：config.set / mcp.set-server / permissions.setToolPolicy 经 serve
+    principal + vessel-meta session 补注（mcp 先例同口径）传 caller；其余 RPC 写面缺省 =
+    writer 单源 kind 级确证 `{kind:'rpc', confidence:'authoritative'}`（caller 字段缺省 =
+    身份未注入，人类 RPC 或未记录路径，诚实不猜）；CLI/init/migration/plugin 调用点 kind 另标。
+  - **S2 watch 关联器**：装配层落点（`src/config/config-attribution.ts` 纯函数 + cli.ts 接线），
+    watch 模块纯 fs 语义不动（attribution 注入口与 validate/apply/notify 同风格）。回看
+    `tool.call.started` 事件窗 [mtime-δ, detectedAt]（δ 缺省 2s【待测：canary 实测回填】）；
+    write/edit 精确路径匹配，bash 命令文本子串匹配（启发式，误报率【待测】）。RPC 自写回声
+    由 writer 单缝自写标记环（`config-write-context.ts`）先行拦截（authoritative），免误标
+    unknown。**L-041 诚实降级**：事件缓冲轮转覆盖不全 ⇒ windowDegraded=true（证据不全的未知）。
+    隐私边界：只记身份 + 工具名，绝不记命令全文/参数值。
+  - **失败语义分层（main 硬约束 b）**：meta 落盘属快照保护核心（写失败随 backupFailed
+    fail-loud 拒写）；attribution **解析**失败是增强层缺口（warn + 无归属备份，绝不拒写）。
+  - **③-f 收编预告（L-019 互核注记）**：后续批信封改造（.enc.json 单文件）将原样收编本
+    attribution 形状进信封 meta——字段名/分级词在此冻结，③-f 不得另立第二套归属形状。
+- **watch 危险变更分类（②-d，检测告警非拒阻）**：`src/config/config-danger.ts` 纯函数
+  `classifyDangerousChanges(before, after)`（typed config，stableValue 口径同 changedConfigKeys
+  先例），R1-R8 内置单源（引用 isSensitiveKey / DEFAULT_NEVER_AUTO_APPROVE，零规则副本）；
+  危险变更**仍被应用**（热应用语义不变），告警经 `noticeBus.publishSafety` 不可静默旁路
+  （见 operations/config-reload.md notice 契约节）。与 obs2 安全地板互补零重叠：地板 =
+  enforcement（效果恒在），分类器 = detection（尝试面告警；地板键删除报「尝试已中和」
+  不报「效果失守」）。R1 现态注记：permission.default 由 headless 派生、validator 拒该键，
+  规则防御性读 typed 面（现态无 live 触发面，诚实不缺位）。
+- **诚实边界**：只护机制部署后的写；部署前已丢失的字节不可恢复。git/加密版本历史（③-f）
+  后置另卡；舰队外直写归属物理不可追（无 OS 审计时）；启发式归属永不冒充确证。
 - **与写面 guard 正交**：q-config-mask-write-guard = ToolCall 面拒写遮蔽态在前（上节）；
   本机制 = config 包写前快照在后，互不覆盖。

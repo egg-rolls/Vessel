@@ -1,8 +1,8 @@
 ---
 title: 权限配置与持久化
 kind: current
-triggers: [permission, auto_approve, never_auto_approve, 权限, 自动放行, 审批, interactions, pending, orphaned, permission_timeout, permission_mode, always, 权限持久化]
-paths: [src/gateway/interactions-dir.ts, src/data/permission-store.ts, src/config/permission-defaults.ts, packages/core/src/runtime/permission-policy.ts]
+triggers: [permission, auto_approve, never_auto_approve, 权限, 自动放行, 审批, interactions, pending, orphaned, permission_timeout, permission_mode, always, 权限持久化, 危险变更, 安全地板, 分类器]
+paths: [src/gateway/interactions-dir.ts, src/data/permission-store.ts, src/config/permission-defaults.ts, src/config/config-danger.ts, packages/core/src/runtime/permission-policy.ts]
 ---
 
 # 权限配置与持久化
@@ -46,6 +46,23 @@ permission:
 - 规则存储（`permission-store.ts`）：list/add/remove/set/setPolicy 均 async，写走 `withConfigLock`
   （与 `config.set` 同一把跨进程单写锁，读改写整体在锁内）；读侧不加锁（原子 rename，读到的
   永远是旧/新完整文件之一）。
+
+## 安全地板 vs 危险变更分类器（互补零重叠，q-config-backup-3f-hardening ②-d）
+
+| 面 | 安全地板（q-never-safety-floor，已落） | 危险分类器（config-danger.ts，本批） |
+|---|---|---|
+| 性质 | **enforcement**（消费点恒并入，效果不可拆） | **detection**（变更事实分类告警，非拒阻） |
+| 覆盖路径 | RPC + 直写**效果**面（mergeNeverAutoApprove 在消费点） | 直写 + RPC **尝试**面（谁在改危险键，改了什么都报） |
+| 地板键删除 | 效果中和（never 集仍含地板键） | **仍告警**「拆地板尝试（效果已中和）」——不报「效果失守」 |
+| 非地板危险变更 | 不防（地板只保三键 never） | 主覆盖域（R1-R8：default 放宽/auto 增/never 删/token 注入/federation endpoint/mcp command/plugins/自静默） |
+| 自静默 | 地板不可被 config 删（union 语义） | 危险 notice 不可被同批 envInjection off 静默（publishSafety 旁路，见 [config-reload](config-reload.md)） |
+
+- 分类器是**直写路径的唯一告警面**：vessel.mcp.set-server 地板守 **RPC 路径**权限，
+  外部直写 config 绕过 RPC 权限被 watch 直接应用——mcp command/args 变更（R6）只有
+  分类器告警。危险变更**仍被应用**（热应用语义不变），措辞「已应用，请核」非「已拦截」。
+- 规则内置单源（用户可配 = 攻击者摘除自己，排除）；敏感键判定引用 `isSensitiveKey`、
+  地板键引用 `DEFAULT_NEVER_AUTO_APPROVE`（零规则副本）；R4 token 注入**只报键路径绝不回显值**。
+- 机制家见 [architecture/config.md](../architecture/config.md)「写前快照」节。
 
 ## 权限等待与超时
 

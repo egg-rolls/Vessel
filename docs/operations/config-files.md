@@ -94,7 +94,9 @@ security: {}                      # root_secret_env 可选；不配就用 <data_
 - **写前快照**（q-config-backup-protection）：写盘前锁内读旧字节落 `<configDir>/config-backups/`
   快照（`config-backup.ts` 单源，N=20 + 同 sha8 去重 + 伴生 meta 记 pid/ts/来源）；新建无旧可备；
   备份失败抛 `config_backup_failed` **拒写**（fail-loud）。`config-backups/` 属基线保护件，
-  卫生清理不得删（L-064①）。机制全量见 [architecture/config.md](../architecture/config.md)「写前快照」节。
+  卫生清理不得删（L-064①）。**meta.pid = 落备份的进程非直写者**；写归属见 meta.attribution
+  分级字段（③-e，authoritative/heuristic/unknown，RPC caller 补全 + watch 工具事件关联；
+  ③-f 信封改造将收编此形状）。机制全量见 [architecture/config.md](../architecture/config.md)「写前快照」节。
 
 ## 排查
 

@@ -1,8 +1,8 @@
 ---
 title: 热更新与配置生效
 kind: current
-triggers: [reload, 热更新, 热应用, hot-apply, requires_restart, config-watch, gateway reload, node reload, /reload, scope, 生效, 重启]
-paths: [src/config/config-watch.ts, src/config/hot-apply-appliers.ts, src/config/hot-apply-assembly.ts, src/gateway/gateway-reload-wiring.ts]
+triggers: [reload, 热更新, 热应用, hot-apply, requires_restart, config-watch, gateway reload, node reload, /reload, scope, 生效, 重启, runtime.notice, publishSafety, 危险变更, 自静默, 安全告警]
+paths: [src/config/config-watch.ts, src/config/hot-apply-appliers.ts, src/config/hot-apply-assembly.ts, src/gateway/gateway-reload-wiring.ts, src/runtime/runtime-notice.ts, src/runtime/runtime-notice-hook.ts, src/config/config-danger.ts, src/config/config-attribution.ts]
 ---
 
 # 热更新与配置生效
@@ -27,6 +27,34 @@ vessel node reload --scope config                # 单 node
   （不阻断热应用）；机制见 [architecture/config.md](../architecture/config.md)「写前快照」节。
 - 未知 scope 或读取失败返回非 0；请求未注册的 scope → `unknown reload scope`（不静默忽略）；
   单 scope applier 抛错不中断其余 scope（失败写进该 scope 摘要）。
+
+## runtime.notice 契约与安全告警（q-config-backup-3f-hardening ②-d）
+
+通知形状按 CONTRACT-hot-apply §3 冻结：`{scope, summary≤200, details≤10, ok}`；
+`ok:false` = **未生效**（校验失败 / applier 报错）。publish → 事件流（Web/TUI 人面）+
+BeforeLlm hook 模型注入（session 游标，每 session 各注入一次）。
+
+- **publishSafety 旁路（additive，契约零变更）**：watch 危险变更告警（R1-R8 分类器，
+  `src/config/config-danger.ts`）经 `noticeBus.publishSafety` 发布——**跳过 publish 入口
+  off 闸**（envInjection scope off 不再整段丢弃），StoredNotice 打内部 `safety` 标记
+  （不进契约 payload）。防 D5 自静默：危险变更**同批**把 envInjection 设 off / channels
+  设 ui-only 静默自己告警的攻击形状被旁路捕获（地板哲学在 notice 面的同构延伸）。
+- **安全例外成文（main 硬约束 d，isMuted 不豁免安全告警）**：safety 通知豁免三道用户侧闸——
+  ① publish 入口 off 闸；② hook 侧 channels `ui-only` 收窄（模型必须收到）；③ isMuted
+  订阅静音（takeEntries 过滤跳过 safety 条目）。**用户静音让位于安全送达**：静音是
+  「不想看」，安全告警是「必须知道」；例外只此一类，普通通知三闸语义逐字节不动。
+  cadence off（六词全 off 极端形状）hook 改走 `takeSafetyStored` 只取安全条目；
+  run 闸（request_index>0）是延迟非静默——安全告警候下一 run 首请求（UI 事件流已即时广播）。
+- **契约 additive 口径**：危险变更**已应用**（检测告警非拒阻，热应用语义不变）⇒ `ok:true`
+  语义不变，**勿挪用 ok:false**；严重度经 summary 前缀「⚠ dangerous:」+ details 表达，
+  **不加 severity 字段**（契约冻结形状不动）。措辞「已应用，请核」非「已拦截」。
+- **危险 notice 合流归属**：details 首行 = attribution 摘要（外部直写 + 危险变更 + 疑似
+  归属一条高信息 notice）；heuristic 归属强制「疑似（suspected）」分级词，多候选全列；
+  unknown 诚实态「writer unknown」。非危险 watch 变更：非 RPC 自写附归属摘要行
+  （`config: write attribution — …`），RPC 回声 notice 逐字节零回归。
+- **与 obs2 安全地板互补零重叠**：地板 = enforcement（never 集效果恒在），分类器 =
+  detection（尝试面告警）；地板键删除报「拆地板尝试（效果已中和）」不报「效果失守」。
+  机制家见 [architecture/config.md](../architecture/config.md)「写前快照」节。
 
 ## 热生效面（config scope 内）
 
