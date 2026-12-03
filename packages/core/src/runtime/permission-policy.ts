@@ -63,6 +63,39 @@ export class PermissionAbortedError extends Error {
 }
 
 /**
+ * scoped never 键命中判定（纯函数，键派生**单一真源**）。
+ *
+ * q-mcp-write-ask-runtime-bypass（方案 A）：从 `PermissionPolicy.hitsNeverScoped`
+ * 抽出导出，core authorize 与 agent 成员包装层（`packages/agent/src/runtime.ts`
+ * `autoApproved`）共消费同一份派生逻辑，防第二份副本漂移（L-011 同源教训）。
+ *
+ * 派生规则（与 CONTRACT-tool-policy-ui §1 / q-mcp-config-write-surface 一致）：
+ * - args 必须是对象（非 null / 非数组）；
+ * - `args.action` 为字符串 ⇒ 查 `${toolName}.${action}`（如 `agent.close`）；
+ * - `args.op === 'rpc'` 且 `args.method` 为字符串 ⇒ 查 `${toolName}.${method}`
+ *   （vessel 单控制面工具的子动作 = rpc method，如 `vessel.mcp.set-server`）。
+ * 未配置时零开销。本函数只判键命中，**不判来源降级语义**——scoped 只降 auto
+ * 来源的 allow（工具显式 allow 保持）仍由 authorize 决定。
+ */
+export function neverScopedHit(
+  toolName: string,
+  args: unknown,
+  neverSet: ReadonlySet<string>,
+): boolean {
+  if (neverSet.size === 0) return false;
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return false;
+  const record = args as Record<string, unknown>;
+  const action = record.action;
+  if (typeof action === 'string' && neverSet.has(`${toolName}.${action}`)) {
+    return true;
+  }
+  if (record.op === 'rpc' && typeof record.method === 'string') {
+    return neverSet.has(`${toolName}.${record.method}`);
+  }
+  return false;
+}
+
+/**
  * 工具执行前的权限判定器。持有 remember-always 状态（跨 run，与运行时生命周期一致）。
  */
 export class PermissionPolicy {
@@ -279,25 +312,11 @@ export class PermissionPolicy {
 
   /**
    * scoped `${tool.name}.${action}` 命中：只降级 auto 来源的 allow。
-   * args 必须是对象且 `action` 为字符串。未配置时零开销。
-   *
-   * q-mcp-config-write-surface：vessel 单控制面工具的子动作 = op=rpc 的 `method`
-   * （非 `action`），同机制派生 scoped 键 `${tool.name}.${method}`（如
-   * `vessel.mcp.set-server`）——任意 executable spawn 写面方法级永远人批，
-   * 与 `agent.close` 同一 scoped 单源，零新鉴权逻辑。
+   * 键派生委托导出纯函数 `neverScopedHit`（单源，agent 包装层共消费）；
+   * 来源降级语义（只降 auto）留在 authorize，本方法不改。
    */
   private hitsNeverScoped(tool: ToolDefinition, args: unknown): boolean {
-    if (this.neverAutoApprove.size === 0) return false;
-    if (typeof args !== 'object' || args === null || Array.isArray(args)) return false;
-    const record = args as Record<string, unknown>;
-    const action = record.action;
-    if (typeof action === 'string' && this.neverAutoApprove.has(`${tool.name}.${action}`)) {
-      return true;
-    }
-    if (record.op === 'rpc' && typeof record.method === 'string') {
-      return this.neverAutoApprove.has(`${tool.name}.${record.method}`);
-    }
-    return false;
+    return neverScopedHit(tool.name, args, this.neverAutoApprove);
   }
 
   /**

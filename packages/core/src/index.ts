@@ -301,6 +301,7 @@ export {
   markToolResultBounded,
   markToolTransport,
   NON_BLOCKING_TOOLS,
+  neverScopedHit,
   newErrorId,
   normalizeRetryPolicy,
   omitMarker,

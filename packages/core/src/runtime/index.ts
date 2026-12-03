@@ -25,7 +25,7 @@ export {
   stampErrorId,
 } from './error-summary.js';
 export { CONTEXT_PRESSURE_WARN_RATIO, ExecutionUnit } from './execution-unit.js';
-export { NON_BLOCKING_TOOLS, PermissionTimeoutError } from './permission-policy.js';
+export { NON_BLOCKING_TOOLS, neverScopedHit, PermissionTimeoutError } from './permission-policy.js';
 export { MemoryPluginHost } from './plugin-host.js';
 export { type InstalledPlugins, installPluginsIntoHost } from './plugin-install.js';
 export {
