@@ -1550,7 +1550,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.pending.interruptConfirmBody':
     'This message will be inserted at the front immediately, and the current task will be interrupted.',
   'chat.pending.interruptConfirmOk': 'Interrupt and insert',
-  'chat.pending.interruptTaken': 'Interrupted the current run — the message was inserted at the front',
+  'chat.pending.interruptTaken':
+    'Interrupted the current run — the message was inserted at the front',
   'chat.pending.interruptFailed.unsupported':
     'This message cannot be interrupt-inserted (the target is not a local member)',
   'chat.pending.interruptFailed.permission': 'Waiting for permission approval — try again shortly',

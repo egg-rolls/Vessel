@@ -382,7 +382,8 @@ function interruptFailureText(entry: AgentSendEntry): string {
     return t('chat.pending.interruptFailed.draining');
   }
   if (code === 'permission_pending') return t('chat.pending.interruptFailed.permission');
-  if (code === 'member_closed' || code === 'agent_left') return t('chat.pending.interruptFailed.closed');
+  if (code === 'member_closed' || code === 'agent_left')
+    return t('chat.pending.interruptFailed.closed');
   if (code === 'member_stale') return t('chat.pending.interruptFailed.stale');
   if (code === 'not_found' || code === 'not_visible' || code === 'member_not_visible') {
     return t('chat.pending.interruptFailed.notFound');
