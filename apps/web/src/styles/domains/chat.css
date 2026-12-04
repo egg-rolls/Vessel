@@ -2123,6 +2123,11 @@ button.tool-image-thumb:focus-visible {
    heightDefault=70dp 锚）。字号映射归 M1（session-title 14 medium / 预览 12.5 muted），
    此处不重复 font-size；桌面并排 / 680-1023 抽屉档逐字不变（响应式分治）。 */
 @media (max-width: 680px) {
+  .chat-workspace {
+    display: flex;
+    flex-direction: column;
+  }
+
   /* 移动整页：覆盖 ≤1023 抽屉档的 fixed/hidden/transform（specificity 0,2,0 胜）。 */
   .chat-session-column.mobile-page {
     position: static;

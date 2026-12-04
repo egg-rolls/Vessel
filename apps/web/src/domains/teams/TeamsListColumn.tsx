@@ -2,11 +2,19 @@
  * 常驻 Team 栏：标题 / Create / 刷新、搜索、节点过滤、按节点分组的卡片与空态。
  * 窄屏下同一栏是抽屉，附带遮罩。
  */
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { PaneResizeApi } from '../../app/usePaneResize';
 import { ResizeHandle } from '../../components/ResizeHandle';
 import { EmptyState, LoadingState, NotEnabledState } from '../../components/States';
-import { Button, SearchInput, Select, SidebarShell } from '../../components/ui';
+import { IconButton } from '../../components/Tooltip';
+import {
+  Button,
+  PullToRefreshIndicator,
+  SearchInput,
+  Select,
+  SidebarShell,
+  usePullToRefresh,
+} from '../../components/ui';
 import { nodeKeyOf } from '../../gateway/nodes';
 import type { NodeTeams } from '../../gateway/team-roster';
 import { t } from '../../i18n';
@@ -23,9 +31,18 @@ function nodeErrorText(result: NodeTeams): string {
 interface TeamsListColumnProps {
   state: TeamsViewState;
   panes: PaneResizeApi;
+  /** ≤680 移动卡片列整页（M4）：搜索面/下拉刷新/卡片密度。 */
+  mobile?: boolean;
+  /** 移动顶栏搜索钮 nonce → 团队 scoped 过滤面。 */
+  searchSignal?: number;
 }
 
-export function TeamsListColumn({ state, panes }: TeamsListColumnProps) {
+export function TeamsListColumn({
+  state,
+  panes,
+  mobile = false,
+  searchSignal = 0,
+}: TeamsListColumnProps) {
   const {
     compact,
     drawerOpen,
@@ -56,6 +73,27 @@ export function TeamsListColumn({ state, panes }: TeamsListColumnProps) {
     isRunningTeam,
     menuItems,
   } = state;
+
+  // M4 移动搜索面：顶栏搜索钮 nonce → 开团队过滤面 + focus（复用既有 controls SearchInput）。
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const lastSearchSignal = useRef(0);
+  useEffect(() => {
+    if (!mobile || searchSignal === lastSearchSignal.current) return;
+    lastSearchSignal.current = searchSignal;
+    setSearchOpen(true);
+  }, [mobile, searchSignal]);
+  useEffect(() => {
+    if (mobile && searchOpen) searchRef.current?.focus();
+  }, [mobile, searchOpen]);
+  const closeSearch = () => {
+    setQuery('');
+    setSearchOpen(false);
+  };
+
+  // M4 下拉刷新（D-U4）：真重拉走 refreshCurrent（loadAllLists force）。
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pull = usePullToRefresh(scrollRef, refreshCurrent, mobile);
 
   const createButton = (
     <Button
@@ -165,6 +203,22 @@ export function TeamsListColumn({ state, panes }: TeamsListColumnProps) {
     );
   }
 
+  const nodeSelect = (
+    <Select
+      className="h-control w-full py-0"
+      value={nodeFilter}
+      onChange={(event) => changeNodeFilter(event.target.value)}
+      aria-label={t('teams.filter.node')}
+    >
+      <option value="">{t('teams.filter.all')}</option>
+      {nodes.map((node) => (
+        <option key={nodeKeyOf(node)} value={nodeKeyOf(node)}>
+          {nodeNames.get(nodeKeyOf(node)) ?? '—'}
+        </option>
+      ))}
+    </Select>
+  );
+
   return (
     <>
       <SidebarShell
@@ -172,6 +226,7 @@ export function TeamsListColumn({ state, panes }: TeamsListColumnProps) {
         id="teams-column"
         label={t('teams.title')}
         title={t('teams.title')}
+        {...(mobile ? { className: 'mobile-page', scrollRef } : {})}
         actions={
           <>
             {createButton}
@@ -181,31 +236,39 @@ export function TeamsListColumn({ state, panes }: TeamsListColumnProps) {
           </>
         }
         controls={
-          <>
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              placeholder={t('team.list.search')}
-              ariaLabel={t('team.list.search')}
-            />
-            <Select
-              className="h-control w-full py-0"
-              value={nodeFilter}
-              onChange={(event) => changeNodeFilter(event.target.value)}
-              aria-label={t('teams.filter.node')}
-            >
-              <option value="">{t('teams.filter.all')}</option>
-              {nodes.map((node) => (
-                <option key={nodeKeyOf(node)} value={nodeKeyOf(node)}>
-                  {nodeNames.get(nodeKeyOf(node)) ?? '—'}
-                </option>
-              ))}
-            </Select>
-          </>
+          mobile ? (
+            searchOpen ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <SearchInput
+                    ref={searchRef}
+                    value={query}
+                    onChange={setQuery}
+                    placeholder={t('team.list.search')}
+                    ariaLabel={t('team.list.search')}
+                  />
+                  <IconButton label={t('mobile.search.close')} onClick={closeSearch}>
+                    ×
+                  </IconButton>
+                </div>
+                {nodeSelect}
+              </>
+            ) : null
+          ) : (
+            <>
+              <SearchInput
+                value={query}
+                onChange={setQuery}
+                placeholder={t('team.list.search')}
+                ariaLabel={t('team.list.search')}
+              />
+              {nodeSelect}
+            </>
+          )
         }
         shellRef={drawerRef}
         drawer={
-          compact
+          compact && !mobile
             ? {
                 open: drawerOpen,
                 onClose: () => setDrawerOpen(false),
@@ -215,9 +278,10 @@ export function TeamsListColumn({ state, panes }: TeamsListColumnProps) {
             : undefined
         }
       >
+        {mobile && <PullToRefreshIndicator state={pull} />}
         {body}
       </SidebarShell>
-      {!compact && !panes.disabled('teamList') && (
+      {!compact && !mobile && !panes.disabled('teamList') && (
         <ResizeHandle
           pane="teamList"
           api={panes}

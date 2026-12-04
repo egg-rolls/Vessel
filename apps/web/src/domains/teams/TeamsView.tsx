@@ -19,13 +19,23 @@ import { type TeamsViewProps, useTeamsView } from './useTeamsView';
 
 export type { TeamsViewProps };
 
-export function TeamsView({ route, navigate, panes }: TeamsViewProps & { panes: PaneResizeApi }) {
+export function TeamsView({
+  route,
+  navigate,
+  panes,
+  mobile = false,
+  searchSignal = 0,
+}: TeamsViewProps & { panes: PaneResizeApi; mobile?: boolean; searchSignal?: number }) {
   const state = useTeamsView({ route, navigate });
+  // M4 卡片先行：移动 root（无 teamId）=团队卡片列整页；detail=团队聊天整页。
+  const mobileRoot = mobile && !state.isDetail;
 
   return (
     <div className="teams-workspace">
-      <TeamsListColumn state={state} panes={panes} />
-      <TeamsDetailPane state={state} panes={panes} />
+      {(!mobile || mobileRoot) && (
+        <TeamsListColumn state={state} panes={panes} mobile={mobile} searchSignal={searchSignal} />
+      )}
+      {(!mobile || !mobileRoot) && <TeamsDetailPane state={state} panes={panes} mobile={mobile} />}
       <TeamsViewDialogs state={state} />
     </div>
   );

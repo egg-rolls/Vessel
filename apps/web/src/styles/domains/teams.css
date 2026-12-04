@@ -157,3 +157,23 @@
     transition-duration: 0.001ms;
   }
 }
+/* ── M4 卡片先行移动变体（q-mobile-ui-restructure）─────────
+   ≤680 团队 tab 根页 = 卡片列整页（非抽屉）；行高 70px 量级双行（E-R2 锚，与会话卡同构）。
+   桌面并排 / 680-1023 抽屉档逐字不变（响应式分治）。 */
+@media (max-width: 680px) {
+  .teams-workspace {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mobile-page .teams-card {
+    min-height: 70px;
+    align-items: center;
+  }
+
+  .mobile-page .teams-card-open {
+    justify-content: center;
+    gap: 3px;
+    padding: 10px 12px;
+  }
+}

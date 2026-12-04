@@ -13,9 +13,11 @@ interface TeamsDetailPaneProps {
   state: TeamsViewState;
   /** 内容列宽度控件：原样透传给 `TeamDetailRoute` → `TeamChat`。 */
   panes: PaneResizeApi;
+  /** ≤680 移动整页（M4）：suppress 窄屏抽屉开关（列表已由根页卡片列承接）。 */
+  mobile?: boolean;
 }
 
-export function TeamsDetailPane({ state, panes }: TeamsDetailPaneProps) {
+export function TeamsDetailPane({ state, panes, mobile = false }: TeamsDetailPaneProps) {
   const {
     isDetail,
     restorePending,
@@ -73,7 +75,7 @@ export function TeamsDetailPane({ state, panes }: TeamsDetailPaneProps) {
       inert={compact && drawerOpen ? true : undefined}
     >
       <h1 className="sr-only">{t('teams.title')}</h1>
-      {compact && (
+      {compact && !mobile && (
         <div className="teams-detail-toolbar">
           <Button
             id="teams-list-toggle"
