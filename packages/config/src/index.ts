@@ -70,9 +70,11 @@ export {
   readConfigBackupBytes,
 } from './config-backup.js';
 export {
+  backupRootCandidateFiles,
   type ConfigBackupEnvelope,
   collectBackupRoots,
   decryptConfigBackup,
+  diagnoseBackupRootMiss,
   encryptConfigBackup,
   ensureBackupRoot,
   type GcmBox,

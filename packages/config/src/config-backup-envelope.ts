@@ -25,7 +25,7 @@
  */
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { ConfigBackupMeta } from './config-backup.js';
@@ -35,7 +35,9 @@ import {
   DERIVED_TOKEN_PREFIX,
   derivePurposeToken,
   ensureRootSecret,
+  isInsecureRootSecretMode,
   ROOT_SECRET_BYTES,
+  ROOT_SECRET_HISTORY_SUFFIX,
   readRootSecret,
   readRootSecretHistory,
   rootSecretFingerprint,
@@ -254,20 +256,35 @@ export function ensureBackupRoot(configPath: string, bytes: string): Buffer {
 }
 
 /**
- * 收集解密候选根（restore 用）：env VESSEL_DATA_DIR + 显式 dataDir + configDir
- * 两布局候选，各自的当前 root + `.history` 归档，按指纹去重。读不到的候选跳过
- * （best-effort：解密侧按 rootFp 精确选根，无匹配会响亮报错，不在此掩盖）。
+ * 解密候选根文件集（单源，collectBackupRoots 与 miss 诊断共用，宪 15.5）：
+ * env VESSEL_DATA_DIR + 显式 dataDir + configDir 两布局候选；**sourceConfigPath
+ * （备份时 meta.configPath）非空时并入源 configDir 两布局候选**（archive coverage
+ * gap c1：restore 目标谱系不携带源 .history 的迁移面——源目录的当前 root +
+ * .history 归档一并入候选，按指纹去重）。
  *
  * env 候选对称加密侧 resolveBackupRootFile 的 env-first（隔离意图）：env≠config
  * dataDir 分歧时加密用 env root 包裹，候选集不含 env root 则 rootFp 永不匹配
  * ⇒ 快照不可解密（保护核心失效）。候选扩 env 不改加密侧选取语义。
+ *
+ * 诚实边界：源侧只收集 configDir 布局候选——备份进程的 VESSEL_DATA_DIR override
+ * 是进程态不落 meta，源 dataDir 若异于布局候选且已消失则根材料不可追（P0 实证
+ * D9 b 即此形态：瞬态 dataDir 根丢失，非收集面可修）。
  */
-export function collectBackupRoots(configPath: string, dataDir?: string): Buffer[] {
-  const configDir = path.dirname(path.resolve(configPath));
-  const files = new Set<string>([
-    path.join(configDir, 'root-secret'),
-    path.join(configDir, 'data', 'root-secret'),
-  ]);
+export function backupRootCandidateFiles(
+  configPath: string,
+  dataDir?: string,
+  sourceConfigPath?: string,
+): string[] {
+  const files = new Set<string>();
+  const addLayout = (configFile: string) => {
+    const configDir = path.dirname(path.resolve(configFile));
+    files.add(path.join(configDir, 'root-secret'));
+    files.add(path.join(configDir, 'data', 'root-secret'));
+  };
+  addLayout(configPath);
+  if (sourceConfigPath !== undefined && sourceConfigPath.trim() !== '') {
+    addLayout(sourceConfigPath);
+  }
   if (dataDir !== undefined && dataDir.trim() !== '') {
     files.add(rootSecretPath(path.resolve(expandHomePath(dataDir))));
   }
@@ -275,8 +292,21 @@ export function collectBackupRoots(configPath: string, dataDir?: string): Buffer
   if (envDataDir !== '') {
     files.add(rootSecretPath(path.resolve(expandHomePath(envDataDir))));
   }
+  return [...files];
+}
+
+/**
+ * 收集解密候选根（restore 用）：候选文件集各自的当前 root + `.history` 归档，
+ * 按指纹去重。读不到的候选跳过（best-effort：解密侧按 rootFp 精确选根，无匹配
+ * 会响亮报错，不在此掩盖）。sourceConfigPath 语义见 backupRootCandidateFiles。
+ */
+export function collectBackupRoots(
+  configPath: string,
+  dataDir?: string,
+  sourceConfigPath?: string,
+): Buffer[] {
   const byFp = new Map<string, Buffer>();
-  for (const file of files) {
+  for (const file of backupRootCandidateFiles(configPath, dataDir, sourceConfigPath)) {
     const current = readRootSecret(file);
     if (current.ok) byFp.set(rootSecretFingerprint(current.value.secret), current.value.secret);
     for (const entry of readRootSecretHistory(file)) {
@@ -284,4 +314,72 @@ export function collectBackupRoots(configPath: string, dataDir?: string): Buffer
     }
   }
   return [...byFp.values()];
+}
+
+/**
+ * 解密无匹配根的分类诊断（archive coverage gap P2：fail-loud 语义不变，只增
+ * 告知——「no match」细分 perms / 从未归档 / env 根 / 真无条目 + 引导）。
+ * 与 collectBackupRoots 同一候选文件集单源；**不消费任何密钥值**（只读 stat/
+ * 权限/条目数，perms fail-closed 判定不变：宽于 0600 的 .history 仍不消费）。
+ */
+export function diagnoseBackupRootMiss(
+  configPath: string,
+  rootFp: string,
+  dataDir?: string,
+  sourceConfigPath?: string,
+  envRootName?: string,
+): string {
+  const files = backupRootCandidateFiles(configPath, dataDir, sourceConfigPath);
+  const permsBlocked: string[] = [];
+  let historyEntries = 0;
+  let currentRoots = 0;
+  for (const file of files) {
+    if (readRootSecret(file).ok) currentRoots += 1;
+    const historyFile = `${file}${ROOT_SECRET_HISTORY_SUFFIX}`;
+    let stat: ReturnType<typeof statSync>;
+    try {
+      stat = statSync(historyFile);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile()) continue;
+    if (isInsecureRootSecretMode(stat.mode)) {
+      permsBlocked.push(historyFile);
+      continue;
+    }
+    historyEntries += readRootSecretHistory(file).length;
+  }
+  const lines: string[] = [];
+  if (permsBlocked.length > 0) {
+    lines.push(
+      `root history archive(s) exist but are NOT consumed (permissions wider than 0600, fail-closed): ${permsBlocked.join(', ')}. ` +
+        `Run "chmod 600 <file>" on each and retry.`,
+    );
+  }
+  if (envRootName !== undefined && envRootName !== '') {
+    lines.push(
+      `security.root_secret_env (${envRootName}) is set: env-injected roots are never archived (isolation by design). ` +
+        'If the env root was changed externally, backups wrapped with the old env root are unrecoverable.',
+    );
+  }
+  if (historyEntries === 0 && permsBlocked.length === 0) {
+    lines.push(
+      'no archived old roots exist in any candidate dataDir (.history absent or empty). ' +
+        'Rotation archiving only covers rotations performed after it was introduced; a backup wrapped with a ' +
+        'pre-archive root, or with a root from a transient/isolated dataDir that no longer exists, is undecryptable ' +
+        '(the root material is lost — expanding the candidate set cannot recover it).',
+    );
+  }
+  if (historyEntries > 0) {
+    lines.push(
+      `${historyEntries} archived root(s) + ${currentRoots} current root(s) were examined; none matches fingerprint ${rootFp}. ` +
+        'The wrapping root belongs to a dataDir outside the collected lineage (target + backup-time source configDir + env). ' +
+        'If that dataDir was deleted, the root material is lost.',
+    );
+  }
+  lines.push(
+    'The backup file is kept (baseline protection — never auto-deleted). ' +
+      'Use "vessel config restore --list" to pick another snapshot (e.g. a legacy plaintext one or a newer encrypted snapshot).',
+  );
+  return lines.join('\n');
 }

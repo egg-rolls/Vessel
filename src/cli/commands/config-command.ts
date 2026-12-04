@@ -718,18 +718,22 @@ export async function configRestoreCommand(
   }
 
   // 解密候选根随当前 config 的 dataDir（config 损坏/缺失时 loadConfig 可能失败——
-  // 正是要恢复的场景，落布局候选兜底，不在此拒）。
+  // 正是要恢复的场景，落布局候选兜底，不在此拒）。rootSecretEnv 同路 best-effort
+  // 捕获（archive coverage gap P2：env 根分类告知用，缺失不阻断 restore）。
   let dataDir: string | undefined;
+  let envRootName: string | undefined;
   try {
     const { config } = await loadConfig({ userConfigPath: target, env });
     dataDir = resolveDataDir(config, env);
+    const name = config.security?.rootSecretEnv;
+    if (typeof name === 'string' && name.trim() !== '') envRootName = name;
   } catch {
     dataDir = undefined;
   }
 
   let bytes: string;
   try {
-    bytes = await readConfigBackupBytes(target, chosen.file, dataDir);
+    bytes = await readConfigBackupBytes(target, chosen.file, dataDir, envRootName);
   } catch (error) {
     return {
       exitCode: 1,

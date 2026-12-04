@@ -47,6 +47,7 @@ import * as path from 'node:path';
 import {
   collectBackupRoots,
   decryptConfigBackup,
+  diagnoseBackupRootMiss,
   encryptConfigBackup,
   ensureBackupRoot,
   parseConfigBackupEnvelope,
@@ -333,11 +334,18 @@ export async function listConfigBackups(configPath: string): Promise<ConfigBacku
  * 密文信封 ⇒ 收集候选根（当前 + 历史归档，①-c 轮换历史续）解密，GCM 篡改/
  * 错 root fail-loud；遗留明文 ⇒ 直接读（改造前的快照，只读消费）。
  * 只认本机制文件名形状，其它路径拒绝（不越权读任意文件）。
+ *
+ * archive coverage gap c1：候选集并入**源谱系**（信封 meta.configPath 的
+ * configDir 两布局候选 + 各自 .history）——restore 目标 dataDir 不携带源
+ * .history 的迁移面修复（复用 collectBackupRoots，密钥材料同用户 0600 边界
+ * T4 不变）。无匹配根时附加分类诊断（perms/从未归档/env/真无条目 + 引导，
+ * fail-loud 语义不变；envRootName 由调用方从当前 config best-effort 注入）。
  */
 export async function readConfigBackupBytes(
   configPath: string,
   file: string,
   dataDir?: string,
+  envRootName?: string,
 ): Promise<string> {
   const target = path.resolve(configPath);
   const dir = path.join(path.dirname(target), CONFIG_BACKUP_DIRNAME);
@@ -350,7 +358,22 @@ export async function readConfigBackupBytes(
   const raw = await readFile(filePath, 'utf-8');
   if (BACKUP_ENC_PATTERN.test(path.basename(filePath))) {
     const envelope = parseConfigBackupEnvelope(raw);
-    return decryptConfigBackup(envelope, collectBackupRoots(target, dataDir));
+    const sourceConfigPath =
+      typeof envelope.meta.configPath === 'string' ? envelope.meta.configPath : undefined;
+    try {
+      return decryptConfigBackup(
+        envelope,
+        collectBackupRoots(target, dataDir, sourceConfigPath),
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('no root secret matches fingerprint')) {
+        throw new Error(
+          `${message}\n${diagnoseBackupRootMiss(target, envelope.rootFp, dataDir, sourceConfigPath, envRootName)}`,
+        );
+      }
+      throw error;
+    }
   }
   return raw;
 }
