@@ -141,6 +141,25 @@ export function FileRefCard({ name, target, data, onRemove, port, host }: Compos
     );
   }
 
+  // 失效降级分治（q-composer-inline-card-lifecycle 裁③）：denied/不可达 ⇒ 降级纯文本
+  // （无卡数据不画死卡，QuoteRefCard fallback 同口径）；token 仍在正文（附件随发送，
+  // gone 滤除裁②兜底），视觉降为文本＋提示＋移除。gone（过期）保留过期卡（上方 expired 徽标）。
+  if (!isTransient && preview?.status === 'denied') {
+    return (
+      <span className="file-ref-denied" title={t('card.unavailable', { name: displayName })}>
+        <span className="file-ref-name">{displayName}</span>
+        <button
+          type="button"
+          className="file-ref-remove"
+          aria-label={t('card.remove', { name: displayName })}
+          onClick={onRemove}
+        >
+          <CloseIcon />
+        </button>
+      </span>
+    );
+  }
+
   const body = (
     <>
       {thumb !== undefined && !expired ? (

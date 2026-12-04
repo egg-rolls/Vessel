@@ -81,6 +81,20 @@
     max-width: 140px;
   }
 
+  /* 失效降级纯文本（q-composer-inline-card-lifecycle 裁③）：denied/不可达 ⇒ 无卡 chrome，
+     inline 文本（删除线示不可用）＋移除；token 仍在正文，附件随发送（gone 滤除裁②兜底）。 */
+  .file-ref-denied {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--muted);
+    vertical-align: baseline;
+  }
+
+  .file-ref-denied .file-ref-name {
+    text-decoration: line-through;
+  }
+
   .file-ref-badge {
     flex: none;
     padding: 0 4px;
