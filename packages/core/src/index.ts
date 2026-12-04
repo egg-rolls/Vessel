@@ -466,6 +466,8 @@ export {
 } from './storage/metadata-sidecar.js';
 // dataDir 相等判定单源（L3-04 契约叶 / L1-N3：resolve + win32 fold 权威形）
 export { sameDataDir } from './storage/same-data-dir.js';
+// 目录包含判定单源（root-lineage-protection：原 src/runtime/tool-output-env 权威形提升）
+export { isWithinDir } from './storage/within-dir.js';
 // tenant id 校验与单公司根布局（0.49 T5：旧布局解析已删除）
 export {
   assertTenantId,

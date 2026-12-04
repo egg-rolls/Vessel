@@ -11,16 +11,15 @@
  * 显式自定义目录）原样保留 → 生产零回归。
  */
 import * as path from 'node:path';
+import { isWithinDir } from '@vessel-agent/core';
+
+// 目录包含判定单源已提升 core/storage/within-dir（root-lineage-protection 批，
+// packages/config 谱系校验共用）；本出口 re-export 保既有消费点零改动。
+export { isWithinDir } from '@vessel-agent/core';
 
 /** `<dataDir>/tool-output` —— 与 core toolOutputRoot() 的 VESSEL_DATA_DIR 分支同派生式。 */
 export function deriveToolOutputDir(dataDir: string): string {
   return path.join(path.resolve(dataDir), 'tool-output');
-}
-
-/** child 是否落在 parent 之内（含相等）；`..` 逃逸或跨盘绝对路径都算之外。 */
-export function isWithinDir(parent: string, child: string): boolean {
-  const rel = path.relative(path.resolve(parent), path.resolve(child));
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 /**
