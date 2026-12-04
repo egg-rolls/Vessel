@@ -20,8 +20,9 @@
  * - 条带只做「还有几条在等」，写入口按来源分档（见下）。
  *
  * **来源分档（0.51，0.53 补了 unhold）**：条带展示**两个来源**，写操作按来源给：
- * - human 源（人打的字）：三颗图标键 —— 「收回来编辑」（peek 正文 → 回填草稿 → recall）、
- *   「取消排队」（recall 真删）与「我已处理」（claim：标 consumed，拿走这次投递），
+ * - human 源（人打的字）：四颗图标键 —— 「收回来编辑」（peek 正文 → 回填草稿 → recall）、
+ *   「取消排队」（recall 真删）、「我已处理」（claim：标 consumed，拿走这次投递）与
+ *   「打断插入」（interrupt：打断当前 run 把这条插队首，经 ConfirmDialog 确认，D-A 用户裁准），
  *   成功后那条从条带上消失；
  * - agent 源（父 agent 发给本会话的消息）：**一颗**「取消 hold / 留档」（`canUnhold`
  *   判定：非 human 源 + 当前 `held`）。它的 recall 语义是 unhold 留档（消息退回可读
@@ -51,6 +52,13 @@
  * —— 置顶没了，那句话就是假承诺；`chat.pending.pin*` 文案同步删除（后端 RPC 不动，只是
  * 前端不再有入口）。
  *
+ * **打断插入（interrupt-only）经用户裁准重加**（q-inbox-user-message-interrupt-button，
+ * D-A ask 2d1d30f5）：human 源用户消息卡 additive 第四颗键「打断插入」，复用
+ * `agents.send{message_id, interrupt:true}`（客户端 `interruptInboxMessage`）+ ConfirmDialog。
+ * 它**不是置顶**：不承诺持久优先级、不重排持久队列、无「优先级仅本次运行期有效」footer
+ * —— 只对本次投递打断当前 run 并把这条插到队首（服务端「这条 → 旧队列原序」重排，其余
+ * queued 消息保全）。prior 删除根因是 pin 假承诺，非 interrupt 机制本身；此键不重引入 pin。
+ *
  * 宽度与消息列表同宽同内边距：它渲染在 `.content-stage` 里（与转录区同一个容器），
  * 外层用 `.conversation-scroll` 同款内衬，内层用同款 `--chat-content-w` 列宽 + 居中。
  *
@@ -63,6 +71,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRefreshSignal } from '../../app/refresh';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useToast } from '../../components/ToastProvider';
 import { Icon, useEnteringItemKeys } from '../../components/ui';
 import type { GatewayClient } from '../../gateway/client';
@@ -71,6 +80,7 @@ import type {
   AgentInboxEntry,
   AgentInboxResponse,
   AgentRecallResponse,
+  AgentSendEntry,
 } from '../../gateway/types';
 import { t } from '../../i18n';
 import { AsyncJobCard } from '../inbox/AsyncJobCard';
@@ -165,7 +175,7 @@ function withEntryStatus(
  * 满宽的卡。卡片样式不在这里复制：圆点 / amber 带 / 胶囊 / 图标键全在 `QueuedNotice`
  * 里。
  *
- * **写操作按来源分档**：human 源三颗（收回编辑 / 取消排队 / 我已处理），非 human 源一颗
+ * **写操作按来源分档**：human 源四颗（收回编辑 / 取消排队 / 我已处理 / 打断插入），非 human 源一颗
  * 「取消 hold 留档」（`onUnhold`，`canUnhold` 判定：非 human + 当前 held）。判定留在这一个
  * 地方，每一行走同一条路径，不会出现「这条能撤、那条不能」这种分裂。
  * 例外（q-bash-inbox-integrate）：**已返回的异步作业**（done/failed，`claimable`）不是
@@ -183,6 +193,8 @@ function PendingRow({
   onClaim,
   onUnhold,
   onRetry,
+  onInterrupt,
+  interruptDisabled = false,
   entering = false,
   fullText,
   peekFailed,
@@ -191,7 +203,7 @@ function PendingRow({
   item: QueuedSubmission;
   /** 卡头身份（`human` / agent 名或 id）；`undefined` = 不渲染身份槽。 */
   identity?: string;
-  /** 是不是 human 源（只有它是真删，才有三颗写键）。 */
+  /** 是不是 human 源（只有它是真删，才有四颗写键）。 */
   human: boolean;
   /** 非 human 但可认领（已返回的异步作业条目）：只解锁「我已处理」那一颗。 */
   claimable?: boolean;
@@ -219,6 +231,10 @@ function PendingRow({
    * 同一个 pending id），而服务端条目上的重试会变成「同一个服务端 id 再投一次」，语义不同。
    */
   onRetry?: (id: string) => void;
+  /** 缺省 = 不给「打断插入」（仅 human 源用户消息，且要有服务端 message_id）。 */
+  onInterrupt?: (id: string) => void;
+  /** 无 active run → 打断插入键 disabled（键仍渲染，title「当前无运行中的任务」）。 */
+  interruptDisabled?: boolean;
   /** 入场动画（§7）：调用方按 `useEnteringItemKeys` 判定，透传 QueuedNotice → StreamCard。 */
   entering?: boolean;
   /** 全文 / peek 失败 / 展开通知（q-inbox-expand-dual）：透传 QueuedNotice，判定在宿主。 */
@@ -226,7 +242,7 @@ function PendingRow({
   peekFailed?: boolean;
   onExpand?: () => void;
 }) {
-  // 写操作按来源分档：human 源三颗，非 human 源只有 unhold 那一颗（它的 recall 不是删除，
+  // 写操作按来源分档：human 源四颗，非 human 源只有 unhold 那一颗（它的 recall 不是删除，
   // 而是把消息退回可读 unread）；已返回的异步作业（claimable）额外给 claim 那一颗。
   // `undefined` = 没给（`QueuedNotice` 把缺省当成「不给这颗键」，不画空槽）。
   return (
@@ -242,6 +258,8 @@ function PendingRow({
       onClaim={human || claimable ? onClaim : undefined}
       onUnhold={onUnhold}
       onRetry={human ? onRetry : undefined}
+      onInterrupt={human ? onInterrupt : undefined}
+      interruptDisabled={interruptDisabled}
       {...(label !== undefined ? { label } : {})}
     />
   );
@@ -344,12 +362,41 @@ export function deferReasonText(reason: string | undefined): string {
   return t('chat.pendingSend.deferred.other');
 }
 
+/**
+ * 打断插入失败的稳定 code/error → 人话（不把 code 当正文，宪法第十四条）。
+ *
+ * 服务端 `sendInterrupt` 的拒绝码（service.ts）：unsupported_delivery（地址/human/跨节点
+ * 目标）、member_closed/agent_left、member_stale（gone）、node_draining（重启窗）、
+ * permission_pending、resume_in_progress/rotate、not_found/not_visible、queue_full 等。
+ * unsupported_delivery 走 error 字面判（code 是 invalid_input/invalid_params，reason 才是它）。
+ * 其余落通用句带 detail —— 不静默假装成功，也不谎称知道原因。
+ */
+function interruptFailureText(entry: AgentSendEntry): string {
+  const code = entry.code ?? '';
+  const detail = entry.error ?? '';
+  if (detail.includes('unsupported_delivery')) return t('chat.pending.interruptFailed.unsupported');
+  if (detail.includes('rotate') || code === 'resume_in_progress') {
+    return t('chat.pending.interruptFailed.resume');
+  }
+  if (code === 'node_draining' || code === 'gateway_restarting') {
+    return t('chat.pending.interruptFailed.draining');
+  }
+  if (code === 'permission_pending') return t('chat.pending.interruptFailed.permission');
+  if (code === 'member_closed' || code === 'agent_left') return t('chat.pending.interruptFailed.closed');
+  if (code === 'member_stale') return t('chat.pending.interruptFailed.stale');
+  if (code === 'not_found' || code === 'not_visible' || code === 'member_not_visible') {
+    return t('chat.pending.interruptFailed.notFound');
+  }
+  return t('chat.pending.interruptFailed.other', { detail: detail || code });
+}
+
 export function PendingStrip({
   sessionId,
   agentId,
   client,
   epoch,
   refreshKey,
+  runStateKey = null,
   pendings = [],
   sentMessageIds = [],
   onRefillDraft,
@@ -372,6 +419,14 @@ export function PendingStrip({
   epoch: number;
   /** 外部触发器（本会话新受理一次发送 / run 数变化 / inbox 变更 live 事件）：变一次读一次。 */
   refreshKey: number;
+  /**
+   * 打断插入可用性闸的 run 态触发器（q-inbox-user-message-interrupt-button）：当前会话
+   * running run 的 id（`transcriptApi.runningGroup?.runId`），无则 null。run 起/止/换时变
+   * —— 让「对端 agent 有无 active run」的 runs.list 读数在 run 终态时也重读（refreshKey 只
+   * 含 run 数变化，run 自然收口不 bump 它）。transcript 已读 run 态，零新 RPC；数据源仍是
+   * runs.list{agent_id, status running}（agent 级单源），这里只当触发器。缺省 null。
+   */
+  runStateKey?: string | null;
   /**
    * 本会话的**客户端 pending**（`usePendingSends` 已按会话过滤）。
    *
@@ -455,6 +510,17 @@ export function PendingStrip({
   const [mode, setMode] = useState<PendingStripMode>('expanded');
 
   /**
+   * 打断插入可用性闸（q-inbox-user-message-interrupt-button）：对端 agent 最近一次
+   * runs.list{agent_id, status running} 读数（带归属，换 agent 旧读数不串台）。
+   * running=true ⇒ 有 active run ⇒ 键启用；false/未读 ⇒ disabled + Tooltip。
+   */
+  const [activeRun, setActiveRun] = useState<{ agentId: string; running: boolean } | null>(null);
+  /** 确认态目标（服务端 message_id）：非 null ⇒ ConfirmDialog 打开。初始焦点取消（D-C）。 */
+  const [interruptTarget, setInterruptTarget] = useState<string | null>(null);
+  /** 打断插入在途：确认框 busy + 防重复提交。 */
+  const [interrupting, setInterrupting] = useState(false);
+
+  /**
    * 全文缓存（q-inbox-expand-dual）：message_id → { peek 时的 summary 口径, 全文 }。
    * 列表读只回 160 字截断 summary，全文靠展开时 `message_ids` 点名 peek（与
    * handleTakeBack ① 同款只读）。随缓存记下 summary 口径：条目 summary 变化
@@ -521,6 +587,35 @@ export function PendingStrip({
     return () => window.clearTimeout(timer);
   }, [agentId, epoch, refreshKey, reloadTick, load]);
 
+  /**
+   * 读一次「对端 agent 有无 active run」（runs.list{agent_id, status running}，agent 级单源）。
+   * 失败保留上一份（与 inbox load 同口径）；点击时诚实失败兜底（闸只是 UX，服务端 interrupt
+   * 无 active run 时幂等不拒）。数据永远来自这次 RPC 读，事件只当触发器。
+   */
+  const loadActiveRun = useCallback(
+    async (targetAgentId: string) => {
+      try {
+        const runs = await client.listRuns({ agent_id: targetAgentId, status: 'running' });
+        setActiveRun({ agentId: targetAgentId, running: runs.length > 0 });
+      } catch {
+        // 读失败：保留上一份（下次触发器再试），不弹 toast。
+      }
+    },
+    [client],
+  );
+
+  // 闸读触发器：换 agent / 重连 / refreshKey / 写后重读 / run 态变化（runStateKey：run 起/止/换）。
+  // runStateKey 让 run 自然收口（refreshKey 不 bump）时也重读闸，避免「跑完了键还亮着」的 stale。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: epoch / refreshKey / reloadTick / runStateKey 是有意的触发器
+  useEffect(() => {
+    if (agentId === undefined) {
+      setActiveRun(null);
+      return;
+    }
+    const timer = window.setTimeout(() => void loadActiveRun(agentId), DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [agentId, epoch, refreshKey, reloadTick, runStateKey, loadActiveRun]);
+
   // 全文缓存归属 agent（q-inbox-expand-dual）：换 agent 全清 —— message_id 跨 agent
   // 可能撞车，旧 agent 的全文 / 失败标记不能串到新 agent 的卡面上。
   // biome-ignore lint/correctness/useExhaustiveDependencies: agentId 是有意的重置触发器
@@ -532,6 +627,9 @@ export function PendingStrip({
 
   const current = agentId !== undefined && pending?.agentId === agentId ? pending : null;
   const entries = current?.entries ?? [];
+  /** 打断插入键可用性：对端 agent 有 active run（归属等值防换 agent 串台）。 */
+  const interruptAvailable =
+    agentId !== undefined && activeRun?.agentId === agentId && activeRun.running;
   // 入场判定（§7）：首屏整批 = 历史不播（面板首屏常非空，整批渐显 = 闪屏），之后 live
   // 追加的新 message_id 才播 `.motion-appear`；换 agent 重置重认首屏（Team 页同款语义）。
   // 不用会话页那套「空→1-2 条」门。客户端行的 key 不在服务端首屏集里 ⇒ 挂载即播（它本就新）。
@@ -941,6 +1039,45 @@ export function PendingStrip({
   );
 
   /**
+   * 打断插入（确认态确认后执行）：`agents.send{to, message_id, interrupt:true}`（客户端
+   * `interruptInboxMessage`）。目标＝当前 chat 对端本机 agent（current.agentId），发送者由
+   * gateway principal 派生为 human（非 agent self-send）。
+   *
+   * 成功：服务端取消 active run 并把这条插到队首（其余 queued 消息保全、相对序不变）——
+   * 这条随即成为新 run 输入被 consumed，从条带去掉（与取消/claim 同一份本地减法）+ 立即
+   * 重读对齐（R5）+ 人话提示。失败：按稳定 code 翻人话（interruptFailureText），重读对齐，
+   * 不本地假装成功。零 raw run_id/message_id 上主表面（提示只说人话）。
+   */
+  const handleInterrupt = useCallback(async () => {
+    const targetAgentId = current?.agentId;
+    const messageId = interruptTarget;
+    if (targetAgentId === undefined || messageId === null || interrupting) return;
+    setInterrupting(true);
+    try {
+      const result = await client.interruptInboxMessage(targetAgentId, messageId);
+      if (result.ok) {
+        setPending((prev) =>
+          prev === null
+            ? prev
+            : { ...prev, entries: prev.entries.filter((entry) => entry.message_id !== messageId) },
+        );
+        toast.success(t('chat.pending.interruptTaken'));
+        // R5（§4.5）：成功也立即重读对齐（本地减法只是即时反馈，真相以读为准）。
+        setReloadTick((value) => value + 1);
+      } else {
+        toast.error(interruptFailureText(result));
+        setReloadTick((value) => value + 1);
+      }
+    } catch (error) {
+      toast.error(errorMessage(error));
+      setReloadTick((value) => value + 1);
+    } finally {
+      setInterrupting(false);
+      setInterruptTarget(null);
+    }
+  }, [client, current?.agentId, interruptTarget, interrupting, toast]);
+
+  /**
    * 只撤一条**服务端**队列条目（不带成功提示）：客户端行的「编辑 / 重试」在动手之前必须
    * 先把它撤掉 —— 否则同一句话会在服务端队列里再跑一遍，用户看到的就是两份。
    *
@@ -1096,6 +1233,18 @@ export function PendingStrip({
   const unholdRow = (id: string) => void handleUnhold(id);
 
   /**
+   * 打断插入：解析这一行的服务端 message_id（服务端条目就是它自己；客户端行按 serverIdOf
+   * 认领），开确认态（ConfirmDialog，初始焦点取消）。确认后才真正调 RPC（handleInterrupt）。
+   * 没有服务端身份（纯本地 pending）不开 —— interrupt 复用既有 inbox 消息，没有 id 无从插队。
+   */
+  const interruptRow = (id: string) => {
+    const pending = pendingOf(id);
+    const serverId = pending === undefined ? id : serverIdOf(pending);
+    if (serverId === undefined) return;
+    setInterruptTarget(serverId);
+  };
+
+  /**
    * 行的卡头文案：失败的客户端行说「未发送 · 原因」，`deferred` 说「已收下 · 为什么还没跑」
    * （`draining` 例外：静默，无结论句，见 `deferredLabel`），其余照旧普通 inbox 卡。
    */
@@ -1115,6 +1264,17 @@ export function PendingStrip({
   /** 「收回编辑」要宿主给草稿槽；客户端行只需要 pending 正文（本地就有）。 */
   const editOf = (row: StripRow): ((id: string) => void) | undefined =>
     row.pending !== undefined || onRefillDraft !== undefined ? editRow : undefined;
+  /**
+   * 「打断插入」只给：human 源 + 有服务端 message_id + 非失败的客户端行。
+   * agent 源不给（D-B）；失败 pending 不在服务端队列（给重试那颗就够）；纯本地 pending
+   * 没有 id 无从插队。可用性闸（interruptAvailable）另行决定 disabled，不影响给不给键。
+   */
+  const interruptOf = (row: StripRow): ((id: string) => void) | undefined => {
+    if (row.entry.from !== HUMAN_SOURCE) return undefined;
+    if (row.pending?.state === 'failed') return undefined;
+    const serverId = row.pending === undefined ? row.entry.message_id : serverIdOf(row.pending);
+    return serverId !== undefined ? interruptRow : undefined;
+  };
 
   return (
     <section className="flex-none pb-2" aria-label={label}>
@@ -1186,6 +1346,8 @@ export function PendingStrip({
                                 : undefined
                             }
                             onRetry={retryOf(row)}
+                            onInterrupt={interruptOf(row)}
+                            interruptDisabled={!interruptAvailable}
                           />
                         </li>
                       );
@@ -1207,6 +1369,22 @@ export function PendingStrip({
           </div>
         </div>
       </div>
+      {/* 打断插入确认态（D-C，destructive 防误触）：复用 L2 ConfirmDialog，初始焦点取消
+          （data-autofocus），Enter 不误触发。danger 档（中断当前 run 不可逆）；busy 防重复。
+          文案只说人话，不暴露 run_id/message_id。取消 ⇒ 关框不中断（active run 继续）。 */}
+      {interruptTarget !== null && (
+        <ConfirmDialog
+          title={t('chat.pending.interruptConfirmTitle')}
+          body={t('chat.pending.interruptConfirmBody')}
+          confirmLabel={t('chat.pending.interruptConfirmOk')}
+          danger
+          busy={interrupting}
+          onConfirm={() => void handleInterrupt()}
+          onCancel={() => {
+            if (!interrupting) setInterruptTarget(null);
+          }}
+        />
+      )}
     </section>
   );
 }
