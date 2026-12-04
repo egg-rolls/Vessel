@@ -2098,6 +2098,21 @@ button.tool-image-thumb:focus-visible {
   }
 }
 
+/* M1 移动 type scale（q-mobile-ui-restructure）：卡标题 14 medium、
+   预览/副行 12.5 muted——全取 tokens 既有 --size-*，桌面现态零改动。 */
+@media (max-width: 680px) {
+  .session-title {
+    font-size: var(--size-base);
+    font-weight: 500;
+  }
+
+  .session-preview,
+  .session-row.draft .session-preview {
+    font-size: var(--size-md);
+    color: var(--muted);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .conversation-index-dot {
     transition: none;
