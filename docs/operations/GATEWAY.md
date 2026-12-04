@@ -21,7 +21,7 @@ paths: [src/gateway/**, src/cli/commands/gateway/gateway-command.ts, src/cli/com
 - **旧 `vessel gateway` 平台语义已 rename 至 `vessel server`**（不留别名，宪 10§8 一次性收敛）。`vessel gateway install-service/uninstall-service` 已移至 `vessel server install-service/uninstall-service`（OS 守护系常驻 server 面，裁批⑤），旧路径 fail-closed 指路。
 - **stop 豁免权（裁批③）**：`vessel stop` / `vessel restart`（舰队编排）与 `vessel gateway stop/restart`（舰队族）**绝对豁免常驻主平台 server**——目标数据根在机器配置根 `~/.vessel` 树内时不清点、不确认、不停任何进程，指路 `vessel server stop`。**仅 `vessel server stop`（或 SIGTERM / OS 守护终止）才停常驻 server**。per-fleet 舰队网关（树外数据根）照常停，零回归。
 - 判据单源 `isResidentServerTarget`（gateway-command.ts）：数据根 ∈ `getUserConfigDir()`（`~/.vessel`）树内 = 常驻主 server。下文 `vessel gateway …` 示例在**舰队 dataDir** 语境下读；主平台 server 语境改用 `vessel server …`（机制同共享接缝）。
-- 锁持有不随 stop 释放 / 退出豁免 / supervisor 常驻归后续 platform lifecycle 微步（M2），本批只做 rename + 豁免目标区分。
+- **M2b 深径豁免 + 锁持有已落地（lead 裁 D+A）**：`vessel stop --connect` 指向常驻主 server 时，远程清点读 `platform.health.get` additive `resident:true` ⇒ **早退指路 exit 0**（同本地绝对豁免语义，不发 shutdown）；RPC 直调 `gateway.shutdown` 打常驻目标且无 `server_stop:true` 旗标 ⇒ **409 `resident_server_exempt`** 拒（指路 `vessel server stop`）。旗标仅 `vessel server stop/restart` 发送；per-fleet 目标无豁免闸照常停。常驻主 server 锁不随舰队 stop 释放（fleet stop 只释 fleet 自己的锁）；退出序列仅 server stop/SIGTERM/OS 守护触发。supervisor 常驻归 M2c。机制详见 [architecture/gateway-lifecycle.md](../architecture/gateway-lifecycle.md) M2b 节。
 
 ## 1. 单点启动 gateway
 

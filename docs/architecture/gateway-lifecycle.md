@@ -2,7 +2,7 @@
 title: Gateway 单点启动与进程生命周期（职责与边界）
 kind: current
 triggers: [gateway, lifecycle, 生命周期, 单点启动, adopt, 接管, 分段启动, readiness, 错误域, 隔离, node, hub, 重启, 停机, stop, detached, 孤儿, engine 池, engine_pool, drain, quiesce, 排水, 优雅停止, force, 舰队, vessel stop, vessel restart, 自重启, 看门狗, supervise, fleets.json, 舰队索引, fleet index]
-paths: [src/gateway/**, src/cli/commands/gateway/gateway-command.ts, src/cli/commands/fleet/stop-command.ts, src/cli/commands/fleet/restart-command.ts, src/cli/commands/node-command.ts, src/node/node-drain.ts, src/data/data-paths.ts]
+paths: [src/gateway/**, src/cli/commands/gateway/gateway-command.ts, src/cli/commands/fleet/stop-command.ts, src/cli/commands/fleet/restart-command.ts, src/cli/commands/node-command.ts, src/node/node-drain.ts, src/data/data-paths.ts, packages/serve/src/platform/rpc.ts, packages/serve/src/platform/types.ts]
 ---
 
 # Gateway 单点启动与进程生命周期
@@ -42,7 +42,18 @@ Node API 与本地 Hub **拉起来**；平台**不拥有**它们的生命周期�
 
 **stop 豁免权（裁批③，用户裁示）**：`vessel stop` / `vessel restart`（舰队编排）与 `vessel gateway stop/restart`（舰队族）**绝对豁免常驻主 server**——判据单源 `isResidentServerTarget`（`gateway-command.ts`）：目标数据根 ∈ `getUserConfigDir()`（`~/.vessel`）树内 ⇒ 平台族 stop/restart 不清点、不确认、不停任何进程，指路 `vessel server stop`。**仅 `vessel server stop`（commandFamily='server'，不豁免）/ SIGTERM / OS 守护终止才停常驻 server**。per-fleet 舰队网关（树外数据根）照常停（零回归）。前台 restart 舰队族命中常驻 server 早退豁免（不进停段，避免停豁免后误启新实例）。
 
-> 边界：本批（M1）只做 rename + 豁免目标区分。**锁持有不随 stop 释放 / 退出豁免 / supervisor 常驻**归后续 platform lifecycle 微步（M2，见 backend-arch-additive-precondition-design §5）；受理即返回（async accept）归 M3。同 cli.ts/stopFleetCommand 面后续微步序贯，防撞。
+> 边界：M1 只做 rename + 豁免目标区分；**锁持有 / 退出豁免 / 深径豁免已由 M2b 落地（见下节）**；supervisor 常驻归 M2c、受理即返回（async accept）归 M3。同 cli.ts/stopFleetCommand 面后续微步序贯，防撞。
+
+### M2b 深径豁免 + 锁持有 + 退出豁免（platform lifecycle A 径①②，lead 裁 D+A）
+
+**深径豁免（M1 残余面补齐）**：M1 只挡 CLI 本地面（stopLocalFleet/stopGateway/restart 早退）；`vessel stop --connect` 远程分支与 RPC 直调 `gateway.shutdown` 两条深径 M2b 补齐，纵深防御两层：
+
+- **D 服务端闸（安全边界）**：`gateway.shutdown` additive 可选 params 键 `server_stop: true`（仅 `vessel server stop/restart`，commandFamily='server' 经 `shutdownGateway` 发送；intent additive 先例同口径，allowlist 零扩面）。组合根经 `opts.shutdown.resident` 注入常驻位（`isResidentServerTarget(dataDir)` 单源；骑 shutdown 注入对象透传，assemblePlatformHttp 本体零触）；rpc.ts **闸 7**（六闸鉴权之后）：resident 且无旗标 ⇒ 拒 `resident_server_exempt`（additive 平台码，HTTP 409，指路 `vessel server stop`）。RPC 直调/远程 stop 统一豁免；per-fleet（resident=false/未注入）无本闸零回归；SIGTERM/OS 终止走进程内退出序列不经 RPC 不受闸 7 影响。
+- **A 远程 UX（早退同本地语义）**：`platform.health.get` additive `resident` 字段（同源注入位）；`stopRemoteFleet` S7.3 清点后据此早退指路 exit 0（不清点渲染、不确认、不停任何进程，与本地 M1 绝对豁免同 UX）。老 build 无此键 ⇒ 旧行为零回归。
+
+**锁持有 / 退出豁免（归属核正，lead errata 认）**：常驻主 server 的实例锁与退出序列承载在 **gateway-command.ts**（`platform-<instance>.lock` prepared；退出单实现 `performPlatformShutdown`，SIGTERM/SIGINT 与 `gateway.shutdown` handle 共用；锁释放在 shutdown.handle + SIGTERM finally）。**cli.ts finish()/:2477/:2388 的 foregroundGatewayLock 属 legacy serve fleet/node 面**（VESSEL_LEGACY_SERVE=1 / node start --foreground / --serve 别名），非 resident 主 server——舰队面退出照常，cli.ts 零触。本地面 vessel stop 经 M1 早退根本不达 server ⇒ 锁持有/退出豁免结构性成立；深径（远程/直调）经 D+A 豁免后同样不触主锁/退出。**锁独立性**：主 server 锁（树内 dataDir）与 per-fleet gateway 锁（树外 dataDir）是不同 dataDir 下的独立锁文件/独立进程——fleet stop 只释 fleet 锁，不触主锁（沙箱实证：fleet stop 前后主锁 sha256 全等 + 主 server health 活）。
+
+**树内边界复核（六偏差⑵，判据改否归 lead M2/M6 裁）**：`isResidentServerTarget` = `isWithinDir(getUserConfigDir(), dataDir)`，**表示层**包含判定（resolve+relative 含相等；不解析 junction/symlink，Windows/WSL 双形规范化归消费方）。边界注记：未来舰队 dataDir 若落 `~/.vessel` 树内会被判为常驻而豁免舰队 stop（误豁免）；现网 per-fleet 数据根皆树外（canary/drill/隔离舰队），零误豁免。`getUserConfigDir()` 取 `os.homedir()/.vessel`，不受 VESSEL_USER_CONFIG override 影响（隔离沙箱须移 USERPROFILE/HOME 才能移动判据根）。判据本身本批不动。
 
 ## Node 停止 / restart 与 drain-to-quiesce
 
