@@ -315,8 +315,6 @@ function formatEntry(entry: Record<string, unknown>): string {
   const parts = [pickString(entry, 'id') ?? '(unknown)'];
   const name = pickString(entry, 'name');
   if (name !== undefined && name !== parts[0]) parts.push(`wire=${name}`);
-  const alias = pickString(entry, 'alias');
-  if (alias !== undefined) parts.push(`alias=${alias}`);
   const provider = pickString(entry, 'provider');
   if (provider !== undefined) parts.push(`provider=${provider}`);
   const mode = pickString(entry, 'mode');

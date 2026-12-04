@@ -56,18 +56,14 @@ export function reservedBodyKeysFor(provider: string | undefined): readonly stri
   return provider === 'anthropic' ? RESERVED_BODY_KEYS_ANTHROPIC : RESERVED_BODY_KEYS_OPENAI;
 }
 
-/** 新形状 ref 命中判定：条目键 / 条目别称 / legacy 合成条目键（provider.model 原值 / legacy: 前缀）。 */
+/** 新形状 ref 命中判定：条目键 / legacy 合成条目键（provider.model 原值 / legacy: 前缀）。
+ * alias 已合并入条目键（q-model-alias-key-merge），别称命中径删除。 */
 export function hitsEntryRef(
   ref: string,
   entries: Record<string, unknown> | undefined,
   provider: ProviderConfig | undefined,
 ): boolean {
   if (entries !== undefined && Object.hasOwn(entries, ref)) return true;
-  if (entries !== undefined) {
-    for (const raw of Object.values(entries)) {
-      if (isPlainObject(raw) && raw.alias === ref) return true;
-    }
-  }
   if (provider?.model !== undefined && provider.model !== '' && ref === provider.model) return true;
   if (ref.startsWith('legacy:')) return true;
   return false;
@@ -318,7 +314,7 @@ export function validateCredentialsBlock(
   }
 } /**
  * 模型面校验（§4.4）：entries 扁平条目。
- * credential 必填且命中 credentials（或 legacy 合成）；alias 唯一/不含 `/`/不撞条目键；
+ * credential 必填且命中 credentials（或 legacy 合成）；alias 拒（已合并入条目键）；
  * name 非空；provider 非空（工厂存在性解析期 fail-fast）；mode 枚举且相容；
  * pricing/param/info 各自校验。entries 可为空（凭证先行工作流）。
  * H4：同 wire 名多 entry 价格冲突 → 确定性取键序首个 + warning（计量合并 D7 口径不变）。
@@ -329,7 +325,6 @@ export function validateEntriesBlock(
   errors: ConfigValidationError[],
   warnings: ConfigValidationWarning[],
 ): void {
-  const aliasOwners = new Map<string, string>();
   const pricingByWire = new Map<string, { key: string; pricing: Record<string, unknown> }>();
   for (const [key, raw] of Object.entries(entries)) {
     const prefix = `models.entries.${key}`;
@@ -358,35 +353,18 @@ export function validateEntriesBlock(
         value: raw.name,
       });
     }
-    const alias = raw.alias;
-    if (alias !== undefined) {
-      if (typeof alias !== 'string' || alias.trim() === '' || alias.includes('/')) {
-        errors.push({
-          path: `${prefix}.alias`,
-          message: 'alias must be a non-empty string without "/" (a flat unique ref)',
-          value: alias,
-        });
-      } else if (alias.startsWith('legacy:')) {
-        errors.push({
-          path: `${prefix}.alias`,
-          message: 'alias must not use the reserved "legacy:" prefix',
-          value: alias,
-        });
-      } else if (Object.hasOwn(entries, alias)) {
-        errors.push({
-          path: `${prefix}.alias`,
-          message: `alias "${alias}" collides with an entry key; aliases and keys share one flat ref namespace`,
-          value: alias,
-        });
-      } else if (aliasOwners.has(alias)) {
-        errors.push({
-          path: `${prefix}.alias`,
-          message: `alias "${alias}" is already used by entry "${aliasOwners.get(alias)}"; aliases must be globally unique`,
-          value: alias,
-        });
-      } else {
-        aliasOwners.set(alias, key);
-      }
+    // alias 已退役（alias=条目键合并，q-model-alias-key-merge）：出现即 fail-loud。
+    // 用户层首载自动迁移（alias 引用 pins/default 重写为条目键 + 字段删）；项目层须手动。
+    if (raw.alias !== undefined) {
+      errors.push({
+        path: `${prefix}.alias`,
+        message:
+          'alias was removed by the alias=key merge (the entry key is the only vessel-side name). ' +
+          'The user config is migrated automatically on first load (alias refs in pins/default are ' +
+          'rewritten to the entry key); a project-layer file must be migrated manually ' +
+          '(rewrite alias refs to the entry key and drop the alias field).',
+        value: raw.alias,
+      });
     }
     const entryProvider = raw.provider;
     if (

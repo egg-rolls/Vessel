@@ -9,7 +9,7 @@
  *
  * RPC 8 方法：list / model_set / model_remove / default_set / credential_set /
  * credential_remove / credentials_list / test（vendor_set/remove、alias_set/remove 已删；
- * 别称随 model_set 写入）。
+ * alias 字段已合并入条目键，q-model-alias-key-merge：model_set 拒 alias 键）。
  *
  * 生效语义：写路径只落盘（config.yaml models 块 / credentials.json），热应用由
  * config-watch + applier 完成——「已保存，下一具 body/run 生效」。
@@ -64,21 +64,13 @@ function optionalString(params: Record<string, unknown>, key: string): string | 
 }
 
 /**
- * model DTO 形状收敛（未知键拒绝，对齐 KNOWN_BLOCK_KEYS['models.entries']）；
- * 语义校验（credential 命中 / alias 唯一 / mode 相容 / pricing / param / info）= validateModels。
+ * model DTO 形状收敛（未知键拒绝，对齐 KNOWN_BLOCK_KEYS['models.entries']；
+ * alias 已合并入条目键，出现即拒）；语义校验（credential 命中 / mode 相容 /
+ * pricing / param / info）= validateModels。
  */
 function parseModelEntry(raw: unknown): ModelEntry {
   if (!isRecord(raw)) throw invalidParams('entry must be an object');
-  const knownKeys = new Set([
-    'name',
-    'alias',
-    'provider',
-    'mode',
-    'credential',
-    'pricing',
-    'param',
-    'info',
-  ]);
+  const knownKeys = new Set(['name', 'provider', 'mode', 'credential', 'pricing', 'param', 'info']);
   for (const key of Object.keys(raw)) {
     if (!knownKeys.has(key)) throw invalidParams(`entry.${key} is not a known model field`);
   }
@@ -87,7 +79,7 @@ function parseModelEntry(raw: unknown): ModelEntry {
     throw invalidParams('entry.credential is required (a models.credentials.<id> reference)');
   }
   const entry: ModelEntry = { credential };
-  for (const field of ['name', 'alias', 'provider'] as const) {
+  for (const field of ['name', 'provider'] as const) {
     const value = raw[field];
     if (value === undefined) continue;
     if (typeof value !== 'string' || value.trim() === '') {
@@ -156,7 +148,7 @@ function parseModelEntry(raw: unknown): ModelEntry {
 
 /**
  * 有效默认（与装配 resolveModel 同口径，§2.6 冻结）：VESSEL_MODEL 非空则以其为 ref
- * （env 赢 models.default），否则走默认链。无效配置（default/别称未命中）时返回
+ * （env 赢 models.default），否则走默认链。无效配置（default 未命中）时返回
  * undefined——list 仍回 registry 本身供 UI 修复，不整体报错。
  */
 function effectiveOf(
@@ -206,7 +198,6 @@ async function handleList(): Promise<Record<string, unknown>> {
   const entries = Object.values(snapshot.entries).map((entry) => ({
     id: entry.id,
     name: entry.wireModel,
-    ...(entry.alias !== undefined ? { alias: entry.alias } : {}),
     provider: entry.provider,
     mode: entry.mode,
     ...(entry.credentialRef !== undefined ? { credential: entry.credentialRef } : {}),

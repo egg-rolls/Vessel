@@ -105,11 +105,8 @@ export function transformLegacyProviderToRegistered(
   const credentialId = input.credentialId;
   const credentials: Record<string, CredentialEntry> = { ...(input.models?.credentials ?? {}) };
   const entries: Record<string, ModelEntry> = { ...(input.models?.entries ?? {}) };
-  const aliases = new Set(
-    Object.values(entries)
-      .map((entry) => entry.alias)
-      .filter((alias): alias is string => alias !== undefined),
-  );
+  // alias 已合并入条目键（q-model-alias-key-merge）：碰撞/命中检查只认条目键。
+  // 编排层（config migrate-secrets）先跑 model 迁移（幂等），entries 不带 alias。
 
   // ── 凭证元数据（去重命中保留既有；新建物化端点）──
   const existingMeta = credentials[credentialId];
@@ -155,8 +152,7 @@ export function transformLegacyProviderToRegistered(
 
   // ── 条目键（H7 规则：wire 全局唯一 → wire；否则 <name>/<wire> + name=wire）──
   const registeredDefault =
-    input.models?.default !== undefined &&
-    (Object.hasOwn(entries, input.models.default) || aliases.has(input.models.default));
+    input.models?.default !== undefined && Object.hasOwn(entries, input.models.default);
   const wire =
     nonEmpty(provider?.model) ??
     (registeredDefault ? undefined : defaultModelForProvider(providerName));
@@ -174,7 +170,7 @@ export function transformLegacyProviderToRegistered(
       if (hasParam) {
         entries[wire] = { ...existingEntry, param: { ...existingEntry.param, ...param } };
       }
-    } else if (!Object.hasOwn(entries, wire) && !aliases.has(wire)) {
+    } else if (!Object.hasOwn(entries, wire)) {
       entryKey = wire;
       entries[wire] = {
         credential: credentialId,
@@ -183,7 +179,7 @@ export function transformLegacyProviderToRegistered(
       };
     } else {
       const alt = `${providerName}/${wire}`;
-      if (Object.hasOwn(entries, alt) || aliases.has(alt)) {
+      if (Object.hasOwn(entries, alt)) {
         errors.push(
           `entry key collision: "${wire}" and "${alt}" are both occupied; ` +
             'resolve manually (rename the existing entry or pick another model)',

@@ -65,14 +65,13 @@ export interface ModelInfoConfig {
 
 /**
  * 模型面实体（两面重构 §4）：models.entries.<id> = 一个扁平模型条目。
- * id = 注册表内唯一键（ref 的主处理柄）；wire 模型名是条目字段而非命名空间。
+ * id = 注册表内唯一键（ref 的主处理柄）= 唯一 vessel 侧名称（alias 已合并入条目键，
+ * q-model-alias-key-merge）；wire 模型名是条目字段而非命名空间。
  * 端点定位公式：provider（协议适配）+ credential → 凭证.baseUrl（端点）+ 凭证值（认证）。
  */
 export interface ModelEntry {
   /** 模型名称 = wire model id（请求体 model 字段）；缺省 = 条目键；可含 '/' */
   name?: string;
-  /** 模型别称：扁平唯一 ref（不含 '/'；不得与任何条目键重合）；单值（H3 裁定） */
-  alias?: string;
   /** 协议/SDK 适配类型（非品牌）；缺省 'openai'；取值 = 已注册 provider 工厂名（§5） */
   provider?: string;
   /** 模型请求模式（§6）；缺省按 provider 推导 */
@@ -94,7 +93,7 @@ export interface ModelEntry {
  * 旧 vendors/aliases 块已删除（§7 一次性迁移；出现即未知键错误 + 迁移指引）。
  */
 export interface ModelsConfig {
-  /** 有效默认 ref（别称或条目键）；必须命中注册条目（P0 起严格） */
+  /** 有效默认 ref（条目键；alias 已合并入条目键）；必须命中注册条目（P0 起严格） */
   default?: string;
   /** 凭证名称（^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$；`legacy:` 前缀保留）→ 凭证元数据 */
   credentials?: Record<string, CredentialEntry>;

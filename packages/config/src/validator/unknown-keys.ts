@@ -33,7 +33,7 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
   // 旧 vendors/aliases 已删除：出现即未知键错误（validateModels 另附迁移指引）。
   models: ['default', 'credentials', 'entries'],
   'models.credentials': ['baseUrl', 'apiKeyEnv'],
-  'models.entries': ['name', 'alias', 'provider', 'mode', 'credential', 'pricing', 'param', 'info'],
+  'models.entries': ['name', 'provider', 'mode', 'credential', 'pricing', 'param', 'info'],
   'models.entries.pricing': [
     'inputPerMillion',
     'outputPerMillion',

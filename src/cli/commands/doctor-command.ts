@@ -733,7 +733,7 @@ export async function doctorCommand(options: DoctorOptions): Promise<DoctorComma
         status: 'warn',
         message: [
           ...dangling.map((p) => `unregistered pin ${p}`),
-          ...suspected.map((p) => `suspected old vendor ref ${p} (rewrite to an entry key/alias)`),
+          ...suspected.map((p) => `suspected old vendor ref ${p} (rewrite to an entry key)`),
         ].join('; '),
       });
     } else {

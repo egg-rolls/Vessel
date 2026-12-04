@@ -32,6 +32,7 @@ import {
   findPlaintextApiKeys,
   getUserConfigPath,
   type ModelsConfig,
+  migrateUserConfigModels,
   type ProviderConfig,
   preserveConfigMapKeys,
   readUserConfigRoot,
@@ -114,7 +115,7 @@ export async function configMigrateSecretsCommand(
   } catch (error) {
     return fail(1, `migrate-secrets: ${messageOf(error)}`);
   }
-  const camel = snakeToCamel<{
+  let camel = snakeToCamel<{
     provider?: ProviderConfig;
     models?: ModelsConfig;
     apiKey?: string;
@@ -136,6 +137,25 @@ export async function configMigrateSecretsCommand(
       'migrate-secrets: provider.api_key and top-level api_key are both set with different ' +
         'values; resolve the ambiguity manually first (the provider key wins at runtime)',
     );
+  }
+  // ── alias=条目键合并迁移前置（q-model-alias-key-merge；幂等 no-op）──
+  // dry-run 只读不触发；正式执行先迁移再变换——防 entryToYaml 回写 entries 时静默丢
+  // alias（alias 引用 pins/default 的重写归 model 迁移编排，非本命令职责）。
+  if (options.dryRun !== true) {
+    try {
+      const migrated = await migrateUserConfigModels({ configPath: target, env });
+      if (migrated !== undefined) {
+        root = await readUserConfigRoot(target);
+        camel = snakeToCamel<{
+          provider?: ProviderConfig;
+          models?: ModelsConfig;
+          apiKey?: string;
+          dataDir?: string;
+        }>(root, { preserveKey: preserveConfigMapKeys });
+      }
+    } catch (error) {
+      return fail(1, `migrate-secrets: model migration failed: ${messageOf(error)}`);
+    }
   }
   const value = hits[0]?.value as string; // 内存经手，绝不输出
   const dataDir = resolveDataDir(camel, env);

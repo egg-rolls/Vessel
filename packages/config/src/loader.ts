@@ -26,7 +26,11 @@ import * as path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { DEFAULT_CONFIG, DEFAULT_TENANT_ID, defaultModelForProvider } from './defaults.js';
 import { type EnvFileLoadInfo, loadEnvFiles } from './env-file.js';
-import { hasLegacyModelsBlock, migrateUserConfigModels } from './model-migration.js';
+import {
+  hasLegacyModelsBlock,
+  hasModelEntryAliases,
+  migrateUserConfigModels,
+} from './model-migration.js';
 import { resolveEnvRefsInLayer } from './secrets.js';
 import type {
   ConfigLayers,
@@ -689,16 +693,18 @@ export async function loadConfig(options: ConfigLoadOptions = {}): Promise<Confi
     });
   }
   let rawUser = userFile.raw;
-  // §7 一次性迁移钩子（H7 首载自动）：models.vendors/aliases → credentials+entries。
-  // withConfigLock 内执行（已在锁内则原地免嵌套）；幂等（无旧块 no-op）；失败 fail-fast
-  // （.bak 完好）。迁移后重读用户层，后续层叠/校验都走新形状。
-  if (hasLegacyModelsBlock(rawUser)) {
+  // §7 一次性迁移钩子（H7 首载自动）：models.vendors/aliases → credentials+entries；
+  // entries[].alias → alias=条目键合并（q-model-alias-key-merge：alias 引用的
+  // pins/default 重写为条目键 + alias 字段删）。withConfigLock 内执行（已在锁内则
+  // 原地免嵌套）；幂等（无触发面 no-op）；失败 fail-fast（.bak 完好）。迁移序必在
+  // validator 拒 alias 之前（首载钩子先于校验）；迁移后重读用户层，后续层叠/校验走新形状。
+  if (hasLegacyModelsBlock(rawUser) || hasModelEntryAliases(rawUser)) {
     const report = await migrateUserConfigModels({ configPath: userPath, env });
     if (report !== undefined) {
       preWarnings.push({
         path: 'models',
         message:
-          'model registry migrated: vendors/aliases -> credentials + entries (one-shot; ' +
+          'model registry migrated: vendors/aliases -> credentials + entries; entry alias merged into the entry key (one-shot; ' +
           'report: <dataDir>/model-registry-migration.json; backup: config.yaml.pre-model-registry.bak)',
       });
       userFile = await loadRawConfig(userPath);

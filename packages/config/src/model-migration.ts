@@ -2,7 +2,9 @@
  * models 块一次性迁移（两面重构 §7，H7 首载自动）。
  *
  * vendors/aliases → credentials + entries：loader 首载钩子触发（withConfigLock 内；
- * 已在锁内则原地执行免嵌套）。幂等：vendors/aliases 不存在 → no-op。
+ * 已在锁内则原地执行免嵌套）。幂等：vendors/aliases 与 entries[].alias 皆不存在 → no-op。
+ * 触发器两面：旧 vendors/aliases 块 ∪ entries[].alias 存在（alias=条目键合并，
+ * q-model-alias-key-merge）；迁移序在 validator 拒 alias 之前（否则旧 config 先验拒）。
  * 顺序：yaml 先（.bak + 预校验 + 原子写）→ 凭证值重加密复制 → agent pin 改写 → 报告。
  * 失败语义：yaml 写失败 → fail-fast（.bak 完好，不半写）；旧值不可解密（D10 轮换）→
  * 只建元数据 + 报告「需重录」，不阻断；pin 改写失败 → 报告 + doctor，不阻断启动。
@@ -12,7 +14,10 @@
  *   默认端点；同 cid 异端点 → 按 (baseUrl, apiKeyEnv) 拆分，异端点者 cid = vid + 值重加密复制。
  * - 条目键 = wire（全局唯一时）否则 vid/wire（旧 ref 原样可解析）；name = wire（键≠wire 时）。
  * - pricing.models 命中注册 wire 的键搬入 entry.pricing（键序首个）；未命中留顶层 + 报告。
- * - 多别名指向同一模型 → 字典序首个入 entry.alias，其余报告（H3 单值）。
+ * - 别称合并（q-model-alias-key-merge，用户亲裁 alias=条目键）：entry.alias 字段删除，
+ *   alias 引用的 pins/default 重写为条目键（pinsRewritten/droppedAliases 报告）；
+ *   旧 vendors/aliases 块的别称同样只入改写映射不落 entry.alias（迁移后 aliases map 空）。
+ *   碰撞边缘案：alias==自身条目键 = no-op；alias==他条目键 = 检测报错不歧义改写。
  * - default 经映射表改写；agent store pin（v5 显式 pin）同批改写（§7.3）。
  *
  * @module @vessel-agent/config/model-migration
@@ -53,11 +58,14 @@ interface LegacyVendorEntry {
   models: Record<string, { promptCache?: boolean }>;
 }
 
-/** 迁移输入：旧 vendors/aliases [+ 既有新形状块]。 */
+/**
+ * 迁移输入：旧 vendors/aliases [+ 既有新形状块]。entries 可带已退役的 alias 字段
+ * （alias=条目键合并触发面；注册面类型已删 alias，仅迁移机器消费）。
+ */
 export interface LegacyModelsInput {
   default?: string;
   credentials?: Record<string, CredentialEntry>;
-  entries?: Record<string, ModelEntry>;
+  entries?: Record<string, ModelEntry & { alias?: unknown }>;
   vendors?: Record<string, LegacyVendorEntry>;
   aliases?: Record<string, string>;
 }
@@ -75,7 +83,10 @@ export interface MigrationReport {
   /** 无任何认证来源的凭证（解析期 fail-fast 提示录值） */
   danglingCredentials: string[];
   entriesCreated: string[];
-  /** 多别名丢弃清单（H3）：kept = 保留的首个别称 */
+  /**
+   * 别称丢弃清单（alias=条目键合并后全部别称皆删，target = 条目键）；
+   * kept 字段仅旧报告兼容（合并后不再产生 kept）。
+   */
   droppedAliases: Array<{ alias: string; target: string; kept?: string }>;
   /** 未命中注册 wire 的 pricing.models 键（留顶层兜底） */
   unmatchedPricing: string[];
@@ -96,13 +107,24 @@ export function hasLegacyModelsBlock(root: Record<string, unknown>): boolean {
   );
 }
 
+/**
+ * 磁盘根对象 models.entries 是否带 alias 字段（alias=条目键合并触发器，
+ * q-model-alias-key-merge）。含非字符串值（迁移期报错 + 删字段，不歧义改写）。
+ */
+export function hasModelEntryAliases(root: Record<string, unknown>): boolean {
+  if (!isRecord(root.models) || !isRecord(root.models.entries)) return false;
+  return Object.values(root.models.entries).some(
+    (entry) => isRecord(entry) && entry.alias !== undefined,
+  );
+}
+
 /** 迁移转换结果（纯函数部分；值复制 / pin 改写由编排层执行）。 */
 export interface TransformResult {
   models: ModelsConfig;
   pricing: PricingConfig | undefined;
   /** 旧 ref（vid/wire）→ 新条目键 */
   refMap: Map<string, string>;
-  /** 旧别称（含被丢弃的）→ 目标条目键（pin 改写用） */
+  /** 别称 → 目标条目键（pin/default 改写用；碰撞歧义别称不入 map，报错留痕） */
   aliasMap: Map<string, string>;
   /** 拆分凭证的值复制清单（from → to） */
   valueCopies: Array<{ from: string; to: string }>;
@@ -121,7 +143,7 @@ export function transformLegacyModels(
   pricing: PricingConfig | undefined,
 ): TransformResult {
   const credentials: Record<string, CredentialEntry> = { ...(models.credentials ?? {}) };
-  const entries: Record<string, ModelEntry> = { ...(models.entries ?? {}) };
+  const entries: Record<string, ModelEntry & { alias?: unknown }> = { ...(models.entries ?? {}) };
   const report: TransformResult['report'] = {
     credentialsCreated: [],
     credentialsSplit: [],
@@ -214,7 +236,9 @@ export function transformLegacyModels(
     nextPricing = Object.keys(remaining).length > 0 ? { models: remaining } : undefined;
   }
 
-  // 别名折叠：字典序首个入 entry.alias；其余报告（pin 改写仍经 aliasMap 落到条目键）。
+  // 别称合并（alias=条目键，q-model-alias-key-merge）：旧 aliases 块不再落 entry.alias——
+  // 全部入改写映射（pins/default 经 aliasMap 落到条目键）+ droppedAliases 报告；
+  // 迁移后 aliases map 空（理想终态，validator 拒 alias）。
   const aliasMap = new Map<string, string>();
   const sortedAliases = Object.entries(models.aliases ?? {}).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
@@ -225,21 +249,54 @@ export function transformLegacyModels(
       report.droppedAliases.push({ alias, target });
       continue;
     }
-    aliasMap.set(alias, mapped);
-    const entry = entries[mapped];
-    if (
-      entry !== undefined &&
-      entry.alias === undefined &&
-      !Object.hasOwn(entries, alias) &&
-      !alias.startsWith('legacy:')
-    ) {
-      entries[mapped] = { ...entry, alias };
-    } else {
-      report.droppedAliases.push({ alias, target, kept: entry?.alias });
+    report.droppedAliases.push({ alias, target: mapped });
+    // alias==条目键自身：ref 本就命中条目，无需改写（no-op）。
+    if (alias === mapped) continue;
+    // alias 撞另一条目键：扁平命名空间已有主，歧义不改写，报错留痕。
+    if (Object.hasOwn(entries, alias)) {
+      report.errors.push(
+        `alias "${alias}" collides with an entry key; refs to it are left untouched (ambiguous rewrite avoided)`,
+      );
+      continue;
     }
+    aliasMap.set(alias, mapped);
   }
 
-  // default 改写：别称（含被丢弃的）→ 条目键；vid/wire → 新键；已新形状原样。
+  // entries[].alias 合并（新形状触发面）：字段删 + alias→条目键入改写映射。
+  // 碰撞边缘案（守门条件 B）：alias==自身键 no-op；alias==他条目键 / 多条目同 alias
+  // ⇒ 检测报错，不歧义改写（pins/default 原值保留，迁移后 fail-loud 候选）。
+  for (const [key, entry] of Object.entries(entries)) {
+    const alias = entry.alias;
+    if (alias === undefined) continue;
+    const rest = { ...entry };
+    delete rest.alias;
+    entries[key] = rest;
+    if (typeof alias !== 'string' || alias.trim() === '') {
+      report.errors.push(
+        `entry "${key}" has a non-string or empty alias; field dropped without ref rewrite`,
+      );
+      continue;
+    }
+    report.droppedAliases.push({ alias, target: key });
+    if (alias === key) continue; // no-op：ref 值已等于条目键
+    if (Object.hasOwn(entries, alias)) {
+      report.errors.push(
+        `alias "${alias}" of entry "${key}" collides with another entry key; refs to it are left untouched (ambiguous rewrite avoided)`,
+      );
+      continue;
+    }
+    const prior = aliasMap.get(alias);
+    if (prior !== undefined && prior !== key) {
+      aliasMap.delete(alias);
+      report.errors.push(
+        `alias "${alias}" is claimed by multiple entries ("${prior}" and "${key}"); refs to it are left untouched (ambiguous rewrite avoided)`,
+      );
+      continue;
+    }
+    aliasMap.set(alias, key);
+  }
+
+  // default 改写：别称 → 条目键（碰撞歧义者除外）；vid/wire → 新键；已新形状原样。
   let nextDefault = models.default;
   if (nextDefault !== undefined) {
     nextDefault = aliasMap.get(nextDefault) ?? refMap.get(nextDefault) ?? nextDefault;
@@ -426,9 +483,10 @@ export async function readMigrationReport(dataDir: string): Promise<MigrationRep
 }
 
 /**
- * 一次性迁移入口（loader 首载钩子）：检测旧块 → lock 内转换 + .bak + 预校验 + 原子写 →
- * 值复制 → pin 改写 → 报告。已在 configPath 锁内（如 registry-store 写事务）则原地执行。
- * 无旧块 → undefined（幂等 no-op）。yaml 写失败 → 抛错（.bak 完好）。
+ * 一次性迁移入口（loader 首载钩子）：检测旧块 / entries[].alias → lock 内转换 + .bak +
+ * 预校验 + 原子写 → 值复制 → pin 改写 → 报告。已在 configPath 锁内（如 registry-store
+ * 写事务）则原地执行。无触发面 → undefined（幂等 no-op）。yaml 写失败 → 抛错（.bak 完好）。
+ * 迁移序必在 validator 拒 alias 之前（loader 首载钩子先于校验；否则旧 config 先验拒）。
  */
 export async function migrateUserConfigModels(options: {
   configPath: string;
@@ -439,7 +497,9 @@ export async function migrateUserConfigModels(options: {
 
   const run = async (): Promise<MigrationReport | undefined> => {
     const root = await readUserConfigRoot(configPath);
-    if (!hasLegacyModelsBlock(root)) return undefined;
+    // 触发器两面（守门条件 A）：旧 vendors/aliases 块 ∪ entries[].alias 存在。
+    // 幂等（条件 D）：迁移后 alias 字段已删 ⇒ 重跑触发 false ⇒ no-op。
+    if (!hasLegacyModelsBlock(root) && !hasModelEntryAliases(root)) return undefined;
     const modelsCamel =
       snakeToCamel<{ models?: LegacyModelsInput }>(
         { models: root.models },

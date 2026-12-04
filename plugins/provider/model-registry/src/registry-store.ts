@@ -55,7 +55,7 @@ export async function readRegistry(): Promise<RegistryRead> {
   return { config, snapshot, legacyPresent };
 }
 
-/** 条目的内部引用：models.default（别称展开后按条目键判）。别称是条目自有字段，随条目删。 */
+/** 条目的内部引用：models.default（按条目键判；aliases 展开径保留无害空 map，alias 已合并入条目键）。 */
 export function entryReferences(snapshot: ModelRegistrySnapshot, entryId: string): string[] {
   const refs: string[] = [];
   const defaultRef = snapshot.defaultRef;

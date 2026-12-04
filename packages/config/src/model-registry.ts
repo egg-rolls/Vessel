@@ -7,9 +7,11 @@
  * （provider.apiKey）或加密库（credential 引用），永不进快照。
  *
  * 两面形状：快照只有 credentials（凭证元数据）+ entries（扁平模型条目）两种实体。
- * ref = 别称 | 条目键（不再有 vendor/model 两段式）。解析顺序（§4.3）：
+ * ref = 条目键 = 唯一 vessel 侧名称（alias 已合并入条目键，q-model-alias-key-merge；
+ * 不再有 vendor/model 两段式）。解析顺序（§4.3）：
  * ① 空 ref → 有效默认（models.default ?? legacy 合成条目 ?? 协议默认模型）；
- * ② 别称精确命中（唯一索引）→ 条目；③ 条目键精确命中 → 条目；
+ * ② 别称精确命中（已退役：aliases map 构造上恒空，径保留无害）→ 条目；
+ * ③ 条目键精确命中 → 条目；
  * 显式 legacy:<name>/<model> ref → 严格面剥前缀（name 必须命中合成凭证，model 段作 wire）；
  * ④ 未命中且 legacyPresent → ref 原样作 wire model 走 legacy 合成凭证（P0-1 字节等价）；
  * ⑤ 未命中且无 legacy → ModelRefError fail-loud + 候选（vendor 过渡兜底已删，P3 兑现）。
@@ -48,7 +50,6 @@ export interface RegistryEntry {
   id: string;
   /** wire model id（请求体 model 字段）= name ?? 条目键 */
   wireModel: string;
-  alias?: string;
   /** 协议/SDK 适配类型（非品牌）；缺省 openai */
   provider: string;
   /** 请求模式（缺省按 provider 推导） */
@@ -70,7 +71,10 @@ export interface RegistryEntry {
 export interface ModelRegistrySnapshot {
   entries: Record<string, RegistryEntry>;
   credentials: Record<string, RegistryCredential>;
-  /** 别称唯一索引：alias → 条目键（条目 alias 字段聚合；迁移期含顶层 aliases 折叠） */
+  /**
+   * 别称索引（已退役）：alias=条目键合并（q-model-alias-key-merge）后构造上恒空
+   * （entry.alias 字段已删，聚合径随之删除）；② 别称径保留无害（main 认）。
+   */
   aliases: Record<string, string>;
   /** models.default（未解析的 ref） */
   defaultRef?: string;
@@ -157,7 +161,7 @@ export function defaultModeFor(provider: string): RequestMode {
   return provider === 'anthropic' ? 'messages' : 'chat';
 }
 
-/** 全部注册 ref（别称 + 条目键），用作错误候选。 */
+/** 全部注册 ref（条目键；aliases map 恒空保留兼容），用作错误候选（fail-loud 无静默透传）。 */
 function registeredRefs(snapshot: ModelRegistrySnapshot): string[] {
   return [...Object.keys(snapshot.aliases), ...Object.keys(snapshot.entries)];
 }
@@ -262,7 +266,6 @@ export function synthesizeLegacyRegistry(
       entries[key] = {
         id: key,
         wireModel: entry.name ?? key,
-        alias: entry.alias,
         provider,
         mode: entry.mode ?? defaultModeFor(provider),
         credentialRef: entry.credential,
@@ -274,7 +277,6 @@ export function synthesizeLegacyRegistry(
         promptCache: entry.param?.promptCache,
         legacy: false,
       };
-      if (entry.alias !== undefined) aliases[entry.alias] = key;
     }
   }
 
@@ -291,8 +293,8 @@ export function synthesizeLegacyRegistry(
 }
 
 /**
- * 严格解析注册 ref（models.default 与别称目标专用）：只认别称 / 条目键 / legacy 合成条目，
- * 未命中即 ModelRefError，不走 legacy 透传。
+ * 严格解析注册 ref（models.default 与显式 legacy ref 专用）：只认条目键 / legacy
+ * 合成条目（别称查找保留无害空 map），未命中即 ModelRefError + 候选，不走 legacy 透传。
  */
 function resolveRegistered(snapshot: ModelRegistrySnapshot, ref: string): ResolvedModel {
   const target = hasOwn(snapshot.aliases, ref) ? (snapshot.aliases[ref] as string) : ref;
@@ -319,7 +321,7 @@ function resolveRegistered(snapshot: ModelRegistrySnapshot, ref: string): Resolv
   throw new ModelRefError(
     'unknown_ref',
     ref,
-    `"${ref}" is not a registered model ref; expected an alias or entry key.`,
+    `"${ref}" is not a registered model ref; expected an entry key (the only vessel-side name; alias was merged into the entry key).`,
     registeredRefs(snapshot),
   );
 }
@@ -347,7 +349,7 @@ export function resolveModelRef(
     if (fallback === undefined) return undefined;
     return legacyPassthrough(snapshot, fallback);
   }
-  // ② 别称精确命中 → 条目（别称只指向条目，构造上无别称→别称）。
+  // ② 别称精确命中 → 条目（已退役：alias=条目键合并后 aliases map 恒空，径保留无害，main 认）。
   if (hasOwn(snapshot.aliases, ref)) {
     return resolveRegistered(snapshot, ref);
   }

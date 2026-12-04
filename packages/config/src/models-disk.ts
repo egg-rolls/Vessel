@@ -55,7 +55,6 @@ function infoToYaml(info: NonNullable<ModelEntry['info']>): Record<string, unkno
 export function entryToYaml(entry: ModelEntry): Record<string, unknown> {
   const out: Record<string, unknown> = { credential: entry.credential };
   if (entry.name !== undefined) out.name = entry.name;
-  if (entry.alias !== undefined) out.alias = entry.alias;
   if (entry.provider !== undefined) out.provider = entry.provider;
   if (entry.mode !== undefined) out.mode = entry.mode;
   if (entry.pricing !== undefined) out.pricing = pricingToYaml(entry.pricing);

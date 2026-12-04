@@ -157,14 +157,14 @@ export function validateModels(
     if (typeof models.default !== 'string' || models.default === '') {
       errors.push({
         path: 'models.default',
-        message: 'models.default must be a non-empty ref string (alias or entry key)',
+        message: 'models.default must be a non-empty ref string (an entry key)',
         value: models.default,
       });
     } else if (!hitsEntryRef(models.default, entries, provider)) {
       const registered = entries !== undefined ? Object.keys(entries).join(', ') : '';
       errors.push({
         path: 'models.default',
-        message: `Ref "${models.default}" does not hit a registered entry; expected an alias or entry key (registered entries: ${registered || '<none>'}).`,
+        message: `Ref "${models.default}" does not hit a registered entry; expected an entry key (registered entries: ${registered || '<none>'}).`,
         value: models.default,
       });
     }

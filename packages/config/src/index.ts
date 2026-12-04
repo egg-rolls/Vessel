@@ -176,6 +176,7 @@ export {
 } from './mobile.js';
 export {
   hasLegacyModelsBlock,
+  hasModelEntryAliases,
   type MigrationReport,
   migrateUserConfigModels,
   migrationReportPath,
