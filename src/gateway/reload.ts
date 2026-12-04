@@ -137,6 +137,13 @@ export interface ShutdownGatewayOptions {
    * （旧停止方零变化）；'restart' ⇒ 目标 node 受理点发 gateway.restart 而非 gateway.stop。
    */
   intent?: 'stop' | 'restart';
+  /**
+   * M2b（A 径①深径豁免，lead 裁 D）：additive 停驻旗标。仅 `vessel server stop/restart`
+   * （commandFamily='server'）传 true——常驻主 server 的 gateway.shutdown 闸 7 只受理
+   * 携旗标请求；舰队族/远程 stop/RPC 直调不传 ⇒ 常驻目标拒（resident_server_exempt）。
+   * 缺省不传（旧停止方零变化；per-fleet 非 resident 目标无豁免闸，行为不变）。
+   */
+  server_stop?: boolean;
   createClient?: (options: { baseUrl: string; token: string; timeoutMs: number }) => ReloadClient;
 }
 
@@ -191,6 +198,7 @@ export async function shutdownGateway(
     const raw = await client.request('gateway.shutdown', {
       ...(options.drain_mode !== undefined ? { drain_mode: options.drain_mode } : {}),
       ...(options.intent !== undefined ? { intent: options.intent } : {}),
+      ...(options.server_stop === true ? { server_stop: true } : {}),
     });
     if (!isRecord(raw) || typeof raw.stopping !== 'boolean') {
       return {

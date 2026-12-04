@@ -48,7 +48,10 @@ export type PlatformRpcErrorCode =
   | 'node_unreachable'
   // q-start-semantics：respawn 执行失败（handler 抛错，如本进程已在停止）。
   // 与冻结 RPC 码同名同义（客户端信封校验可解析；HTTP 500）。
-  | 'internal';
+  | 'internal'
+  // M2b（A 径①深径豁免，lead 裁 D）：常驻主 server 豁免无旗标 shutdown（additive 平台码，
+  // 只增不改 node 冻结码；HTTP 409 = 目标语义冲突，指路 vessel server stop）。
+  | 'resident_server_exempt';
 
 export interface PlatformRpcContext {
   auth: PlatformAuthResult;
@@ -71,6 +74,12 @@ export interface PlatformRpcContext {
     handle: (input?: { intent?: 'stop' | 'restart' }) => Promise<void>;
     /** config gateway.remote_shutdown === true；缺省 false。 */
     remoteAllowed: boolean;
+    /**
+     * M2b（A 径①深径豁免，lead 裁 D）：本进程承载常驻主平台 server（组合根注入
+     * isResidentServerTarget；缺省 false）。true ⇒ 闸 7：无 `server_stop:true` 旗标拒
+     * （resident_server_exempt，指路 vessel server stop）；health.get 同位暴露 resident。
+     */
+    resident?: boolean;
   };
   /**
    * q-start-semantics：组合根注入的 down node 重拉序列（闭包捕获 supervisor + specs）。
@@ -293,6 +302,9 @@ export async function handlePlatformRpc(
             enabled: ctx.proxy?.enabled === true,
             base_path: ctx.proxy?.basePath ?? '/nodes',
           },
+          // M2b（A 径①远程豁免 UX，lead 裁 A）：additive 常驻位——远程 stop 据此早退
+          // 指路（同本地豁免语义）；老客户端忽略此键行为不变；未注入 = false（per-fleet）。
+          resident: ctx.shutdown?.resident === true,
         },
         extra,
       );
@@ -372,6 +384,29 @@ export async function handlePlatformRpc(
           return failure(id, 'invalid_params', "intent must be 'stop' or 'restart'", 400, extra);
         }
         intent = shutdownParams.intent as 'stop' | 'restart';
+      }
+      // M2b（A 径①深径豁免，lead 裁 D）：additive server_stop 旗标校验（intent 同口径：
+      // 非法值拒；缺省不传 = 旧停止方）。仅 vessel server stop/restart（commandFamily=
+      // 'server'）传 true；舰队族/远程 stop/RPC 直调不传。
+      const serverStop = shutdownParams.server_stop;
+      if (serverStop !== undefined && typeof serverStop !== 'boolean') {
+        logEvent('warn', 'platform.shutdown.rejected', { code: 'invalid_params', source });
+        return failure(id, 'invalid_params', 'server_stop must be a boolean', 400, extra);
+      }
+      // 闸 7（六闸鉴权之后，不向未授权调用者泄露常驻位）：常驻主 server 只受理携旗标
+      // 请求——vessel stop（local M1 早退/remote 早退）与 RPC 直调一律豁免拒绝，指路
+      // vessel server stop。per-fleet（resident 未注入/false）无本闸，行为零回归。
+      // SIGTERM/OS 终止走进程内退出序列不经 RPC，不受本闸影响。
+      if (shutdown.resident === true && serverStop !== true) {
+        logEvent('warn', 'platform.shutdown.rejected', { code: 'resident_server_exempt', source });
+        return failure(
+          id,
+          'resident_server_exempt',
+          'resident_server_exempt: 目标是常驻主平台 server，舰队 stop / RPC 直调不停常驻面。' +
+            '停常驻 server 请用 `vessel server stop`（本机）；舰队面停请用目标舰队 dataDir 的 vessel stop。',
+          409,
+          extra,
+        );
       }
       logEvent('info', 'platform.shutdown.accepted', { source });
       setTimeout(() => {

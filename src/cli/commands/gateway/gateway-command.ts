@@ -1130,6 +1130,10 @@ export async function stopGateway(
   const drainModeArg = options.at === 'run-end' ? { drain_mode: 'run-end' as const } : {};
   // gateway-lifecycle-notice（P2）：intent 缺省不传（旧停止方零变化）。
   const intentArg = options.intent !== undefined ? { intent: options.intent } : {};
+  // M2b（A 径①深径豁免，lead 裁 D）：server 族优雅停携 additive 停驻旗标——常驻主
+  // server 的 gateway.shutdown 闸 7 只受理携旗标请求（仅 vessel server stop/restart 发）。
+  // 舰队族不传（resident 目标已被 M1 早退豁免，不达本缝）；per-fleet 目标无豁免闸零回归。
+  const serverStopArg = options.commandFamily === 'server' ? { server_stop: true as const } : {};
   const sleep = options.sleep ?? sleepDefault;
   const selector = options.selector ?? {};
   const fallbackRunner = options.runCommand ?? createCommandRunner(2000);
@@ -1432,6 +1436,7 @@ export async function stopGateway(
                   requestTimeoutMs: drainRequestTimeoutMs,
                   ...drainModeArg,
                   ...intentArg,
+                  ...serverStopArg,
                 })
               : { ok: false, error: resolution.message, code: resolution.code };
             // F1/SD-2：凭据错配（401）回退强杀前先试一次匿名优雅（回环匿名可能仍开着）。
@@ -1444,6 +1449,7 @@ export async function stopGateway(
                 requestTimeoutMs: drainRequestTimeoutMs,
                 ...drainModeArg,
                 ...intentArg,
+                ...serverStopArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;
@@ -4044,6 +4050,10 @@ export async function runPlatformGatewayForeground(
             process.exit(0);
           },
           remoteAllowed: config.gateway?.remoteShutdown === true,
+          // M2b（A 径①深径豁免，lead 裁 D）：常驻位注入——数据根在机器配置根树内 =
+          // 常驻主 server，gateway.shutdown 闸 7 只受理 server_stop 旗标（vessel server
+          // stop/restart）；per-fleet（树外）false 无豁免闸。判据单源 isResidentServerTarget。
+          resident: isResidentServerTarget(dataDir, env),
         },
         // q-start-semantics：gateway.nodes.respawn 重拉注入 —— handle 闭包捕获
         // supervisor + specs（与 performPlatformShutdown 捕获 supervisor 同理），

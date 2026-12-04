@@ -230,6 +230,15 @@ export interface PlatformGatewayOptions {
      */
     handle: (input?: { intent?: 'stop' | 'restart' }) => Promise<void>;
     remoteAllowed: boolean;
+    /**
+     * M2b（A 径①深径豁免，lead 裁 D）：本进程是否承载常驻主平台 server
+     * （组合根注入 isResidentServerTarget(dataDir)；缺省 false = per-fleet/嵌入面）。
+     * true ⇒ gateway.shutdown 闸 7 只受理携 `server_stop:true` 旗标的请求
+     * （仅 vessel server stop/restart 发）；舰队族/远程 stop/RPC 直调一律拒。
+     * 亦经 platform.health.get additive `resident` 字段暴露（远程 stop 早退判据，A 案）。
+     * 骑 shutdown 注入对象透传（assemblePlatformHttp 本体零触，M2a 边界）。
+     */
+    resident?: boolean;
   };
   /**
    * q-start-semantics：`gateway.nodes.respawn` 的进程内重拉序列（组合根注入，

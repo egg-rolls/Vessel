@@ -354,6 +354,15 @@ async function stopRemoteFleet(input: {
       );
       return 1;
     }
+    // M2b（A 径①远程豁免，lead 裁 A）：目标是常驻主平台 server ⇒ 早退指路，同本地
+    // M1 绝对豁免语义（不清点渲染、不确认、不停任何进程，exit 0）。判据 = health.get
+    // additive resident 位（服务端 isResidentServerTarget 单源注入）；老 build 无此键
+    // （undefined）⇒ 旧行为零回归；per-fleet（false）照常停。服务端闸 7（D 案）兜底：
+    // 即便绕过本早退直发 shutdown，常驻目标亦拒（resident_server_exempt）。
+    if (health.resident === true) {
+      print(ui.info(t('server.exemptFromFleetStop')));
+      return 0;
+    }
     print(ui.info(t('stop.remote.title', { url: baseUrl })));
     print(
       t('stop.remote.health', {
