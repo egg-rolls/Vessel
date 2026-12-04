@@ -206,7 +206,7 @@ Composer 槽位同源；类型徽标承接原分区语义（详见
 ### 入口与路由
 
 - 入口：AppBar 右上角齿轮（替换 gateway 状态按钮）、`Ctrl/Cmd+,`、AccountMenu、
-  命令面板、移动端 More。gateway 在线状态只留左侧栏，顶栏不再重复。
+  命令面板、移动端 MinePage 页底设置横条（设置整页）。gateway 在线状态只留左侧栏，顶栏不再重复。
 - 打开态 = 路由 `{domain:'settings', focusKey?, query?, category?}`（ShellOverlays
   消费）；关闭 replace 回 chat，背景保留上页（AppShell backgroundRoute）。
 - 旧路由 `#/visual` `#/designLab` `#/settings?tab=appearance|display` 全是进弹窗的
@@ -469,12 +469,20 @@ Hub 这四档与网关连接点分开：新增的 `accent` / `amber` 只给 Hub 
 
 ### 导航 IA 单源
 
-- BottomNav（`max-compact:` 常驻）= chat / runs / tools + More，**不变**；
-  pending 由会话页 pending bar 承接，不进底导也不进 More（sidebar-restructure 契约）。
-- More sheet 按 **NAV_GROUPS 单源**（`app/nav.ts`）分组渲染：底导域不重复、空组
-  （runs）不渲染、插件贡献页归集成组尾；系统组（designLab / observe / settings）
-  是 BottomNav 内**局部常量**补充，不改 NAV_GROUPS 数据（桌面零影响）。
-  组头 `.more-group` 非 sticky（L-029）。域增长时桌面侧栏与 More 同步演进。
+- BottomNav（`max-compact:` 常驻）**配置化**（q-mobile-ui-restructure F2，用户裁 2026-12-04）：
+  默认 = chat / teams / mine；**mine 常驻末位硬约束**（不可移除亦不可移动）；cap≤5 含 mine；
+  配置 = `config.set mobile.bottomNav`（JSON string，CORE_SETTINGS type:'string' +
+  uiStore overlay 读零写）；词表 18 冻结（NAV_GROUPS 14 + designLab/observe/settings + mine）
+  客户端镜像 validator fail-loud（`app/mobile-nav.ts` ≡ packages/config/mobile.ts）。
+  定制 UI = 设置→底部菜单栏节 picker（已选拖序/移除 mine 除外 + 可添加 17 方形块）。
+  pending 由会话页 pending bar 承接，不进**默认**底导（sidebar-restructure 契约守）；
+  MinePage items 分区可达 + 可添加集含 pending。
+- **More sheet 移动退役**（F2）：⋯ 钮 + ModalShell ≤680 移除；非底导域由 **MinePage**
+  承接 = **buildNavModel 单源投射**（≡DomainNav，六分区 + 系统分区 designLab/observe
+  方形 grid 3 列 + 页底设置横条→设置整页）；NAV_GROUPS 单源派生 MinePage + 桌面侧栏
+  两形态勿双份维护；mine 路由 = Domain 联合 additive + Route 深链（桌面零渲染）。
+  域增长时桌面侧栏与 MinePage 同步演进（同源）。设计稿 = 外层仓
+  `docs/dev/design/q-mobile-ui-restructure-design.md`（nav IA  supersede q-mobile-ux-p1）。
 
 ### 触摸可达性（设备判据）
 
@@ -485,9 +493,9 @@ Hub 这四档与网关连接点分开：新增的 `accent` / `amber` 只给 Hub 
   常显不等于放大：视觉尺寸可紧凑，热区由 coarse min-44 保障。
 - **coarse ≥44px 可点目标**：抽屉 / More / 弹层内可点元素一律 IconButton
   （自带 `pointer-coarse:min-h/min-w-touch`）或显式 `pointer-coarse:min-h-touch`；
-  禁裸小按钮。导航组头 / NavItem / more-item / palette-option 已照此补偿。
-- safe-area：BottomNav 底衬、More sheet 底衬（22px+env）、composer 底衬走
-  `--dock-safe-bottom`；抽屉横屏左衬 `[padding-left:env(safe-area-inset-left)]`；
+  禁裸小按钮。导航组头 / NavItem / palette-option / 底导 picker 方形块已照此补偿。
+- safe-area：BottomNav 底衬、composer 底衬走
+  `--dock-safe-bottom`；MobileAppBar 顶衬 `env(safe-area-inset-top)`；抽屉横屏左衬 `[padding-left:env(safe-area-inset-left)]`；
   `modal-pad` 小屏分支保留左右 env inset（横屏刘海机）。
 - composer 键盘：`visualViewport → --vvh → --dock-max-h` 公式链（tokens.css）+
   `interactive-widget=resizes-content`；transcript 贴底跟随由既有
@@ -500,7 +508,8 @@ Hub 这四档与网关连接点分开：新增的 `accent` / `amber` 只给 Hub 
 触发器 ⇒ 复用既有 `retry()`（probeThenConnect 即时探测，**不新写重连函数**）。
 grace 2s / 退避 / attempt 归零全走现链（link-status / connection-handlers）；
 终态（鉴权 / Origin / 协议关码）不自动重试；同窗 2s 防抖至多一次。
-可见状态零新增：仍是 shell-stale chip + more-meta 连接行。
+可见状态零新增：仍是 shell-stale chip + MessageBar ambient（more-meta 连接行已随 More 退役删除）；
+移动未连/失连 = ConnectPrompt 中央提示（点击跳 GatewayView 引导态唯一入口，connecting 宽限不提示）。
 
 ### PWA 层（R1：SW = 派生缓存，非第二权威壳源）
 
