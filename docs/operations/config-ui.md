@@ -108,3 +108,33 @@ full-id。RPC / CLI 键 `ui.addressStyle`，落盘 YAML `ui.address_style`；值
 - agent 侧来源卡 node 段渲染风格是装配期只读快照（`runtime.addressStyle`），改档需重启生效。
 - 登记史（q-addressstyle-config-gap）：q-addr-display 落了类型 / 值域 / serve 与 Web 登记，
   但 `KNOWN_BLOCK_KEYS.ui` 与 CLI `CONFIG_SET_TARGETS` 漏登记 ⇒ 写路径断；现已补齐。
+
+## 移动底导（`mobile.bottom_nav`，q-mobile-ui-restructure D-1）
+
+移动底部导航 tab 列表，**string 携 JSON array**（`config.set` value 型 string|boolean|number
+无 object/array，故 JSON string 承载；CORE_SETTINGS `type:'string'`，array 型 v1 强制 readOnly 勿用）。
+RPC / CLI 键 `mobile.bottomNav`，落盘 YAML `mobile.bottom_nav`。缺省（未配置）= 前端默认三页
+`[chat, teams, mine]`（零回归）。
+
+值域单源 `packages/config/src/mobile.ts#parseMobileBottomNav`（写回层 `setUserConfigValue`
+与加载校验 `validateMobileSettings` 共享，宪15.5）：
+
+- 每元素 ∈ **18 tab 词表**＝NAV_GROUPS 14 域（`chat/teams/pending/kanban/agents/nodes/runs/
+  capabilities/tools/mcp/channels/hub/gateway/pluginHost`）+ 我的页系统面 `designLab/observe/settings`
+  + `mine`（常驻伪域）。词表冻结裁 frontend-arch d03c3e09；插件贡献页动态 id v1 不含。
+- 长度 **1..5**（cap≤5 含 mine，D-U2 用户裁示；`[mine]` 独存合法）。
+- **去重**（重复 tab id 拒）。
+- **`mine` 常驻右位**：必须在列且为**末元素**（rightmost 硬约束，不可移除不可移动，永久锚位；
+  frontend-ux 确证 77b5083a）。拖序/移除仅适用非 mine tab（前端编辑面）。
+- 违例 fail-loud `invalid_mobile_bottom_nav`（CLI exit 1 / RPC `internal` 携拒因）。
+
+**两 leaf 同步纪律**（q-addr-display `UiAddressStyle`/`ADDRESS_STYLES` 先例：config 包不依赖
+apps/web，方向 core ← packages ← src，两处都是 leaf 定义）：`MOBILE_BOTTOM_NAV_TABS` 是 apps/web
+NAV_GROUPS + 系统分区 + mine 的静态镜像；未来 NAV_GROUPS / 系统分区 / mine 变更须同步本 leaf 与
+apps/web 运行时单源（buildNavModel 派生）。observe tab 入口落点（diagnostics）/ mine 路由承载归
+前端实施面（M2/M3），validator 只校 id ∈ 词表。
+
+- 登记史（q-config-key-registration）：五面同步注册（`SettableConfigKey` union + `CONFIG_SET_TARGETS`
+  + `setUserConfigValue` validator + serve `SETTABLE_KEYS` + packages/config mobile 块 known-keys/type/
+  load validator），兑 L-101「config 变更走 CLI 单源」；CORE_SETTINGS entry + 底导编辑 UI 归
+  frontend-arch D-1 实施批（apps/web 面）。

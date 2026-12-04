@@ -36,6 +36,10 @@ gateway:
 - 可观测：`gateway status` 显示每节点最近探活时刻与重启计数；数据源
   `<dataDir>/platform-watchdog[-<instance>].json`（0600、不含 token）。
 - 关：`enabled: false` 或 `VESSEL_GATEWAY_SUPERVISE=0`（显式覆盖配置）；关后 status 仍显示「关」。
+- **CLI 单源可写**（q-config-key-registration，L-101 用户治理裁示「config 变更走 CLI 单源」）：
+  `enabled` 已注册 `config.set` 白名单（`gateway.supervise.enabled`，boolean），
+  `vessel config set gateway.supervise.enabled true|false` 写回（写后需重启生效）；
+  值域护栏 `validateSuperviseSettings`（0.58 预存）。其余看门狗参数仍 YAML-only（未注册白名单）。
 
 ## `gateway.proxy_nodes`（缺省 true）
 

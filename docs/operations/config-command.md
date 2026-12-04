@@ -81,11 +81,24 @@ project 写工作区 `vessel.yaml` 覆盖层，未注入项目路径 → `not_fo
 | 看板 | `kanban.boardPath`（`scope: 'project'` 写工作区覆盖层；见 [config-runtime](config-runtime.md)） |
 | 自动回收 | `autoPrune.{enabled,intervalHours,olderThanHours,dryRun}`（见 [config-data](config-data.md)） |
 | 环境信息 | `envInjection.default` / `envInjection.scopes.<scope>` / `envInjection.channels.<scope>` |
+| gateway | `gateway.supervise.enabled`（boolean；YAML `gateway.supervise.enabled`；父进程侧存活看门狗总开关，缺省 false，写后需重启生效；见 [config-gateway](config-gateway.md)） |
+| 移动底导 | `mobile.bottomNav`（string 携 JSON array；YAML `mobile.bottom_nav`；q-mobile-ui-restructure D-1，见 [config-ui](config-ui.md)） |
 
 - `envInjection.scopes.*` 值 `request|run|off`；`trim` / `model` 钉死 run，拒 `request`（前缀不变量），
   `off` 允许。`envInjection.channels.*` 值 `model+ui|ui-only`。scope 词表派生自 config
   `DEFAULT_ENV_CADENCE`（22 词含 health / team-log 与 bus legacy 词）；框架语义见
   [env-info-append-only](../architecture/env-info-append-only.md#cadence)。
+- `mobile.bottomNav` 值＝JSON array string（如 `["chat","teams","mine"]`）。值域单源
+  `packages/config/src/mobile.ts#parseMobileBottomNav`（写回层 `setUserConfigValue` 与加载校验
+  `validateMobileSettings` 共享）：每元素 ∈ 18 tab 词表（NAV_GROUPS 14 域 + 系统面
+  `designLab/observe/settings` + `mine`）；长度 1..5（cap≤5 含 mine，`[mine]` 独存合法）；去重；
+  `mine` 必须在列且为**末元素**（常驻右位硬约束，不可移除不可移动）。违例 fail-loud
+  `invalid_mobile_bottom_nav`。词表 leaf 与 apps/web NAV_GROUPS 静态镜像同步（q-addr-display
+  两 leaf 先例；插件动态 id v1 不含）。缺省（未配置）= 前端默认三页 `[chat,teams,mine]`。
+- `gateway.supervise.enabled` / `mobile.bottomNav` 注册兑用户治理裁示「config 变更走 CLI 单源」
+  （L-101）：白名单外键先注册五面（union/targets/validator/serve/config validator）勿直写覆盖。
+  CLI 白名单经 `isSettableConfigKey` 自动消费（command-spec/config-command 零改）；boolean 键
+  `gateway.supervise.enabled` 字符串 `'true'/'false'` 在写回层归一为 boolean（同 serve BOOLEAN_KEYS）。
 - 键语义的家在各域叶子；本表只登记「可写面」。TUI `/settings` 与 WebUI Settings 写同一白名单。
 
 ## RPC 读面

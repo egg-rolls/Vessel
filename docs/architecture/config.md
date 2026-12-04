@@ -67,7 +67,7 @@ fail-fast `non_root_layout`（不移动不删除）。`durable.path` 缺省 `<da
 | `evals.*` / `feishu.*` / `observability.event_history` / `metrics` | evals 默认 true / `./evals` / `~/.vessel/evals` / allow_network false；feishu 默认 false，secret 优先序 env > `app_secret_env` > `app_secret`，`agent_id` 已删（见 [FEISHU](../../plugins/im/feishu/FEISHU.md)）；event_history 缺省 1000（显式 0 = 不限）；observability 块缺省不注入 metrics，块存在时 metrics 默认 true |
 | `observability.log.*` | level/modules/color/format/time；env 优先级 `VESSEL_DEBUG` > `VESSEL_LOG_LEVEL` > `VESSEL_RUN_TIMING=1`（仅 run.timing/run.llm.gap）> config；`VESSEL_LOG_JSON=1` ≡ json；见 [LOGS](../operations/LOGS.md) |
 | `permission.*` / `plugins[]` | auto_approve / never_auto_approve（缺省 `['agent.close','pii_reveal','vessel.mcp.set-server']`，单源 `permission-defaults.ts`）见 [config-permission](../operations/config-permission.md)；覆盖层语义见 [agents/plugins](../agents/plugins.md) |
-| `ui.*` / `env_injection` / `limits` / `termination` / `pricing` | 见 [config-ui](../operations/config-ui.md) / [env-info-append-only](env-info-append-only.md#cadence) / [config-limits](../operations/config-limits.md) |
+| `ui.*` / `mobile.*` / `env_injection` / `limits` / `termination` / `pricing` | 见 [config-ui](../operations/config-ui.md)（含 `mobile.bottom_nav` 底导 tab 列表，string 携 JSON array）/ [env-info-append-only](env-info-append-only.md#cadence) / [config-limits](../operations/config-limits.md) |
 | `vision.*` / `empty_response` / `kanban` / `auto_prune` / `context.*` | 见 [config-runtime](../operations/config-runtime.md) / [config-data](../operations/config-data.md) / [config-limits](../operations/config-limits.md) |
 | `models.*` | 凭证面 + 模型面（下节）；校验 / 磁盘 / CLI 见 [config-models](../operations/config-models.md) |
 
