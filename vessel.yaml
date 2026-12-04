@@ -1,5 +1,4 @@
 timeline:
-  dual_write: true
   chunk_flush_ms: 150
 
 # 日志中枢（可选；缺省 level=info / color=auto / format=pretty / time=auto）。
