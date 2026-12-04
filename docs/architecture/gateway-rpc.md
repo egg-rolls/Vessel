@@ -163,16 +163,26 @@ compose index 微步）：`VESSEL_USER_CONFIG` 显式 → 其 dirname；否则 `
 - **`platform.fleet.list`（read）**：`params: {}` → `{ as_of, index_path, index_present,
   fleets: [{ data_dir, kind: 'platform'|'node', instance, node_id?, host, port, pid,
   started_at, version, daemon?, state, reason?, uptime_seconds?, index_drift?,
-  last_heartbeat? }] }`。索引聚合视图原样：索引里登记的舰队全部**只读**列出（含 compose
+  last_heartbeat?, down_class? }] }`。索引聚合视图原样：索引里登记的舰队全部**只读**列出（含 compose
   manifest 未声明者——K7 unmanaged 只读不碰，编排边界不变）。`index_present:false` =
   索引缺失/损坏（fail-soft，fleets 为空，不抛错）。
 - **`platform.fleet.status`（read）**：`params: {}` → `{ as_of, index_present,
   fleets: [{ data_dir, kind, instance, node_id?, port, pid, version, state, reason?,
-  uptime_seconds?, index_drift?, last_heartbeat? }] }`。派生运行态投影（同一份聚合，
+  uptime_seconds?, index_drift?, last_heartbeat?, down_class? }] }`。派生运行态投影（同一份聚合，
   不二次探测）：`state` ∈ absent/starting/running/degraded/stale/unknown/foreign-host/down
   （既有状态机七态 + down=索引在案但 pid/lock 全缺；聚合层将 absent 映射为 down，
   enum 保留完整类型域与 schema 一致；`dead` 是 stale 的 reason 不是独立态）。
   **活 pid 记录优先**：索引条目与活记录漂移时字段以活记录为权威并标 `index_drift:true`。
+- **down 残留分类（M4b 读侧过滤，additive③层1）**：`down_class?: 'launchable'|'abandoned'`
+  仅 `state==='down'` 且配置面可读时出现——`launchable` = 配置面 registry 有对应 data_dir
+  （近期停止，保留显示 + 拉起可达）；`abandoned` = 配置面无对应（历史废弃，**可清理标记**，
+  索引条目不删，显式清理归 M4c prune 扩面）。分类单源 `src/gateway/fleet-down-class.ts`
+  （`classifyDownEntry` + `loadLaunchablePlane`，M4c prune 复用同一份判据）：配置面 =
+  既有 loadConfig + resolveDataDir + loadNodeRegistry（registry ready ⇒ 条目 data_dir；
+  missing ⇒ 隐式单节点 = platformDataDir，resolveLocalNodes 同语义）；data_dir 等价判定
+  复用 `sameDataDir`（L3-04 单源，防同树异表示误判）。配置面不可读（config 校验错误 /
+  registry 损坏）⇒ **不打标记**（fail-honest，分类未知 ≠ 历史废弃）。默认折叠/过滤渲染
+  归 M7（apps/web），本投影只供标记；K6 读时派生不落盘不动。
 - **status 不落盘（K6）**：running/stale/down 读时派生，索引只存定位字段 +
   `last_heartbeat` 提示，防第二真相源。`last_heartbeat` 由既有 watchdog 2s tick 探活
   **成功**后顺带 touch（节流 ≥10s，零新 timer；`src/gateway/node-supervisor.ts`
