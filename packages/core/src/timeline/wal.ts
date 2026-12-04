@@ -1466,7 +1466,7 @@ export async function fsyncDirectory(path: string): Promise<void> {
  * ## 上界（第十一条「有界」三问）
  *
  * - **上界**：块 ≤ 窗口 seq 跨度里的块数（`RANGE_WINDOW_MAX_SEQ_SPAN = 64 × limit`，
- *   超了降级）；事实行 ≤ `RANGE_FACT_SCAN_MAX_BYTES`（4 MiB）；连续尾块重验 ≤
+ *   超了降级）；事实行 ≤ `RANGE_FACT_SCAN_MAX_BYTES`（16 MiB）；连续尾块重验 ≤
  *   `RANGE_TAIL_CHAIN_MAX_BLOCKS`（256 块）。三条都是常量，不随会话长大；
  * - **谁在触发**：`TimelineEventLog.read({sinceSeq, limit})`（一页一次，客户端翻页时）；
  * - **用户看得到吗**：看得到 —— 就是他正在翻的那一页。
@@ -1516,11 +1516,13 @@ export const RANGE_WINDOW_MAX_SEQ_SPAN = 64;
 export const RANGE_FACT_SCAN_FIRST_BYTES = 64 * 1024;
 
 /**
- * 事实行顺读总预算（4 MiB，与 `TAIL_WINDOW_MAX_BYTES` 同一量级与含义）。
+ * 事实行顺读总预算（16 MiB；q-session-open-perf A1 自 4 MiB 上调：4 MiB ≈ 2400 条事实行
+ * 覆盖不了中长窗，live 仪测 8/8 生产 `window_incomplete` 皆此预算扫尽；16 MiB ≈ 9600 行）。
  *
- * 超过它就不猜：窗口还没覆盖满 ⇒ 降级整份读（`window_incomplete`）。
+ * 超过它就不猜：窗口还没覆盖满 ⇒ 降级整份读（`window_incomplete`）。这是扫描资源上界、
+ * 不是覆盖判据：上调只减降级频率；剩余字节 ≫ 16 MiB 的超长会话仍扫尽降级（根治候 D2′-a / 块侧子案）。
  */
-export const RANGE_FACT_SCAN_MAX_BYTES = 4 * 1024 * 1024;
+export const RANGE_FACT_SCAN_MAX_BYTES = 16 * 1024 * 1024;
 
 /**
  * 连续尾块重验的块数上界（第十一条：任何一次 IO 都要有显式上界）。
@@ -1952,7 +1954,7 @@ async function locateFactStart(
 }
 
 /**
- * 从 `[offset, size)` **顺序**读出 `seq > afterSeq` 的事实行（有界：总字节 ≤ 4 MiB）。
+ * 从 `[offset, size)` **顺序**读出 `seq > afterSeq` 的事实行（有界：总字节 ≤ 16 MiB）。
  *
  * 只做一件事：把窗口里的事实行按 seq 升序吐出来。**不判 read 的其它口径**（洞、块、
  * 快照自洽）—— 那些由调用方的覆盖算术与连续尾块规则决定。
