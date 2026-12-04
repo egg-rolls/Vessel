@@ -22,6 +22,7 @@ import {
   type EnvScopeWord,
   getUserConfigPath,
   PINNED_REQUEST_SCOPES,
+  parseMobileBottomNav,
   readUserConfigRoot,
   type UiStatusBars,
   withConfigLock,
@@ -413,6 +414,15 @@ export async function setUserConfigValue(
   // 解析在装配层（与启动装配同一表达式），这里不做路径存在性校验。
   if (key === 'kanban.boardPath' && (typeof value !== 'string' || value.trim() === '')) {
     throw new Error(`invalid_path: ${JSON.stringify(value)}`);
+  }
+  // q-mobile-ui-restructure D-1：mobile.bottomNav string 携 JSON array。值域全语义
+  // （词表 18/cap≤5/去重/mine 常驻右末元素）单源 parseMobileBottomNav（packages/config
+  // leaf，与加载校验 validateMobileSettings 共享，宪15.5）；违例 fail-loud。
+  if (key === 'mobile.bottomNav') {
+    const result = parseMobileBottomNav(value);
+    if (!result.ok) {
+      throw new Error(`invalid_mobile_bottom_nav: ${result.reason} (${JSON.stringify(value)})`);
+    }
   }
   // q-empty-response：与 config validator / serve config.set 同形状同界。
   if (

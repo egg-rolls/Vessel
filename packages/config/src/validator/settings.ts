@@ -3,6 +3,7 @@
  * @module @vessel-agent/config
  */
 
+import { parseMobileBottomNav } from '../mobile.js';
 import type {
   AttentionConfig,
   AutoPruneConfig,
@@ -246,10 +247,9 @@ export function validateEmptyResponseConfig(
 /**
  * 校验 mobile 块（q-mobile-ui-restructure D-1；移动底导配置）。
  *
- * 块形状守卫：mobile 是对象，bottomNav（若有）是 string（JSON array 承载）。
- * **值域深校验**（JSON array / 有效 tab 词表 / cap≤5 / 去重 / 「我的」常驻右位）
- * 候 frontend-arch 词表冻结裁落码，与写回层 `setUserConfigValue` 共享单源 helper
- * （q-addr-display 两 leaf 同步先例；词表 leaf 在本包，apps/web NAV_GROUPS 同步）。
+ * 块形状：mobile 是对象。bottomNav（若有）值域全语义（JSON array / 有效 tab 词表 18 /
+ * cap≤5 含 mine / 去重 / mine 常驻右末元素）单源 `parseMobileBottomNav`（../mobile.js
+ * leaf，与写回层 `setUserConfigValue` 共享，宪15.5；q-addr-display 两 leaf 同步先例）。
  */
 export function validateMobileSettings(
   mobile: MobileConfig,
@@ -260,12 +260,15 @@ export function validateMobileSettings(
     return errors;
   }
   const bottomNav = (mobile as Record<string, unknown>).bottomNav;
-  if (bottomNav !== undefined && typeof bottomNav !== 'string') {
-    errors.push({
-      path: 'mobile.bottomNav',
-      message: 'mobile.bottomNav must be a string (JSON array of tab ids)',
-      value: bottomNav,
-    });
+  if (bottomNav !== undefined) {
+    const result = parseMobileBottomNav(bottomNav);
+    if (!result.ok) {
+      errors.push({
+        path: 'mobile.bottomNav',
+        message: `mobile.bottomNav ${result.reason}`,
+        value: bottomNav,
+      });
+    }
   }
   return errors;
 }

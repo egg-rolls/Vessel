@@ -168,6 +168,13 @@ export {
   snakeToCamel,
 } from './loader.js';
 export {
+  type BottomNavParseResult,
+  MOBILE_BOTTOM_NAV_MAX,
+  MOBILE_BOTTOM_NAV_PINNED,
+  MOBILE_BOTTOM_NAV_TABS,
+  parseMobileBottomNav,
+} from './mobile.js';
+export {
   hasLegacyModelsBlock,
   type MigrationReport,
   migrateUserConfigModels,
