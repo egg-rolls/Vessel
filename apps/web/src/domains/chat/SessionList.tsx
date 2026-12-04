@@ -13,6 +13,7 @@ import {
   SearchInput,
   SidebarShell,
   useEnteringItemKeys,
+  useLongPress,
   usePullToRefresh,
 } from '../../components/ui';
 import type { NodeRoster } from '../../gateway/team-roster';
@@ -217,6 +218,14 @@ export function SessionList({
     onRefresh ?? (() => {}),
     mobile && onRefresh !== undefined,
   );
+
+  // M5 长按上下文菜单（D-U5）：移动长按卡片 → 受控 open 对应卡 ActionMenu（items≡⋯ 集）。
+  // 单 hook + pressedSession ref 认卡（map 内不另调 hook）；桌面 mouse 不触发（hover ⋯ 保留）。
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const pressedSession = useRef<string | null>(null);
+  const longPress = useLongPress(() => {
+    if (pressedSession.current !== null) setMenuOpenId(pressedSession.current);
+  }, mobile);
 
   // 入场判定（motion.css 契约 ①）：首屏整批 = 历史不播，之后 live 追加的会话才挂
   // `.motion-appear`。reset 身份含渲染窗口与查询：showMore 翻出的历史页、搜索换屏
@@ -491,6 +500,14 @@ export function SessionList({
                     }`.trim()}
                     key={session.session_id}
                     style={depthIndent}
+                    onPointerDown={(event) => {
+                      pressedSession.current = session.session_id;
+                      longPress.onPointerDown(event);
+                    }}
+                    onPointerMove={longPress.onPointerMove}
+                    onPointerUp={longPress.onPointerUp}
+                    onPointerCancel={longPress.onPointerCancel}
+                    onClickCapture={longPress.onClickCapture}
                     // 会话卡可拖拽到输入框成为引用 chip（session-ref.ts）。重命名编辑中
                     // 禁用拖拽：那时拖的是选中文本，不是会话。点击选中行为不变。
                     draggable={!editing}
@@ -629,6 +646,13 @@ export function SessionList({
                         <ActionMenu
                           className="session-card-menu items-center pr-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"
                           label={t('chat.sessionList.actions', { title })}
+                          {...(mobile
+                            ? {
+                                open: menuOpenId === session.session_id,
+                                onOpenChange: (value: boolean) =>
+                                  setMenuOpenId(value ? session.session_id : null),
+                              }
+                            : {})}
                           items={[
                             {
                               id: 'rename',

@@ -68,5 +68,6 @@ export {
 } from './SidebarShell';
 export { Stat, type StatProps } from './Stat';
 export { useEnteringItemKeys } from './useEnteringItemKeys';
+export { type LongPressHandlers, useLongPress } from './useLongPress';
 export { type PullToRefreshState, usePullToRefresh } from './usePullToRefresh';
 export { useTypewriterText } from './useTypewriterText';

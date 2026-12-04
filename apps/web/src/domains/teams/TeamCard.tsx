@@ -5,8 +5,9 @@
  * - `team_id` 属 Detail 槽 —— 需要时走 ActionMenu「复制团队 ID」，不再常显占一行；
  * - 可选描述会让卡高在 2/4 行之间跳动，破坏列表的等高扫描。
  */
+import { useState } from 'react';
 import { ActionMenu, type ActionMenuItem } from '../../components/ActionMenu';
-import { Badge } from '../../components/ui';
+import { Badge, useLongPress } from '../../components/ui';
 import type { NodeView } from '../../gateway/NodeProvider';
 import type { TeamSummary } from '../../gateway/types';
 import { t } from '../../i18n';
@@ -27,16 +28,28 @@ interface TeamCardProps {
   running: boolean;
   menuItems: (node: NodeView, team: TeamSummary) => ActionMenuItem[];
   onOpen: (node: NodeView, team: TeamSummary) => void;
+  /** ≤680 移动（M5）：长按开菜单（⋯ 触发器隐藏）；桌面 hover ⋯ 保留。 */
+  mobile?: boolean;
 }
 
-export function TeamCard({ node, team, active, menuItems, onOpen }: TeamCardProps) {
+export function TeamCard({ node, team, active, menuItems, onOpen, mobile = false }: TeamCardProps) {
+  // M5 长按上下文菜单：移动长按卡片 → 受控 open ActionMenu（items≡⋯ 集既有）。
+  const [menuOpen, setMenuOpen] = useState(false);
+  const longPress = useLongPress(() => setMenuOpen(true), mobile);
   // 归档 Team 只在开关打开时出现（默认被列表裁掉），所以它必须与正常卡片**一眼可分**：
   // 降透明度 + 「已归档 · 待移除」标记，而不是和活着的 Team 长得一模一样。
   const archived = isArchivedTeam(team);
   return (
     // 选中态与会话侧 `.session-row.active` 同一套信号（accent-soft），
     // 类与 aria 只加在既有节点上，DOM 结构不动。
-    <li className={`teams-card ${active ? 'active' : ''} ${archived ? 'opacity-70' : ''}`.trim()}>
+    <li
+      className={`teams-card ${active ? 'active' : ''} ${archived ? 'opacity-70' : ''}`.trim()}
+      onPointerDown={longPress.onPointerDown}
+      onPointerMove={longPress.onPointerMove}
+      onPointerUp={longPress.onPointerUp}
+      onPointerCancel={longPress.onPointerCancel}
+      onClickCapture={longPress.onClickCapture}
+    >
       <button
         type="button"
         className="teams-card-open"
@@ -69,6 +82,7 @@ export function TeamCard({ node, team, active, menuItems, onOpen }: TeamCardProp
         className="teams-card-menu"
         label={`${t('common.moreActions')}: ${team.name || team.team_id}`}
         items={menuItems(node, team)}
+        {...(mobile ? { open: menuOpen, onOpenChange: setMenuOpen } : {})}
       />
     </li>
   );

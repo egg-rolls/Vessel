@@ -21,6 +21,8 @@ export function ActionMenu({
   disabled = false,
   className,
   trigger,
+  open: openProp,
+  onOpenChange,
 }: {
   label?: string;
   items: readonly ActionMenuItem[];
@@ -29,8 +31,22 @@ export function ActionMenu({
   className?: string;
   /** 触发器内容（缺省 ⋯）：q-tool-card-slot 复制菜单用 copy 图标，形态不变。 */
   trigger?: ReactNode;
+  /** 受控 open（q-mobile-ui-restructure M5 长按触发）；缺省 = 内部态（桌面 hover ⋯ 逐字不变）。 */
+  open?: boolean;
+  /** 受控 open 变更回调（与 open 配对；缺省不通知）。 */
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : internalOpen;
+  const setOpen = (next: boolean | ((value: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(open) : next;
+    if (!controlled) setInternalOpen(value);
+    onOpenChange?.(value);
+  };
+  // effect 内读最新 setOpen（ref 镜像）：deps 仍只 [open]，不随每渲染重建监听。
+  const setOpenRef = useRef(setOpen);
+  setOpenRef.current = setOpen;
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
@@ -47,12 +63,12 @@ export function ActionMenu({
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (menu?.contains(target) || buttonRef.current?.contains(target)) return;
-      setOpen(false);
+      setOpenRef.current(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        setOpen(false);
+        setOpenRef.current(false);
         buttonRef.current?.focus();
         return;
       }
@@ -73,10 +89,12 @@ export function ActionMenu({
         list[list.length - 1]?.focus();
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
+    // pointerdown（非 mousedown）：移动长按开菜单后，松手合成的兼容性 mousedown
+    // 不再误关菜单（真实 pointerdown 才判外点）；桌面外点关闭语义不变。
+    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);

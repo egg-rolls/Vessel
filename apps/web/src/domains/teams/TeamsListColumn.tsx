@@ -192,6 +192,7 @@ export function TeamsListColumn({
                       running={isRunningTeam(result.node, team)}
                       menuItems={menuItems}
                       onOpen={openTeam}
+                      mobile={mobile}
                     />
                   ))}
                 </ul>

@@ -176,4 +176,9 @@
     gap: 3px;
     padding: 10px 12px;
   }
+
+  /* M5：移动 ⋯ 触发器隐藏（长按唯一上下文入口）；桌面 hover ⋯ 保留。 */
+  .teams-card-menu > button[aria-haspopup="menu"] {
+    display: none;
+  }
 }
