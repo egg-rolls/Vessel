@@ -46,7 +46,6 @@ import {
   type FleetIndexEntry,
   fleetIndexPath,
   registerFleetEntry,
-  unregisterFleetEntrySync,
 } from '../../../gateway/fleet-index';
 import {
   isHumanTerminal,
@@ -1065,14 +1064,10 @@ export async function writeForegroundGatewayPid(options: {
       pid: process.pid,
       started_at: record.started_at,
     });
-    // 条件注销自己的索引条目（pid+started_at 匹配才删，防误删他人）。
-    unregisterFleetEntrySync({
-      data_dir: options.dataDir,
-      kind,
-      instance,
-      pid: process.pid,
-      started_at: record.started_at,
-    });
+    // M4a（裁④a）：正常退出**不注销索引条目**——索引 = 舰队定位目录/历史，
+    // pid 记录删除后读侧 collectGatewayState/fleetInventory 派生 down（K6 不落盘）。
+    // 同舰队重启由 registerFleetEntry 主键 (data_dir,kind,instance) upsert 覆盖不膨胀；
+    // 历史废弃条目的显式清理归 M4c prune 扩面（unregisterFleetEntrySync 本体保留复用）。
   });
 }
 

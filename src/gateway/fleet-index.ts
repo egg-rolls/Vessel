@@ -9,10 +9,13 @@
  *   既有状态机派生（pid 存活 + started_at + bootTime，L-024 防线原样复用）。
  * - 可重建：删掉本文件，各舰队下次启动自动重写；缺失/损坏 fail-soft 返回空，
  *   不阻断任何启动/停止路径（与 spawn manifest 同口径）。
- * - 崩溃残留不清理：exit 钩子不跑时条目残留，读侧判 stale；下次启动 upsert 覆盖。
+ * - 残留不清理（M4a 裁④a）：正常退出也**保留索引条目为 down 残留**（索引 = 舰队
+ *   定位目录/历史；exit 钩子只删 pid 记录，pid/lock 全缺 ⇒ 读侧派生 down）；
+ *   崩溃残留读侧判 stale；下次启动 upsert 主键覆盖不膨胀。历史废弃条目显式清理归 prune。
  *
  * 写侧 = `writeForegroundGatewayPid` 接缝后加法一步（platform/node 族各写各的条目）；
- * 注销 = 既有 exit 条件删同处加法（pid+started_at 匹配才删，防误删他人）。
+ * 注销 = `unregisterFleetEntrySync` 条件删（pid+started_at 匹配才删，防误删他人），
+ * M4a 后 exit 钩子不再调用，本体保留供显式清理（M4c prune 扩面）复用。
  * 并发写：进程内复用 core atomicWrite 的 per-file 串行写链；跨进程读-改-写竞态
  * 最坏丢一条他舰队条目 → 该舰队下次启动补写（fail-soft 诚实声明，设计 §2.3）。
  *
@@ -223,8 +226,10 @@ export async function touchFleetHeartbeat(
 }
 
 /**
- * 退出注销（同步，exit 钩子用）：pid+started_at 匹配才删自己的条目，
- * 防误删他人（deleteRecordIfOwnedSync 先例）。失败静默（残留读侧判 stale）。
+ * 条件注销（同步）：pid+started_at 匹配才删自己的条目，防误删他人
+ * （deleteRecordIfOwnedSync 先例）。失败静默（残留读侧判 stale/down）。
+ * M4a（裁④a）后 exit 钩子不再调用（正常退出保留 down 残留）；
+ * 本体保留供显式清理（M4c prune 扩面）复用。
  */
 export function unregisterFleetEntrySync(
   identity: Pick<FleetIndexEntry, 'data_dir' | 'kind' | 'instance' | 'pid' | 'started_at'>,
