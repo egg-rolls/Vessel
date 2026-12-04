@@ -25,7 +25,7 @@
  */
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { ConfigBackupMeta } from './config-backup.js';
@@ -266,8 +266,9 @@ export function ensureBackupRoot(configPath: string, bytes: string): Buffer {
  * dataDir 分歧时加密用 env root 包裹，候选集不含 env root 则 rootFp 永不匹配
  * ⇒ 快照不可解密（保护核心失效）。候选扩 env 不改加密侧选取语义。
  *
- * 诚实边界：源侧只收集 configDir 布局候选——备份进程的 VESSEL_DATA_DIR override
- * 是进程态不落 meta，源 dataDir 若异于布局候选且已消失则根材料不可追（P0 实证
+ * 诚实边界：源 dataDir 取源 config **现 bytes** 的 data_dir（best-effort；快照后
+ * 改过 data_dir 则现值≠快照时值）；备份进程的 VESSEL_DATA_DIR override 是进程态
+ * 不落 meta，若包裹根来自该 override 且其 dataDir 已消失则根材料不可追（P0 实证
  * D9 b 即此形态：瞬态 dataDir 根丢失，非收集面可修）。
  */
 export function backupRootCandidateFiles(
@@ -282,8 +283,22 @@ export function backupRootCandidateFiles(
     files.add(path.join(configDir, 'data', 'root-secret'));
   };
   addLayout(configPath);
-  if (sourceConfigPath !== undefined && sourceConfigPath.trim() !== '') {
+  if (
+    sourceConfigPath !== undefined &&
+    sourceConfigPath.trim() !== '' &&
+    path.resolve(sourceConfigPath) !== path.resolve(configPath)
+  ) {
     addLayout(sourceConfigPath);
+    // 源 dataDir best-effort：读源 config 现 bytes 的 data_dir（快照时值若未变即
+    // 包裹根所在）；源 config 已删/不可读 ⇒ 仅布局候选（解密侧无匹配响亮暴露）。
+    try {
+      const sourceDataDir = dataDirFromBytes(readFileSync(sourceConfigPath, 'utf-8'));
+      if (sourceDataDir !== undefined) {
+        files.add(rootSecretPath(path.resolve(expandHomePath(sourceDataDir))));
+      }
+    } catch {
+      // benign: 源 config 缺席只损失源 dataDir 候选，不静默掩盖——no-match 响亮失败 + 诊断。
+    }
   }
   if (dataDir !== undefined && dataDir.trim() !== '') {
     files.add(rootSecretPath(path.resolve(expandHomePath(dataDir))));

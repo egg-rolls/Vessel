@@ -336,10 +336,10 @@ export async function listConfigBackups(configPath: string): Promise<ConfigBacku
  * 只认本机制文件名形状，其它路径拒绝（不越权读任意文件）。
  *
  * archive coverage gap c1：候选集并入**源谱系**（信封 meta.configPath 的
- * configDir 两布局候选 + 各自 .history）——restore 目标 dataDir 不携带源
- * .history 的迁移面修复（复用 collectBackupRoots，密钥材料同用户 0600 边界
- * T4 不变）。无匹配根时附加分类诊断（perms/从未归档/env/真无条目 + 引导，
- * fail-loud 语义不变；envRootName 由调用方从当前 config best-effort 注入）。
+ * configDir 两布局候选 + 源 config 现 bytes data_dir + 各自 .history）——restore
+ * 目标 dataDir 不携带源 .history 的迁移面修复（复用 collectBackupRoots，密钥材料
+ * 同用户 0600 边界 T4 不变）。无匹配根时附加分类诊断（perms/从未归档/env/真无条目
+ * + 引导，fail-loud 语义不变；envRootName 由调用方从当前 config best-effort 注入）。
  */
 export async function readConfigBackupBytes(
   configPath: string,
