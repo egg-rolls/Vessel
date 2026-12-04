@@ -209,8 +209,14 @@ export interface AgentLifecycleOkLike {
   agent: AgentStatusLike;
   /** 只有 update 会带：实际变化的字段名。 */
   changed?: string[];
-  /** 只有 model / system_prompt 实际变化时出现。 */
-  applies_to?: 'next_body';
+  /** 只有 model / system_prompt 实际变化时出现。
+   * q-model-live-switch P2（D-A=a）：model 变更即时重生 ⇒ 'respawned'；
+   * 无活体 / 重生失败 / system_prompt 变更仍 'next_body'。 */
+  applies_to?: 'next_body' | 'respawned';
+  /** model 即时重生失败的原因（fail-loud；pin 已落盘，下一具 body 用新值）。 */
+  respawn_error?: string;
+  /** 即时重生成功时的新 primary body session id。 */
+  respawned_session_id?: string;
 }
 
 /** close 成功条目：批量契约统一带 `agent`，并保留关闭结果字段。 */

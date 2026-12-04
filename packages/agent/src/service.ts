@@ -1088,6 +1088,18 @@ export class AgentServiceImpl implements AgentService {
 
     this.registry = new MemberRegistry(options.now);
     this.runtime = options.runtime;
+    // q-model-live-switch P2：routing 形状变更（provider/models 热应用）⇒ 搁浅
+    // live body 即时重生（新 EU 新 routing，治本 stranded 401）。晚绑定回调，
+    // 与 setToolsRefreshListener 同范式；旧 port 未实现 ⇒ 跳过（P1 抢救径兜底）。
+    this.runtime.setRoutingStrandedListener?.((memberId, sessionId) => {
+      void this.respawnForRoutingChange(memberId, sessionId).catch((error: unknown) => {
+        this.logger.warn('agent.routing.respawn_failed', {
+          member_id: memberId,
+          session_id: sessionId,
+          error: errorText(error),
+        });
+      });
+    });
 
     this.scheduler = options.scheduler;
     this.now = options.now ?? Date.now;
@@ -1457,6 +1469,36 @@ export class AgentServiceImpl implements AgentService {
         ? { candidates: causeCandidates }
         : {}),
     };
+  }
+
+  /**
+   * q-model-live-switch P1（抢救径 fail-loud actionable）：model routing 源失效的
+   * spawn 失败（dangling pin / 凭证缺失）在原始错误消息上追加切换指路——
+   * 「成员 X model routing 源失效，可切换至 Y」，非静默 401。就地追加保留原错误
+   * 类型与 candidates（spawnFailureDetails 结构化读取不丢）；同一错误只追加一次。
+   */
+  private appendModelRoutingHint(record: MemberRecord, error: unknown): void {
+    if (!(error instanceof Error)) return;
+    if (error.message.includes('model routing source is invalid')) return;
+    const rawCandidates = (error as { candidates?: unknown }).candidates;
+    const refs =
+      Array.isArray(rawCandidates) && rawCandidates.every((entry) => typeof entry === 'string')
+        ? (rawCandidates as string[])
+        : undefined;
+    const credentialFailure = /credential/i.test(error.message);
+    if (refs === undefined && !credentialFailure) return;
+    const who = record.name ?? record.id;
+    const failedRef = record.model ?? this.runtime.defaultModelRef?.() ?? '(default)';
+    const hint =
+      refs !== undefined && refs.length > 0
+        ? ` Member "${who}" model routing source is invalid (${failedRef}); ` +
+          `switch to a registered ref, e.g. agent action=update to=${record.id} model=${refs[0]} ` +
+          `(registered: ${refs.join(', ')}).`
+        : ` Member "${who}" model routing source is invalid (${failedRef}); ` +
+          'repair the credential source (plugin.model-registry.credential_set RPC / credentials.json) ' +
+          `or switch model via agent action=update to=${record.id} model=<registered ref> ` +
+          '(discover refs via the plugin.model-registry.list / capabilities.list RPC, vessel op=rpc).';
+    error.message += hint;
   }
 
   private async createOne(input: Record<string, unknown>): Promise<MemberStatus> {
@@ -2528,6 +2570,7 @@ export class AgentServiceImpl implements AgentService {
       if (entry !== undefined) await this.disposeEntry(entry);
       this.registry.remove(record.id);
       this.executionUnitRegistry.delete(record.id);
+      this.appendModelRoutingHint(record, error);
       throw error;
     }
     this.registry.setState(record.id, 'idle');
@@ -2921,7 +2964,15 @@ export class AgentServiceImpl implements AgentService {
       return;
     }
     const spawning = (async () => {
-      await this.runtime.spawn(entry.runtimeMember);
+      try {
+        await this.runtime.spawn(entry.runtimeMember);
+      } catch (error) {
+        // q-model-live-switch P1：惰性重建（admit / resume）同样给 routing 失效
+        // actionable 指路——抢救径不区分冷建与重建。
+        const failed = this.registry.get(entry.agentId);
+        if (failed !== undefined) this.appendModelRoutingHint(failed, error);
+        throw error;
+      }
       entry.spawned = true;
       this.registry.setPresence(entry.agentId, 'live');
     })();
@@ -6975,8 +7026,9 @@ export class AgentServiceImpl implements AgentService {
     const startupPrompt =
       raw.startup_prompt === undefined ? undefined : readContent(raw, 'startup_prompt');
     if (startupPrompt !== undefined) {
-      // 唯一的来源判定点：`allowActiveRun` 只由内置 `agent` 工具的 rotate 动作传入
-      // （工具在调用者自身 active run 内换体）。人经 RPC 发起 create / restart /
+      // 来源判定点：`allowActiveRun` 由内置 `agent` 工具的 rotate 动作与
+      // model 变更即时重生（respawnForModelChange，q-model-live-switch P2）传入
+      // （两者都在活体 run 内/旁换体）。人经 RPC 发起 create / restart /
       // activate 时 startup_prompt 是**人写的开场白**，一个字节都不标 —— 那份裁定
       // （按正文渲染）继续成立，只是不再覆盖 agent 写的交接书。
       const handoffName = allowActiveRun ? rotateHandoffInputName(epoch) : undefined;
@@ -7048,8 +7100,8 @@ export class AgentServiceImpl implements AgentService {
    *
    * 单可运行不变量：旧 binding 成功时直接退役进 `bindingHistory`；失败回滚到旧
    * binding，源仍 primary。旧 EU 先 dispose / 释放租约，再建新 EU。
-   * `allowActiveRun` 只由内置 rotate 工具传入：defer 旧 EU dispose，由退役 /
-   * fencing 路径在轮末收口；RPC 路径为 false。
+   * `allowActiveRun` 由内置 rotate 工具与 model 变更即时重生（q-model-live-switch
+   * P2）传入：defer 旧 EU dispose，由退役 / fencing 路径在轮末收口；RPC 路径为 false。
    *
    * q-rotate-settle-defer：旧体有 active run 的 rotate 档，退役副作用整体延到
    * 旧 run handoff settle（`pendingRetirement` 登记意图）——primary 切换 + 新体
@@ -7849,7 +7901,13 @@ export class AgentServiceImpl implements AgentService {
       target.name = name;
       changed.push('name');
     }
+    // q-model-live-switch P2：即时重生交接文案要报旧值，改 pin 前先捕获。
+    const previousModel = target.model;
     if (model !== undefined && model !== target.model) {
+      // q-model-live-switch P1：与 create 同一注册 ref 闸（第 6 修 CHAIN-11/SPAWN-05
+      // 此前只盖 create，update 落 dangling pin 直到下次 spawn 才炸）——抢救径要求
+      // 改 pin 当下 fail-loud + candidates，而不是静默写坏。
+      this.assertModelRef(model);
       target.model = model;
       changed.push('model');
     }
@@ -7911,12 +7969,137 @@ export class AgentServiceImpl implements AgentService {
     if (changed.length > 0 || conversion !== undefined) this.syncSelfCardIdentity(target);
 
     // thinking_level 不在此列：插件每请求 live 读记录，下一 LLM 请求即生效（非 next_body）。
-    const affectsNextBinding = changed.includes('model') || changed.includes('system_prompt');
+    // q-model-live-switch P2（用户裁 D-A=a 即时 respawn）：model 变更且有活体 ⇒
+    // 立即重建 EU 重生 body（新 model/routing/system 前缀/self-card，守
+    // CONTRACT-prefix-invariant：不改 live EU，只换新 body 新快照）。
+    let appliesTo: 'next_body' | 'respawned' | undefined;
+    let respawnError: string | undefined;
+    let respawnedSessionId: string | undefined;
+    if (changed.includes('model')) {
+      const outcome = await this.respawnForModelChange(target, previousModel);
+      if (outcome !== undefined && 'sessionId' in outcome) {
+        appliesTo = 'respawned';
+        respawnedSessionId = outcome.sessionId;
+      } else {
+        appliesTo = 'next_body';
+        if (outcome !== undefined) respawnError = outcome.error;
+      }
+    } else if (changed.includes('system_prompt')) {
+      appliesTo = 'next_body';
+    }
     return {
       agent: this.statusFor(target),
       changed,
-      ...(affectsNextBinding ? { applies_to: 'next_body' as const } : {}),
+      ...(appliesTo !== undefined ? { applies_to: appliesTo } : {}),
+      ...(respawnError !== undefined ? { respawn_error: respawnError } : {}),
+      ...(respawnedSessionId !== undefined ? { respawned_session_id: respawnedSessionId } : {}),
     };
+  }
+
+  /**
+   * q-model-live-switch P2：model pin 变更的即时重生（复用 createSession = rotate
+   * 同一 EU 重建机制，勿造第二套）。
+   *
+   * - 无活体 ⇒ undefined（下一次 spawn 直接用新 pin，next_body 语义如实）；
+   * - 有活体 ⇒ seed copy 保历史 + 交接 startup_prompt 说明切换事实，allowActiveRun
+   *   走 rotate 同款轮末退役（旧 run 说完收尾话再退，新体即时起跑）；
+   * - 重生失败 ⇒ pin 已落盘不丢，返回 error 由调用方 fail-loud（respawn_error），
+   *   旧体继续活（self-card-delta 会告知 model 真值变更）。
+   */
+  private async respawnForModelChange(
+    target: MemberRecord,
+    previousModel: string | undefined,
+  ): Promise<{ sessionId: string } | { error: string } | undefined> {
+    if (this.liveEntries(target.id).length === 0) return undefined;
+    const primary = primaryBinding(target);
+    if (primary === undefined) return undefined;
+    const from = previousModel ?? '(node default)';
+    const to = target.model ?? '(node default)';
+    const startupPrompt =
+      `[runtime] model switched: ${from} → ${to}. Your body was respawned so the new ` +
+      'model/routing takes effect immediately (the agent-level pin is the single source; ' +
+      'the old body retired). The conversation history was copied into this body. ' +
+      'Continue the work from where the previous body left off; if it was mid-task, ' +
+      'resume that task and keep reporting to your parent as usual.';
+    const outcome = await this.performRespawn(target, startupPrompt);
+    if ('sessionId' in outcome) {
+      this.logger.info('agent.model.respawned', {
+        member_id: target.id,
+        session_id: outcome.sessionId,
+        from_model: from,
+        to_model: to,
+      });
+    } else {
+      this.logger.warn('agent.model.respawn_failed', {
+        member_id: target.id,
+        session_id: primary.bindingId,
+        error: outcome.error,
+      });
+    }
+    return outcome;
+  }
+
+  /**
+   * q-model-live-switch P2：routing 形状变更（provider/models 热应用）触发的搁浅
+   * body 即时重生——model pin 不变，新 EU 重解析 routing（明文→信封迁移治本）。
+   * 只重生当前 primary（rotate 窗口旧体 / 已退役体不碰）；已在 rotating 不重复触发。
+   * 失败 fail-loud：warn + notice 指路抢救径（agent action=update 换 model）。
+   */
+  private async respawnForRoutingChange(memberId: string, sessionId: string): Promise<void> {
+    await this.ready;
+    const record = this.registry.get(memberId);
+    if (record === undefined || record.membership === 'left' || record.state === 'closed') return;
+    const primary = primaryBinding(record);
+    if (primary === undefined || primary.bindingId !== sessionId) return;
+    if (this.rotations.has(memberId)) return;
+    const startupPrompt =
+      '[runtime] model routing source changed (config hot-apply). Your body was respawned ' +
+      `to re-resolve the routing immediately; the model pin is unchanged (${record.model ?? 'node default'}). ` +
+      'The conversation history was copied into this body. Continue the work from where ' +
+      'the previous body left off; if it was mid-task, resume that task.';
+    const outcome = await this.performRespawn(record, startupPrompt);
+    if ('sessionId' in outcome) {
+      this.logger.info('agent.routing.respawned', {
+        member_id: memberId,
+        session_id: outcome.sessionId,
+        previous_session_id: sessionId,
+      });
+    } else {
+      this.logger.warn('agent.routing.respawn_failed', {
+        member_id: memberId,
+        session_id: sessionId,
+        error: outcome.error,
+      });
+      this.runtime.notice?.(
+        memberId,
+        '[runtime] model routing source changed but the respawn failed: ' +
+          `${outcome.error}. This body keeps the old routing; switch to a valid model via ` +
+          'agent action=update (rescue path) or repair the credential source.',
+      );
+    }
+  }
+
+  /** 即时重生共享核：createSession（rotate 同一 EU 重建机制）+ seed copy 保历史。 */
+  private async performRespawn(
+    target: MemberRecord,
+    startupPrompt: string,
+  ): Promise<{ sessionId: string } | { error: string }> {
+    const primary = primaryBinding(target);
+    if (primary === undefined) return { error: 'no primary body to respawn' };
+    try {
+      const result = await this.createSession(
+        {
+          from_session_id: primary.bindingId,
+          seed: 'copy',
+          startup_prompt: startupPrompt,
+          title: target.name ?? target.id,
+        },
+        { allowActiveRun: true },
+      );
+      return { sessionId: result.session_id };
+    } catch (error) {
+      return { error: errorText(error) };
+    }
   }
 
   /**

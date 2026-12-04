@@ -222,6 +222,11 @@ export function createAgentControl(
         agent: statusOf(result.agent),
         changed: result.changed,
         ...(result.applies_to !== undefined ? { applies_to: result.applies_to } : {}),
+        // q-model-live-switch P2：即时重生结果透传（additive，缺省不写键）。
+        ...(result.respawn_error !== undefined ? { respawn_error: result.respawn_error } : {}),
+        ...(result.respawned_session_id !== undefined
+          ? { respawned_session_id: result.respawned_session_id }
+          : {}),
       }));
     },
     async close(

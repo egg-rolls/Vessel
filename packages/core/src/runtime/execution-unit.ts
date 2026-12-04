@@ -3117,6 +3117,15 @@ export class ExecutionUnit {
     return this.boundAgentId;
   }
 
+  /**
+   * q-model-live-switch P2：本 EU 构造期快照的 routing 身份指纹（provider 挂上才有）。
+   * 只读外露供宿主对账「spawn 时路由 vs 当前路由」；EU 自身不据此改任何行为
+   * （CONTRACT-prefix-invariant：model/provider 构造期只读，形状变更走重生）。
+   */
+  get routingFingerprint(): string | undefined {
+    return this.provider.routingFingerprint;
+  }
+
   /** ADR-098 C2：为一次 Run 建立 journal（fencing token 在租约获取后已知）。 */
   private beginJournal(execution: Run, fencingToken?: number): RunJournal {
     return this.journalFactory.begin({

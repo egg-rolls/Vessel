@@ -322,6 +322,18 @@ export interface LLMProvider {
    * Memory / 旧插件），消费方按 model 名启发式降级，不炸。
    */
   providerName?: string;
+  /**
+   * routing 身份指纹（additive，q-model-live-switch P2；**可选**）。
+   *
+   * 构造方（model-registry wiring 的 delegating wrapper）挂上的**路由形状**标识：
+   * entryId / credentialRef / baseUrl / apiKeyEnv / legacy / protocol / wireModel 等
+   * 只读元数据拼成的稳定串，**不含任何凭证值**（明文纪律同 registry 快照）。
+   * 凭证**值**轮换不进指纹（值 flip 由 wrapper 每请求重读，B2 hot-reload 语义不变）；
+   * routing **形状**变更（明文→信封迁移 / 条目改凭证 / 端点变更）⇒ 指纹变。
+   * 宿主对账 live body 的 spawn 指纹与当前解析指纹，失配 ⇒ 即时重生（新 EU 新
+   * routing），治本 stranded 401。缺省 = 未挂（裸 provider / 旧装配），对账跳过。
+   */
+  routingFingerprint?: string;
 }
 
 /** Provider 工厂 */

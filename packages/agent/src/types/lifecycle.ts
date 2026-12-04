@@ -97,8 +97,10 @@ export type AgentUpdateField = 'name' | 'model' | 'system_prompt' | 'thinking_le
  *
  * 选择器 `id` / `to` 接受成员 id、当前 Binding session 或唯一当前名字（与其它入口一致）。
  * `name` 是**新名字**，不是选择器；改名立即生效。
- * `model` / `systemPrompt` 只写入记录，由**下一次 spawn 的 ExecutionUnit** 使用；
- * 当前已存在的 ExecutionUnit 不会因 update 而重建。
+ * `model` 写入记录并**即时重生 body**（q-model-live-switch P2，用户裁 D-A=a：
+ * 有活体 ⇒ createSession 重建 EU，新 body 用新 model/routing；无活体 ⇒ 下一次
+ * spawn 用新值）。`systemPrompt` 仍只写入记录，由**下一次 spawn 的 ExecutionUnit**
+ * 使用；当前已存在的 ExecutionUnit 不会因 systemPrompt update 而重建。
  * `thinkingLevel`（q-thinking-agent-level-b2）写同一记录，但生效语义不同：
  * thinking 插件每请求 live 读 agent 记录 ⇒ **下一次 LLM 请求即生效**（不进 system
  * 前缀，无需换 body）；'auto' = 清除显式档位回落默认链。故 thinking_level 变更
@@ -128,13 +130,23 @@ export interface AgentUpdateBatchInput {
   updates: AgentUpdateInput[];
 }
 
-/** 更新结果：`applies_to: 'next_body'` 只在 model / systemPrompt 实际变化时出现
- *（thinking_level 是 live 读，下一请求即生效，不带此标记）。 */
+/** 更新结果：`applies_to` 只在 model / systemPrompt 实际变化时出现
+ *（thinking_level 是 live 读，下一请求即生效，不带此标记）。
+ *
+ * q-model-live-switch P2（用户裁 D-A=a 即时 respawn）：model 变更且有活体 ⇒
+ * 立即 EU 重建重生 body，`applies_to: 'respawned'`（新 body 新 model/routing/
+ * system 前缀/self-card，守 CONTRACT-prefix-invariant）；无活体或重生失败 ⇒
+ * `'next_body'`（失败另带 `respawn_error` fail-loud，pin 写入不丢）。
+ * systemPrompt 变更仍 `'next_body'`（本批只改 model 生效语义）。 */
 export interface AgentUpdateResult {
   agent: MemberStatus;
   /** 实际变化的字段名（顺序：name → model → thinking_level → system_prompt） */
   changed: AgentUpdateField[];
-  applies_to?: 'next_body';
+  applies_to?: 'next_body' | 'respawned';
+  /** model 变更触发即时重生失败时的原因（fail-loud；pin 已落盘，下一具 body 用新值）。 */
+  respawn_error?: string;
+  /** 即时重生成功时的新 primary body session id（与 agent.session_id 同源，显式外露）。 */
+  respawned_session_id?: string;
 }
 
 /**

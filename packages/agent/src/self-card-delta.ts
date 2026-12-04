@@ -8,7 +8,8 @@
  *   `systemPrompt` / `model` 在 `ExecutionUnit` 构造期赋值、之后只读。改它要么破坏只读
  *   契约、要么每轮让整段历史缓存失效；两者都比「多一条尾消息」贵得多。
  * - 各字段的**真实生效点本来就不一样**：改名 / 改 Team / 改 parent 立即生效（花名册、
- *   地址、权限档位），改 model / system prompt 要等下一具 body。把这件事如实说出来，
+ *   地址、权限档位）；改 model 即时重生 body 生效（q-model-live-switch P2，用户裁
+ *   D-A=a，新 body 新快照），改 system prompt 仍要等下一具 body。把这件事如实说出来，
  *   比假装卡没变有用 —— 模型据此知道该信哪一半。
  *
  * 不新造事件、不新造通道：这条尾消息与 `runtime-notice-hook` / `refs-notice-hook` 是
@@ -206,15 +207,19 @@ const FIELD_LABELS: Readonly<Record<SelfCardField, string>> = {
 /**
  * 字段 → 「这件事到底生效到哪一步」。
  *
- * 全部来自实测（报告 0.51 §2.3–§2.5）：Self Card 与 EU 的 `model` / `systemPrompt` 都是
- * 构造期快照，改记录只影响**下一具 body**；而改名 / Team / parent 在花名册与地址里立即
- * 生效，只有模型看到的那张卡还停在旧值。写成一句真话，模型才不会拿旧 model 解释新行为。
+ * Self Card 与 EU 的 `model` / `systemPrompt` 都是构造期快照（CONTRACT-prefix-invariant）；
+ * 改名 / Team / parent 在花名册与地址里立即生效，只有模型看到的那张卡还停在旧值。
+ * q-model-live-switch P2（用户裁 D-A=a）：model 变更现在**即时重生 body**生效
+ * （新 body 新快照）；本卡只在旧体仍存活时出现（重生失败 / 延后），文案如实说清
+ * 「已重生生效」与「本具仍旧值」两半，模型才不会拿旧 model 解释新行为。
  */
 const FIELD_APPLIES: Readonly<Record<SelfCardField, string>> = {
   name: 'rename is already effective, but the `role:` line of your Self Card still shows the old name',
   parent: 'the `parent:` line of your Self Card is out of date',
   team: 'the `team:` line of your Self Card is out of date',
-  model: 'this body keeps the old model; the next body uses the new one',
+  model:
+    'already effective via immediate respawn (the new body uses the new model); ' +
+    'this body still seeing the notice keeps the old model (respawn failed or deferred)',
   system_prompt: 'this body keeps the old system prompt; the next body uses the new one',
   permission: 'this body keeps the old tool surface; the next body applies the new mode',
 };
@@ -269,7 +274,8 @@ export const SELF_CARD_SCOPES: readonly EnvInfoScope[] = [...new Set(Object.valu
 /** scope → 摘要（只说「哪一类变了」，具体每条在明细里）。 */
 const SCOPE_SUMMARY: Readonly<Record<string, string>> = {
   identity: 'identity changed; the Self Card in your system prompt is out of date',
-  model: 'model changed; this body keeps the old model',
+  model:
+    'model changed; the body is respawned with the new model (a surviving old body keeps the old model)',
   context: 'system prompt changed; this body keeps the old prompt',
   tools: 'tool surface setting changed; this body keeps the old tool surface',
 };
@@ -283,8 +289,8 @@ const SCOPE_SUMMARY: Readonly<Record<string, string>> = {
  *   · name: human-2 → Minelog-main (rename is already effective, but the `role:` line of your Self Card still shows the old name)
  * ```
  * ```
- * model: model changed; this body keeps the old model
- *   · model: volcengine/deepseek-flash → volcengine/deepseek-pro (this body keeps the old model; the next body uses the new one)
+ * model: model changed; the body is respawned with the new model (a surviving old body keeps the old model)
+ *   · model: volcengine/deepseek-flash → volcengine/deepseek-pro (already effective via immediate respawn (the new body uses the new model); this body still seeing the notice keeps the old model (respawn failed or deferred))
  * ```
  * 首行必须带 scope 词：Web 的 `env-notice.ts` 按**行首 token** 认 scope，认不出就落到兜底
  * `context`（内容照样能读，但卡头标签会变成「上下文」）。返回数组而不是单串：一条环境信息

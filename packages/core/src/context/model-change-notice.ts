@@ -16,8 +16,9 @@
  *   （卡头标签走 i18n `chat.env.scope.model`，en / zh-CN）；
  * - 值裁长口径与 agent `self-card-delta.ts` 的 `valueText` 一致（≤60 字符，防脏数据撑爆行）。
  *
- * 与 `self-card-delta` 的 model 卡语义区分：那张说「本具 body 仍用旧值，下一具才用新值」
- * （body 存活期内的 pin 变更）；本卡说「切换已从本次 run 生效」（EU（重）建后的首个 run
+ * 与 `self-card-delta` 的 model 卡语义区分：那张说「已即时重生生效；仍看到本卡的旧体
+ * 保留旧值（重生失败/延后）」（q-model-live-switch P2 后 pin 变更即时 respawn，旧体
+ * 存活期内的增量告知）；本卡说「切换已从本次 run 生效」（EU（重）建后的首个 run
  * 比较存档指纹 `SessionState.prompt_context.model` 与当前 model）。因此本卡首行直接是
  * 过渡本身，而 self-card-delta 的首行是固定摘要、过渡在明细行 —— 文本键去重不会互相误判。
  *

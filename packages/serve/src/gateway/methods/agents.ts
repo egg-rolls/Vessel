@@ -446,7 +446,11 @@ const agentLifecycleItemSchema = {
     // create / update 成功条目
     agent: agentStatusSchema,
     changed: stringListSchema,
-    applies_to: { type: 'string', enum: ['next_body'] },
+    // q-model-live-switch P2（D-A=a）：model 变更即时重生 ⇒ 'respawned'；
+    // 无活体 / 重生失败 / system_prompt 变更仍 'next_body'。
+    applies_to: { type: 'string', enum: ['next_body', 'respawned'] },
+    respawn_error: { type: 'string' },
+    respawned_session_id: { type: 'string' },
     // close 成功条目
     agent_id: { type: 'string' },
     closed: { type: 'boolean' },
@@ -1357,8 +1361,11 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
        * - 转换时 handler 传 `role`、`team_id → teamId`、`from = principal.agent_id ?? 'human'`；
        * - 改名立即生效，唯一性与创建一致（同 Team present 唯一；unbound 为 tenant 唯一），
        *   冲突返回稳定 `invalid_input`；
-       * - model / system_prompt 只写入成员记录，**下一次 spawn 的 Binding** 才使用；
-       *   实际变化时成功条目带 `applies_to: 'next_body'`；
+       * - model 写入成员记录并**即时重生 body**（q-model-live-switch P2，用户裁
+       *   D-A=a）：有活体 ⇒ 成功条目 `applies_to: 'respawned'` + `respawned_session_id`
+       *   （新 EU 用新 model/routing/system 前缀/self-card）；无活体 ⇒ 'next_body'；
+       *   重生失败 ⇒ 'next_body' + `respawn_error`（fail-loud，pin 已落盘不丢）。
+       *   system_prompt 仍只写入记录，**下一次 spawn 的 Binding** 才使用（'next_body'）；
        * - thinking_level（q-thinking-agent-level-b2）写同一记录但 **live 生效**：
        *   thinking 插件每请求读 agent 记录，下一次 LLM 请求即用新值；'auto' = 清除
        *   显式档位回落默认链；不带 applies_to（非 next_body 语义）；

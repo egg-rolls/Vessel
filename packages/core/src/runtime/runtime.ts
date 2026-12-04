@@ -218,6 +218,25 @@ export class Runtime {
     return entry;
   }
 
+  /**
+   * q-model-live-switch P2：按当前 registry 快照解析 ref 的 routing 身份指纹。
+   *
+   * 只调 profile.resolveModel 取 wrapper 的 routingFingerprint（delegating wrapper
+   * 构造不建 provider 实例、不解密凭证），**不创建 / 不触碰任何 EU**。解析失败
+   * （dangling ref / 凭证错误）⇒ undefined，调用方据此跳过对账（抢救径另治）。
+   * 缺省 resolveModel / 未挂指纹（legacy providerFactory 路径）⇒ undefined。
+   */
+  resolveRoutingFingerprint(tenantId: string, ref: string | undefined): string | undefined {
+    const profile = this.profiles.get(tenantId);
+    if (profile?.resolveModel === undefined) return undefined;
+    try {
+      return profile.resolveModel(ref).provider.routingFingerprint;
+    } catch {
+      // benign: 解析失败 = 该 ref 当前不可路由；对账跳过，fail-loud 由 spawn/抢救径承担。
+      return undefined;
+    }
+  }
+
   /** 幂等 retire：dispose 并移除目录条目；创建失败 / dispose 失败不抛出。 */
   async retireExecutionUnit(key: { tenantId: string; sessionId: string }): Promise<void> {
     const mapKey = unitKey(key.tenantId, key.sessionId);

@@ -389,6 +389,12 @@ export interface MemberRunnableAgent extends Omit<RunnableAgent, 'resumeRun'> {
   resumeRun?(record: RunRecord, opts?: RunOptions): Promise<string>;
   /** Stage 4：上一 Run 结束时的上下文水位；无 active Run 时供 host 读取。 */
   lastContextRatio?: number;
+  /**
+   * q-model-live-switch P2（additive）：构造期快照的 routing 身份指纹
+   * （ExecutionUnit 已实现 getter；provider 未挂指纹时缺省）。host 对账
+   * 「spawn 时路由 vs 当前路由」用，失配 ⇒ 触发即时重生。
+   */
+  routingFingerprint?: string;
   interrupt?(reason?: RunInterruptReason): void;
   /** Stage 3：当前 session 有效 SessionLease 的 fencingToken（ExecutionUnit 已实现）。 */
   sessionLeaseToken?(sessionId: string): number | undefined;
@@ -896,6 +902,8 @@ const MEMBER_AGENT_ACTIONS: readonly string[] = [
   'send',
   'list',
   'read',
+  // q-model-live-switch P1：模型管理面（设自己免审批；设他人走人类显式批准）。
+  'update',
 ];
 
 /** 成员侧 agent 工具的可见参数；父级 schema 有同名字段时沿用父级定义 */
@@ -903,10 +911,15 @@ const MEMBER_AGENT_PROPERTIES: Readonly<Record<string, Record<string, unknown>>>
   action: {
     type: 'string',
     enum: [...MEMBER_AGENT_ACTIONS],
-    description: 'create | hire | close | rotate | post | send | list | read',
+    description: 'create | hire | close | rotate | post | send | list | read | update',
   },
   name: { type: 'string', description: 'create/hire: display name' },
-  model: { type: 'string', description: 'create/hire: model override' },
+  model: {
+    type: 'string',
+    description:
+      'create/hire: model override; update: the new registered model ref (required; ' +
+      'view pins with list, discover refs via the plugin.model-registry.list / capabilities.list RPC (vessel op=rpc))',
+  },
   system_prompt: { type: 'string', description: 'create/hire: optional system prompt' },
   // q-session-naming：成员侧也要能命名会话（正常路径沿用父级 tool.ts 的同名定义）。
   title: {
@@ -919,7 +932,7 @@ const MEMBER_AGENT_PROPERTIES: Readonly<Record<string, Record<string, unknown>>>
     type: 'string',
     description:
       'send: target agent; use the location value from the source line as-is, or a member id; ' +
-      'read: member id, session id or name',
+      'read: member id, session id or name; update: target member id or name (omit = yourself)',
   },
   content: { type: 'string', description: 'send/post: message text' },
   interrupt: {
@@ -1001,7 +1014,7 @@ const MEMBER_AGENT_PROPERTIES: Readonly<Record<string, Record<string, unknown>>>
 function restrictAgentTool(tool: ToolDefinition): ToolDefinition {
   const schema = isRecord(tool.inputSchema) ? tool.inputSchema : {};
   const source = isRecord(schema.properties) ? schema.properties : {};
-  // 无论父级 schema 有几种 action，成员侧只暴露 create/hire/rotate/post/send/list
+  // 无论父级 schema 有几种 action，成员侧只暴露 MEMBER_AGENT_ACTIONS 那几种
   const properties: Record<string, unknown> = {
     action: isRecord(source.action)
       ? { ...source.action, enum: [...MEMBER_AGENT_ACTIONS] }
@@ -1028,7 +1041,11 @@ function restrictAgentTool(tool: ToolDefinition): ToolDefinition {
       'alone; interrupt:true for urgent, notify:true to append to the target inbox plus a ' +
       'summary wake), ' +
       'list (list the caller-visible roster), ' +
-      'read (read the last messages of a member session; read-only, role + truncated text).',
+      'read (read the last messages of a member session; read-only, role + truncated text), ' +
+      'update (set a member model pin: to = target member id/name, omit to = yourself; ' +
+      'model = the new registered model ref, required. View pins with list; discover refs ' +
+      'via the plugin.model-registry.list / capabilities.list RPC (vessel op=rpc). Setting your own model needs no approval; ' +
+      'setting another member model asks a human first — explicit rescue authorization).',
     inputSchema: {
       ...schema,
       properties,
@@ -1127,6 +1144,8 @@ export class MemberExecutionHost implements MemberExecutionPort {
   private inbox?: AgentInboxPort;
   /** issue-0：轮边界应用 pending 工具刷新后的回调（装配层冲刷引擎 retain）；可变，晚绑定 */
   private toolsRefreshListener?: () => void;
+  /** q-model-live-switch P2：routing 形状失配 ⇒ 重生回调（AgentService 晚绑定） */
+  private routingStrandedListener?: (memberId: string, sessionId: string) => void;
 
   constructor(options: MemberExecutionHostOptions) {
     this.model = options.model;
@@ -1185,6 +1204,61 @@ export class MemberExecutionHost implements MemberExecutionPort {
   updateDefaultModel(model: string, wireModel?: string): void {
     this.model = model;
     this.modelWire = wireModel ?? model;
+    // q-model-live-switch P2：provider/models 热应用（registry 快照已重建 + provider
+    // 缓存已清）后对账 live body 的 routing 形状——失配即回调重生（治本 stranded）。
+    this.reconcileRouting();
+  }
+
+  /**
+   * q-model-live-switch P2（additive，可选）：挂上 routing 搁浅回调（传 undefined 关闭）。
+   * 晚绑定（与 setToolsRefreshListener 同范式）：AgentService 构造期挂上，重生走
+   * service 的 createSession 同一 EU 重建机制。
+   */
+  setRoutingStrandedListener(
+    listener: ((memberId: string, sessionId: string) => void) | undefined,
+  ): void {
+    this.routingStrandedListener = listener;
+  }
+
+  /**
+   * routing 形状对账：逐 live body 比「spawn 时指纹（EU 构造期快照，只读）」与
+   * 「当前 registry 解析指纹」。失配 ⇒ 该 body 的旧 routing 已失效（明文→信封迁移 /
+   * 改凭证 / 改端点）⇒ 回调即时重生。值 flip 不进指纹（B2 语义不变）；任一侧指纹
+   * 缺省（legacy providerFactory / dangling ref）⇒ 跳过（抢救径兜底，不盲目重生）。
+   * 守 CONTRACT-prefix-invariant：绝不改 live EU，只触发新 body 新快照。
+   */
+  private reconcileRouting(): void {
+    const listener = this.routingStrandedListener;
+    if (listener === undefined) return;
+    for (const entry of this.entries.values()) {
+      const spawnFingerprint = entry.runtime.routingFingerprint;
+      if (spawnFingerprint === undefined) continue;
+      const ref = entry.selfCardIdentity.member.model ?? this.model;
+      const current = this.runtime.resolveRoutingFingerprint(this.tenantId ?? 'default', ref);
+      if (current === undefined) {
+        this.logger.warn('agent.routing.unresolvable', {
+          member_id: entry.memberId,
+          session_id: entry.sessionId,
+          model_ref: ref,
+        });
+        continue;
+      }
+      if (current === spawnFingerprint) continue;
+      this.logger.info('agent.routing.stranded', {
+        member_id: entry.memberId,
+        session_id: entry.sessionId,
+        model_ref: ref,
+      });
+      try {
+        listener(entry.memberId, entry.sessionId);
+      } catch (error) {
+        this.logger.warn('agent.routing.respawn_callback_failed', {
+          member_id: entry.memberId,
+          session_id: entry.sessionId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
   }
 
   /**

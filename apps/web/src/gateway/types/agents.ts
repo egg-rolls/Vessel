@@ -58,7 +58,10 @@ export type AgentRole = 'member' | 'temporary';
  * 0.25 Agent CRUD（canonical `agents.create|update|close`）。
  *
  * 字段全部 optional：不同 gateway 版本可能只返回部分字段，UI 必须容错。
- * `agents.update` 的 model / system_prompt 从下一个 Body 生效，名称立即生效。
+ * `agents.update` 的 model 即时重生 body 生效（q-model-live-switch P2，用户裁
+ * D-A=a：有活体 ⇒ applies_to:'respawned'，新 body 新 model/routing；无活体 ⇒
+ * 'next_body'；重生失败 ⇒ 'next_body'+respawn_error）；system_prompt 仍从下一个
+ * Body 生效，名称立即生效。
  */
 export interface AgentSummary {
   agent_id?: string;

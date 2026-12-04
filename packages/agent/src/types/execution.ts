@@ -155,6 +155,19 @@ export interface MemberExecutionPort {
    */
   setToolsRefreshListener?(listener: (() => void) | undefined): void;
   /**
+   * q-model-live-switch P2（additive，可选）：挂上「routing 形状变更 ⇒ live body
+   * 搁浅」的回调（传 undefined 关闭）。
+   *
+   * provider/models 热应用（updateDefaultModel）后宿主对账每具 live body 的 spawn
+   * routing 指纹与当前解析指纹；失配（明文→信封迁移 / 改凭证 / 改端点）⇒ 回调
+   * AgentService 即时重生该 body（新 EU 新 routing，治本 stranded 401）。
+   * 凭证**值** flip 不进指纹（B2 hot-reload 语义不变，不触发重生）。
+   * 缺省 = 不回调（旧装配零回归；搁浅由 P1 抢救径兜底）。
+   */
+  setRoutingStrandedListener?(
+    listener: ((memberId: string, sessionId: string) => void) | undefined,
+  ): void;
+  /**
    * 0.28 D6（additive，可选）：角色转换后把上下文策略热应用到该成员的活体。
    *
    * `member.role` 是**转换后**的角色；实现的唯一义务是让活体「下一次 run」按它生效

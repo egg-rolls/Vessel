@@ -38,9 +38,10 @@ export interface SessionCreateInput {
 /**
  * `sessions.create` 的内部选项（不是 wire 字段）。
  *
- * `allowActiveRun` 只给内置 `agent` 工具的 rotate 动作使用：工具在调用者自身的
- * active run 内执行，必须能换体；RPC 路径不传，仍按契约返回
- * `conflict` + `run_in_progress`。
+ * `allowActiveRun` 只给两个内部调用方：内置 `agent` 工具的 rotate 动作（工具在
+ * 调用者自身的 active run 内执行，必须能换体）与 q-model-live-switch P2 的
+ * model 变更即时重生（`AgentService.respawnForModelChange`，用户裁 D-A=a）。
+ * RPC sessions.create 路径不传，仍按契约返回 `conflict` + `run_in_progress`。
  */
 export interface SessionCreateInternalOptions {
   allowActiveRun?: boolean;

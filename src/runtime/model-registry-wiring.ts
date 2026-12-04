@@ -540,7 +540,20 @@ export async function createModelRegistryWiring(options: {
   function delegatingProvider(resolved: ResolvedModel): LLMProvider {
     const extra = resolved.param?.extra;
     const hasExtra = extra !== undefined && Object.keys(extra).length > 0;
+    // q-model-live-switch P2：routing **形状**指纹（只读元数据，无凭证值、无 updatedAt）
+    // ——值 flip 不进指纹（B2 每请求重读语义不变）；明文→信封迁移 / 改凭证 / 改端点
+    // ⇒ 指纹变 ⇒ 宿主对账失配即重生 live body（治本 stranded 401）。
+    const routingFingerprint = [
+      resolved.entryId,
+      resolved.provider,
+      resolved.wireModel,
+      resolved.credentialRef ?? '',
+      resolved.baseUrl ?? '',
+      resolved.apiKeyEnv ?? '',
+      resolved.legacy ? 'legacy' : 'registered',
+    ].join('|');
     return {
+      routingFingerprint,
       chat: (req) => {
         const effective = hasExtra
           ? { ...req, extra_params: { ...extra, ...req.extra_params } }

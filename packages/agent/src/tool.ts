@@ -45,10 +45,10 @@ import {
   TeamError,
 } from './types.js';
 
-const ACTIONS = ['create', 'hire', 'send', 'close', 'list', 'rotate', 'read'] as const;
+const ACTIONS = ['create', 'hire', 'send', 'close', 'list', 'rotate', 'read', 'update'] as const;
 
 /** root owner 可见的动作：root 没有 Team，不暴露 create（派 peer 需要 Team） */
-const OWNER_ACTIONS = ['hire', 'send', 'close', 'list', 'rotate', 'read'] as const;
+const OWNER_ACTIONS = ['hire', 'send', 'close', 'list', 'rotate', 'read', 'update'] as const;
 
 /** 成员 ExecutionUnit 可用的动作；rotate 在动作闸门之前单独处理 */
 const BODY_ACTIONS: readonly string[] = [
@@ -59,6 +59,9 @@ const BODY_ACTIONS: readonly string[] = [
   'send',
   'list',
   'read',
+  // q-model-live-switch P1：模型管理面（查看走 list 的 model pin；设自己免审批，
+  // 设他人走 checkPermission 的人类显式批准 = rescue 授权）。
+  'update',
 ];
 
 const VISIBILITIES: readonly MemberVisibility[] = ['private', 'team', 'tenant'];
@@ -468,6 +471,12 @@ export function createAgentTool(
       '(includeReleases: also list released members, read-only history). ' +
       'read: read the last messages of a member session (read-only; role + truncated text), so ' +
       'you can read a report yourself instead of waiting for it to be forwarded to you. ' +
+      'update: set a member model pin (to = target member id/name; omit to = yourself; ' +
+      'model = the new registered model ref, required). View current pins with list (model ' +
+      'field); discover registered refs via the plugin.model-registry.list / capabilities.list RPC (vessel op=rpc). ' +
+      'Setting your own model needs no approval; setting another member model asks a human ' +
+      'first (explicit rescue authorization) — on denial/no human channel the error says what ' +
+      'to do instead. The result applies_to tells when the new model takes effect. ' +
       'rotate: move an agent into a fresh body (new session, epoch + 1) with startup_prompt first, ' +
       'plus an optional title that AI naming will not overwrite; ' +
       'a body may only rotate itself. ' +
@@ -478,7 +487,7 @@ export function createAgentTool(
       'non-approval and does not mean the ratio was too low. ' +
       'startup_prompt is the only handoff: the new body starts at once and does not inherit ' +
       'this conversation, so it must carry everything the next body needs to know. ' +
-      'Bodies may use create, hire, close, rotate, send, list and read. ' +
+      'Bodies may use create, hire, close, rotate, send, list, read and update. ' +
       'Closing a peer needs human approval; closing your own contractor or yourself does not. ' +
       'Cross-node: reply to a federated from by sending to that address; from is runtime-filled ' +
       'and must not be given. ' +
@@ -489,12 +498,15 @@ export function createAgentTool(
         action: {
           type: 'string',
           enum: [...OWNER_ACTIONS],
-          description: 'hire | send | close | list | rotate | read',
+          description: 'hire | send | close | list | rotate | read | update',
         },
         name: { type: 'string', description: 'create/hire: display name' },
         model: {
           type: 'string',
-          description: 'create/hire: explicit model pin (omit to follow the node default model)',
+          description:
+            'create/hire: explicit model pin (omit to follow the node default model); ' +
+            'update: the new registered model ref (required; view pins with list, ' +
+            'discover refs via the plugin.model-registry.list / capabilities.list RPC (vessel op=rpc))',
         },
         thinking_level: {
           type: 'string',
@@ -537,7 +549,8 @@ export function createAgentTool(
             'send: member id or session id, or an address ' +
             '<principal>@<node_id>:<team_id> (any value containing @ is treated as an address); ' +
             'a local sender gets a node segment too, so send the location value back as-is; ' +
-            'rotate: target agent; read: member id, session id or name',
+            'rotate: target agent; read: member id, session id or name; ' +
+            'update: target member id or name (omit = yourself)',
         },
         content: { type: 'string', description: 'send: message text' },
         interrupt: {
@@ -656,7 +669,7 @@ export function createAgentTool(
      */
     checkPermission: async (args: unknown, ctx: ToolContext): Promise<'allow' | 'deny' | 'ask'> => {
       const record = isRecord(args) ? args : {};
-      if (record.action !== 'close') return 'allow';
+      if (record.action !== 'close' && record.action !== 'update') return 'allow';
       const callerSession = ctx.session_id;
       if (
         callerSession === undefined ||
@@ -664,6 +677,26 @@ export function createAgentTool(
         callerSession === options.ownerSessionId
       ) {
         return 'allow';
+      }
+
+      // q-model-live-switch P1/P3（用户裁 D-D + 候裁③）：改 model 权限闸
+      // self 免审批 + admin（root owner，上方已放行）+ 跨成员须人类显式批准
+      // （rescue 授权，复用 close-peer 的 ask 机制；拒绝/无通道 → handler fail-loud）。
+      if (record.action === 'update') {
+        const ref =
+          typeof record.to === 'string' && record.to.trim() !== ''
+            ? record.to.trim()
+            : typeof record.id === 'string' && record.id.trim() !== ''
+              ? record.id.trim()
+              : undefined;
+        // 无目标 = 设自己（handler 解析 caller），免审批。
+        if (ref === undefined) return 'allow';
+        const caller = await service.identify(callerSession);
+        if (caller === undefined) return 'deny';
+        const target = await service.identify(ref);
+        // 无法解析的目标由 handler 报 unknown_member（与 close 同口径）。
+        if (target === undefined) return 'allow';
+        return target.id === caller.id ? 'allow' : 'ask';
       }
 
       const refs: string[] = [];
@@ -1305,6 +1338,81 @@ export function createAgentTool(
             returned: messages.length,
             messages,
           });
+        }
+
+        if (action === 'update') {
+          // q-model-live-switch P1：模型管理面（复用 service.update = agents.update
+          // 同一实现，勿造第二套）。设自己免审批；设他人经 checkPermission 人类显式
+          // 批准（rescue 授权）；查看走 list 的 model pin 外露。
+          const model = typeof record.model === 'string' ? record.model.trim() : '';
+          if (model === '') {
+            // AX 兜底（事故「工具参数不对/找不到能力」根因）：fail-loud 指路正确参数。
+            throw invalid(
+              'update requires model (the new registered model ref). ' +
+                'View current pins with action=list (model field); discover registered refs ' +
+                'via the plugin.model-registry.list / capabilities.list RPC (vessel op=rpc). ' +
+                'Example: action=update to=<member id or name> model=<ref>; omit to = yourself',
+            );
+          }
+          const ref =
+            typeof record.to === 'string' && record.to.trim() !== ''
+              ? record.to.trim()
+              : typeof record.id === 'string' && record.id.trim() !== ''
+                ? record.id.trim()
+                : undefined;
+          let targetId: string;
+          if (isOwnerCaller) {
+            if (ref === undefined) {
+              throw invalid(
+                'update: the root owner has no member record; give to=<member id or name>',
+              );
+            }
+            const target = await service.identify(ref);
+            if (target === undefined) {
+              throw new AgentError('unknown_member', `unknown_member: ${ref}`);
+            }
+            targetId = target.id;
+          } else {
+            if (callerSession === undefined) throw invalid('update requires a calling body');
+            const caller = await service.identify(callerSession);
+            if (caller === undefined) throw invalid('update: calling session is not a member');
+            if (ref === undefined) {
+              targetId = caller.id;
+            } else {
+              const target = await service.identify(ref);
+              if (target === undefined) {
+                throw new AgentError('unknown_member', `unknown_member: ${ref}`);
+              }
+              targetId = target.id;
+            }
+          }
+          try {
+            const result = await service.update({ id: targetId, model });
+            return JSON.stringify({
+              agent_id: targetId,
+              model,
+              changed: result.changed,
+              ...(result.applies_to !== undefined ? { applies_to: result.applies_to } : {}),
+              ...(result.agent.session_id !== undefined
+                ? { session_id: result.agent.session_id }
+                : {}),
+            });
+          } catch (error) {
+            // AX 兜底：dangling / 未注册 ref → fail-loud 带候选 + 切换指路（非静默 401）。
+            if (error instanceof AgentError && error.code === 'invalid_input') {
+              const candidates = error.details?.candidates;
+              if (
+                Array.isArray(candidates) &&
+                candidates.every((entry) => typeof entry === 'string')
+              ) {
+                throw invalid(
+                  `${error.message}. Registered refs: ${candidates.join(', ') || '<none>'}. ` +
+                    `Retry with action=update to=${targetId} model=<one of these refs>.`,
+                );
+              }
+            }
+            throw error;
+          }
         }
 
         throw invalid(`unknown action "${String(action)}" (expected ${ACTIONS.join('|')})`);
