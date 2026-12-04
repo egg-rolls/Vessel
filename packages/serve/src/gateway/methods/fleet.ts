@@ -62,6 +62,12 @@ export interface FleetRpcEntry {
   index_drift?: boolean;
   /** 心跳提示（watchdog 顺带 touch，节流 ≥10s）；判活权威永远是 pid 探测。 */
   last_heartbeat?: number;
+  /**
+   * down 残留分类（M4b 读侧投影，与 P1 `FleetInventoryEntry.down_class` 同形）：
+   * launchable = 配置面有对应（可拉起）；abandoned = 历史废弃（可清理标记，
+   * 索引条目不删）。仅 state === 'down' 且配置面可读时出现；折叠渲染归 M7。
+   */
+  down_class?: 'launchable' | 'abandoned';
 }
 
 /** 聚合快照（与 P1 `FleetInventory` 结构兼容）。 */
@@ -122,6 +128,7 @@ const fleetEntrySchema = {
     uptime_seconds: { type: 'integer', minimum: 0 },
     index_drift: { type: 'boolean' },
     last_heartbeat: { type: 'number' },
+    down_class: { type: 'string', enum: ['launchable', 'abandoned'] },
   },
 };
 
@@ -142,6 +149,7 @@ const fleetStatusRowSchema = {
     uptime_seconds: { type: 'integer', minimum: 0 },
     index_drift: { type: 'boolean' },
     last_heartbeat: { type: 'number' },
+    down_class: { type: 'string', enum: ['launchable', 'abandoned'] },
   },
 };
 
@@ -167,6 +175,7 @@ function statusRow(entry: FleetRpcEntry): Record<string, unknown> {
     ...(entry.uptime_seconds !== undefined ? { uptime_seconds: entry.uptime_seconds } : {}),
     ...(entry.index_drift === true ? { index_drift: true } : {}),
     ...(entry.last_heartbeat !== undefined ? { last_heartbeat: entry.last_heartbeat } : {}),
+    ...(entry.down_class !== undefined ? { down_class: entry.down_class } : {}),
   };
 }
 
