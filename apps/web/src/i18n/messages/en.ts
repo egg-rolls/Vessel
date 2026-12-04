@@ -1543,6 +1543,23 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.pending.unholdRejected':
     'The server did not release the hold; the strip was reloaded (the item may already be gone)',
   'chat.pending.unholdFailed': 'Could not release the hold: {detail}',
+  'chat.pending.interrupt': 'Interrupt the current run and insert this message',
+  'chat.pending.interrupt.noActiveRun': 'No task is running right now',
+  'chat.pending.interrupt.inFlight': 'Interrupting…',
+  'chat.pending.interruptConfirmTitle': 'Interrupt the current run?',
+  'chat.pending.interruptConfirmBody':
+    'This message will be inserted at the front immediately, and the current task will be interrupted.',
+  'chat.pending.interruptConfirmOk': 'Interrupt and insert',
+  'chat.pending.interruptTaken': 'Interrupted the current run — the message was inserted at the front',
+  'chat.pending.interruptFailed.unsupported':
+    'This message cannot be interrupt-inserted (the target is not a local member)',
+  'chat.pending.interruptFailed.permission': 'Waiting for permission approval — try again shortly',
+  'chat.pending.interruptFailed.resume': 'The member is rotating or resuming — try again shortly',
+  'chat.pending.interruptFailed.closed': 'The member is closed and cannot be interrupted',
+  'chat.pending.interruptFailed.stale': 'The member is not online — try again once it is back',
+  'chat.pending.interruptFailed.draining': 'The node is restarting — try again shortly',
+  'chat.pending.interruptFailed.notFound': 'This message is no longer in the inbox',
+  'chat.pending.interruptFailed.other': 'Could not interrupt-insert: {detail}',
   'chat.toast.queued': 'Queued',
   'chat.toast.deferred': 'Accepted — waiting to be picked up',
   'chat.toast.cancelRequested': 'Requested cancellation of the run',
