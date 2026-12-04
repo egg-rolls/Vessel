@@ -284,6 +284,13 @@ Composer 槽位同源；类型徽标承接原分区语义（详见
 | 小屏 / 宽屏 | `max-compact:`（680px 以下）、`max-wide:`（1023px 以下）                                                                                                                        |
 | 宽度        | `max-w-search`、`max-w-modal-sm/md/lg`、`max-w-palette`、`max-w-prose`                                                                                                          |
 
+移动字体约定（q-mobile-ui-restructure M1）：`base.css` 的 `html,body,#root` 规则
+单处挂 `text-size-adjust: 100%`（+`-webkit-` 前缀，全断点）抑制移动浏览器 text
+autosizing 放大——禁各组件散加。≤680 移动 type scale 全取上表既有值（零新字号
+token）：conversation-title 16（`--size-lg`，serif/semibold 守）、会话卡标题 14
+medium、卡预览/副行 12.5 muted（`--size-md`）、底导 label 11.5（`text-sm`）；
+桌面现态零改动，override 只落 `max-compact:`（680px）断点内。
+
 状态用变体表达：`hover:`、`focus-visible:`、`disabled:`、`aria-expanded:`、
 `aria-pressed:`、`aria-selected:`、`data-[...]:`、`pointer-coarse:`。
 
