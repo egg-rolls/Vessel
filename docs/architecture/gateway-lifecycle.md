@@ -1,7 +1,7 @@
 ---
 title: Gateway 单点启动与进程生命周期（职责与边界）
 kind: current
-triggers: [gateway, lifecycle, 生命周期, 单点启动, adopt, 接管, 分段启动, readiness, 错误域, 隔离, node, hub, 重启, 停机, stop, detached, 孤儿, engine 池, engine_pool, drain, quiesce, 排水, 优雅停止, force, 舰队, vessel stop, vessel restart, 自重启, 看门狗, supervise, fleets.json, 舰队索引, fleet index]
+triggers: [gateway, lifecycle, 生命周期, 单点启动, adopt, 接管, 分段启动, readiness, 错误域, 隔离, node, hub, 重启, 停机, stop, detached, 孤儿, engine 池, engine_pool, drain, quiesce, 排水, 优雅停止, force, 舰队, vessel stop, vessel restart, 自重启, 看门狗, supervise, supervisor, respawn, supervisor 常驻, fleets.json, 舰队索引, fleet index]
 paths: [src/gateway/**, src/cli/commands/gateway/gateway-command.ts, src/cli/commands/fleet/stop-command.ts, src/cli/commands/fleet/restart-command.ts, src/cli/commands/node-command.ts, src/node/node-drain.ts, src/data/data-paths.ts, packages/serve/src/platform/rpc.ts, packages/serve/src/platform/types.ts]
 ---
 
@@ -42,7 +42,7 @@ Node API 与本地 Hub **拉起来**；平台**不拥有**它们的生命周期�
 
 **stop 豁免权（裁批③，用户裁示）**：`vessel stop` / `vessel restart`（舰队编排）与 `vessel gateway stop/restart`（舰队族）**绝对豁免常驻主 server**——判据单源 `isResidentServerTarget`（`gateway-command.ts`）：目标数据根 ∈ `getUserConfigDir()`（`~/.vessel`）树内 ⇒ 平台族 stop/restart 不清点、不确认、不停任何进程，指路 `vessel server stop`。**仅 `vessel server stop`（commandFamily='server'，不豁免）/ SIGTERM / OS 守护终止才停常驻 server**。per-fleet 舰队网关（树外数据根）照常停（零回归）。前台 restart 舰队族命中常驻 server 早退豁免（不进停段，避免停豁免后误启新实例）。
 
-> 边界：M1 只做 rename + 豁免目标区分；**锁持有 / 退出豁免 / 深径豁免已由 M2b 落地（见下节）**；supervisor 常驻归 M2c、受理即返回（async accept）归 M3。同 cli.ts/stopFleetCommand 面后续微步序贯，防撞。
+> 边界：M1 只做 rename + 豁免目标区分；**锁持有 / 退出豁免 / 深径豁免已由 M2b 落地（见下节）**；**supervisor 常驻现态已由 M2c 实证（见下节，零代码变更）**；受理即返回（async accept）归 M3。同 cli.ts/stopFleetCommand 面后续微步序贯，防撞。
 
 ### M2b 深径豁免 + 锁持有 + 退出豁免（platform lifecycle A 径①②，lead 裁 D+A）
 
@@ -54,6 +54,16 @@ Node API 与本地 Hub **拉起来**；平台**不拥有**它们的生命周期�
 **锁持有 / 退出豁免（归属核正，lead errata 认）**：常驻主 server 的实例锁与退出序列承载在 **gateway-command.ts**（`platform-<instance>.lock` prepared；退出单实现 `performPlatformShutdown`，SIGTERM/SIGINT 与 `gateway.shutdown` handle 共用；锁释放在 shutdown.handle + SIGTERM finally）。**cli.ts finish()/:2477/:2388 的 foregroundGatewayLock 属 legacy serve fleet/node 面**（VESSEL_LEGACY_SERVE=1 / node start --foreground / --serve 别名），非 resident 主 server——舰队面退出照常，cli.ts 零触。本地面 vessel stop 经 M1 早退根本不达 server ⇒ 锁持有/退出豁免结构性成立；深径（远程/直调）经 D+A 豁免后同样不触主锁/退出。**锁独立性**：主 server 锁（树内 dataDir）与 per-fleet gateway 锁（树外 dataDir）是不同 dataDir 下的独立锁文件/独立进程——fleet stop 只释 fleet 锁，不触主锁（沙箱实证：fleet stop 前后主锁 sha256 全等 + 主 server health 活）。
 
 **树内边界复核（六偏差⑵，判据改否归 lead M2/M6 裁）**：`isResidentServerTarget` = `isWithinDir(getUserConfigDir(), dataDir)`，**表示层**包含判定（resolve+relative 含相等；不解析 junction/symlink，Windows/WSL 双形规范化归消费方）。边界注记：未来舰队 dataDir 若落 `~/.vessel` 树内会被判为常驻而豁免舰队 stop（误豁免）；现网 per-fleet 数据根皆树外（canary/drill/隔离舰队），零误豁免。`getUserConfigDir()` 取 `os.homedir()/.vessel`，不受 VESSEL_USER_CONFIG override 影响（隔离沙箱须移 USERPROFILE/HOME 才能移动判据根）。判据本身本批不动。
+
+### M2c supervisor 常驻（platform lifecycle A 径③，现态实证 + 文档，零代码变更）
+
+**node-supervisor 生命周期随常驻主 server（现态已成立）**：`NodeSupervisor` 在常驻主 server 前台入口 `runPlatformGatewayForeground`（gateway-command.ts 组合根）内创建；其停止**唯一**经退出单实现 `performPlatformShutdown`（`supervisor.stop()` / `stop({keep:true})`），而 `performPlatformShutdown` 只由 SIGTERM/SIGINT 与 `gateway.shutdown` RPC handle 触发。舰队 stop（`vessel stop` / `vessel gateway stop`）对常驻目标经 M1 早退 + M2b 深径豁免（闸 7）**根本不达** `performPlatformShutdown` ⇒ supervisor 的 `stopping`/`noRestart` 旗标恒 false ⇒ **supervisor 不随 fleet stop 终止，随主 server 常驻**（非随 fleet stop 终止）。
+
+**respawn 注入 seam 闭包捕获活 supervisor**：`opts.respawnNodes`（server.ts 注入缝 → rpc.ts `gateway.nodes.respawn`）的 handle 闭包捕获 supervisor + specs（与 performPlatformShutdown 捕获同理）；`NodeSupervisor.respawn(specs)` 薄包装 = marker 闸 + 重置 settle + `begin`+`settle`（claim 单源 `isLiveOwnedRecord`：活 adopt、down spawn）。**只 spawn down node，不触主 server 锁/pid**（rpc.ts 既有语义不动）。主 server 留 ⇒ 全停态（node down）`gateway.nodes.respawn` 仍可达，拉起 down node；鉴权六闸复用 `gateway.shutdown` 形状（token 恒要求，无 token 拒 `respawn_token_required`；非白名单 `not_found`）。
+
+**Q1 反证（L-093）核毕**：「supervisor 已随主 server 常驻」现态**成立**——M1 豁免 + M2b 深径豁免 + 既有 respawn 注入三者已结构性满足 A 径③，M2c **零代码变更**，缩为实证 + 文档（报 backend-arch 裁，勿自缩）。隔离沙箱红绿实证（双 override + USERPROFILE/HOME 移判据根 + ENV-PROOF 自证 + 中性 cwd，零生产触）：`resident:true` 主 server，`vessel stop` 豁免 exit 0 后 health 活 + 主锁 sha256 全等 + pid 不变；down node 后 respawn（token）`spawned:1`→ready→`nodes.list` up；无 token respawn 401 拒 + 非白名单 `not_found`；respawn 后主锁 sha256/pid 全等（详见 M2c 就绪包）。
+
+> 注：全停态监控数据源（索引保留 down a+b 裁④）归 M4/M6 后续批；M2c 不动 exit hook unregister 语义（正常 stop 后 fleets.json 现状诚实注记，监控面候 M4/M6）。allowlist 6 方法冻结零扩面（`nodes.respawn` 既有够 node 拉起；platform gateway 面拉起若需新方法走 ADR 闸归 M6，M2c 不增）。
 
 ## Node 停止 / restart 与 drain-to-quiesce
 
