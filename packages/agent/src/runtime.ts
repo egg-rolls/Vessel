@@ -1213,12 +1213,17 @@ export class MemberExecutionHost implements MemberExecutionPort {
    * q-model-live-switch P2（additive，可选）：挂上 routing 搁浅回调（传 undefined 关闭）。
    * 晚绑定（与 setToolsRefreshListener 同范式）：AgentService 构造期挂上，重生走
    * service 的 createSession 同一 EU 重建机制。
+   *
+   * **arrow 字段（非原型方法）**：装配的 bodyRuntime 是 `Object.create(host)` 原型
+   * 包装（withLiveContextRatio），经包装调用原型方法会把 `this` 绑到 wrapper ⇒
+   * listener 落 wrapper 自有属性、host 对账读不到（live 红绿实测抓出的根因）。
+   * arrow 字段词法绑定 host 实例，经包装调用仍写 host 本体。
    */
-  setRoutingStrandedListener(
+  setRoutingStrandedListener = (
     listener: ((memberId: string, sessionId: string) => void) | undefined,
-  ): void {
+  ): void => {
     this.routingStrandedListener = listener;
-  }
+  };
 
   /**
    * routing 形状对账：逐 live body 比「spawn 时指纹（EU 构造期快照，只读）」与

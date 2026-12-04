@@ -446,6 +446,34 @@ export function createAgentTool(
 ): ToolDefinition {
   const ownerId = options.ownerId ?? DEFAULT_OWNER;
 
+  /**
+   * q-model-live-switch P1：update 目标解析——id / session 直解（identify），
+   * name 回落 caller 可见花名册（与 read 动作同口径：成员走 team.listForCaller，
+   * owner 走 service.list）。checkPermission 与 handler 共用，闸与执行同一目标单源。
+   */
+  const resolveUpdateTarget = async (
+    ref: string,
+    callerSession: string | undefined,
+  ): Promise<string | undefined> => {
+    const direct = await service.identify(ref);
+    if (direct !== undefined) return direct.id;
+    const isOwner =
+      callerSession === undefined ||
+      options.ownerSessionId === undefined ||
+      callerSession === options.ownerSessionId;
+    if (isOwner) {
+      for (const entry of await service.list({ viewer: ownerId })) {
+        if (entry.name === ref) return entry.id;
+      }
+      return undefined;
+    }
+    if (options.team === undefined || callerSession === undefined) return undefined;
+    for (const entry of await options.team.listForCaller(callerSession)) {
+      if (entry.name === ref) return entry.agent_id;
+    }
+    return undefined;
+  };
+
   return {
     name: 'agent',
     // 不变量必须写在描述里：交接只有 startup_prompt 一条通道，新 body 一提交就开跑、
@@ -693,10 +721,10 @@ export function createAgentTool(
         if (ref === undefined) return 'allow';
         const caller = await service.identify(callerSession);
         if (caller === undefined) return 'deny';
-        const target = await service.identify(ref);
+        const targetId = await resolveUpdateTarget(ref, callerSession);
         // 无法解析的目标由 handler 报 unknown_member（与 close 同口径）。
-        if (target === undefined) return 'allow';
-        return target.id === caller.id ? 'allow' : 'ask';
+        if (targetId === undefined) return 'allow';
+        return targetId === caller.id ? 'allow' : 'ask';
       }
 
       const refs: string[] = [];
@@ -1367,11 +1395,11 @@ export function createAgentTool(
                 'update: the root owner has no member record; give to=<member id or name>',
               );
             }
-            const target = await service.identify(ref);
+            const target = await resolveUpdateTarget(ref, callerSession);
             if (target === undefined) {
               throw new AgentError('unknown_member', `unknown_member: ${ref}`);
             }
-            targetId = target.id;
+            targetId = target;
           } else {
             if (callerSession === undefined) throw invalid('update requires a calling body');
             const caller = await service.identify(callerSession);
@@ -1379,11 +1407,11 @@ export function createAgentTool(
             if (ref === undefined) {
               targetId = caller.id;
             } else {
-              const target = await service.identify(ref);
+              const target = await resolveUpdateTarget(ref, callerSession);
               if (target === undefined) {
                 throw new AgentError('unknown_member', `unknown_member: ${ref}`);
               }
-              targetId = target.id;
+              targetId = target;
             }
           }
           try {
@@ -1393,6 +1421,9 @@ export function createAgentTool(
               model,
               changed: result.changed,
               ...(result.applies_to !== undefined ? { applies_to: result.applies_to } : {}),
+              ...(result.respawn_error !== undefined
+                ? { respawn_error: result.respawn_error }
+                : {}),
               ...(result.agent.session_id !== undefined
                 ? { session_id: result.agent.session_id }
                 : {}),

@@ -22,6 +22,9 @@
  * 缺省强制人工审批（never auto-approve）的工具名单。
  *
  * - `agent.close`：关闭成员是不可逆操作，默认永远人批（0.27 配置级保险）。
+ * - `agent.update`：跨成员改 model pin 须人类显式批准（q-model-live-switch P3，
+ *   用户裁 D-D 改他人确认自己免 + 候裁③ rescue 显式授权）。设自己 / owner 调用
+ *   是工具 checkPermission 的显式 allow，scoped never 只降 auto 来源，免批不受影响。
  * - `pii_reveal`：PII 真值解锁**永远**要人批（0.52）。默认放行会让 reveal 因为
  *   拿不到审批 id 而永久拒绝，反而把「用户明确同意」这条路堵死；显式列入强制
  *   审批名单后语义才正确。名字必须与注册表一致（0.55 起统一 snake_case
@@ -33,6 +36,12 @@
  */
 export const DEFAULT_NEVER_AUTO_APPROVE: readonly string[] = [
   'agent.close',
+  // q-model-live-switch P3（用户裁 D-D + 候裁③）：跨成员改 model 须人类显式批准
+  // （rescue 授权）。成员 wiring 对 agent 工具整体 autoApprove（rotate 自治），
+  // scoped never 键把 update 的 ask 从免确认折叠里保下来——与 agent.close 同机制。
+  // 设自己 / owner 调用是工具 checkPermission 的**显式 allow**（source='tool'），
+  // scoped never 只降级 auto 来源，免批语义不受影响。
+  'agent.update',
   'pii_reveal',
   'vessel.mcp.set-server',
 ];

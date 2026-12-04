@@ -6843,6 +6843,10 @@ export class AgentServiceImpl implements AgentService {
     // before any event / binding is touched, so bad input never half-creates.
     const title = readSessionTitle(raw.title);
 
+    // q-model-live-switch P2：提前求值——from 分支的源 idle 闸与 primary idle 闸
+    // 共用同一内部选项（此前只在 primary 闸前求值，from 闸漏看）。
+    const allowActiveRun = internal?.allowActiveRun === true;
+
     let record: MemberRecord;
     let sourceSessionId: string | undefined;
     let seedKind: CreateSeed | undefined;
@@ -6877,7 +6881,10 @@ export class AgentServiceImpl implements AgentService {
       if (mode === 'both' && files === undefined) {
         throw new AgentError('invalid_input', 'files is required when mode=both');
       }
-      await this.assertSourceIdle(record, fromSessionId);
+      // q-model-live-switch P2：allowActiveRun（内置 rotate / model 即时重生）与下方
+      // primary idle 闸同口径——源体有 active run 时不拒，由 performNewPrimarySwitch
+      // 的 deferRetirement 轮末收口。RPC seeded create（不传 internal）语义一字不动。
+      if (!allowActiveRun) await this.assertSourceIdle(record, fromSessionId);
       sourceSessionId = fromSessionId;
       seedKind = seed ?? 'copy';
       seedResult = await this.buildSeed(fromSessionId, seedKind, keepMessages);
@@ -6887,7 +6894,6 @@ export class AgentServiceImpl implements AgentService {
       throw new AgentError('member_closed', `agent_closed: ${record.id}`);
     }
 
-    const allowActiveRun = internal?.allowActiveRun === true;
     // RPC 路径在写任何事件 / 动 binding 之前先拒绝 active run（无中间态）。
     if (!allowActiveRun) {
       const currentPrimary = primaryBinding(record);
