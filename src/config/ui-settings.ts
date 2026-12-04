@@ -175,6 +175,9 @@ export type SettableConfigKey =
   | 'observability.log.format'
   | 'observability.log.time'
   | 'agent.cwd'
+  // q-config-key-registration：父进程侧存活看门狗总开关（YAML gateway.supervise.enabled）。
+  // 用户治理裁示「config 变更走 CLI 单源」（L-101）⇒ 注册白名单，CLI/serve 同口径可写。
+  | 'gateway.supervise.enabled'
   // q-team-limit-config：Team present 成员上限（YAML agent.team_member_limit）。
   | 'agent.teamMemberLimit'
   // q-vision-image-budget-fix ①B：图片 token 预算比例（YAML vision.image_token_budget_ratio）。
@@ -271,6 +274,8 @@ const CONFIG_SET_TARGETS: Readonly<Record<string, ConfigSetTarget>> = {
   'observability.log.format': { block: 'observability', subBlock: 'log', yamlKey: 'format' },
   'observability.log.time': { block: 'observability', subBlock: 'log', yamlKey: 'time' },
   'agent.cwd': { block: 'agent', yamlKey: 'cwd' },
+  // q-config-key-registration：gateway.supervise 子块三层键（observability.log.* 同款）。
+  'gateway.supervise.enabled': { block: 'gateway', subBlock: 'supervise', yamlKey: 'enabled' },
   'agent.teamMemberLimit': { block: 'agent', yamlKey: 'team_member_limit' },
   'vision.imageTokenBudgetRatio': { block: 'vision', yamlKey: 'image_token_budget_ratio' },
   'emptyResponse.enabled': { block: 'empty_response', yamlKey: 'enabled' },
@@ -362,6 +367,20 @@ export async function setUserConfigValue(
   }
   if (key === 'observability.showProcessErrors' && typeof value !== 'boolean') {
     throw new Error(`invalid_boolean: ${JSON.stringify(value)}`);
+  }
+  // q-config-key-registration：gateway.supervise.enabled 布尔严格（L-101 CLI 单源）。
+  // CLI 白名单自动（isSettableConfigKey 消费点零改）⇒ configSetCommand 无逐键分支，
+  // 值以字符串抵达写回层；这里吃 boolean 或 'true'/'false' 字符串并归一为 boolean
+  // （同 serve BOOLEAN_KEYS normalizeConfigValue 口径），其余 fail-loud invalid_boolean。
+  // 既有键语义逐字不动，纯 additive。
+  if (key === 'gateway.supervise.enabled') {
+    if (typeof value === 'boolean') {
+      // 已是 boolean（serve RPC 径 normalizeConfigValue 先转）：原样落盘。
+    } else if (value === 'true' || value === 'false') {
+      value = value === 'true';
+    } else {
+      throw new Error(`invalid_boolean: ${JSON.stringify(value)}`);
+    }
   }
   const logEnum = LOG_ENUM_VALUES[key];
   if (logEnum !== undefined && (typeof value !== 'string' || !logEnum.includes(value))) {

@@ -62,6 +62,9 @@ const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
   'autoPrune.dryRun',
   // depth-color（D6）：树深度配色总开关（缺省 true）。
   'ui.depthColor.enabled',
+  // q-config-key-registration：父进程侧存活看门狗总开关（缺省 false；L-101 CLI 单源）。
+  // 与 src/config/ui-settings 白名单 / packages/config validator 同口径。
+  'gateway.supervise.enabled',
 ]);
 
 /**
