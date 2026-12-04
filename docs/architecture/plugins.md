@@ -1,8 +1,8 @@
 ---
 title: Plugin 架构：能力插件与体验插件
 kind: current
-triggers: [plugin, plugin host, manifest, contribution, capability plugin, experience plugin, activation, reload, child process, trust, catalog, vessel.catalog, lifecycle, pendingRestart, composer, toolbar menu, 插件, 插件清单, 插件端口, 扩展, 插件宿主, 清单, 激活, 热重载, 信任, engine-client, in-process rpc, specifier farm]
-paths: [src/plugin/plugin-loader.ts, src/plugin/plugin-manifest.ts, src/plugin/plugin-lifecycle.ts, packages/serve/src/plugin-host/**, plugins/*/*/package.json, src/plugin/plugin-watch.ts, src/cli/commands/plugin/plugin-command.ts, apps/web/src/domains/plugins/plugin-catalog.ts, src/cli/commands/plugin/plugin-cli-command.ts, src/plugin/plugin-host-assembly.ts]
+triggers: [plugin, plugin host, manifest, contribution, capability plugin, experience plugin, activation, reload, child process, trust, catalog, vessel.catalog, lifecycle, pendingRestart, composer, toolbar menu, 插件, 插件清单, 插件端口, 扩展, 插件宿主, 清单, 激活, 热重载, 信任, engine-client, in-process rpc, specifier farm, managementOnly, 航司装配边界, 纯管理插件, 装配传递]
+paths: [src/plugin/plugin-loader.ts, src/plugin/plugin-manifest.ts, src/plugin/plugin-lifecycle.ts, packages/serve/src/plugin-host/**, plugins/*/*/package.json, src/plugin/plugin-watch.ts, src/cli/commands/plugin/plugin-command.ts, apps/web/src/domains/plugins/plugin-catalog.ts, src/cli/commands/plugin/plugin-cli-command.ts, src/plugin/plugin-host-assembly.ts, src/runtime/tenant-runtime-factory.ts]
 ---
 
 # Plugin 架构：能力插件与体验插件
@@ -18,9 +18,37 @@ paths: [src/plugin/plugin-loader.ts, src/plugin/plugin-manifest.ts, src/plugin/p
 - **归属级**：默认 Workspace plugin（一家公司）；Platform plugin 仅服务所有公司的基础设施（Hub / registry / marketplace 后端）。Team 是使用范围，不拥有插件。Workspace 插件独立包与 Workspace=公司数据目录仍未实现（target），见 [topology](topology.md) 的「未实现 / target」表与[插件归属](topology.md#插件归属)。
 - **宿主面**：插件 HTTP/WS 只注册在 **Node API**（`serve.port`；拆分模式缺省 8644，legacy `--serve` 仍 8642）。Platform Gateway 不承载、不反代插件动态路由，平台根 `/plugins/*` 一律 404；插件 iframe 走 node origin（平台模式取选中节点 `api_url`，legacy 即页面同源）。唯一例外（plugin-embed 契约 §4）：`/nodes/<nodeId>/plugins/<id>/ui/**` 的 **embed 静态资源**经代理白名单仅 GET / HEAD 同源转发（`ui` 首段对 `contributes.http` 保留，动态路由进不来）；iframe HTML 不经代理——代理模式 iframe 源直连 node origin（静态页免鉴权，frame-src 已含 node origin），桥 RPC 经代理 `plugin` 命名空间（2026-11-23 用户裁决）。settings 与 catalog 只有单份（不按 tenant 合并）。
 
+## 航司装配边界（managementOnly，airline S1）
+
+> 航司 framing 实施设计稿 §2（外层仓 `docs/dev/design/backend-arch-airline-implementation-design.md`）：
+> 航司＝管理层融合实体（platform+gateway 管理面），飞机＝node（执行实体）。插件装配边界＝
+> **纯管理插件留航司行政，执行插件航司组装装进飞机**。S1 落地＝标记显式化＋装配闸，零新机制。
+
+- **标记**：清单可选 `managementOnly: true`（`plugin-manifest.ts` 解析校验，非 boolean fail-closed；
+  loader descriptor 双模式透传，serve descriptor additive 携带，不进 reload 指纹）。缺省 false＝
+  既有行为逐字不变。首个声明者：`plugins/marketplace/marketplace`（纯管理 child：浏览/安装/更新插件）。
+- **执行闸（in-process）**：装配层 `tenant-runtime-factory.ts` 装载循环按 descriptor 标记跳过
+  `plugins` 安装名单 ⇒ `installPluginsIntoHost` 不装进执行 `pluginHost`（tools/blocks 不入 run）。
+  这是产品唯一执行安装缝（`ExecutionUnit.create` 的 install 路在装配态恒 `plugins: []`，不重复安装）。
+  管理面 RPC/贡献面**仍经双面桥现链登记**（`inProcessCapabilityPlugins` 收集 →
+  `registerInProcessPluginEntries` → 同一 `PluginRpcRegistry`，`contributes.rpc`/`events` 白名单不变）。
+- **child 语义**：体验插件本就不进执行 `pluginHost`（子进程由单实例 manager 宿主）；标记对其为
+  显式分类，装配行为零变化。其管理面 UI/RPC 仍由 node 单 manager 宿主、经平台代理桥接供航司行政
+  消费（WebUI plugin-sdk 宿主管理面）——**进程数≈现态，无物理迁移**（收益诚实界，设计稿 §7/§9⑫）。
+- **执行插件装配传递（装进飞机）**：现链 `loader.rescan → descriptors → manager.reload` 传递，
+  node pluginHost 本地运行（执行面 node-local）。**单 reloader 约束**：`createPluginReloader`
+  全仓唯一调用点＝bootstrap（B2 单飞共享），零第二 config→execution 路径；child 热重载
+  `manager.reload`，in-process 变更 `restart_required` 诚实（pending 以启动态为基线）。
+- **L1-06 冻结保**：`gateway.reload scope=plugins` 只失效目录缓存 `refreshPlugins`
+  （`gateway-reload-wiring.ts`），pluginHost/已安装插件/active run 不动；`RESTART_FIELDS` 不含 plugins。
+- **声明契约（反证③）**：执行面插件（贡献 tools/blocks 或 provider 路由）**不得**声明
+  `managementOnly`。若实施证执行插件误留行政／管理插件误入执行 ⇒ 双面桥边界重设计报
+  backend-arch 裁，勿自扩。红绿证据：airline S1 forge 报告（外层仓
+  `docs/dev/reports/airline-s1-plugin-boundary-forge-report.md`）。
+
 ## Manifest（`package.json.vessel`）
 
-必填 `id / name / version / entry`；可选 `engines / side / ui / activationEvents / contributes / permissions / dependencies / lifecycle`。`engines.vessel` 仅外部插件必填（见下「版本兼容」）。清单先于代码，解析或校验失败一律 fail-closed，不加载代码。
+必填 `id / name / version / entry`；可选 `engines / side / ui / activationEvents / contributes / permissions / dependencies / lifecycle / managementOnly`。`engines.vessel` 仅外部插件必填（见下「版本兼容」）。清单先于代码，解析或校验失败一律 fail-closed，不加载代码。
 
 ```jsonc
 { "vessel": {
