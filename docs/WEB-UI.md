@@ -112,10 +112,14 @@ class 与同一个阈值，不要给某一页复制第二份。
   **右侧覆盖层方案已废弃**（`.msg-actions` / `.reasoning-actions` / `.reasoning-wrap`，
   2026-11 用户裁决：贴正文右侧、贴思考卡右侧都试过，都不要）：那套是 `position: absolute`，
   出现时不位移但会盖住第一行末尾，用户判定不如「多一行高度」。**不要照着旧记录改回去**。
-- **思考卡上只有一个按钮、且不显示时间**：卡头 `<summary>` 里「复制思考」小按钮
+- **思考卡头单复制按钮（+ 可选复制正文菜单）**：卡头 `<summary>` 里「复制思考」小按钮
   （复制该卡思考原文，`preventDefault` + `stopPropagation` 防误开合，常显 + 键盘可达，
-  靠左紧跟标题）；**思考卡不显示任何时间/耗时**，时间只出现在正文块的
-  `MessageActions.meta`。**不要**给思考卡挂消息工具栏（复制正文 / 重试 / 时间那一组归正文）。
+  靠左紧跟标题）；有正文可复制时该按钮点开 `ActionMenu`「复制思考 / 复制正文」
+  （q-chat-body-toolbar 用户裁示：思考 toolbar 管思考过程〔折叠 / 复制思考〕+ **可选复制正文**，
+  非违例）。**消息工具栏组（引用 / 重试）归正文下方远端 `MessageActions`**，不上移卡头
+  （复制正文两侧皆有：正文工具栏 copy + 思考菜单可选 copy-body）。时间归属：有思考卡时
+  消息时间在卡头（`ReasoningBlock` time），正文工具栏 `meta` 不重复；无卡时时间在正文
+  工具栏 `meta`。
 
 ```css
 @layer theme, base, legacy, utilities;
