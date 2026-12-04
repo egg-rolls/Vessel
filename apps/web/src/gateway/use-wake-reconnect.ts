@@ -13,7 +13,7 @@
  *   在途合并语义，protocol.ts；这里再挡一层避免重复 probe fetch）。
  * - **防抖**：online 与 visibilitychange 可能同窗到达（解锁瞬间），同一 2s 窗
  *   至多一次探测。
- * - 可见状态零新增：探测中 / 失败提示全走既有 shell-stale chip 与 more-meta。
+ * - 可见状态零新增：探测中 / 失败提示全走既有 shell-stale chip（more-meta 已随 More 退役删除）。
  */
 import { useEffect, useRef } from 'react';
 import type { ConnectionState } from './client';

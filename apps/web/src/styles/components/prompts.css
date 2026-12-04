@@ -48,59 +48,6 @@
   padding-right: 4px;
 }
 
-.more-sheet {
-  width: min(var(--modal-w-sm), 100%);
-  align-self: center;
-  margin-top: auto;
-  margin-bottom: 0;
-  border: 0;
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-sm);
-}
-
-.more-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-/* More sheet 组头（q-mobile-ux-p1 D2）：与桌面 NavGroup 头同款视觉语言
-   （mono / 2xs / wide tracking / uppercase / faint）。**非 sticky**（L-029：
-   滚动列表内 sticky 组头会压住上一组末项）。样式类非组件，token 同 more-item 族。 */
-.more-group {
-  padding: 8px 12px 2px;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
-.more-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 12px;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-  text-align: left;
-}
-
-.more-item:hover {
-  background: var(--hover-tint);
-}
-
-.more-meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: var(--space-2);
-  font-size: 11px;
-  color: var(--faint);
-}
-
 .shortcut-list {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -117,10 +64,4 @@
 
 .shortcut-list dd {
   color: var(--muted);
-}
-
-@media (pointer: coarse) {
-  .more-item {
-    min-height: var(--touch-target);
-  }
 }

@@ -294,10 +294,6 @@
     margin-top: 4vh;
   }
 
-  .more-sheet {
-    padding-bottom: calc(22px + env(safe-area-inset-bottom));
-  }
-
   .conversation-head {
     padding: 12px 16px;
     flex-direction: column;
