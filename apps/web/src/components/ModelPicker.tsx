@@ -2,9 +2,9 @@
  * 模型选择器（model-registry P2 → 两面重构 §9.2，native 共享组件）。
  *
  * 数据源唯一 = `plugin.model-registry.list`（in-process 插件 RPC；native client 直调
- * plugin.* 的先例 = PluginFrame 桥）。选项 = 「跟随默认」空值项 + 别称（条目 alias 字段
- * 聚合）+ 条目键。**无自由文本输入**（P3 收紧兑现）：RPC 不可用时降级为禁用占位，
- * 不造第二套数据源。
+ * plugin.* 的先例 = PluginFrame 桥）。选项 = 「跟随默认」空值项 + 条目键（ids only；
+ * alias 已合并入条目键，q-model-alias-key-merge，list 不再返 alias 字段）。
+ * **无自由文本输入**（P3 收紧兑现）：RPC 不可用时降级为禁用占位，不造第二套数据源。
  *
  * 存量 pin（非空且不在注册清单里的值）原样显示 + 「未注册」标记：可保留、可重选，
  * 不静默丢（P0-1 D7 纪律）。当前 gateway 的 agents.* 读 DTO 返回 record.model，
@@ -42,7 +42,6 @@ interface PickerEntry {
 
 interface PickerRegistry {
   entries: PickerEntry[];
-  aliases: { alias: string; target: string }[];
   /** 有效默认的展示串（`entryId (wireModel)`）；无效配置 / 无默认时缺省。 */
   effective?: string;
 }
@@ -58,16 +57,12 @@ function parseRegistry(raw: unknown): PickerRegistry | undefined {
   const record = raw as Record<string, unknown>;
   if (!Array.isArray(record.entries)) return undefined;
   const entries: PickerEntry[] = [];
-  const aliases: { alias: string; target: string }[] = [];
   for (const item of record.entries) {
     if (typeof item !== 'object' || item === null) continue;
     const entry = item as Record<string, unknown>;
     if (typeof entry.id !== 'string' || entry.id === '') continue;
     const name = typeof entry.name === 'string' && entry.name !== '' ? entry.name : entry.id;
     entries.push({ id: entry.id, name, legacy: entry.legacy === true });
-    if (typeof entry.alias === 'string' && entry.alias !== '') {
-      aliases.push({ alias: entry.alias, target: entry.id });
-    }
   }
   let effective: string | undefined;
   const rawEffective = record.effective;
@@ -77,7 +72,7 @@ function parseRegistry(raw: unknown): PickerRegistry | undefined {
       effective = `${resolved.entryId} (${resolved.wireModel})`;
     }
   }
-  return { entries, aliases, ...(effective !== undefined ? { effective } : {}) };
+  return { entries, ...(effective !== undefined ? { effective } : {}) };
 }
 
 export function ModelPicker({
@@ -126,7 +121,6 @@ export function ModelPicker({
 
   const registry = state.status === 'ready' ? state.registry : undefined;
   const registered = new Set<string>();
-  for (const { alias } of registry?.aliases ?? []) registered.add(alias);
   for (const entry of registry?.entries ?? []) registered.add(entry.id);
   // 非空值不在清单里 → 原样保留为一个可选项；「未注册」判定只在注册表真的加载后下，
   // loading / failed 时只原样显示值，不预判它未注册。
@@ -155,19 +149,6 @@ export function ModelPicker({
               <span className="text-warn"> · {t('modelPicker.unregistered')}</span>
             )}
           </option>
-        )}
-        {registry !== undefined && registry.aliases.length > 0 && (
-          <>
-            <option value="" disabled>
-              {t('modelPicker.groupAliases')}
-            </option>
-            {registry.aliases.map(({ alias, target }) => (
-              <option key={alias} value={alias}>
-                <span className="font-mono">{alias}</span>
-                <span className="text-faint"> → {target}</span>
-              </option>
-            ))}
-          </>
         )}
         {registry !== undefined && registry.entries.length > 0 && (
           <>
