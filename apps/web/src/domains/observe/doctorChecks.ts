@@ -70,13 +70,10 @@ function registeredKeyPresent(root: Record<string, unknown>): boolean {
   if (!models || !entries || !credentials) return false;
   const def = nonEmpty(models.default);
   if (def === undefined) return false;
-  let key = def;
-  if (!Object.hasOwn(entries, def)) {
-    const aliasTarget = Object.entries(entries).find(([, entry]) => asRecord(entry)?.alias === def);
-    if (aliasTarget === undefined) return false;
-    key = aliasTarget[0];
-  }
-  const cid = nonEmpty(asRecord(entries[key])?.credential);
+  // alias 已合并入条目键（q-model-alias-key-merge）：迁移删 entries[].alias、validator
+  // 拒 alias fail-loud ⇒ alias 查找径恒 undefined（死分支删）；default 必须是条目键。
+  if (!Object.hasOwn(entries, def)) return false;
+  const cid = nonEmpty(asRecord(entries[def])?.credential);
   return cid !== undefined && asRecord(credentials[cid]) !== undefined;
 }
 
