@@ -212,22 +212,32 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
 - **restore 面（③-f ①-h，L-051 容器论证：config 子命令族同域）**：`vessel config restore
   --list | --at <时间戳前缀|sha8> [--json]`（config-command.ts 容器）。--list 全历史 listing
   （只读信封明文 meta 段，不解密内容；归属措辞复用 describeAttribution 单源）；--at 唯一
-  匹配才写回（多匹配响亮拒绝），解密（当前 root + 历史归档）→ **经 S1 writer 写回**
-  （withConfigLock + writeUserConfigRoot，attribution kind:'cli' authoritative + note
-  `restore <selector>`）⇒ 写回本身又落写前快照，恢复动作可追溯。当前文件与选版字节逐字
-  相同 ⇒ 诚实 no-op（unchanged，dedup 不变量）。写回是 YAML 对象级语义恢复（writer 注释
-  保留对账），非逐字节复刻。
-- **备份根选取对称 + 时变漂移诚实边界（q-config-backup-root-symmetry 0fe31ba7 + architect 裁条件项）**：
+  匹配才写回（多匹配响亮拒绝），解密（当前 root + 历史归档 + **源谱系**，7543d79d c1）→
+  **经 S1 writer 写回**（withConfigLock + writeUserConfigRoot，attribution kind:'cli'
+  authoritative + note `restore <selector>`）⇒ 写回本身又落写前快照，恢复动作可追溯。
+  当前文件与选版字节逐字相同 ⇒ 诚实 no-op（unchanged，dedup 不变量）。写回是 YAML 对象级
+  语义恢复（writer 注释保留对账），非逐字节复刻。**解密无匹配根 ⇒ fail-loud 不变 +
+  分类诊断告知**（diagnoseBackupRootMiss：perms 宽于 0600 fail-closed→chmod 引导／从未
+  归档（pre-archive 或瞬态 dataDir 根丢失）／env 根外部变更／真无条目；备份保留不删
+  L-064① + --list 另选引导；CLI best-effort 注入 rootSecretEnv 供 env 分类）。
+- **备份根选取对称 + 源谱系合并 + 时变漂移诚实边界（q-config-backup-root-symmetry 0fe31ba7 +
+  7543d79d archive coverage gap c1 + architect 裁条件项）**：
   解密候选 `collectBackupRoots` 已加 env `VESSEL_DATA_DIR` root 候选，对称加密侧 env-first
   （N1 env 分歧稳态修毕，派生式逐字同形单源 15.5，隔离语义保；canary 分歧态 restore 解密≡原字节
-  五案 PASS★）。**时变 data_dir 漂移态（registry L3-03 条件项 pursued，非 N1 同触发）**：加密侧
-  第 2 优先＝快照字节 data_dir，解密候选用**当前** config dataDir——备份后 config data_dir 变更
-  （快照时≠当前且 env 未设）⇒候选不含快照时 root⇒fail-loud 快照不可解密（窄条件合取，代码读
-  发现非活体事故）。**恢复路**＝restore 前设 `VESSEL_DATA_DIR`=快照时 data_dir（env 候选覆盖）
-  或临时回退 config data_dir 至旧值。真修须信封 meta additive dataDir 设计批（L-019 冻结形状
-  演进评审，只助未来快照不追溯）随信封演进捆绑非独开（architect 反过度设计裁；修法「解密候选加
-  快照字节 data_dir」鸡生蛋不可行——restore 时快照是密文 dataDirFromBytes 解析不了，meta 无
-  dataDir 字段）。
+  五案 PASS★）。**c1 源谱系合并（7543d79d，main 批准）**：候选文件集单源
+  `backupRootCandidateFiles` 并入**源谱系**＝信封 meta.configPath（备份时 config 路径）的
+  configDir 两布局候选 + 源 config **现 bytes** data_dir（best-effort）+ 各自当前 root/.history
+  ——restore 目标 dataDir 不携带源 .history 的迁移面修复（复用 readRootSecretHistory，
+  0600/T4/env 隔离不变；源 config 缺席 benign 仅布局候选，no-match 响亮 + 诊断）。
+  **时变 data_dir 漂移态（registry L3-03 条件项）部分消解**：源 config 仍在 meta.configPath
+  且 data_dir 未变 ⇒ 源 dataDir root/.history 入候选可解。**剩余诚实边界（真不可解面）**：
+  ①源 config 已删/迁移且旧 dataDir 已清；②快照后 data_dir 改过（现值≠快照时值，快照字节
+  密文解析不了——鸡生蛋）；③备份进程 VESSEL_DATA_DIR override 的瞬态 dataDir 根事后消失
+  （进程态不落 meta；**D9 b 34de08de.enc P0 实证即此形态**：fp 2a886f5a 不在任何盘上
+  root/.history，生产根从未轮换，非 pre-archive 轮换——根材料物理丢失，扩候选集救不回）。
+  **恢复路**＝restore 前设 `VESSEL_DATA_DIR`=快照时 data_dir（env 候选覆盖）或临时回退
+  config data_dir 至旧值。meta additive dataDir 真修仍候信封演进批（L-019 冻结形状演进
+  评审，只助未来快照不追溯）随信封演进捆绑非独开（architect 反过度设计裁）。
 - **数据根权威族级口径（L3-N4 我域裁：维持语义分工，不强统一单源）**：数据根选取族服务不同
   语义＝**有意分工非 dual-truth 缺陷**：`resolveBackupRootFile` **env-first**（加密侧隔离运行时
   权威，`VESSEL_DATA_DIR` 树外即隔离意图）／`collectBackupRoots` **解密候选对称覆盖**（env+config

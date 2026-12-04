@@ -110,18 +110,25 @@ security: {}                      # root_secret_env 可选；不配就用 <data_
   meta 段，不解密内容；遗留明文快照标 `legacy-plaintext`）。
 - `vessel config restore --at <时间戳前缀|sha8> [--json]`：选版恢复。sha8 精确或时间戳
   前缀（如 `2026-12-03T02-08`）**唯一匹配才写回**，多匹配响亮拒绝（exit 2 列候选）。
-  解密选版（当前 root + 轮换历史归档，旧快照持续可解）→ 经 S1 writer 锁内写回 ⇒
-  写回本身又落一份写前快照（attribution kind:'cli' + note `restore <selector>`，
-  恢复动作可追溯）。当前文件与选版字节逐字相同 ⇒ 诚实 no-op（`unchanged:true`）。
+  解密选版（当前 root + 轮换历史归档 + **源谱系**〔7543d79d c1：备份时 meta.configPath
+  的 configDir 布局 + 源 config 现 data_dir + 各自 .history〕，旧快照持续可解）→ 经 S1
+  writer 锁内写回 ⇒ 写回本身又落一份写前快照（attribution kind:'cli' + note
+  `restore <selector>`，恢复动作可追溯）。当前文件与选版字节逐字相同 ⇒ 诚实 no-op
+  （`unchanged:true`）。
 - 写回是 **YAML 对象级语义恢复**（writer 注释保留对账），非逐字节复刻：快照版本的
   注释/键序不保证原样（保留的是当前文件的注释）。
 - 解密失败（root 轮换且旧根未归档 / 信封篡改损坏）fail-loud exit 1，不静默回落。
-- **data_dir 漂移态恢复路（时变诚实边界，registry L3-03 条件项 pursued）**：备份后 config
-  `data_dir` 变更（快照时≠当前且 `VESSEL_DATA_DIR` 未设）⇒解密候选不含快照时 root⇒
-  fail-loud「no root matches」。**恢复**＝restore 前设 `VESSEL_DATA_DIR`=快照时 data_dir，
-  或临时回退 config `data_dir` 至旧值（解密候选已对称加密侧 env-first，
-  q-config-backup-root-symmetry 0fe31ba7；真修须信封 meta additive dataDir 设计批随信封
-  演进捆绑，architect 反过度设计裁条件项）。详见 [config 架构](../architecture/config.md) 备份根选取段。
+  **无匹配根附分类诊断告知**（7543d79d P2）：perms 宽于 0600 fail-closed → `chmod 600`
+  引导／从未归档（pre-archive 或瞬态 dataDir 根丢失，根材料不可追）／env 根
+  （`security.root_secret_env`）外部变更不可解／真无条目；**备份保留不删**（L-064①）+
+  `--list` 另选快照引导。
+- **data_dir 漂移态恢复路（时变诚实边界，registry L3-03 条件项；7543d79d c1 部分消解）**：
+  源 config 仍在备份时路径且 `data_dir` 未变 ⇒ 源谱系自动入候选可解（c1）。剩余不可解面：
+  源 config 已删/旧 dataDir 已清、快照后 `data_dir` 改过、备份进程 `VESSEL_DATA_DIR`
+  override 的瞬态 dataDir 根事后消失（D9 b 实证形态）。**恢复**＝restore 前设
+  `VESSEL_DATA_DIR`=快照时 data_dir，或临时回退 config `data_dir` 至旧值（解密候选已对称
+  加密侧 env-first，q-config-backup-root-symmetry 0fe31ba7；meta additive dataDir 真修仍候
+  信封演进批，architect 反过度设计裁条件项）。详见 [config 架构](../architecture/config.md) 备份根选取段。
 - 目标随 `--user-config` / `VESSEL_USER_CONFIG`（隔离舰队随各自根，不触生产）。
 - **密钥迁移回滚载体（①-f S-i）**：`vessel config migrate-secrets` 不另建 .bak——写前
   密文快照即回滚载体（`restore --at <迁移前快照>`；诚实注记：回滚 = 明文回来）；

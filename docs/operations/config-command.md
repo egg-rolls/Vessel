@@ -31,8 +31,11 @@ vessel config migrate-secrets [--dry-run] [--yes] [--credential-id <id>] [--json
   失败（增强层）降级广播不拒写。机制全量见 [architecture/config.md](../architecture/config.md)「写前快照」节。
 - `config restore`（③-f ①-h）：`--list` 全历史 listing（遗留明文快照标 legacy-plaintext）；
   `--at` 时间戳前缀/sha8 选版，多匹配 exit 2 列候选、无匹配 exit 1；解密（当前 root +
-  轮换历史归档）后经 S1 writer 锁内写回（attribution kind:'cli' + note `restore <selector>`，
-  写回又落写前快照）；当前文件与选版字节相同 ⇒ 诚实 no-op（unchanged）。用法与语义恢复
+  轮换历史归档 + 源谱系〔7543d79d c1：备份时 configDir 布局 + 源 config 现 data_dir〕）后
+  经 S1 writer 锁内写回（attribution kind:'cli' + note `restore <selector>`，写回又落写前
+  快照）；当前文件与选版字节相同 ⇒ 诚实 no-op（unchanged）。**解密无匹配根 fail-loud
+  exit 1 不变 + 分类诊断告知**（perms→chmod 600 引导／从未归档〔pre-archive/瞬态 dataDir
+  根丢失〕／env 根外部变更／真无条目；备份保留不删 + --list 另选引导）。用法与语义恢复
   注记见 [config-files.md](config-files.md)「备份恢复」节。
 - `config migrate-secrets`（q-config-secret-source-envelope ①-f）：首批射程 api_key 链
   （`provider.api_key` / 顶层 `api_key`）明文迁 credentials.json 信封（复用 CredentialStore，
