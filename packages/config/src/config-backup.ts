@@ -361,10 +361,7 @@ export async function readConfigBackupBytes(
     const sourceConfigPath =
       typeof envelope.meta.configPath === 'string' ? envelope.meta.configPath : undefined;
     try {
-      return decryptConfigBackup(
-        envelope,
-        collectBackupRoots(target, dataDir, sourceConfigPath),
-      );
+      return decryptConfigBackup(envelope, collectBackupRoots(target, dataDir, sourceConfigPath));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('no root secret matches fingerprint')) {
