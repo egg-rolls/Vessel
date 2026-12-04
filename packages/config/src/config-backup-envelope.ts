@@ -246,10 +246,16 @@ function lineageComparablePath(input: string): string {
   let p = expandHomePath(input).trim();
   if (process.platform === 'win32') {
     const wsl = p.match(/^[/\\]mnt[/\\]([a-zA-Z])([/\\].*)?$/);
-    if (wsl !== null) p = `${wsl[1].toUpperCase()}:${wsl[2] ?? '\\'}`;
+    if (wsl !== null) {
+      const [, drive = '', rest = '\\'] = wsl;
+      p = `${drive.toUpperCase()}:${rest}`;
+    }
   } else {
     const win = p.match(/^([a-zA-Z]):[/\\](.*)$/);
-    if (win !== null) p = `/mnt/${win[1].toLowerCase()}/${win[2].replace(/\\/g, '/')}`;
+    if (win !== null) {
+      const [, drive = '', rest = ''] = win;
+      p = `/mnt/${drive.toLowerCase()}/${rest.replace(/\\/g, '/')}`;
+    }
   }
   return realpathBestEffort(path.resolve(p));
 }
