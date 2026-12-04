@@ -42,6 +42,7 @@ import { DEFAULT_STOP_TIMEOUT_MS, type GatewaySelector } from '../../args';
 import { ui } from '../../output';
 import {
   type GatewayCommandDeps,
+  isResidentServerTarget,
   resolveGatewayTargets,
   stopGateway,
 } from '../gateway/gateway-command';
@@ -149,6 +150,13 @@ async function stopLocalFleet(input: {
 
   // S2 只读清点：全实例平台 + manifest node/hub + registry 报告层 + hub 快照 + 池残留。
   const kind = deps.stateKind ?? (env.VESSEL_LEGACY_SERVE === '1' ? 'node' : 'platform');
+  // q-server-gateway-naming（M1，用户裁示豁免权③）：vessel stop 绝对豁免常驻主平台
+  // server（数据根在机器配置根 ~/.vessel 树内、平台族）——不清点、不确认、不停任何
+  // 进程，指路 vessel server stop。per-fleet 舰队网关（树外数据根）照常停（零回归）。
+  if (kind === 'platform' && isResidentServerTarget(dataDir, env)) {
+    print(ui.info(t('server.exemptFromFleetStop')));
+    return 0;
+  }
   const token = resolveGatewayToken(config, env);
   const hubDataDir = configuredHubDataDir(config);
   const collect = deps.collectState ?? collectGatewayState;
