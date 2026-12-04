@@ -17,6 +17,7 @@ export type IconName =
   | 'attach'
   | 'check'
   | 'archive'
+  | 'interrupt'
   | 'share'
   | 'github'
   | 'microsoft'
@@ -122,6 +123,16 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M6.5 8.75h3" />
     </>
   ),
+  /**
+   * 闪电：「打断插入」那一颗（条带上 human 源用户消息卡的第四颗键）。
+   *
+   * 语义是「打断当前 run、把这条立刻插到队首」—— 一个用户主动的即刻动作，不是错误，
+   * 所以色调走次要档（`composerQuietIconTone`）而非 danger 红。为什么不复用既有字形：
+   * `send`/`resend` 是输入框发送 / 重发，`retry` 是「再发一次」，`retract` 是「撤回来」，
+   * `check` 是「已处理」—— 没有一个读作「打断并插队」，借形会误导（与 check/archive
+   * 不借 chevron/retract 同一原则）。闪电是「即刻 / 抢占」的通用图形，与四颗兄弟键区分开。
+   */
+  interrupt: <path d="M9 1.5 3.75 8.5H7l-.75 6L12.25 7H8.75L9 1.5Z" />,
   /** iOS 分享按钮（方框 + 上箭头）：安装指引手动步骤的内联图标（q-mobile-ux-p1）。 */
   share: (
     <>
