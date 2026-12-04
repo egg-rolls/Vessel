@@ -18,6 +18,7 @@ import type { AttentionConfig } from './attention.js';
 import type { AuthConfig } from './auth.js';
 import type { ConnectConfig, TransportConfig } from './connect.js';
 import type { HubConfig } from './hub.js';
+import type { MobileConfig } from './mobile.js';
 import type {
   GuardrailConfig,
   HookConfig,
@@ -156,6 +157,8 @@ export interface VesselConfig {
   observability?: ObservabilityConfig;
   /** 0.8.5：UI 语言 */
   ui?: UiConfig;
+  /** q-mobile-ui-restructure D-1：移动底导配置（YAML mobile.bottom_nav，string 携 JSON）。 */
+  mobile?: MobileConfig;
   /** 0.19 S3：全局 Team 声明；tenant overlay 不允许覆盖 */
   teams?: TeamConfigInput[];
   /** S7：跨节点 team ↔ team；全局配置，tenant overlay 不允许 */

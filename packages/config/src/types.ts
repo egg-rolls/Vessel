@@ -10,6 +10,7 @@ export * from './types/attention.js';
 export * from './types/auth.js';
 export * from './types/connect.js';
 export * from './types/hub.js';
+export * from './types/mobile.js';
 export * from './types/models.js';
 export * from './types/node.js';
 export * from './types/observability.js';

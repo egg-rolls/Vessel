@@ -141,6 +141,10 @@ const SETTABLE_KEYS: ReadonlySet<string> = new Set([
   // ~ 展开 / 相对 cwd 解析在装配层，与启动装配同一表达式）。落盘 YAML
   // kanban.board_path；写后热应用原地更新 kanban deps，返回时即活生效。
   'kanban.boardPath',
+  // q-mobile-ui-restructure D-1：移动底导 tab 列表（string 携 JSON array，走通用
+  // string 路径；JSON array/词表/cap≤5/去重/我的常驻右校验在写回层 setUserConfigValue
+  // 单源，与 CLI 同口径）。落盘 YAML mobile.bottom_nav。
+  'mobile.bottomNav',
 ]);
 
 /** 返回规范化后的值；非法键/值抛 invalid_params。 */

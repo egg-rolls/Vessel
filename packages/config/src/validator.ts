@@ -45,6 +45,7 @@ import {
   validateAttentionSettings,
   validateAutoPruneConfig,
   validateEmptyResponseConfig,
+  validateMobileSettings,
   validateVisionConfig,
 } from './validator/settings.js';
 import {
@@ -1142,6 +1143,9 @@ export function validateConfig(config: VesselConfig): ConfigValidationResult {
 
   // 校验 ui（0.8.5 language；0.11 clearOnStart）
   if (config.ui !== undefined) validateUi(config.ui as unknown as Record<string, unknown>, errors);
+
+  // 校验 mobile（q-mobile-ui-restructure D-1；底导配置块形状，值域深校验候词表裁）。
+  if (config.mobile !== undefined) validateMobileSettings(config.mobile, errors);
 
   // 校验 teams（0.19 S3；全局，tenant overlay 不允许）
   if (config.teams !== undefined) validateTeams(config.teams, errors);

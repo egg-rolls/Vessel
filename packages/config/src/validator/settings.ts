@@ -8,6 +8,7 @@ import type {
   AutoPruneConfig,
   ConfigValidationError,
   EmptyResponseConfig,
+  MobileConfig,
   VisionConfig,
 } from '../types.js';
 import { absoluteBaseUrlError, isPlainObject, NODE_ID_RE, validateEnvName } from './shared.js';
@@ -238,6 +239,32 @@ export function validateEmptyResponseConfig(
       path: 'emptyResponse.nudge',
       message: 'emptyResponse.nudge must be a non-empty string',
       value: nudge,
+    });
+  }
+  return errors;
+}
+/**
+ * 校验 mobile 块（q-mobile-ui-restructure D-1；移动底导配置）。
+ *
+ * 块形状守卫：mobile 是对象，bottomNav（若有）是 string（JSON array 承载）。
+ * **值域深校验**（JSON array / 有效 tab 词表 / cap≤5 / 去重 / 「我的」常驻右位）
+ * 候 frontend-arch 词表冻结裁落码，与写回层 `setUserConfigValue` 共享单源 helper
+ * （q-addr-display 两 leaf 同步先例；词表 leaf 在本包，apps/web NAV_GROUPS 同步）。
+ */
+export function validateMobileSettings(
+  mobile: MobileConfig,
+  errors: ConfigValidationError[] = [],
+): ConfigValidationError[] {
+  if (!isPlainObject(mobile)) {
+    errors.push({ path: 'mobile', message: 'mobile must be an object', value: mobile });
+    return errors;
+  }
+  const bottomNav = (mobile as Record<string, unknown>).bottomNav;
+  if (bottomNav !== undefined && typeof bottomNav !== 'string') {
+    errors.push({
+      path: 'mobile.bottomNav',
+      message: 'mobile.bottomNav must be a string (JSON array of tab ids)',
+      value: bottomNav,
     });
   }
   return errors;

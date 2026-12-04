@@ -210,6 +210,10 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
   emptyResponse: ['enabled', 'seamless', 'maxRetries', 'nudge'],
   // auto-gc P1：自动回收（总开关 / 间隔 / 判老叠加 / 观察模式）。
   autoPrune: ['enabled', 'intervalHours', 'olderThanHours', 'dryRun'],
+  // q-mobile-ui-restructure D-1：移动底导配置（YAML mobile.bottom_nav，string 携 JSON
+  // array；值域护栏在 validateMobileSettings）。漏登记则 yaml 写了 mobile.bottom_nav
+  // 会被未知键检查拒绝（q-addr-display 缺口先例戒）。
+  mobile: ['bottomNav'],
 };
 
 /** `node.tls` / `hub.tls` 的已知键 */
@@ -447,6 +451,8 @@ export const KNOWN_CONFIG_KEYS = [
   'feishu',
   'observability',
   'ui',
+  // q-mobile-ui-restructure D-1：移动底导配置段（YAML mobile）。
+  'mobile',
   'teams',
   'federation',
 ];

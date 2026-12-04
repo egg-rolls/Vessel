@@ -189,6 +189,9 @@ export type SettableConfigKey =
   | 'emptyResponse.nudge'
   // q-kanban-proxy：看板 board.json 路径（YAML kanban.board_path）。
   | 'kanban.boardPath'
+  // q-config-key-registration / q-mobile-ui-restructure D-1：移动底导 tab 列表
+  // （YAML mobile.bottom_nav；string 携 JSON array，setUserConfigValue 无 object/array 型）。
+  | 'mobile.bottomNav'
   // auto-gc P1：自动回收四键（YAML `auto_prune`；WebUI 设置面 P3 消费同一白名单）。
   | 'autoPrune.enabled'
   | 'autoPrune.intervalHours'
@@ -283,6 +286,8 @@ const CONFIG_SET_TARGETS: Readonly<Record<string, ConfigSetTarget>> = {
   'emptyResponse.maxRetries': { block: 'empty_response', yamlKey: 'max_retries' },
   'emptyResponse.nudge': { block: 'empty_response', yamlKey: 'nudge' },
   'kanban.boardPath': { block: 'kanban', yamlKey: 'board_path' },
+  // q-mobile-ui-restructure D-1：mobile.bottom_nav（两层键，string 携 JSON array）。
+  'mobile.bottomNav': { block: 'mobile', yamlKey: 'bottom_nav' },
   'autoPrune.enabled': { block: 'auto_prune', yamlKey: 'enabled' },
   'autoPrune.intervalHours': { block: 'auto_prune', yamlKey: 'interval_hours' },
   'autoPrune.olderThanHours': { block: 'auto_prune', yamlKey: 'older_than_hours' },
