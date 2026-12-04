@@ -131,7 +131,8 @@ export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
         ctx.print(
           `  index: ${entry.kind}/${entry.instance}  ${entry.state}  pid ${entry.pid}  port ${entry.port}` +
             (entry.node_id !== undefined ? `  node_id ${entry.node_id}` : '') +
-            `  v${entry.version}`,
+            `  v${entry.version}` +
+            (entry.down_class !== undefined ? `  [${entry.down_class}]` : ''),
         );
       }
       if (result.stdout.trim() !== '') ctx.print(result.stdout.trimEnd());
@@ -159,7 +160,8 @@ export async function ps(args: Args, ctx: LocalCliContext): Promise<number> {
     ctx.print(`unmanaged (registered but not declared; read-only, not touched):`);
     for (const entry of unmanaged) {
       ctx.print(
-        `  ${entry.data_dir}  ${entry.kind}/${entry.instance}  ${entry.state}  pid ${entry.pid}  port ${entry.port}`,
+        `  ${entry.data_dir}  ${entry.kind}/${entry.instance}  ${entry.state}  pid ${entry.pid}  port ${entry.port}` +
+          (entry.down_class !== undefined ? `  [${entry.down_class}]` : ''),
       );
     }
   }

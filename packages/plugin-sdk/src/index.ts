@@ -436,6 +436,11 @@ export interface FleetInventoryEntryView {
   reason?: string;
   uptime_seconds?: number;
   index_drift?: boolean;
+  /**
+   * down 残留分类（M4b 读侧投影）：launchable = 配置面有对应（可拉起）；
+   * abandoned = 历史废弃（可清理标记，索引条目不删）。仅 down 且配置面可读时出现。
+   */
+  down_class?: 'launchable' | 'abandoned';
 }
 
 /** inventory 报告（fleetInventory 现态形状投影）。 */
