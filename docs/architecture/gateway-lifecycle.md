@@ -26,14 +26,23 @@ Node API 与本地 Hub **拉起来**；平台**不拥有**它们的生命周期�
 | `vessel gateway restart` | 重启（**恒平台-only**） | **不动**（adopt 回来，仍跑旧代码：adopted node 持原 spawn 时刻的 env 快照与代码，env 在 spawn 时注入，platform 重启换 env 不传导给已 adopt 的 node；拾新 env/新代码须 `vessel restart [node]`（drain-to-quiesce）） | 不动 | 短暂中断 |
 | `vessel gateway stop` | 停 | **不动**（继续跑） | 不动 | 不可访问 |
 | `vessel gateway stop --stop-nodes` | 停 | **停掉本机注册并属于本机的**（归属复核） | 停 | 停 |
-| `vessel stop`（舰队级） | 停 | **停掉归属可复核的**（manifest 三元复核） | 停（manifest 内） | 不可访问 |
-| `vessel restart [name]`（舰队级） | stop → start | stop → start（**stop 未全成 → 不 start**） | stop → start | 短暂中断 |
+| `vessel stop`（舰队级） | 停（**豁免常驻主 server**，见下「server/gateway 命名分离」） | **停掉归属可复核的**（manifest 三元复核） | 停（manifest 内） | 不可访问 |
+| `vessel server stop`（平台族） | 停常驻主 server | 缺省不动 | 缺省不动 | 不可访问 |
+| `vessel restart [name]`（舰队级） | stop → start（**stop 段豁免常驻主 server**） | stop → start（**stop 未全成 → 不 start**） | stop → start | 短暂中断 |
 | gateway 被强杀 / 崩溃 | 死 | 存活 | 存活 | 不可访问 |
 
 - `--no-keep-nodes` / `--keep-nodes` 是 stop 的兼容别名（前者 = `--stop-nodes`，后者 = 缺省）；`--all` 只表示**所有 gateway 实例**，不表示连 node 一起停。**`gateway restart` 的 `--stop-nodes` / `--no-keep-nodes` 已弃用**：只打 warning 指路 `vessel restart`，不再停 node（用户裁定 #6：gateway restart 恒平台-only）。
 - `vessel restart [name]`：name 先按 gateway 实例名匹配（重启该实例舰队），未命中再按 registry node 名匹配（委托 `node restart` 只重启该 node）；缺省 = 本舰队全量。stop 段复用 `stopGateway` 共享接缝（缺省优雅不限时 + 进度，`--force` 传播），start 段复用既有 daemon start 接缝；确认一次覆盖 stop+start。
 - `vessel stop`：缺省停 resolved data root 内所有实例的舰队，停前只读清点 + y/N 确认（`--yes` 跳过；非交互无 `--yes` 拒绝）；`--connect` 远程停需 opt-in（只认显式 flag，远程不强杀，见 [remote-shutdown.md](../operations/remote-shutdown.md)）。standalone hub / external node 只报告不动。
 - 两种停止都要打印「谁还在跑 / 停了谁、哪个没停下来及原因」。
+
+### server / gateway 命名分离与 stop 豁免（q-server-gateway-naming，scope A）
+
+**server＝常驻主平台 server**（WebUI 宿主 + 平台 RPC + 舰队管理；数据根在机器配置根 `~/.vessel` 树内，生产 `~/.vessel/data`）；**gateway＝per-fleet 舰队网关**（数据根在机器根树外）。旧 `vessel gateway` 平台语义 rename 至 `vessel server`（不留别名，宪 10§8）；`install-service/uninstall-service` 归 server（裁批⑤）。CLI rename only：`gateway.shutdown`/`platform.*` RPC 契约不动（ADR-103 / L-075 零新增）。
+
+**stop 豁免权（裁批③，用户裁示）**：`vessel stop` / `vessel restart`（舰队编排）与 `vessel gateway stop/restart`（舰队族）**绝对豁免常驻主 server**——判据单源 `isResidentServerTarget`（`gateway-command.ts`）：目标数据根 ∈ `getUserConfigDir()`（`~/.vessel`）树内 ⇒ 平台族 stop/restart 不清点、不确认、不停任何进程，指路 `vessel server stop`。**仅 `vessel server stop`（commandFamily='server'，不豁免）/ SIGTERM / OS 守护终止才停常驻 server**。per-fleet 舰队网关（树外数据根）照常停（零回归）。前台 restart 舰队族命中常驻 server 早退豁免（不进停段，避免停豁免后误启新实例）。
+
+> 边界：本批（M1）只做 rename + 豁免目标区分。**锁持有不随 stop 释放 / 退出豁免 / supervisor 常驻**归后续 platform lifecycle 微步（M2，见 backend-arch-additive-precondition-design §5）；受理即返回（async accept）归 M3。同 cli.ts/stopFleetCommand 面后续微步序贯，防撞。
 
 ## Node 停止 / restart 与 drain-to-quiesce
 

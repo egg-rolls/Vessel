@@ -9,6 +9,20 @@ paths: [src/gateway/**, src/cli/commands/gateway/gateway-command.ts, src/cli/com
 
 > 职责与边界（谁拥有什么、生命周期表）见 [architecture/gateway-lifecycle.md](../architecture/gateway-lifecycle.md)；本文只讲怎么做。**node/hub 不与 gateway 共命运**：`gateway stop` 缺省只停平台层。
 
+## 0. server / gateway 命名分离与 stop 豁免（q-server-gateway-naming，scope A）
+
+**两个命令族，两类实体**（用户裁批 2026-12-04，CLI rename only，RPC 契约不动）：
+
+| 族 | 实体 | 命令 | 数据根 |
+|---|---|---|---|
+| **server** | 常驻主平台 server（WebUI 宿主 + 平台 RPC + 舰队管理） | `vessel server start\|stop\|status\|restart\|reload\|list\|ps\|install-service\|uninstall-service` | 机器配置根 `~/.vessel` 树内（生产 `~/.vessel/data`，8642） |
+| **gateway** | per-fleet 舰队网关 | `vessel gateway start\|stop\|status\|restart\|reload\|list\|ps\|nodes …` | 舰队 dataDir（机器根树外，如 `fleets/canary-data`） |
+
+- **旧 `vessel gateway` 平台语义已 rename 至 `vessel server`**（不留别名，宪 10§8 一次性收敛）。`vessel gateway install-service/uninstall-service` 已移至 `vessel server install-service/uninstall-service`（OS 守护系常驻 server 面，裁批⑤），旧路径 fail-closed 指路。
+- **stop 豁免权（裁批③）**：`vessel stop` / `vessel restart`（舰队编排）与 `vessel gateway stop/restart`（舰队族）**绝对豁免常驻主平台 server**——目标数据根在机器配置根 `~/.vessel` 树内时不清点、不确认、不停任何进程，指路 `vessel server stop`。**仅 `vessel server stop`（或 SIGTERM / OS 守护终止）才停常驻 server**。per-fleet 舰队网关（树外数据根）照常停，零回归。
+- 判据单源 `isResidentServerTarget`（gateway-command.ts）：数据根 ∈ `getUserConfigDir()`（`~/.vessel`）树内 = 常驻主 server。下文 `vessel gateway …` 示例在**舰队 dataDir** 语境下读；主平台 server 语境改用 `vessel server …`（机制同共享接缝）。
+- 锁持有不随 stop 释放 / 退出豁免 / supervisor 常驻归后续 platform lifecycle 微步（M2），本批只做 rename + 豁免目标区分。
+
 ## 1. 单点启动 gateway
 
 ```bash
@@ -52,7 +66,7 @@ vessel gateway nodes list [--json]
 
 ## 3. 常驻：Windows 计划任务 / Linux systemd / macOS launchd
 
-`vessel gateway install-service`（按当前平台选择；`--systemd` 等显式指定必须与当前平台一致）；卸载 `vessel gateway uninstall-service`。
+`vessel server install-service`（常驻主平台 server 的 OS 守护，裁批⑤；按当前平台选择，`--systemd` 等显式指定必须与当前平台一致）；卸载 `vessel server uninstall-service`。旧 `vessel gateway install-service/uninstall-service` 已 fail-closed 指路 server。服务运行命令仍为平台前台启动（`vessel gateway start` 共享接缝，由服务管理器托管）。
 
 | 平台 | 形态 | 关键事实 |
 |---|---|---|
@@ -73,7 +87,8 @@ vessel gateway nodes list [--json]
 | `vessel gateway stop --force` | 强杀 | 按上面选择 | 显式非正常退出：快照 + 强杀 + 审计行 `stop.forced`（abnormal_exit / runs_cut / sessions / runs / signal） |
 | `vessel gateway restart` | 重启 | **恒不动**（新平台 adopt 回来，仍跑旧代码） | `--stop-nodes`/`--no-keep-nodes` 已弃用：解析保留但不再停 node，打 warning 指路 `vessel restart` |
 | `vessel gateway stop --all` | 停所有实例的平台层 | 按缺省（不动） | `--all` 是实例选择器，不是「连 node 一起停」 |
-| `vessel stop` | 停 | 一起停（manifest 归属可复核的；owned 池 engine 进程内 terminate） | 舰队级：缺省 resolved data root 全实例，`--instance/--port` 收窄；本地缺省不限时 drain；全根清点 + y/N 确认，`--yes` 跳过，非交互无 `--yes` 拒绝 exit 1 |
+| `vessel stop` | 停（**豁免常驻主 server**，见 §0） | 一起停（manifest 归属可复核的；owned 池 engine 进程内 terminate） | 舰队级：缺省 resolved data root 全实例，`--instance/--port` 收窄；本地缺省不限时 drain；全根清点 + y/N 确认，`--yes` 跳过，非交互无 `--yes` 拒绝 exit 1。**目标数据根在 `~/.vessel` 树内（常驻主 server）⇒ 不清点/不确认/不停，指路 `vessel server stop`** |
+| `vessel server stop` | 停常驻主 server | 缺省不动 node/hub | 平台族（rename 自旧 gateway 平台语义）：唯一停常驻 server 的 CLI 入口（另 SIGTERM/OS 守护）；`--stop-nodes`/`--force`/`--timeout` 同 gateway stop 机制 |
 | `vessel stop --connect <url>` | 远程平台停 | 远程舰队（registry 级清点） | 需 `gateway.remote_shutdown` opt-in + 平台 token + 反代密钥；远程缺省 10s 预算、**不强杀**，超时如实 exit 1；只认显式 `--connect`（不认 env） |
 | `vessel restart [name]` | stop→start | docker 式编排 | name 先匹配 gateway 实例名、再匹配 registry node 名（委托 node restart）；缺省本舰队全量；**stop 未全成 → 不 start**；`--force` 传播；确认一次覆盖 stop+start |
 | `vessel start [name]` | 起 | auto_start node/hub 由平台管线承载 | 舰队级启动（形态 A）：检测 → 已运行跳过 / stale+absent 经 `startDaemonCommand` 共享接缝 / unknown+foreign-host 拒绝；name 先匹配实例名、再匹配 registry node 名（委托 node start）；缺省本 dataDir 舰队；`--timeout` 可选上限；**不自动回滚**（失败如实报告，重跑收敛）；**不接受 `--connect`**（远程 start 不支持，exit 2）；`--yes` 兼容 noop（缺省无确认） |
