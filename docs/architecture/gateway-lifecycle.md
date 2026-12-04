@@ -28,6 +28,17 @@ hub（沙箱 hub EADDRINUSE 但 node 仍 spawn 连生产 hub 的 H5 辅链）。
 显式 + `direction:node`（`hubAutoStart` false 不经此闸）；adopt 活 hub（`hub.lock`
 `isLiveOwnedRecord`）跳过探针。碰撞即误配，拒 spawn 正确（设计 P1 反证解）。
 
+**P2 同名 node guard（q-product-robustness-guardrails，审计 H5）**：`resolveLocalNodes` 后、
+node spawn 前，`assertNoLiveSameNameNode` 核候选 node 名对**本 spawn 目标 hub directory**
+（`hubDataDir/registry.json`，`readHubRegistryRecords` 读面）既有**活** node 同名（异 `node_id`）
+⇒ `node_name_conflict` fail-loud 拒 spawn，指路改名或停占用方。scope 限目标 hub directory
+（非全局跨舰队扫描，防过度）；本机 registry（`nodes.json`）name 唯一既有 `assertUnique` 早校验。
+**死同名不拒**（P4 联动）：碰撞 record liveness 核——`node_id` 命中本机 registry ⇒ 其 `data_dir`
+`gateway.pid` `isLiveOwnedRecord`（判活单源，无网络）；foreign record ⇒ `url` `/health` 探针
+（复用 `probeHttpHealth`）。活 ⇒ 拒，死 ⇒ 放行（stale 不拒）。directory 不可读（缺失/损坏/远端
+hub）⇒ 无本地碰撞面放行（fail-soft 同 `readHubDerivedOrigins`）。远端共享 hub（`direction:node`）
+目录非本地可读，同名处置归 hub 侧 join 策略（本 pre-spawn 闸不覆盖）。
+
 ## 生命周期表（职责边界，冻结语义）
 
 | 动作 | gateway（平台层） | registry 里 `auto_start` 的 node | hub | 前端 |

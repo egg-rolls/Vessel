@@ -166,6 +166,7 @@ import {
   webDistWarning,
 } from '../../../gateway/web-dist';
 import { readHubDerivedOrigins } from '../../../hub/derive-origins';
+import { HUB_REGISTRY_FILE, readHubRegistryRecords } from '../../../hub/registry';
 import { readHubLockFile } from '../../../hub/runtime';
 import { HUB_DEFAULT_HOSTNAME, HUB_DEFAULT_PORT } from '../../../hub/server';
 import { t } from '../../../i18n';
@@ -3196,6 +3197,71 @@ async function preparePlatformStart(options: {
 }
 
 /**
+ * P2（q-product-robustness-guardrails，审计 H5）：目标 hub directory 既有 record 的
+ * url `/health` 探针（foreign record——node_id 不在本机 registry，无法读其 gateway.pid）。
+ * 复用 probeHttpHealth（构造 record 同 localNodeStatusViews 先例）；不可达/坏 url ⇒ false（死）。
+ */
+async function probeDirectoryRecordHealth(url: string): Promise<boolean> {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false; // benign: 坏 url 不可探活，按死处理（不拒 spawn）。
+  }
+  const port = Number(parsed.port);
+  if (!Number.isInteger(port) || port <= 0) return false;
+  const health = await probeHttpHealth(
+    { pid: 0, started_at: new Date(0).toISOString(), host: parsed.hostname, port, version: '0' },
+    800,
+    parsed.protocol === 'https:',
+  );
+  return health !== undefined && health.role !== 'platform';
+}
+
+/**
+ * P2：同名 node guard——候选 node 名对**本 spawn 目标 hub directory** 既有**活** node
+ * 同名（异 node_id）⇒ fail-loud 拒 spawn（防身份碰撞）。scope 限目标 hub directory（非全局
+ * 跨舰队扫描，防过度）。**死同名不拒**（P4 联动：liveness 核旧 node 实死 ⇒ stale 放行）。
+ * 复用 readHubRegistryRecords（目录读面）+ isLiveOwnedRecord（本机 registry gateway.pid
+ * 判活单源）/ probeDirectoryRecordHealth（foreign record url）。directory 不可读（缺失/损坏/
+ * 远端 hub）⇒ 无本地碰撞面，放行（fail-soft 同 readHubDerivedOrigins）。
+ */
+async function assertNoLiveSameNameNode(
+  nodes: ResolvedLocalNode[],
+  hubDataDir: string,
+  gatewayDataDir: string,
+): Promise<void> {
+  const records = await readHubRegistryRecords(path.join(hubDataDir, HUB_REGISTRY_FILE));
+  if (records.length === 0) return;
+  const registry = await loadNodeRegistry(gatewayDataDir).catch(() => undefined); // benign: registry 探针——读不出按无注册。
+  const localEntries = registry?.kind === 'ready' ? registry.registry.nodes : [];
+  for (const node of nodes) {
+    const name = node.entry.name;
+    const nodeId = node.entry.node_id;
+    for (const rec of records) {
+      if (rec.name === undefined || rec.name !== name || rec.node_id === nodeId) continue;
+      // liveness 核（P4 联动）：本机 registry 命中 → gateway.pid isLiveOwnedRecord（无网络）；
+      // 否则 foreign record → url /health 探针。活 ⇒ 拒；死 ⇒ 放行（stale 不拒）。
+      const local = localEntries.find((entry) => entry.node_id === rec.node_id);
+      let live: boolean;
+      if (local !== undefined) {
+        const pidRecord = await readGatewayPidRecord(local.data_dir).catch(() => null); // benign: pid record 探针——读不出按无记录。
+        live = pidRecord !== null && isLiveOwnedRecord(pidRecord);
+      } else {
+        live = rec.url !== undefined && (await probeDirectoryRecordHealth(rec.url));
+      }
+      if (live) {
+        throw new LocalNodeStartError(
+          'node_name_conflict',
+          `node "${name}": a live node with the same name (node_id ${rec.node_id}) is already ` +
+            'registered in the target hub directory. Rename this node or stop the occupant.',
+        );
+      }
+    }
+  }
+}
+
+/**
  * 解析 registry 中全部本地 node：每节点独立 config / data_dir / identity / port /
  * token。隐式单节点不触发平台 token 冲突（CONTRACT §3 / §9）；端口冲突、身份
  * 不一致、config 不可读一律 fail-fast。
@@ -3682,6 +3748,8 @@ export async function runPlatformGatewayForeground(
         platformPort,
         ...(platformToken !== undefined ? { platformToken } : {}),
       });
+      // P2：同名 node guard（目标 hub directory 活同名拒 spawn，死同名放行；P4 联动）。
+      await assertNoLiveSameNameNode(nodes, hubDataDir, dataDir);
     } catch (error) {
       if (error instanceof LocalNodeStartError || error instanceof NodeRegistryError) {
         printErr(ui.err(`${error.code}: ${error.message}`));
