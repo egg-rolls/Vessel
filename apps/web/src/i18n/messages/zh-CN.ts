@@ -445,6 +445,10 @@ export const messages = {
     '选择注册模型 = 为该成员固定（pin）：活体 body 与当前 run 不变，下一具 body / 续接 run 生效，届时会话会追加一条环境信息卡。留空 = 不修改。',
   'chat.memberModel.saved': '已更新 {name} 的模型，下一具 body / 续接 run 生效',
   'chat.memberModel.failed': '模型切换失败',
+  // D-D 跨成员确认（q-model-live-switch M2）：改他人模型须确认；取消 = 不 update 不 respawn
+  'chat.memberModel.crossConfirmTitle': '切换成员模型 · {name}',
+  'chat.memberModel.crossConfirmBody':
+    '将 {name} 的模型改为 {model}？影响该成员后续会话；若其正在运行，当前运行将被中断并立即重生新 body。',
   // draft 模式（q-agent-model-selector B1）：新会话草稿，agent 尚未创建，选择落草稿槽
   'chat.memberModel.draftTooltip': '为新会话选择模型（创建时固定）',
   'chat.memberModel.draftTitle': '新会话模型',

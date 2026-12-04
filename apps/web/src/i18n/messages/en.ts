@@ -456,6 +456,10 @@ export const messages: Record<keyof typeof zhMessages, string> = {
     'Picking a registered model pins it for this member: the live body and current run stay unchanged; it applies to the next body / resumed run, when an environment notice is appended to the session. Empty = no change.',
   'chat.memberModel.saved': 'Model updated for {name}; applies to the next body / resumed run',
   'chat.memberModel.failed': 'Model switch failed',
+  // D-D cross-member confirmation (q-model-live-switch M2): cancel = no update, no respawn
+  'chat.memberModel.crossConfirmTitle': 'Switch member model · {name}',
+  'chat.memberModel.crossConfirmBody':
+    'Change the model of {name} to {model}? This affects their future sessions; if they are running, the current run is interrupted and a new body respawns immediately.',
   // draft mode (q-agent-model-selector B1): new-session draft, agent not yet created
   'chat.memberModel.draftTooltip': 'Pick a model for the new session (pinned at creation)',
   'chat.memberModel.draftTitle': 'New session model',

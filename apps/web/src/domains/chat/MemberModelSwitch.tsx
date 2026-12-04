@@ -19,6 +19,7 @@
  * 默认（L-004 不物化）。pill / ModelPicker / 弹窗全 reuse agent 模式，不造第二套。
  */
 import { useRef, useState } from 'react';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ModalShell } from '../../components/Modal';
 import { ModelPicker } from '../../components/ModelPicker';
 import { useToast } from '../../components/ToastProvider';
@@ -27,6 +28,7 @@ import { Button, cn, Field, Icon } from '../../components/ui';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import { useNodes } from '../../gateway/NodeProvider';
 import { t, useLocale } from '../../i18n';
+import { useAgentStore } from '../../stores/agentStore';
 import { composerQuietIconTone } from './composer-controls';
 import { errorMessage } from './errors';
 
@@ -73,6 +75,11 @@ export function MemberModelSwitch({
   const [pin, setPin] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // D-D 跨成员确认（M2）：confirming = picker 已关、ConfirmDialog 独占壳（绑定 D）。
+  const [confirming, setConfirming] = useState(false);
+  // self 源（绑定 A：内部 hook，零新 props）= roster 语境当前打开的成员。
+  // null / 不同成员 ⇒ 按跨成员处理，fail-closed 向确认（a 语义 respawn 中断 run，destructive）。
+  const currentAgentId = useAgentStore((state) => state.currentAgentId);
   // 打开序号：防止上一次打开的迟到 fetch 覆盖本次状态。
   const openSeq = useRef(0);
   // draft 模式（B1）：agent 尚未创建 —— 不读 agents.get / 不写 agents.update，
@@ -117,15 +124,32 @@ export function MemberModelSwitch({
       return;
     }
     if (busy || value === '' || value === pin) return;
+    // D-D：改他人 ⇒ 先关 picker 再开 ConfirmDialog（初始焦点取消；取消 = 不 update 不 respawn）。
+    // 改自己（agentId === currentAgentId）免二次：pill→ModalShell submit 已是显式动作。
+    if (agentId !== currentAgentId) {
+      setConfirming(true);
+      setOpen(false);
+      return;
+    }
+    await doUpdate();
+  };
+
+  /** agent 模式真正落 wire（自己直提 / 跨成员确认后同径）。 */
+  const doUpdate = async () => {
+    if (isDraft || busy || value === '' || value === pin) return;
     setBusy(true);
     setError(null);
     try {
       await client.updateAgent({ agent_id: agentId, model: value });
       toast.success(t('chat.memberModel.saved', { name }));
+      setConfirming(false);
       setOpen(false);
       setValue('');
     } catch (caught) {
       setError(`${t('chat.memberModel.failed')}: ${errorMessage(caught)}`);
+      // 确认径失败：关确认、重开 picker 呈现错误（value 保留，不静默）。
+      setConfirming(false);
+      setOpen(true);
     } finally {
       setBusy(false);
     }
@@ -216,6 +240,19 @@ export function MemberModelSwitch({
             </div>
           </div>
         </ModalShell>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title={t('chat.memberModel.crossConfirmTitle', { name })}
+          body={t('chat.memberModel.crossConfirmBody', { name, model: value })}
+          danger
+          busy={busy}
+          confirmLabel={t('team.form.submitEdit')}
+          onConfirm={() => void doUpdate()}
+          onCancel={() => {
+            if (!busy) setConfirming(false);
+          }}
+        />
       )}
     </>
   );
