@@ -1,7 +1,7 @@
 ---
 title: 配置文件与优先级
 kind: current
-triggers: [配置文件, 配置优先级, vessel.yaml, 用户配置, 项目配置, --user-config, --data-dir, data_dir, 合并, 未知键, serve, node, 配置写锁, config_locked, DEFAULT_CONFIG, 多实例, restore, config restore, 备份恢复, 密文快照, .enc.json]
+triggers: [配置文件, 配置优先级, vessel.yaml, 用户配置, 项目配置, --user-config, --data-dir, data_dir, 合并, 未知键, serve, node, 配置写锁, config_locked, DEFAULT_CONFIG, 多实例, restore, config restore, 备份恢复, 密文快照, .enc.json, rootLineage, 谱系, 脱钩]
 paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/sources.ts, packages/config/src/user-config.ts, packages/config/src/config-lock.ts, packages/config/src/config-backup.ts, packages/config/src/config-backup-envelope.ts, packages/config/src/config-backup-git.ts, packages/config/src/root-secret.ts, src/cli/commands/config-command.ts, src/config/cli-overrides.ts]
 ---
 
@@ -101,13 +101,20 @@ security: {}                      # root_secret_env 可选；不配就用 <data_
   卫生清理不得删（L-064①）；遗留明文 .yaml 快照原样保留（restore 仍消费，绝不进 git）。
   **meta.pid = 落备份的进程非直写者**；写归属见 meta.attribution 分级字段
   （③-e，authoritative/heuristic/unknown，RPC caller 补全 + watch 工具事件关联；
-  ③-f 已原样收编进信封 meta，L-019 冻结兑现）。机制全量见
+  ③-f 已原样收编进信封 meta，L-019 冻结兑现）。**包裹根谱系保护（root-lineage-protection
+  批，D9 b 防复发）**：meta.rootLineage additive 记录 `{fp, rootFile, origin}`（包裹根
+  指纹≡信封 rootFp/绝对路径/五分支来源枚举，零密钥值）；进程 `VESSEL_DATA_DIR` override
+  与 config 谱系**互不包含**（脱钩）时写前 fail-loud 拒写
+  `config_backup_root_lineage_mismatch`（指引：unset VESSEL_DATA_DIR 或用谱系一致进程
+  备份）——宁缺毋滥不落不可解快照；同 sha8 dedup 先返不触校验（dedup 语义零触）；
+  比较前 Windows/WSL 双表示 + junction/symlink realpath 规范化防同树异表示误拒。机制全量见
   [architecture/config.md](../architecture/config.md)「写前快照」节。
 
 ## 备份恢复（`vessel config restore`，③-f ①-h）
 
 - `vessel config restore --list [--json]`：列出全部备份快照（全历史；密文信封只读明文
-  meta 段，不解密内容；遗留明文快照标 `legacy-plaintext`）。
+  meta 段，不解密内容；遗留明文快照标 `legacy-plaintext`；有谱系快照展
+  `rootLineage: fp=<8位> origin=<分支>`，本批前旧快照无字段不展示）。
 - `vessel config restore --at <时间戳前缀|sha8> [--json]`：选版恢复。sha8 精确或时间戳
   前缀（如 `2026-12-03T02-08`）**唯一匹配才写回**，多匹配响亮拒绝（exit 2 列候选）。
   解密选版（当前 root + 轮换历史归档 + **源谱系**〔7543d79d c1：备份时 meta.configPath
@@ -118,14 +125,16 @@ security: {}                      # root_secret_env 可选；不配就用 <data_
 - 写回是 **YAML 对象级语义恢复**（writer 注释保留对账），非逐字节复刻：快照版本的
   注释/键序不保证原样（保留的是当前文件的注释）。
 - 解密失败（root 轮换且旧根未归档 / 信封篡改损坏）fail-loud exit 1，不静默回落。
-  **无匹配根附分类诊断告知**（7543d79d P2）：perms 宽于 0600 fail-closed → `chmod 600`
+  **无匹配根附分类诊断告知**（7543d79d P2）：有 meta.rootLineage 时首行直指包裹根来源
+  （origin/rootFile/fp；env-override 瞬态树丢失直告，零密钥值）；perms 宽于 0600 fail-closed → `chmod 600`
   引导／从未归档（pre-archive 或瞬态 dataDir 根丢失，根材料不可追）／env 根
   （`security.root_secret_env`）外部变更不可解／真无条目；**备份保留不删**（L-064①）+
   `--list` 另选快照引导。
 - **data_dir 漂移态恢复路（时变诚实边界，registry L3-03 条件项；7543d79d c1 部分消解）**：
   源 config 仍在备份时路径且 `data_dir` 未变 ⇒ 源谱系自动入候选可解（c1）。剩余不可解面：
   源 config 已删/旧 dataDir 已清、快照后 `data_dir` 改过、备份进程 `VESSEL_DATA_DIR`
-  override 的瞬态 dataDir 根事后消失（D9 b 实证形态）。**恢复**＝restore 前设
+  override 的瞬态 dataDir 根事后消失（D9 b 实证形态；**root-lineage-protection 批起新快照
+  脱钩写前拒写不再新落此形态**，本批前旧快照无谱系字段该面仍在）。**恢复**＝restore 前设
   `VESSEL_DATA_DIR`=快照时 data_dir，或临时回退 config `data_dir` 至旧值（解密候选已对称
   加密侧 env-first，q-config-backup-root-symmetry 0fe31ba7；meta additive dataDir 真修仍候
   信封演进批，architect 反过度设计裁条件项）。详见 [config 架构](../architecture/config.md) 备份根选取段。

@@ -1,7 +1,7 @@
 ---
 title: 配置模型
 kind: current
-triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef, backup, config-backups, 快照, 备份, attribution, 写归属, 危险变更, publishSafety, 自静默, restore, 信封, 密文, git 历史, root 轮换, config-backup, migrate-secrets, 源头明文, 注册形迁移]
+triggers: [config, yaml, vessel.yaml, precedence, env, data root, gateway token, node token, secrets, 配置, 配置项, 优先级, 数据目录, 密钥, 令牌, 环境变量, tools_engine, engine_pool, 双开关, hot-apply, config-watch, models, ModelRef, backup, config-backups, 快照, 备份, attribution, 写归属, 危险变更, publishSafety, 自静默, restore, 信封, 密文, git 历史, root 轮换, config-backup, migrate-secrets, 源头明文, 注册形迁移, rootLineage, 谱系, 脱钩, root-lineage]
 paths: [packages/config/src/loader.ts, packages/config/src/defaults.ts, packages/config/src/model-registry.ts, packages/config/src/env-injection.ts, packages/config/src/secrets.ts, packages/config/src/validator.ts, packages/config/src/validator/shared.ts, packages/config/src/validator/models.ts, packages/config/src/validator/serve.ts, packages/config/src/validator/auth.ts, packages/config/src/validator/hub.ts, packages/config/src/validator/tenant-keys.ts, packages/config/src/validator/settings.ts, packages/config/src/validator/unknown-keys.ts, packages/config/src/config-backup.ts, packages/config/src/config-backup-envelope.ts, packages/config/src/config-backup-git.ts, packages/config/src/root-secret.ts, packages/config/src/config-write-context.ts, packages/config/src/user-config.ts, src/config/config-attribution.ts, src/config/config-danger.ts, src/runtime/runtime-notice.ts, src/config/cli-overrides.ts, src/gateway/serve-config.ts, src/config/config-watch.ts, src/config/hot-apply-assembly.ts, src/config/hot-apply-appliers.ts, src/gateway/gateway-reload-wiring.ts, src/data/permission-store.ts, plugins/security/redact-secrets/src/config-write-guard.ts, src/cli/commands/config-command.ts, src/cli/commands/config-migrate-secrets.ts, packages/config/src/secret-migration.ts, src/data/data-paths.ts]
 ---
 
@@ -170,7 +170,7 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
 
 - **落点（③-f ①-b 密文信封单文件）**：`<configDir>/config-backups/config-<ISO时间戳>-<sha8>.enc.json`
   ——config 原始字节 AES-256-GCM 密文 + **meta 明文嵌入**（pid/ts/source/sha256/configPath/
-  note/attribution，非机密 forensic 可读）。**明文 yaml 不再落盘**（T1 根治：备份目录读权
+  note/attribution/rootLineage，非机密 forensic 可读）。**明文 yaml 不再落盘**（T1 根治：备份目录读权
   ≠ config 明文等价面）。时间戳 `:`/`.` 换 `-`（Windows 文件名安全），字典序 = 时间序；
   sha8 = 原始字节 sha256 前 8 位。目录随 configDir 隔离（隔离舰队随各自根，不触生产）。
   原子写（tmp+rename）+ 0600。**遗留明文 .yaml 快照（③-f 前）原样保留**（L-064① 基线
@@ -183,10 +183,34 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
   `rootFp` = 包裹 root 单向指纹；**root 轮换旧根归档** `<dataDir>/root-secret.history`
   （JSONL 0600，rotateRootSecret 覆盖前追加，归档失败 fail-loud 不轮换）⇒ 旧快照按指纹
   选旧 root 持续可解（①-c 历史可回溯不自败）。归档只服务备份解密，**不参与 token 派生**
-  （「全部一起换」语义不变）。root-secret 路径派生（helper 单源，三 seam 不传 dataDir）：
+  （「全部一起换」语义不变）。root-secret 路径派生（helper 单源，三 seam 不传 dataDir；
+  root-lineage-protection 批起单源扩展 `resolveBackupRootInfo` 返 {file,origin}，
+  `resolveBackupRootFile` 兼容委托）：
   env VESSEL_DATA_DIR → 快照字节 data_dir（best-effort）→ `<configDir>/root-secret`（隔离
   布局）→ `<configDir>/data/root-secret`（生产布局）→ 生成位（ensureRootSecret 自愈）。
   GCM auth tag ⇒ 篡改/错 root 一律 fail-loud 拒解。
+- **包裹根谱系保护（root-lineage-protection 批，D9 b P0 防复发；用户裁「meta 记录包裹根
+  谱系+watch 校验」）**：
+  - **修① meta.rootLineage additive 审计字段**（P1 裁三件最小集）：`{fp, rootFile, origin}`
+    ——fp = `rootSecretFingerprint` 单源（≡信封 rootFp，零密钥值）；rootFile = 包裹根文件
+    绝对路径（审计可追，meta.configPath 全路径先例同类）；origin = 五分支枚举
+    `env-override|bytes-data-dir|isolated-layout|production-layout|config-dir-fallback`
+    （与路径判定同一产出，宪 15.5 零第二套）。meta 明文段 JSON additive，**非信封演进**
+    （GcmBox 加密格式零触，L3-03 边界不动）；旧快照无字段零回归。
+  - **修② 写前单 choke point 脱钩校验**（P2/P3/P4 裁）：`resolveBackupRootInfo` env-override
+    分支生效且 override dataDir 与 configDir **互不包含**（`isWithinDir` 双向，单源已提升
+    `core/storage/within-dir`）⇒ 脱钩，**fail-loud 拒写**（throw
+    `config_backup_root_lineage_mismatch` 携 configPath/override dataDir/「unset
+    VESSEL_DATA_DIR 或用谱系一致进程备份」指引）——宁缺毋滥，不落不可解快照（假保护比
+    无保护更坏）。校验在 dedup 之后（同 sha8 已有快照 dedup 先返，**dedup 语义零触**），
+    覆盖全部写者（S1/S2 watch 基线+变更/S3/CLI restore 写前快照）；watch 模块纯 fs 零触
+    （②-b 裁守），装配层既有 logger.error + 失败 notice 响亮传导。
+  - **P3 路径规范化精化（比较前）**：Windows/WSL 双表示（`D:/` vs `/mnt/d` vs 反斜杠；
+    规范化吃**原始表示**——win32 path.resolve 先行会丢 WSL 形）+ junction/symlink
+    realpath 层（不存在路径上溯最近存在祖先），防同树异表示误拒；比较专用，不改选取
+    返回的实际文件路径（/mnt/d 形 override 的落盘路径语义基线不变）。
+  - **消费面**：restore --list 展谱系（fp/origin）+ `diagnoseBackupRootMiss` 有谱系记录时
+    首行直指 origin/rootFile/fp（env-override 瞬态树丢失直告，零密钥值输出纪律）。
 - **git 版本层（③-f ①-e/①-g，config-backup-git.ts，增强层）**：config-backups/ 内**新建**
   git 仓（非复用既有——外层 fleets gitignore 矛盾测量在案）；每份密文快照 `git add+commit`
   （message = source+sha8+ts+note，非机密；提交身份随命令 -c 注入不写持久 config）。
@@ -211,13 +235,15 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
   - 同 sha8 去重（目录内同字节不重复落盘，含遗留明文形状，O6 指纹同精神）。
 - **restore 面（③-f ①-h，L-051 容器论证：config 子命令族同域）**：`vessel config restore
   --list | --at <时间戳前缀|sha8> [--json]`（config-command.ts 容器）。--list 全历史 listing
-  （只读信封明文 meta 段，不解密内容；归属措辞复用 describeAttribution 单源）；--at 唯一
+  （只读信封明文 meta 段，不解密内容；归属措辞复用 describeAttribution 单源；有谱系快照
+  展 `rootLineage: fp=<8位> origin=<分支>`，旧快照无字段不展示）；--at 唯一
   匹配才写回（多匹配响亮拒绝），解密（当前 root + 历史归档 + **源谱系**，7543d79d c1）→
   **经 S1 writer 写回**（withConfigLock + writeUserConfigRoot，attribution kind:'cli'
   authoritative + note `restore <selector>`）⇒ 写回本身又落写前快照，恢复动作可追溯。
   当前文件与选版字节逐字相同 ⇒ 诚实 no-op（unchanged，dedup 不变量）。写回是 YAML 对象级
   语义恢复（writer 注释保留对账），非逐字节复刻。**解密无匹配根 ⇒ fail-loud 不变 +
-  分类诊断告知**（diagnoseBackupRootMiss：perms 宽于 0600 fail-closed→chmod 引导／从未
+  分类诊断告知**（diagnoseBackupRootMiss：有 meta.rootLineage 时首行直指包裹根来源
+  origin/rootFile/fp〔env-override 瞬态树丢失直告，零密钥值〕；perms 宽于 0600 fail-closed→chmod 引导／从未
   归档（pre-archive 或瞬态 dataDir 根丢失）／env 根外部变更／真无条目；备份保留不删
   L-064① + --list 另选引导；CLI best-effort 注入 rootSecretEnv 供 env 分类）。
 - **备份根选取对称 + 源谱系合并 + 时变漂移诚实边界（q-config-backup-root-symmetry 0fe31ba7 +
@@ -233,8 +259,11 @@ fail-closed 拒。审批卡显示层 env 值遮蔽（`<set>`），command/args/e
   且 data_dir 未变 ⇒ 源 dataDir root/.history 入候选可解。**剩余诚实边界（真不可解面）**：
   ①源 config 已删/迁移且旧 dataDir 已清；②快照后 data_dir 改过（现值≠快照时值，快照字节
   密文解析不了——鸡生蛋）；③备份进程 VESSEL_DATA_DIR override 的瞬态 dataDir 根事后消失
-  （进程态不落 meta；**D9 b 34de08de.enc P0 实证即此形态**：fp 2a886f5a 不在任何盘上
-  root/.history，生产根从未轮换，非 pre-archive 轮换——根材料物理丢失，扩候选集救不回）。
+  （**D9 b 34de08de.enc P0 实证即此形态**：fp 2a886f5a 不在任何盘上 root/.history，生产根
+  从未轮换，非 pre-archive 轮换——根材料物理丢失，扩候选集救不回）。**root-lineage-protection
+  批起新快照此面已堵**：脱钩写前拒写（③形态不再新落）+ meta.rootLineage 记录谱系（诊断
+  直指 origin）；**本批前旧快照**无字段且不可解面仍在（dedup 对已有不可解快照仍跳过，
+  候后续批诚实注记不扩面）。
   **恢复路**＝restore 前设 `VESSEL_DATA_DIR`=快照时 data_dir（env 候选覆盖）或临时回退
   config data_dir 至旧值。meta additive dataDir 真修仍候信封演进批（L-019 冻结形状演进
   评审，只助未来快照不追溯）随信封演进捆绑非独开（architect 反过度设计裁）。
