@@ -80,7 +80,7 @@ paths: [packages/core/src/timeline/writer.ts, packages/core/src/timeline/blocks.
 | UI 帧的 seq 一定 ≤ `wal_head` | **端到端已接线**：装配层 `TimelineWriter.open` 传了 `publish`（`src/session/timeline-dual-write.ts`），旧链路广播**降级为发送缓冲**（fsync 之后才放行）；「未发布尾部」由 `published_head` 显式表达 |
 | 握手报 `{start_seq,end_seq,count,timeline_head,wal_head,published_head}` | **已落地**（`packages/serve/src/protocol.ts`）：`end_seq=wal_head` 是**可读性**事实，`min(end_seq, published_head)` 是**推送**事实，两者绝不合并 |
 | `sessions.get.event_cursor` 四字段 | **已落地** `{timeline_head, wal_head, holes, tainted}` + `published_head`（`packages/serve/src/gateway/methods/sessions.ts`） |
-| timeline 双写开 | **默认开**（`packages/config/src/defaults.ts` `dualWrite: true`）——只有显式写 `dual_write: false` 的安装才退回旧链路；整条链（写者 → 操作 → 单游标读 → 按段续拉）已可用 |
+| timeline 双写开 | **恒开（无配置开关）**：`dualWrite` 键已随 R1 E-N2 删除，timeline 是唯一持久化出口；装不装由装配层 `writesEventLog` 单判据决定（`src/session/timeline-dual-write.ts`）——装了端口就恒写，不装端口旁路一次都不调；整条链（写者 → 操作 → 单游标读 → 按段续拉）已可用 |
 | 前端读路径 | **只剩一条**：单游标 `client_timeline_seq` + 单区间回填 + **按段续拉** + 四条校验 + 污点条（`apps/web/src/gateway/timeline-protocol.ts`、`state/event-store.ts`）；`disk-replay.ts` / `replay-source.ts` **已删除** |
 
 **一句话**：本文等式（`UI == timeline(≤timeline_head) ∪ WAL(≤wal_head)`，其中只有 `published_head` 以内的会被推送）对 timeline 链路已**端到端成立**。仍成立的前提是「写者内部 fsync 之后才 publish」这条不变量——它**没有自动断言兜底**（`check-timeline-publish-after-wal` 从未实现，脚本已按宪法删除）：改到 timeline 写入 / 发布路径时按 §5 的人工核对口径逐条核对。
