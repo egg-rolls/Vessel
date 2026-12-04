@@ -303,6 +303,11 @@
     flex-direction: column;
   }
 
+  /* 移动标题级≤16px（22px 仅桌面）；serif 族/semibold 守（M1 type scale） */
+  .conversation-title {
+    font-size: var(--size-lg);
+  }
+
   .conversation-scroll {
     padding: 16px 16px 24px;
   }
