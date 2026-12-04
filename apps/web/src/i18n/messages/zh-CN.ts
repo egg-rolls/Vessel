@@ -160,6 +160,17 @@ export const messages = {
   'breadcrumb.designLab': '设计实验室',
   'breadcrumb.mine': '我的',
 
+  // 移动壳（q-mobile-ui-restructure M2/M3，mobile.* 命名空间 additive）
+  'mobile.appBar.back': '返回',
+  'mobile.bottomNav.selected': '已选 tab',
+  'mobile.bottomNav.pinned': '常驻',
+  'mobile.bottomNav.moveUp': '上移 {name}',
+  'mobile.bottomNav.moveDown': '下移 {name}',
+  'mobile.bottomNav.remove': '移除 {name}',
+  'mobile.bottomNav.add': '可添加',
+  'mobile.bottomNav.hint': '最多 {max} 个 tab（含「我的」）；「我的」常驻末位，不可移除或移动。',
+  'mobile.bottomNav.invalid': '底导配置非法，已拒绝：{reason}',
+
   // Settings
   'settings.title': '设置',
   'settings.category.visual': '视觉',
@@ -207,6 +218,12 @@ export const messages = {
   'engine.diag.title': '高级诊断',
   'settings.item.view.advancedConfig.title': '高级配置',
   'settings.item.view.advancedConfig.desc': '解析后的配置 JSON、键值表与来源表（只读）。',
+  // 移动底导定制（q-mobile-ui-restructure M3）。
+  'settings.item.view.bottomNav.title': '底部菜单栏',
+  'settings.item.view.bottomNav.desc':
+    '定制移动底导 tab：拖序/移除（「我的」常驻末位不可改），最多 5 个。',
+  'settings.item.bottomNav.title': '底部菜单栏',
+  'settings.item.bottomNav.desc': '移动底导 tab 列表（JSON）；由「底部菜单栏」定制面板写。',
   // 核心服务端键（S6 自 settings.display.field.* 迁入；注册表 titleKey/descriptionKey）。
   'settings.item.verbosity.title': '输出详略',
   'settings.item.showInternalEvents.title': '显示系统信息（内部事件）',
@@ -214,6 +231,7 @@ export const messages = {
     '关闭时只保留正文、工具调用、错误与权限/ask 卡片；打开后额外显示运行提示、hook / LLM 上下文等系统消息（会话里的 vessel:* 上下文消息同受此键控制）；verbosity=debug 也会显示这些系统消息。',
   // q-msg-visibility：消息显示分组（五 toggle；旧 showInternalEvents 键文案保留给存量深链）。
   'settings.group.messageVisibility': '消息显示',
+  'settings.group.bottomNav': '底部菜单栏',
   // q-env-granularity（P2 §4.3）：环境信息粒度组（runtime 分类）。
   'settings.group.envNotice': '环境通知',
   'settings.env.default.title': '缺省节奏',

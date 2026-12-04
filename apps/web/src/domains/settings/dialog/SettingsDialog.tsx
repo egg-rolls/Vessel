@@ -36,6 +36,7 @@ import { resourceData } from '../../../state/useResource';
 import { useUiStore } from '../../../stores/uiStore';
 import { useConfigStoreApi } from '../../../stores/useConfigStoreApi';
 import { usePluginContributions } from '../../plugins/usePluginContributions';
+import { BottomNavPicker } from './BottomNavPicker';
 import { type CategoryNode, CategoryTree } from './CategoryTree';
 import { ConnectionSection } from './ConnectionSection';
 import { DesignLabSection } from './DesignLabSection';
@@ -91,21 +92,33 @@ function readCollapsedIds(): Set<string> {
   }
 }
 
-export interface SettingsDialogProps {
+export interface SettingsContentProps {
   focusKey?: string;
   initialQuery?: string;
   initialCategory?: string;
   onClose: () => void;
   onNavigate: (route: Route) => void;
+  /** 'dialog' = ModalShell 弹窗（桌面）；'page' = 移动整页（完整切换非抽屉）。 */
+  variant: 'dialog' | 'page';
 }
 
-export function SettingsDialog({
+/** 兼容旧消费方（ShellOverlays）：dialog 变体薄包装，行为与原 SettingsDialog 逐字一致。 */
+export function SettingsDialog(props: Omit<SettingsContentProps, 'variant'>) {
+  return <SettingsContent {...props} variant="dialog" />;
+}
+
+/**
+ * 设置内容单源（q-mobile-ui-restructure M2 抽取）：全部状态/逻辑/列表 body 共用，
+ * 仅外壳分 variant——dialog（ModalShell）/ page（移动整页，返回由移动顶栏 back 承接）。
+ */
+export function SettingsContent({
   focusKey,
   initialQuery,
   initialCategory,
   onClose,
   onNavigate,
-}: SettingsDialogProps) {
+  variant,
+}: SettingsContentProps) {
   useLocale();
   const { connectionState, hasToken, features } = useConnection();
   const { config, reloadConfig } = useConfigStoreApi();
@@ -149,6 +162,10 @@ export function SettingsDialog({
             ? { ...def, restartRequired: true }
             : def,
         ),
+      ).filter(
+        // mobile.bottomNav string 条目仅供 overlay/写路径/缺省回落（CORE_SETTINGS），
+        // 渲染由 view.bottomNav picker 承接——过滤避免与 picker 双行（M3）。
+        (def) => def.id !== 'mobile.bottomNav',
       ),
     [pluginDomains, modeById],
   );
@@ -390,6 +407,10 @@ export function SettingsDialog({
         </Suspense>
       );
     }
+    // 移动底导定制 picker（q-mobile-ui-restructure M3）。
+    if (def.view === 'bottomNav') {
+      return <BottomNavPicker />;
+    }
     // designLab：S2 懒加载内嵌区块（展开/全屏）；深链 focusKey 自动展开。
     return <DesignLabSection defaultExpanded={focusKey === 'local.designLab'} />;
   };
@@ -512,15 +533,8 @@ export function SettingsDialog({
     { id: 'local', label: t('settings.dialog.tabLocal') },
   ];
 
-  return (
-    <ModalShell
-      size="xl"
-      label={t('settings.title')}
-      closeLabel={t('common.close')}
-      onClose={handleClose}
-      className="h-[min(86dvh,var(--modal-max-h))] max-compact:-m-3 max-compact:h-dvh max-compact:max-h-none max-compact:max-w-none max-compact:rounded-none"
-      bodyClassName="grow overflow-hidden"
-    >
+  const body = (
+    <>
       <div className="flex items-center gap-1" role="tablist" aria-label={t('settings.title')}>
         {tabs.map((entry) => (
           <button
@@ -570,6 +584,29 @@ export function SettingsDialog({
           </div>
         </div>
       </div>
+    </>
+  );
+
+  // 移动整页变体（完整切换非抽屉）：主区渲染，返回由移动顶栏 back 钮承接 → 我的。
+  // 无 ModalShell/遮罩/焦点陷阱——DOM 证伪面⑥：整页非抽屉。
+  if (variant === 'page') {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3 [padding-bottom:calc(var(--space-3)+env(safe-area-inset-bottom))]">
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <ModalShell
+      size="xl"
+      label={t('settings.title')}
+      closeLabel={t('common.close')}
+      onClose={handleClose}
+      className="h-[min(86dvh,var(--modal-max-h))] max-compact:-m-3 max-compact:h-dvh max-compact:max-h-none max-compact:max-w-none max-compact:rounded-none"
+      bodyClassName="grow overflow-hidden"
+    >
+      {body}
     </ModalShell>
   );
 }

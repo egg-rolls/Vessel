@@ -12,9 +12,12 @@ import { PendingView } from '../domains/pending/PendingView';
 import { PluginHostView } from '../domains/plugins/PluginHostView';
 import { PluginPageView } from '../domains/plugins/PluginPageView';
 import { RunsView } from '../domains/runs/RunsView';
+import { SettingsPage } from '../domains/settings/dialog/SettingsPage';
 import { CapabilitiesPage } from '../domains/settings/NavPages';
 import { TeamsView } from '../domains/teams/TeamsView';
 import { t } from '../i18n';
+import { MinePage } from './MinePage';
+import type { PrimaryDomain } from './nav';
 import type { Route } from './router';
 import type { PaneResizeApi } from './usePaneResize';
 
@@ -30,15 +33,27 @@ export function ShellRouteView({
   chatSessionsOpen,
   onCloseSessions,
   panes,
+  mobile = false,
+  counts,
 }: {
   route: Route;
   navigate: (route: Route) => void;
   chatSessionsOpen: boolean;
   onCloseSessions: () => void;
   panes: PaneResizeApi;
+  /** ≤680 移动壳：mine/settings 整页仅移动渲染（桌面零渲染，q-mobile-ui-restructure M2）。 */
+  mobile?: boolean;
+  /** 核心项计数（待批）；我的页 grid badge 复用同一计数轨。 */
+  counts?: Partial<Record<PrimaryDomain, number>>;
 }) {
   return (
     <>
+      {/* 我的移动整页（buildNavModel 单源投射）；桌面深链零渲染。 */}
+      {mobile && route.domain === 'mine' && (
+        <MinePage route={route} navigate={navigate} {...(counts !== undefined ? { counts } : {})} />
+      )}
+      {/* 设置移动整页（完整切换非抽屉）；桌面 settings 走 ShellOverlays overlay，不到此。 */}
+      {mobile && route.domain === 'settings' && <SettingsPage route={route} navigate={navigate} />}
       {route.domain === 'chat' && (
         <ChatView
           route={route}

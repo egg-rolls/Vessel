@@ -160,6 +160,18 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'breadcrumb.designLab': 'Design Lab',
   'breadcrumb.mine': 'Mine',
 
+  // Mobile shell (q-mobile-ui-restructure M2/M3, mobile.* namespace additive)
+  'mobile.appBar.back': 'Back',
+  'mobile.bottomNav.selected': 'Selected tabs',
+  'mobile.bottomNav.pinned': 'Pinned',
+  'mobile.bottomNav.moveUp': 'Move {name} up',
+  'mobile.bottomNav.moveDown': 'Move {name} down',
+  'mobile.bottomNav.remove': 'Remove {name}',
+  'mobile.bottomNav.add': 'Addable',
+  'mobile.bottomNav.hint':
+    'Up to {max} tabs (incl. Mine); Mine is pinned last and cannot be removed or moved.',
+  'mobile.bottomNav.invalid': 'Invalid bottom nav config, rejected: {reason}',
+
   // Settings
   'settings.title': 'Settings',
   'settings.category.visual': 'Visual',
@@ -212,6 +224,13 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'settings.item.view.advancedConfig.title': 'Advanced configuration',
   'settings.item.view.advancedConfig.desc':
     'Resolved configuration JSON, key/value table and sources (read-only).',
+  // Mobile bottom nav customization (q-mobile-ui-restructure M3).
+  'settings.item.view.bottomNav.title': 'Bottom menu bar',
+  'settings.item.view.bottomNav.desc':
+    'Customize mobile bottom nav tabs: reorder/remove (Mine is pinned last), up to 5.',
+  'settings.item.bottomNav.title': 'Bottom menu bar',
+  'settings.item.bottomNav.desc':
+    'Mobile bottom nav tab list (JSON); written by the Bottom menu bar picker.',
   // Core server keys (S6: migrated from settings.display.field.*; registry title/description keys).
   'settings.item.verbosity.title': 'Verbosity',
   'settings.item.showInternalEvents.title': 'Show system info (internal events)',
@@ -219,6 +238,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
     'Off keeps only replies, tool calls, errors and permission/ask cards. On adds runtime notices, hook / LLM context and other system messages; the vessel:* transcript messages follow this key too, and verbosity=debug shows them as well.',
   // q-msg-visibility: message display group (five toggles; legacy showInternalEvents wording kept for old deep links).
   'settings.group.messageVisibility': 'Message display',
+  'settings.group.bottomNav': 'Bottom menu bar',
   // q-env-granularity (P2 §4.3): environment notice granularity group (runtime category).
   'settings.group.envNotice': 'Environment notices',
   'settings.env.default.title': 'Default cadence',

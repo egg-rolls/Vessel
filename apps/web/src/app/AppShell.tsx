@@ -22,6 +22,7 @@ import { AppBar } from './AppBar';
 import { BottomNav } from './BottomNav';
 import { DomainNav } from './DomainNav';
 import { defaultNavCollapsed, navModeForWidth } from './layout';
+import { MobileAppBar } from './MobileAppBar';
 import type { PrimaryDomain } from './nav';
 import { routeBreadcrumb } from './nav';
 import { readNavPreference, writeNavPreference } from './nav-preference';
@@ -341,6 +342,12 @@ export function AppShell() {
   const sidePane: SidePaneKey = route.domain === 'teams' ? 'teamList' : 'sessions';
   const panes = usePaneResize(sidePane);
   const navMode = navModeForWidth(viewportWidth, navCollapsed);
+  // q-mobile-ui-restructure M2：≤680 = 移动壳（drawer 断点同口径）。移动顶栏替代桌面
+  // AppBar 整带；侧栏抽屉退役（不渲染 DomainNav）；settings 整页渲染（非 overlay）。
+  const isMobile = navMode === 'drawer';
+  // 移动：settings/mine 都是主区整页 ⇒ shellViewRoute 直接用 route（桌面 settings 仍
+  // 走 backgroundRoute overlay，viewRoute 不变）。
+  const shellViewRoute = isMobile ? route : viewRoute;
   const navDrawerRef = useDrawerA11y({
     open: navDrawerOpen,
     onClose: () => setNavDrawerOpen(false),
@@ -529,10 +536,8 @@ export function AppShell() {
     setChatSessionsOpen(true);
   }, []);
   const closeSessions = useCallback(() => setChatSessionsOpen(false), []);
-  const toggleNavDrawer = useCallback(() => {
-    setChatSessionsOpen(false);
-    setNavDrawerOpen((value) => !value);
-  }, []);
+  // 移动抽屉退役（q-mobile-ui-restructure M2）：☰  toggle 已由移动顶栏移除，
+  // toggleNavDrawer 随之退役（≤680 不渲染 DomainNav，导航由底导 + 我的页承接）。
   const toggleNavCollapsed = useCallback(() => {
     hasNavPreference.current = true;
     setNavCollapsed((value) => {
@@ -559,33 +564,46 @@ export function AppShell() {
         >
           {t('nav.jumpToMain')}
         </button>
-        <AppBar
-          route={route}
-          navigate={navigate}
-          center={<MessageBar items={messageItems} />}
-          onOpenPalette={() => {
-            setPaletteQuery('');
-            setPaletteOpen(true);
-          }}
-          {...(route.domain === 'chat'
-            ? { onToggleSessions: openSessions, sessionsOpen: chatSessionsOpen }
-            : navMode === 'drawer'
-              ? { onToggleNav: toggleNavDrawer, navOpen: navDrawerOpen }
-              : {})}
-        />
-
-        <div className="flex min-h-0 flex-auto">
-          <DomainNav
+        {isMobile ? (
+          <MobileAppBar
             route={route}
             navigate={navigate}
-            mode={navMode}
-            open={navDrawerOpen}
-            onClose={() => setNavDrawerOpen(false)}
-            onToggleCollapsed={toggleNavCollapsed}
-            navRef={navDrawerRef}
-            panes={panes}
-            counts={navCounts}
+            center={<MessageBar items={messageItems} />}
+            onOpenPalette={() => {
+              setPaletteQuery('');
+              setPaletteOpen(true);
+            }}
           />
+        ) : (
+          <AppBar
+            route={route}
+            navigate={navigate}
+            center={<MessageBar items={messageItems} />}
+            onOpenPalette={() => {
+              setPaletteQuery('');
+              setPaletteOpen(true);
+            }}
+            {...(route.domain === 'chat'
+              ? { onToggleSessions: openSessions, sessionsOpen: chatSessionsOpen }
+              : {})}
+          />
+        )}
+
+        <div className="flex min-h-0 flex-auto">
+          {/* 移动抽屉退役（☰ 已由移动顶栏移除）：≤680 不渲染侧栏，导航由底导 + 我的页承接。 */}
+          {!isMobile && (
+            <DomainNav
+              route={route}
+              navigate={navigate}
+              mode={navMode}
+              open={navDrawerOpen}
+              onClose={() => setNavDrawerOpen(false)}
+              onToggleCollapsed={toggleNavCollapsed}
+              navRef={navDrawerRef}
+              panes={panes}
+              counts={navCounts}
+            />
+          )}
           <main
             id="main"
             ref={mainRef}
@@ -594,11 +612,13 @@ export function AppShell() {
             inert={navMode === 'drawer' && navDrawerOpen ? true : undefined}
           >
             <ShellRouteView
-              route={viewRoute}
+              route={shellViewRoute}
               navigate={navigate}
               chatSessionsOpen={chatSessionsOpen}
               onCloseSessions={closeSessions}
               panes={panes}
+              mobile={isMobile}
+              counts={navCounts}
             />
           </main>
         </div>
@@ -635,7 +655,8 @@ export function AppShell() {
             action?.run();
           }}
           settingsRoute={
-            route.domain === 'settings'
+            // 移动：settings 整页（主区渲染），不走 overlay（DOM 证伪面⑥）。
+            route.domain === 'settings' && !isMobile
               ? { focusKey: route.focusKey, query: route.query, category: route.category }
               : null
           }
