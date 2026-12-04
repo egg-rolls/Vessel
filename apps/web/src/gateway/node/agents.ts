@@ -43,12 +43,14 @@ export abstract class AgentsClient extends RunsClient {
   }
 
   /**
-   * 置顶：把既有 inbox 消息按 urgent 重投（`message_id` + `interrupt`）。
+   * 打断插入：把既有 inbox 消息按 urgent 重投（`message_id` + `interrupt`）。
    *
-   * 语义是「打断当前 run 并把这条排到队首」——服务端 `sendInterrupt` 会取消该 body
-   * 的 active / queued run 后按「这条 → 旧队列」重排。失败 code 由调用方映射文案。
+   * 语义是「打断当前 run 并把这条插到队首」——服务端 `sendInterrupt` 取消该 body 的
+   * active run 后按「这条 → 旧 urgent → 旧队列原顺序」重排（只增不减，其余 queued 消息
+   * 保全、相对序不变）。**interrupt-only，无置顶 / 持久优先级**：插入只对本次投递生效。
+   * 失败 code 由调用方映射文案。目标须为本机成员 id（地址 / human / 跨节点 → unsupported_delivery）。
    */
-  async pinInboxMessage(agentId: string, messageId: string): Promise<AgentSendEntry> {
+  async interruptInboxMessage(agentId: string, messageId: string): Promise<AgentSendEntry> {
     const body = await this.rpc<AgentSendResponse>('agents.send', {
       messages: [{ to: agentId, message_id: messageId, interrupt: true }],
     });

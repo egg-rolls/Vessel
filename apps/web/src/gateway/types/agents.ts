@@ -218,7 +218,7 @@ export interface AgentClaimResponse {
   skipped?: AgentClaimSkip[];
 }
 
-/** `agents.send` 的单条结果（置顶复用 message_id + interrupt）。 */
+/** `agents.send` 的单条结果（打断插入复用 message_id + interrupt）。 */
 export interface AgentSendEntry {
   ok: boolean;
   code?: string;
