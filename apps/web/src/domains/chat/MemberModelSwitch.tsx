@@ -3,8 +3,9 @@
  *
  * 切换动作 = 成员级 pin 变更（canonical `agents.update {model}`，现有 wire 字段，零新增）：
  * q-model-live-switch D-A=a 即时 respawn —— 有活体 ⇒ 立即重生新 body 生效（当前 run 中断
- * 重启，跨成员须 ConfirmDialog D-D）；无活体 / 重生失败 ⇒ 下一具 body 生效（respawn_error
- * fail-loud）。新 body 首 run 由 backend 自动追加 model-change-notice 环境信息卡（前端零新卡）。
+ * 重启）；无活体 / 重生失败 ⇒ 下一具 body 生效（respawn_error fail-loud）。确认闸 = D-A/D-D
+ * 合取：self（会话成员）+ 活跃 run ⇒ ConfirmDialog（run 中断臂）；self + 无活跃 run 免二次。
+ * 新 body 首 run 由 backend 自动追加 model-change-notice 环境信息卡（前端零新卡）。
  * toast 按返回元数据三态诚实呈现，不造无条件「立即生效」假象。
  * 空 = 不修改（wire 拒空串 model；unpin 属另行批准的语义变更，本期不做）。
  *
@@ -30,7 +31,6 @@ import { Button, cn, Field, Icon } from '../../components/ui';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import { useNodes } from '../../gateway/NodeProvider';
 import { t, useLocale } from '../../i18n';
-import { useAgentStore } from '../../stores/agentStore';
 import { composerQuietIconTone } from './composer-controls';
 import { errorMessage } from './errors';
 
@@ -77,11 +77,11 @@ export function MemberModelSwitch({
   const [pin, setPin] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // D-D 跨成员确认（M2）：confirming = picker 已关、ConfirmDialog 独占壳（绑定 D）。
+  // D-A/D-D 合取确认（闸1 修订）：confirming = picker 已关、ConfirmDialog 独占壳（绑定 D）。
   const [confirming, setConfirming] = useState(false);
-  // self 源（绑定 A：内部 hook，零新 props）= roster 语境当前打开的成员。
-  // null / 不同成员 ⇒ 按跨成员处理，fail-closed 向确认（a 语义 respawn 中断 run，destructive）。
-  const currentAgentId = useAgentStore((state) => state.currentAgentId);
+  // self = 该会话 agent（agentId prop 本身，会话面「自己」= 当前会话成员）⇒ 本组件
+  // 跨成员臂恒假，确认仅由「活跃 run（respawn 将中断）」臂触发；roster 选择源已弃
+  // （确认态不随无关导航漂移）。活跃 run 源 = submit 时 agents.get 新鲜读回（现有 RPC）。
   // 打开序号：防止上一次打开的迟到 fetch 覆盖本次状态。
   const openSeq = useRef(0);
   // draft 模式（B1）：agent 尚未创建 —— 不读 agents.get / 不写 agents.update，
@@ -126,9 +126,23 @@ export function MemberModelSwitch({
       return;
     }
     if (busy || value === '' || value === pin) return;
-    // D-D：改他人 ⇒ 先关 picker 再开 ConfirmDialog（初始焦点取消；取消 = 不 update 不 respawn）。
-    // 改自己（agentId === currentAgentId）免二次：pill→ModalShell submit 已是显式动作。
-    if (agentId !== currentAgentId) {
+    // D-A 用户裁「中断当前 run 须确认」：submit 时 agents.get 新鲜读回目标 state；
+    // running / waiting_permission = 活跃 run（口径锚 member-status.ts）⇒ respawn 将中断
+    // ⇒ ConfirmDialog（初始焦点取消；取消 = 不 update 不 respawn）。读回失败 / state 缺失
+    // ⇒ fail-closed 确认。self + 无活跃 run 免二次（pill→submit 已是显式动作）。
+    setBusy(true);
+    let activeRun = true;
+    try {
+      const info = await client.rpc<{ agent?: { state?: string } }>('agents.get', {
+        agent_id: agentId,
+      });
+      const raw = (info.agent?.state ?? '').trim().toLowerCase();
+      activeRun = raw === '' ? true : raw === 'running' || raw === 'waiting_permission';
+    } catch {
+      // fail-closed：读回不可得 ⇒ 按有活跃 run 处理，走确认。
+    }
+    setBusy(false);
+    if (activeRun) {
       setConfirming(true);
       setOpen(false);
       return;
@@ -136,7 +150,7 @@ export function MemberModelSwitch({
     await doUpdate();
   };
 
-  /** agent 模式真正落 wire（自己直提 / 跨成员确认后同径）。 */
+  /** agent 模式真正落 wire（self 无活跃 run 直提 / 活跃 run 确认后同径）。 */
   const doUpdate = async () => {
     if (isDraft || busy || value === '' || value === pin) return;
     setBusy(true);
@@ -254,7 +268,7 @@ export function MemberModelSwitch({
       {confirming && (
         <ConfirmDialog
           title={t('chat.memberModel.crossConfirmTitle', { name })}
-          body={t('chat.memberModel.crossConfirmBody', { name, model: value })}
+          body={t('chat.memberModel.runConfirmBody', { name, model: value })}
           danger
           busy={busy}
           confirmLabel={t('team.form.submitEdit')}

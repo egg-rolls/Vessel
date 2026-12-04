@@ -449,10 +449,11 @@ export const messages = {
   'chat.memberModel.respawnFailed':
     '{name} 的模型 pin 已保存，但重生失败：{error}；新模型下一具 body 生效',
   'chat.memberModel.failed': '模型切换失败',
-  // D-D 跨成员确认（q-model-live-switch M2）：改他人模型须确认；取消 = 不 update 不 respawn
+  // D-A/D-D 合取确认（q-model-live-switch 闸1 修订）：self=会话成员 ⇒ 聊天面仅 run 中断臂；
+  // 取消 = 不 update 不 respawn
   'chat.memberModel.crossConfirmTitle': '切换成员模型 · {name}',
-  'chat.memberModel.crossConfirmBody':
-    '将 {name} 的模型改为 {model}？影响该成员后续会话；若其正在运行，当前运行将被中断并立即重生新 body。',
+  'chat.memberModel.runConfirmBody':
+    '将 {name} 的模型改为 {model}？其当前运行将被中断并立即重生新 body。',
   // draft 模式（q-agent-model-selector B1）：新会话草稿，agent 尚未创建，选择落草稿槽
   'chat.memberModel.draftTooltip': '为新会话选择模型（创建时固定）',
   'chat.memberModel.draftTitle': '新会话模型',
@@ -1287,6 +1288,13 @@ export const messages = {
   'agents.form.updatedRespawned': '已更新智能体 {name}，模型立即生效（已重生）',
   'agents.form.respawnFailed':
     '智能体 {name} 已保存，但模型重生失败：{error}；新模型下一具 body 生效',
+  // D-A/D-D 合取确认（闸1 修订）：跨成员 / run 中断 / 两者兼述三文案
+  'agents.form.confirmTitle': '切换模型 · {name}',
+  'agents.form.confirmBodyCross': '将 {name} 的模型改为 {model}？影响该成员后续会话。',
+  'agents.form.confirmBodyRun':
+    '将 {name} 的模型改为 {model}？其当前运行将被中断并立即重生新 body。',
+  'agents.form.confirmBodyBoth':
+    '将 {name} 的模型改为 {model}？影响该成员后续会话；其当前运行将被中断并立即重生新 body。',
   'agents.form.createFailed': '创建失败',
   'agents.form.updateFailed': '更新失败',
   // ModelPicker（native 共享组件，数据源 = plugin.model-registry.list）

@@ -9,13 +9,16 @@
  */
 import { PageScaffold, TableToolbar } from '@vessel-agent/plugin-ui';
 import { type FormEvent, useState } from 'react';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ModelPicker } from '../../components/ModelPicker';
 import { useToast } from '../../components/ToastProvider';
 import { Button, Field, Input, Section, Textarea } from '../../components/ui';
 import { type NodeView, useNodes } from '../../gateway/NodeProvider';
 import { nodeKeyOf } from '../../gateway/nodes';
 import type { RosterAgent } from '../../gateway/team-roster';
+import type { AgentUpdateInput } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
+import { useSessionStore } from '../../stores/sessionStore';
 import { useNodeNames } from '../nodes/useNodeNames';
 import { agentErrorText } from './agent-errors';
 import { type AgentDraft, buildAgentUpdateInput } from './agent-form';
@@ -47,6 +50,17 @@ export function AgentEditView({
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // D-A/D-D 合取确认（闸1 修订）：model 变更径持已构建 input 候确认；取消 = 不 update。
+  const [confirm, setConfirm] = useState<{
+    input: AgentUpdateInput;
+    reason: 'cross' | 'run' | 'both';
+  } | null>(null);
+  // self = 当前 chat 会话 agent（sessionStore 现态源，内部 hook 零新 props）；
+  // 不可得（null）⇒ fail-closed 按跨成员处理。
+  const selfAgentId = useSessionStore((state) => {
+    const selected = state.sessions.find((s) => s.session_id === state.selectedId);
+    return selected?.agent?.id ?? null;
+  });
 
   const set = (key: keyof AgentDraft) => (value: string) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -55,7 +69,7 @@ export function AgentEditView({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || confirm !== null) return;
     const result = buildAgentUpdateInput(
       member.agent_id,
       // baseline 含现 pin：未触碰的 pin 不算变更、不重发（A+B）。
@@ -66,26 +80,63 @@ export function AgentEditView({
       setError(t('agents.form.noChange'));
       return;
     }
+    // 非 model 变更（name / system_prompt）不 respawn ⇒ 无确认闸。
+    if (result.input.model === undefined) {
+      await doSave(result.input);
+      return;
+    }
+    // D-A/D-D 合取：ConfirmDialog iff 跨成员 OR 目标有活跃 run（respawn 将中断）。
+    // 活跃 run 源 = submit 时 agents.list 新鲜读回（现有 RPC，同控制面）；
+    // running / waiting_permission = 活跃（口径锚 member-status.ts）；读回失败 /
+    // state 缺失 ⇒ fail-closed 确认。self + 无活跃 run 免二次。
+    setBusy(true);
+    setError(null);
+    const cross = selfAgentId === null || member.agent_id !== selfAgentId;
+    let activeRun = true;
+    try {
+      const agents = await teamControl(node).listAgents();
+      const target = agents.find((a) => (a.agent_id ?? a.id) === member.agent_id);
+      const raw = (target?.state ?? '').trim().toLowerCase();
+      activeRun = raw === '' ? true : raw === 'running' || raw === 'waiting_permission';
+    } catch {
+      // fail-closed：读回不可得 ⇒ 按有活跃 run 处理，走确认。
+    }
+    setBusy(false);
+    if (cross || activeRun) {
+      setConfirm({
+        input: result.input,
+        reason: cross && activeRun ? 'both' : cross ? 'cross' : 'run',
+      });
+      return;
+    }
+    await doSave(result.input);
+  };
+
+  /** 真正落 wire（免确认直提 / 确认后同径）；M3 三态 toast 不变。 */
+  const doSave = async (input: AgentUpdateInput) => {
     setBusy(true);
     setError(null);
     try {
-      const saved = await teamControl(node).updateAgent(result.input);
+      const saved = await teamControl(node).updateAgent(input);
       const savedName = saved.name?.trim() || draft.name.trim() || displayName;
       // M3 三态诚实（仅 model 变更径；绑定 C）：respawn_error fail-loud；respawned 才说
       // 「已重生」；next_body / 缺省 / 非 model 变更沿用现 saved 文案。
-      if (result.input.model !== undefined && saved.respawn_error !== undefined) {
+      if (input.model !== undefined && saved.respawn_error !== undefined) {
         toast.error(
           t('agents.form.respawnFailed', { name: savedName, error: saved.respawn_error }),
         );
-      } else if (result.input.model !== undefined && saved.applies_to === 'respawned') {
+      } else if (input.model !== undefined && saved.applies_to === 'respawned') {
         toast.success(t('agents.form.updatedRespawned', { name: savedName }));
       } else {
         toast.success(t('agents.form.updated', { name: savedName }));
       }
+      setConfirm(null);
       onSaved();
       onBack();
     } catch (caught) {
       setError(agentErrorText(caught, 'agents.form.updateFailed'));
+      // 确认径失败：关确认、错误呈现于表单（fail-loud 不静默）。
+      setConfirm(null);
     } finally {
       setBusy(false);
     }
@@ -163,6 +214,26 @@ export function AgentEditView({
           </form>
         </Section>
       </PageScaffold>
+      {confirm && (
+        <ConfirmDialog
+          title={t('agents.form.confirmTitle', { name: displayName })}
+          body={t(
+            confirm.reason === 'both'
+              ? 'agents.form.confirmBodyBoth'
+              : confirm.reason === 'cross'
+                ? 'agents.form.confirmBodyCross'
+                : 'agents.form.confirmBodyRun',
+            { name: displayName, model: draft.model },
+          )}
+          danger
+          busy={busy}
+          confirmLabel={t('team.form.submitEdit')}
+          onConfirm={() => void doSave(confirm.input)}
+          onCancel={() => {
+            if (!busy) setConfirm(null);
+          }}
+        />
+      )}
     </div>
   );
 }

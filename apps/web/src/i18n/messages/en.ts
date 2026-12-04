@@ -460,10 +460,11 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.memberModel.respawnFailed':
     'Model pin saved for {name}, but respawn failed: {error}; the new model applies to the next body',
   'chat.memberModel.failed': 'Model switch failed',
-  // D-D cross-member confirmation (q-model-live-switch M2): cancel = no update, no respawn
+  // D-A/D-D conjunction gate (q-model-live-switch gate-1 revision): self = session member =>
+  // chat surface only fires the run-interruption arm; cancel = no update, no respawn
   'chat.memberModel.crossConfirmTitle': 'Switch member model · {name}',
-  'chat.memberModel.crossConfirmBody':
-    'Change the model of {name} to {model}? This affects their future sessions; if they are running, the current run is interrupted and a new body respawns immediately.',
+  'chat.memberModel.runConfirmBody':
+    'Change the model of {name} to {model}? Their current run will be interrupted and a new body respawns immediately.',
   // draft mode (q-agent-model-selector B1): new-session draft, agent not yet created
   'chat.memberModel.draftTooltip': 'Pick a model for the new session (pinned at creation)',
   'chat.memberModel.draftTitle': 'New session model',
@@ -1348,6 +1349,14 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'agents.form.updatedRespawned': 'Updated agent {name}; model effective immediately (respawned)',
   'agents.form.respawnFailed':
     'Agent {name} saved, but model respawn failed: {error}; the new model applies to the next body',
+  // D-A/D-D conjunction gate (gate-1 revision): cross-member / run-interruption / both wordings
+  'agents.form.confirmTitle': 'Switch model · {name}',
+  'agents.form.confirmBodyCross':
+    'Change the model of {name} to {model}? This affects their future sessions.',
+  'agents.form.confirmBodyRun':
+    'Change the model of {name} to {model}? Their current run will be interrupted and a new body respawns immediately.',
+  'agents.form.confirmBodyBoth':
+    'Change the model of {name} to {model}? This affects their future sessions; their current run will be interrupted and a new body respawns immediately.',
   'agents.form.createFailed': 'Create failed',
   'agents.form.updateFailed': 'Update failed',
   // ModelPicker (native shared component, data source = plugin.model-registry.list)
