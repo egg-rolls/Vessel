@@ -46,6 +46,20 @@ function cacheUntil(result: AttachmentPreviewResult): number | undefined {
 }
 
 /**
+ * 同步窥探缓存里的预览状态（零 RPC，零副作用，不触 LRU/inflight）。
+ * 供发送面 gone 滤除（q-composer-inline-card-lifecycle 裁②）：gone＝永久缓存的不可逆
+ * 事实，发送时据此自动滤除过期附件＋诚实提示；未缓存（undefined）＝未知，不滤（防误滤）。
+ */
+export function peekCachedPreviewStatus(
+  path: string,
+): AttachmentPreviewResult['status'] | undefined {
+  const hit = entries.get(path);
+  if (hit === undefined) return undefined;
+  if (Date.now() >= hit.until) return undefined;
+  return hit.result.status;
+}
+
+/**
  * 取一个 path 的预览结果（缓存命中零 RPC；同 path 并发去重）。
  * 网络错原样 reject（不缓存），调用方按既有口径降级 unavailable。
  */

@@ -20,6 +20,7 @@ import {
 } from '../../stores/composerDraftStore';
 import type { SessionLoadOptions } from '../../stores/sessionStore';
 import { ATTACH_PATH_MAX } from './attach-paths';
+import { peekCachedPreviewStatus } from './attachment-preview-cache';
 import { errorMessage } from './errors';
 import { type StartInNewAgentResult, startInNewAgent } from './new-session';
 import { pendingSends } from './pending-sends';
@@ -169,7 +170,19 @@ export function useChatSubmit({
     const trimmed = stripReferenceTokens(raw).trim();
     if (!trimmed || submitting || !connected) return false;
     // 引用在 await 之前快照：发送期间用户可能又加了一条，那一条不该被这次发送带走。
-    const submittedRefs = refsOverride ?? [];
+    // gone 滤除（q-composer-inline-card-lifecycle 裁②）：缓存已知 gone（暂存过期不可逆）
+    // 的附件自动滤除＋诚实提示（零静默丢失效附件/零假承诺）；未缓存＝未知不滤（防误滤）。
+    const refsSnapshot = refsOverride ?? [];
+    const goneCount = refsSnapshot.filter(
+      (ref) => peekCachedPreviewStatus(ref.path) === 'gone',
+    ).length;
+    const submittedRefs =
+      goneCount > 0
+        ? refsSnapshot.filter((ref) => peekCachedPreviewStatus(ref.path) !== 'gone')
+        : refsSnapshot;
+    if (goneCount > 0) {
+      toast.info(t('chat.composer.expiredFiltered', { count: goneCount }));
+    }
     const submitRefs = submittedRefs.length > 0 ? submittedRefs : undefined;
     // 会话引用同样快照；发送文本 = 可读引用块 + 正文（接收 agent 直接读全量基础链）。
     // 引用块不是用户草稿的一部分：下方草稿清空守卫仍比较 rawTrimmed（含锚原文）。
