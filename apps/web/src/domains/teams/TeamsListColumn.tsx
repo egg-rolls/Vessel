@@ -18,6 +18,7 @@ import {
 import { nodeKeyOf } from '../../gateway/nodes';
 import type { NodeTeams } from '../../gateway/team-roster';
 import { t } from '../../i18n';
+import { ConnectPrompt, useConnectPromptVisible } from '../gateway/ConnectPrompt';
 import { TeamCard } from './TeamCard';
 import type { TeamsViewState } from './useTeamsView';
 
@@ -48,6 +49,7 @@ export function TeamsListColumn({
     drawerOpen,
     setDrawerOpen,
     drawerRef,
+    navigate,
     writableNodes,
     setCreateOpen,
     refreshCurrent,
@@ -95,6 +97,9 @@ export function TeamsListColumn({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const pull = usePullToRefresh(scrollRef, refreshCurrent, mobile);
 
+  // M6 未连中央提示（移动根页 additive 空态；已配已连永不见）。
+  const promptVisible = useConnectPromptVisible();
+
   const createButton = (
     <Button
       variant="primary"
@@ -107,7 +112,9 @@ export function TeamsListColumn({
   );
 
   let body: ReactNode;
-  if (!anyNodeToken) {
+  if (mobile && promptVisible) {
+    body = <ConnectPrompt onOpen={() => navigate({ domain: 'gateway' })} />;
+  } else if (!anyNodeToken) {
     body = (
       <NotEnabledState title={t('team.error.noToken')} reason={t('team.error.noTokenReason')} />
     );

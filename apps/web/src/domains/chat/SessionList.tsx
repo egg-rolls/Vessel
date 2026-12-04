@@ -22,6 +22,7 @@ import { t, useLocale } from '../../i18n';
 import { closedAgentSessionIds } from '../../state/archive-visibility';
 import { useDepthColor } from '../../state/depth-color';
 import { groupSessionsByDay, normalizeSessionTitle, sessionTitle } from '../../state/sessions';
+import { ConnectPrompt, useConnectPromptVisible } from '../gateway/ConnectPrompt';
 import { SESSION_REF_MIME, sessionRefAddressOf, sessionRefPayloadOf } from './session-ref';
 
 // 会话列表的「已停用 · 待移除」徽标集合：实现在零依赖模块里（门禁探针也要用），
@@ -227,6 +228,9 @@ export function SessionList({
     if (pressedSession.current !== null) setMenuOpenId(pressedSession.current);
   }, mobile);
 
+  // M6 未连中央提示（移动根页 additive 空态；已配已连永不见）。
+  const promptVisible = useConnectPromptVisible();
+
   // 入场判定（motion.css 契约 ①）：首屏整批 = 历史不播，之后 live 追加的会话才挂
   // `.motion-appear`。reset 身份含渲染窗口与查询：showMore 翻出的历史页、搜索换屏
   // 都重认首屏；排序 / 置顶重排不改 key，天然不重播（useStableSessionOrder 冻结位置）。
@@ -345,351 +349,363 @@ export function SessionList({
       }
     >
       {mobile && <PullToRefreshIndicator state={pull} />}
-      {error && sessions.length > 0 && (
-        <StaleNotice message={t('common.staleData', { detail: error })} onRetry={onRetry} />
-      )}
-      {error && sessions.length === 0 ? (
-        <ErrorState message={error} onRetry={onRetry} />
-      ) : !hasToken ? (
-        <EmptyState
-          title={t('chat.sessionList.noConnection')}
-          action={
-            <Button type="button" onClick={onOpenConnection}>
-              {t('common.configureConnection')}
-            </Button>
-          }
-        />
-      ) : loading && sessions.length === 0 ? (
-        <LoadingState label={t('chat.sessionList.loading')} />
-      ) : sessions.length === 0 && !showDefault ? (
-        query.trim() ? (
-          <EmptyState
-            title={t('chat.sessionList.noMatch', { query: query.trim() })}
-            action={
-              <Button type="button" onClick={() => onQueryChange('')}>
-                {t('common.clearSearch')}
-              </Button>
-            }
-          />
-        ) : (
-          <EmptyState
-            title={t('chat.sessionList.empty')}
-            action={
-              <Button type="button" variant="primary" onClick={onNew}>
-                {t('common.newSession')}
-              </Button>
-            }
-          />
-        )
+      {mobile && promptVisible ? (
+        <ConnectPrompt onOpen={onOpenConnection} />
       ) : (
         <>
-          {showDefault && defaultSession && (
-            <div
-              className={`session-row default ${
-                defaultSession.sessionId === selectedId ? 'active' : ''
-              }`.trim()}
-            >
-              <button
-                type="button"
-                className="session-main"
-                aria-current={defaultSession.sessionId === selectedId ? 'true' : undefined}
-                onClick={() => onSelect(defaultSession.sessionId)}
-              >
-                <span className="session-title">
-                  <span className="session-title-text">{defaultSession.label}</span>
-                </span>
-                <span className="session-agent">
-                  {defaultSession.bodyCount > 1
-                    ? t('team.member.liveBodies', { count: defaultSession.bodyCount })
-                    : t('team.member.currentBody')}
-                </span>
-              </button>
-            </div>
+          {error && sessions.length > 0 && (
+            <StaleNotice message={t('common.staleData', { detail: error })} onRetry={onRetry} />
           )}
-          {draftActive && (
-            <div className="session-row draft active motion-appear">
-              <div className="session-main">
-                <span className="session-title">{t('chat.draft.title')}</span>
-                <span className="session-preview">{t('chat.draft.meta')}</span>
-              </div>
-            </div>
-          )}
-          {groupSessionsByDay(sessions).map((group) => (
-            <Fragment key={group.key || 'unknown'}>
-              {group.label && <div className="sidebar-group-label">{group.label}</div>}
-              {group.sessions.map((session) => {
-                const active = session.session_id === selectedId;
-                const editing = editingId === session.session_id;
-                const title = sessionTitle(session);
-                const pendingCount = pendingBySession?.get(session.session_id) ?? 0;
-                const agentAddress = agentAddresses?.get(session.session_id);
-                // 四级第二行（0.52）：
-                // 1) 节点地址（只有 roster 有 `node:team`，团队成员的显示一个字都不变）；
-                // 2) **会话自带归属**（`session.agent`，additive）：现役 ⇒ `名字@primary` 主题色，
-                //    已退役 body ⇒ 同样文本、灰色（颜色承载状态，不另造一套读法）。
-                //    这是唯一不依赖反查的一档 ——
-                //    rotate 之前的旧身体会话、跨节点会话、agent 已从 roster 消失的会话都靠它；
-                // 3) 老 gateway 没下发归属 ⇒ 回落到 roster 反查（`agentLabels` / `agentRetiredLabels`）；
-                // 4) 都查不到 ⇒ 原来的 primary 徽标。
-                const ownAgent = session.agent;
-                const ownAgentName = ownAgent?.name?.trim();
-                const agentLabel =
-                  agentAddress || ownAgentName ? undefined : agentLabels?.get(session.session_id);
-                // 地址栏：能查到节点就写 `节点:team`，查不到团队就是 `节点:primary`，
-                // 连节点都不知道才退回裸 `primary`（用户 2026-11-13：旧 body 显示
-                // `main@primary` 是错的，应该是 `main@Soulkiller:vessel`）。
-                const ownAgentAddress =
-                  ownAgent === undefined ? undefined : agentAddressesById?.get(ownAgent.id);
-                const ownAgentScope =
-                  ownAgentAddress === undefined
-                    ? t('team.member.primaryBadge')
-                    : `${ownAgentAddress.node}:${ownAgentAddress.team ?? t('team.member.primaryBadge')}`;
-                const ownAgentTitle =
-                  agentAddress || ownAgentName === undefined
-                    ? undefined
-                    : `${ownAgentName}@${ownAgentScope}`;
-                const ownAgentLive = ownAgent?.primary === true;
-                const agentRetiredLabel =
-                  agentAddress || ownAgentTitle || agentLabel
-                    ? undefined
-                    : agentRetiredLabels?.get(session.session_id);
-                const agentPrimaryBadge =
-                  !agentAddress &&
-                  !ownAgentTitle &&
-                  !agentLabel &&
-                  !agentRetiredLabel &&
-                  primarySessionIds?.has(session.session_id) === true;
-                // 树深度着色（depth-color D1/D3/D5）：主路径 session.agent.depth，
-                // 回落 roster 反查；仅三个**现役地址档** span 消费（退役/徽标灰档不加
-                // 变量——状态语义优先）。hueOf 在 enabled=false / depth 缺省时返回
-                // undefined ⇒ 无 data-depth / --depth-h ⇒ CSS 保持 accent-ink。
-                const depth = session.agent?.depth ?? agentDepths?.get(session.session_id);
-                const depthHue = hueOf(depth);
-                const depthProps =
-                  depthHue === undefined
-                    ? {}
-                    : {
-                        'data-depth': depth,
-                        style: { '--depth-h': String(depthHue) } as CSSProperties,
-                      };
-                // 深度缩进（q-member-depth D-2/D-7）：会话行按 depth 缩进，cap 4 防深层
-                // 挤压；保留日分组 / 搜索平铺（不做树重排）。与 hue 开关独立：depth 有值
-                // 即缩进（depth-color enabled 只管色相）。缺省 / 0 ⇒ 不缩进（零回归）。
-                const depthIndent =
-                  depth !== undefined && depth > 0
-                    ? ({
-                        paddingLeft: `calc(min(${depth}, 4) * var(--session-depth-step))`,
-                      } as CSSProperties)
-                    : undefined;
-                // 临时成员 opacity（q-member-depth D-3）：主路径 session.agent.role，
-                // 回落 roster 反查；只 temporary 加 data-role（member 是默认档不加属性）。
-                // 与 depth hue 正交：同一 span 两属性，前端不重算 parent 链。
-                const agentRole = session.agent?.role ?? agentRoles?.get(session.session_id);
-                const roleProps = agentRole === 'temporary' ? { 'data-role': 'temporary' } : {};
-                const snippet = query.trim() ? searchSnippets?.get(session.session_id) : undefined;
-                const preview =
-                  snippet ??
-                  (session.preview && session.preview !== session.title ? session.preview : '');
-                // preview 只进 title tooltip，不再占一行布局。
-                const titleTooltip = preview ? `${title} — ${preview}` : title;
-                return (
-                  // biome-ignore lint/a11y/noStaticElementInteractions: 拖拽会话卡到输入框是鼠标便捷入口（点击选中仍在内部 button 上，键盘流不变）
-                  <div
-                    className={`session-row group ${active ? 'active' : ''} ${
-                      isEntering(session.session_id) ? 'motion-appear' : ''
-                    }`.trim()}
-                    key={session.session_id}
-                    style={depthIndent}
-                    onPointerDown={(event) => {
-                      pressedSession.current = session.session_id;
-                      longPress.onPointerDown(event);
-                    }}
-                    onPointerMove={longPress.onPointerMove}
-                    onPointerUp={longPress.onPointerUp}
-                    onPointerCancel={longPress.onPointerCancel}
-                    onClickCapture={longPress.onClickCapture}
-                    // 会话卡可拖拽到输入框成为引用 chip（session-ref.ts）。重命名编辑中
-                    // 禁用拖拽：那时拖的是选中文本，不是会话。点击选中行为不变。
-                    draggable={!editing}
-                    onDragStart={(event) => {
-                      const payload = sessionRefPayloadOf(
-                        session,
-                        agentAddressesById,
-                        agentAddresses,
-                      );
-                      event.dataTransfer.setData(SESSION_REF_MIME, JSON.stringify(payload));
-                      // 纯文本回落：拖到外部编辑器时至少留下可读的会话地址。
-                      const address = sessionRefAddressOf(payload);
-                      event.dataTransfer.setData(
-                        'text/plain',
-                        address !== undefined ? `${payload.title} (${address})` : payload.title,
-                      );
-                      event.dataTransfer.effectAllowed = 'copy';
-                    }}
+          {error && sessions.length === 0 ? (
+            <ErrorState message={error} onRetry={onRetry} />
+          ) : !hasToken ? (
+            <EmptyState
+              title={t('chat.sessionList.noConnection')}
+              action={
+                <Button type="button" onClick={onOpenConnection}>
+                  {t('common.configureConnection')}
+                </Button>
+              }
+            />
+          ) : loading && sessions.length === 0 ? (
+            <LoadingState label={t('chat.sessionList.loading')} />
+          ) : sessions.length === 0 && !showDefault ? (
+            query.trim() ? (
+              <EmptyState
+                title={t('chat.sessionList.noMatch', { query: query.trim() })}
+                action={
+                  <Button type="button" onClick={() => onQueryChange('')}>
+                    {t('common.clearSearch')}
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                title={t('chat.sessionList.empty')}
+                action={
+                  <Button type="button" variant="primary" onClick={onNew}>
+                    {t('common.newSession')}
+                  </Button>
+                }
+              />
+            )
+          ) : (
+            <>
+              {showDefault && defaultSession && (
+                <div
+                  className={`session-row default ${
+                    defaultSession.sessionId === selectedId ? 'active' : ''
+                  }`.trim()}
+                >
+                  <button
+                    type="button"
+                    className="session-main"
+                    aria-current={defaultSession.sessionId === selectedId ? 'true' : undefined}
+                    onClick={() => onSelect(defaultSession.sessionId)}
                   >
-                    {editing ? (
-                      <div className="session-rename">
-                        <Input
-                          ref={renameRef}
-                          value={draft}
-                          aria-label={t('chat.sessionList.idLabel')}
-                          onFocus={(event) => event.currentTarget.select()}
-                          onChange={(event) => {
-                            setDraft(event.target.value);
-                            setRenameError(null);
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault();
-                              void commitRename(session.session_id);
-                            } else if (event.key === 'Escape') {
-                              event.preventDefault();
-                              cancelRename();
-                            }
-                          }}
-                          onBlur={() => void commitRename(session.session_id)}
-                        />
-                        {renameError && (
-                          <span className="text-xs text-danger leading-snug" role="alert">
-                            {renameError}
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="session-main"
-                          aria-current={active ? 'true' : undefined}
-                          onClick={() => onSelect(session.session_id)}
-                        >
-                          <span className="session-title">
-                            <StatusGlyph status={session.status} />
-                            <Tooltip label={titleTooltip}>
-                              <span className="session-title-text">{title}</span>
-                            </Tooltip>
-                            {/* 已命名（title_source='manual'）：只给图标 + tooltip，
+                    <span className="session-title">
+                      <span className="session-title-text">{defaultSession.label}</span>
+                    </span>
+                    <span className="session-agent">
+                      {defaultSession.bodyCount > 1
+                        ? t('team.member.liveBodies', { count: defaultSession.bodyCount })
+                        : t('team.member.currentBody')}
+                    </span>
+                  </button>
+                </div>
+              )}
+              {draftActive && (
+                <div className="session-row draft active motion-appear">
+                  <div className="session-main">
+                    <span className="session-title">{t('chat.draft.title')}</span>
+                    <span className="session-preview">{t('chat.draft.meta')}</span>
+                  </div>
+                </div>
+              )}
+              {groupSessionsByDay(sessions).map((group) => (
+                <Fragment key={group.key || 'unknown'}>
+                  {group.label && <div className="sidebar-group-label">{group.label}</div>}
+                  {group.sessions.map((session) => {
+                    const active = session.session_id === selectedId;
+                    const editing = editingId === session.session_id;
+                    const title = sessionTitle(session);
+                    const pendingCount = pendingBySession?.get(session.session_id) ?? 0;
+                    const agentAddress = agentAddresses?.get(session.session_id);
+                    // 四级第二行（0.52）：
+                    // 1) 节点地址（只有 roster 有 `node:team`，团队成员的显示一个字都不变）；
+                    // 2) **会话自带归属**（`session.agent`，additive）：现役 ⇒ `名字@primary` 主题色，
+                    //    已退役 body ⇒ 同样文本、灰色（颜色承载状态，不另造一套读法）。
+                    //    这是唯一不依赖反查的一档 ——
+                    //    rotate 之前的旧身体会话、跨节点会话、agent 已从 roster 消失的会话都靠它；
+                    // 3) 老 gateway 没下发归属 ⇒ 回落到 roster 反查（`agentLabels` / `agentRetiredLabels`）；
+                    // 4) 都查不到 ⇒ 原来的 primary 徽标。
+                    const ownAgent = session.agent;
+                    const ownAgentName = ownAgent?.name?.trim();
+                    const agentLabel =
+                      agentAddress || ownAgentName
+                        ? undefined
+                        : agentLabels?.get(session.session_id);
+                    // 地址栏：能查到节点就写 `节点:team`，查不到团队就是 `节点:primary`，
+                    // 连节点都不知道才退回裸 `primary`（用户 2026-11-13：旧 body 显示
+                    // `main@primary` 是错的，应该是 `main@Soulkiller:vessel`）。
+                    const ownAgentAddress =
+                      ownAgent === undefined ? undefined : agentAddressesById?.get(ownAgent.id);
+                    const ownAgentScope =
+                      ownAgentAddress === undefined
+                        ? t('team.member.primaryBadge')
+                        : `${ownAgentAddress.node}:${ownAgentAddress.team ?? t('team.member.primaryBadge')}`;
+                    const ownAgentTitle =
+                      agentAddress || ownAgentName === undefined
+                        ? undefined
+                        : `${ownAgentName}@${ownAgentScope}`;
+                    const ownAgentLive = ownAgent?.primary === true;
+                    const agentRetiredLabel =
+                      agentAddress || ownAgentTitle || agentLabel
+                        ? undefined
+                        : agentRetiredLabels?.get(session.session_id);
+                    const agentPrimaryBadge =
+                      !agentAddress &&
+                      !ownAgentTitle &&
+                      !agentLabel &&
+                      !agentRetiredLabel &&
+                      primarySessionIds?.has(session.session_id) === true;
+                    // 树深度着色（depth-color D1/D3/D5）：主路径 session.agent.depth，
+                    // 回落 roster 反查；仅三个**现役地址档** span 消费（退役/徽标灰档不加
+                    // 变量——状态语义优先）。hueOf 在 enabled=false / depth 缺省时返回
+                    // undefined ⇒ 无 data-depth / --depth-h ⇒ CSS 保持 accent-ink。
+                    const depth = session.agent?.depth ?? agentDepths?.get(session.session_id);
+                    const depthHue = hueOf(depth);
+                    const depthProps =
+                      depthHue === undefined
+                        ? {}
+                        : {
+                            'data-depth': depth,
+                            style: { '--depth-h': String(depthHue) } as CSSProperties,
+                          };
+                    // 深度缩进（q-member-depth D-2/D-7）：会话行按 depth 缩进，cap 4 防深层
+                    // 挤压；保留日分组 / 搜索平铺（不做树重排）。与 hue 开关独立：depth 有值
+                    // 即缩进（depth-color enabled 只管色相）。缺省 / 0 ⇒ 不缩进（零回归）。
+                    const depthIndent =
+                      depth !== undefined && depth > 0
+                        ? ({
+                            paddingLeft: `calc(min(${depth}, 4) * var(--session-depth-step))`,
+                          } as CSSProperties)
+                        : undefined;
+                    // 临时成员 opacity（q-member-depth D-3）：主路径 session.agent.role，
+                    // 回落 roster 反查；只 temporary 加 data-role（member 是默认档不加属性）。
+                    // 与 depth hue 正交：同一 span 两属性，前端不重算 parent 链。
+                    const agentRole = session.agent?.role ?? agentRoles?.get(session.session_id);
+                    const roleProps = agentRole === 'temporary' ? { 'data-role': 'temporary' } : {};
+                    const snippet = query.trim()
+                      ? searchSnippets?.get(session.session_id)
+                      : undefined;
+                    const preview =
+                      snippet ??
+                      (session.preview && session.preview !== session.title ? session.preview : '');
+                    // preview 只进 title tooltip，不再占一行布局。
+                    const titleTooltip = preview ? `${title} — ${preview}` : title;
+                    return (
+                      // biome-ignore lint/a11y/noStaticElementInteractions: 拖拽会话卡到输入框是鼠标便捷入口（点击选中仍在内部 button 上，键盘流不变）
+                      <div
+                        className={`session-row group ${active ? 'active' : ''} ${
+                          isEntering(session.session_id) ? 'motion-appear' : ''
+                        }`.trim()}
+                        key={session.session_id}
+                        style={depthIndent}
+                        onPointerDown={(event) => {
+                          pressedSession.current = session.session_id;
+                          longPress.onPointerDown(event);
+                        }}
+                        onPointerMove={longPress.onPointerMove}
+                        onPointerUp={longPress.onPointerUp}
+                        onPointerCancel={longPress.onPointerCancel}
+                        onClickCapture={longPress.onClickCapture}
+                        // 会话卡可拖拽到输入框成为引用 chip（session-ref.ts）。重命名编辑中
+                        // 禁用拖拽：那时拖的是选中文本，不是会话。点击选中行为不变。
+                        draggable={!editing}
+                        onDragStart={(event) => {
+                          const payload = sessionRefPayloadOf(
+                            session,
+                            agentAddressesById,
+                            agentAddresses,
+                          );
+                          event.dataTransfer.setData(SESSION_REF_MIME, JSON.stringify(payload));
+                          // 纯文本回落：拖到外部编辑器时至少留下可读的会话地址。
+                          const address = sessionRefAddressOf(payload);
+                          event.dataTransfer.setData(
+                            'text/plain',
+                            address !== undefined ? `${payload.title} (${address})` : payload.title,
+                          );
+                          event.dataTransfer.effectAllowed = 'copy';
+                        }}
+                      >
+                        {editing ? (
+                          <div className="session-rename">
+                            <Input
+                              ref={renameRef}
+                              value={draft}
+                              aria-label={t('chat.sessionList.idLabel')}
+                              onFocus={(event) => event.currentTarget.select()}
+                              onChange={(event) => {
+                                setDraft(event.target.value);
+                                setRenameError(null);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault();
+                                  void commitRename(session.session_id);
+                                } else if (event.key === 'Escape') {
+                                  event.preventDefault();
+                                  cancelRename();
+                                }
+                              }}
+                              onBlur={() => void commitRename(session.session_id)}
+                            />
+                            {renameError && (
+                              <span className="text-xs text-danger leading-snug" role="alert">
+                                {renameError}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="session-main"
+                              aria-current={active ? 'true' : undefined}
+                              onClick={() => onSelect(session.session_id)}
+                            >
+                              <span className="session-title">
+                                <StatusGlyph status={session.status} />
+                                <Tooltip label={titleTooltip}>
+                                  <span className="session-title-text">{title}</span>
+                                </Tooltip>
+                                {/* 已命名（title_source='manual'）：只给图标 + tooltip，
                                 中性灰、无背景，和状态字形同级，不抢标题注意力。
                                 正式图标（图标库 edit 铅笔），不用 emoji 字形（用户裁定）。 */}
-                            {session.title_source === 'manual' && (
-                              <Tooltip label={t('chat.sessionList.named')}>
-                                <span
-                                  className="flex-none text-muted"
-                                  role="img"
-                                  aria-label={t('chat.sessionList.named')}
-                                >
-                                  <Icon name="edit" size={12} />
-                                </span>
-                              </Tooltip>
-                            )}
-                            {/* 0.55.1：删掉「运行中」文字徽标（用户判定为多余设计）。
+                                {session.title_source === 'manual' && (
+                                  <Tooltip label={t('chat.sessionList.named')}>
+                                    <span
+                                      className="flex-none text-muted"
+                                      role="img"
+                                      aria-label={t('chat.sessionList.named')}
+                                    >
+                                      <Icon name="edit" size={12} />
+                                    </span>
+                                  </Tooltip>
+                                )}
+                                {/* 0.55.1：删掉「运行中」文字徽标（用户判定为多余设计）。
                                 位置本身已经表达这件事（开始时顶到最前），而 run 结束后卡片留在原位、
                                 徽标消失反而会让人以为「刚结束的那个还在跑」。要信息就去看会话里的运行态。 */}
-                            {pendingCount > 0 && (
-                              <Tooltip label={t('chat.session.pending', { count: pendingCount })}>
-                                <span className="session-pending-badge">
-                                  <span aria-hidden="true">{pendingCount}</span>
-                                  <span className="sr-only">
-                                    {t('chat.session.pending', { count: pendingCount })}
-                                  </span>
+                                {pendingCount > 0 && (
+                                  <Tooltip
+                                    label={t('chat.session.pending', { count: pendingCount })}
+                                  >
+                                    <span className="session-pending-badge">
+                                      <span aria-hidden="true">{pendingCount}</span>
+                                      <span className="sr-only">
+                                        {t('chat.session.pending', { count: pendingCount })}
+                                      </span>
+                                    </span>
+                                  </Tooltip>
+                                )}
+                              </span>
+                              {agentAddress && (
+                                <span
+                                  className="session-agent session-agent-address"
+                                  {...depthProps}
+                                  {...roleProps}
+                                >
+                                  {agentAddress}
                                 </span>
-                              </Tooltip>
-                            )}
-                          </span>
-                          {agentAddress && (
-                            <span
-                              className="session-agent session-agent-address"
-                              {...depthProps}
-                              {...roleProps}
-                            >
-                              {agentAddress}
-                            </span>
-                          )}
-                          {ownAgentTitle && (
-                            <span
-                              className={
-                                ownAgentLive
-                                  ? 'session-agent session-agent-address'
-                                  : 'session-agent session-agent-primary'
-                              }
-                              {...(ownAgentLive ? { ...depthProps, ...roleProps } : {})}
-                            >
-                              {ownAgentTitle}
-                            </span>
-                          )}
-                          {agentLabel && (
-                            // 非 team 成员（临时成员 / 未加入 Team / 不在本 team 的 agent）：
-                            // 拿不到节点地址，但用户得看得出卡片是谁的 —— primary 一词仍复用
-                            // t('team.member.primaryBadge')，不新增 i18n key。
-                            // 现役 ⇒ 主题色（与节点地址同一抹），表达「还活着、可派活」。
-                            <span
-                              className="session-agent session-agent-address"
-                              {...depthProps}
-                              {...roleProps}
-                            >
-                              {agentLabel}
-                            </span>
-                          )}
-                          {agentRetiredLabel && (
-                            // 已退役 body 的会话：rotate 之前的旧身体。灰色，与 primary 徽标同档 ——
-                            // 它只说明「这具身体当时是谁」，不再代表一个能派活的对象。
-                            <span className="session-agent session-agent-primary">
-                              {agentRetiredLabel}
-                            </span>
-                          )}
-                          {agentPrimaryBadge && (
-                            <span className="session-agent session-agent-primary">
-                              {t('team.member.primaryBadge')}
-                            </span>
-                          )}
-                        </button>
-                        <ActionMenu
-                          className="session-card-menu items-center pr-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"
-                          label={t('chat.sessionList.actions', { title })}
-                          {...(mobile
-                            ? {
-                                open: menuOpenId === session.session_id,
-                                onOpenChange: (value: boolean) =>
-                                  setMenuOpenId(value ? session.session_id : null),
-                              }
-                            : {})}
-                          items={[
-                            {
-                              id: 'rename',
-                              label: t('chat.sessionList.rename'),
-                              disabled: writesDisabled,
-                              onSelect: () => startRename(session),
-                            },
-                            {
-                              id: 'copy',
-                              label: t('chat.session.copyId'),
-                              onSelect: () => copyId(session.session_id),
-                            },
-                            {
-                              id: 'runs',
-                              label: t('chat.sessionList.viewRuns'),
-                              onSelect: () => onViewRuns(session.session_id),
-                            },
-                            {
-                              id: 'delete',
-                              label: t('chat.sessionList.delete'),
-                              danger: true,
-                              disabled: writesDisabled,
-                              onSelect: () => onDelete(session),
-                            },
-                          ]}
-                        />
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </Fragment>
-          ))}
-          {hiddenCount > 0 && (
-            <button type="button" className="load-more" onClick={onShowMore}>
-              {t('chat.sessionList.showMore', { count: hiddenCount })}
-            </button>
+                              )}
+                              {ownAgentTitle && (
+                                <span
+                                  className={
+                                    ownAgentLive
+                                      ? 'session-agent session-agent-address'
+                                      : 'session-agent session-agent-primary'
+                                  }
+                                  {...(ownAgentLive ? { ...depthProps, ...roleProps } : {})}
+                                >
+                                  {ownAgentTitle}
+                                </span>
+                              )}
+                              {agentLabel && (
+                                // 非 team 成员（临时成员 / 未加入 Team / 不在本 team 的 agent）：
+                                // 拿不到节点地址，但用户得看得出卡片是谁的 —— primary 一词仍复用
+                                // t('team.member.primaryBadge')，不新增 i18n key。
+                                // 现役 ⇒ 主题色（与节点地址同一抹），表达「还活着、可派活」。
+                                <span
+                                  className="session-agent session-agent-address"
+                                  {...depthProps}
+                                  {...roleProps}
+                                >
+                                  {agentLabel}
+                                </span>
+                              )}
+                              {agentRetiredLabel && (
+                                // 已退役 body 的会话：rotate 之前的旧身体。灰色，与 primary 徽标同档 ——
+                                // 它只说明「这具身体当时是谁」，不再代表一个能派活的对象。
+                                <span className="session-agent session-agent-primary">
+                                  {agentRetiredLabel}
+                                </span>
+                              )}
+                              {agentPrimaryBadge && (
+                                <span className="session-agent session-agent-primary">
+                                  {t('team.member.primaryBadge')}
+                                </span>
+                              )}
+                            </button>
+                            <ActionMenu
+                              className="session-card-menu items-center pr-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"
+                              label={t('chat.sessionList.actions', { title })}
+                              {...(mobile
+                                ? {
+                                    open: menuOpenId === session.session_id,
+                                    onOpenChange: (value: boolean) =>
+                                      setMenuOpenId(value ? session.session_id : null),
+                                  }
+                                : {})}
+                              items={[
+                                {
+                                  id: 'rename',
+                                  label: t('chat.sessionList.rename'),
+                                  disabled: writesDisabled,
+                                  onSelect: () => startRename(session),
+                                },
+                                {
+                                  id: 'copy',
+                                  label: t('chat.session.copyId'),
+                                  onSelect: () => copyId(session.session_id),
+                                },
+                                {
+                                  id: 'runs',
+                                  label: t('chat.sessionList.viewRuns'),
+                                  onSelect: () => onViewRuns(session.session_id),
+                                },
+                                {
+                                  id: 'delete',
+                                  label: t('chat.sessionList.delete'),
+                                  danger: true,
+                                  disabled: writesDisabled,
+                                  onSelect: () => onDelete(session),
+                                },
+                              ]}
+                            />
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </Fragment>
+              ))}
+              {hiddenCount > 0 && (
+                <button type="button" className="load-more" onClick={onShowMore}>
+                  {t('chat.sessionList.showMore', { count: hiddenCount })}
+                </button>
+              )}
+            </>
           )}
         </>
       )}
