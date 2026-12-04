@@ -36,6 +36,7 @@ import {
 import { MODEL_SCHEMA } from './command-spec/model';
 import { NODE_SCHEMA } from './command-spec/node';
 import { PLUGIN_SCHEMA } from './command-spec/plugin';
+import { SERVER_SCHEMA } from './command-spec/server';
 import { TEAM_SCHEMA } from './command-spec/team';
 import { TOKEN_SCHEMA } from './command-spec/token';
 
@@ -232,6 +233,7 @@ export const PURE_GROUP_SUMMARIES: Readonly<Record<string, MessageKey>> = {
   permission: 'help.group.permission',
   plugin: 'help.group.plugin',
   rpc: 'help.group.rpc',
+  server: 'help.group.server',
   kanban: 'help.group.kanban',
   session: 'help.group.session',
   team: 'help.group.team',
@@ -259,6 +261,7 @@ export const COMMAND_SCHEMA: readonly CommandSpec[] = [
   ...MISC_LOGS_RPC_SCHEMA,
   ...KANBAN_SCHEMA,
   ...MODEL_SCHEMA,
+  ...SERVER_SCHEMA,
   ...GATEWAY_SCHEMA,
   ...NODE_SCHEMA,
   ...HUB_SCHEMA,

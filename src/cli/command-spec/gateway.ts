@@ -1,8 +1,14 @@
 /**
- * CLI 命令单一真相源 · gateway 域（W1-2 纯移动自 command-spec.ts，零行为变更）。
+ * CLI 命令单一真相源 · gateway 域（q-server-gateway-naming M1 收窄为舰队网关语义）。
  *
- * 批 B1：gateway 组件族 14 条，原样搬移；脊柱按原序拼接。
- * 动态 import 相对路径随目录深度调整（'./' → '../'），其余逐字节不变。
+ * gateway＝per-fleet 舰队网关（scope A 定稿）。平台语义条目（start/stop/status/restart/
+ * reload/list/ps 的平台族 + install-service/uninstall-service）已 rename 至 server.ts
+ * （SERVER_SCHEMA，commandFamily:'server'）；本域保留舰队网关控制 + nodes 注册层。
+ * commandFamily:'gateway'：目标若是常驻主平台 server 则 stop/restart 豁免并指路 server。
+ * install-service/uninstall-service 归 server（用户裁批⑤），此处 fail-closed 指路。
+ *
+ * 复用第一：实现仍走 gateway-command 共享接缝；RPC 契约不动（ADR-103 / L-075）。
+ * schema path 一处声明六投射自动（cli-single-source D1-D6，勿造第二真相）。
  *
  * @module vessel/cli-command-spec
  */
@@ -17,8 +23,11 @@ import {
   unknownFor,
 } from './shared';
 
+/** gateway 舰队族 deps：目标命中常驻主 server 时 stop/restart 豁免（区别于 server 族）。 */
+const GATEWAY_DEPS = { commandFamily: 'gateway' } as const;
+
 export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
-  // ── 批 B1：gateway 组件族（S3；foreground surface = 可前台，路由读 daemon flag） ──
+  // ── gateway 舰队网关族（foreground surface = 可前台，路由读 daemon flag） ──
   defineCommand({
     path: ['gateway'],
     surface: 'one-shot',
@@ -27,7 +36,7 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
     positional: '<sub>',
     positionalErrors: {
       missing:
-        'Missing gateway subcommand (start|stop|status|list|ps|restart|reload|nodes|install-service|uninstall-service)',
+        'Missing gateway subcommand (start|stop|status|list|ps|restart|reload|nodes)',
       extra: (token) => `Unknown gateway subcommand: ${token}`,
     },
     validate: (p) =>
@@ -59,7 +68,7 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
           ...(f['--log'] !== undefined ? { log: f['--log'] } : {}),
         };
       };
-      return { domain, run: async (parsed) => runGatewayCommand(domain(parsed)) };
+      return { domain, run: async (parsed) => runGatewayCommand(domain(parsed), GATEWAY_DEPS) };
     },
   }),
   defineCommand({
@@ -99,7 +108,7 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
             // q-restart-p2a 旗标挂点：--wait-runs = run-end；缺省 boundary（P2b 消费）。
             at: f['--wait-runs'] === true ? 'run-end' : 'boundary',
             ...selectorFromFlags(f),
-          });
+          }, GATEWAY_DEPS);
         },
       };
     },
@@ -122,7 +131,7 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
             json: f['--json'],
             ...(f['--rpc'] === true ? { rpc: true } : {}),
             ...selectorFromFlags(f),
-          });
+          }, GATEWAY_DEPS);
         },
       };
     },
@@ -135,7 +144,8 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
     load: async () => {
       const { runGatewayCommand } = await import('../commands/gateway/gateway-command');
       return {
-        run: async (parsed) => runGatewayCommand({ kind: 'list', json: parsed.flags['--json'] }),
+        run: async (parsed) =>
+          runGatewayCommand({ kind: 'list', json: parsed.flags['--json'] }, GATEWAY_DEPS),
       };
     },
   }),
@@ -200,7 +210,7 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
           ...selectorFromFlags(f),
         };
       };
-      return { domain, run: async (parsed) => runGatewayCommand(domain(parsed)) };
+      return { domain, run: async (parsed) => runGatewayCommand(domain(parsed), GATEWAY_DEPS) };
     },
   }),
   defineCommand({
@@ -221,53 +231,29 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
             kind: 'reload',
             ...(scopes !== undefined ? { scopes: [...new Set(scopes.flat())] } : {}),
             ...selectorFromFlags(f),
-          });
+          }, GATEWAY_DEPS);
         },
       };
     },
   }),
+  // q-server-gateway-naming（用户裁批⑤ install-service 归 server）：OS 守护系常驻主
+  // server 面，rename 至 vessel server install-service/uninstall-service；此处 fail-closed
+  // 指路（不留旧 gateway 平台别名，宪 10§8 一次性收敛）。
   defineCommand({
     path: ['gateway', 'install-service'],
     surface: 'one-shot',
-    summary: 'help.cmd.gatewayInstall',
-    flags: ['--systemd', '--launchd', '--schtasks'],
-    exclusive: [['--systemd', '--launchd', '--schtasks']],
-    exclusiveError: 'gateway install-service accepts one platform flag',
-    positionalErrors: {
-      extra: (token) => `Unknown argument for gateway install-service: ${token}`,
-    },
-    load: async () => {
-      const { runGatewayCommand } = await import('../commands/gateway/gateway-command');
-      return {
-        run: async (parsed) => {
-          const f = parsed.flags;
-          const target =
-            f['--systemd'] === true
-              ? 'systemd'
-              : f['--launchd'] === true
-                ? 'launchd'
-                : f['--schtasks'] === true
-                  ? 'schtasks'
-                  : undefined;
-          return runGatewayCommand({
-            kind: 'install-service',
-            ...(target !== undefined ? { target } : {}),
-          });
-        },
-      };
-    },
+    hidden: true,
+    summary: 'help.cmd.serverInstall',
+    removed: 'vessel gateway install-service was moved to vessel server install-service',
+    load: async () => ({ run: async () => 2 }),
   }),
   defineCommand({
     path: ['gateway', 'uninstall-service'],
     surface: 'one-shot',
-    summary: 'help.cmd.gatewayUninstall',
-    positionalErrors: {
-      extra: (token) => `Unknown argument for gateway uninstall-service: ${token}`,
-    },
-    load: async () => {
-      const { runGatewayCommand } = await import('../commands/gateway/gateway-command');
-      return { run: async () => runGatewayCommand({ kind: 'uninstall-service' }) };
-    },
+    hidden: true,
+    summary: 'help.cmd.serverUninstall',
+    removed: 'vessel gateway uninstall-service was moved to vessel server uninstall-service',
+    load: async () => ({ run: async () => 2 }),
   }),
   defineCommand({
     path: ['gateway', 'nodes'],

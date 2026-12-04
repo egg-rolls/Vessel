@@ -31,8 +31,14 @@ export function selectorFromFlags(f: {
   };
 }
 
-/** gateway stop/status/restart/reload --port：拒绝 0 + 每命令文案。 */
-export function gatewayPortOverride(command: string): {
+/**
+ * gateway/server stop/status/restart/reload --port：拒绝 0 + 每命令文案。
+ * q-server-gateway-naming：family 标签缺省 'gateway'（现态逐字不变）；server 族传 'server'。
+ */
+export function gatewayPortOverride(
+  command: string,
+  family: 'gateway' | 'server' = 'gateway',
+): {
   value: FlagValueKind;
   invalidError: (raw: string) => string;
 } {
@@ -45,13 +51,13 @@ export function gatewayPortOverride(command: string): {
         return p === null || p === 0 ? null : p;
       },
     },
-    invalidError: (raw) => `Invalid --port for gateway ${command}: ${raw} (1-65535)`,
+    invalidError: (raw) => `Invalid --port for ${family} ${command}: ${raw} (1-65535)`,
   };
 }
 
-/** 选择器互斥文案（现 gatewaySelectorError）。 */
-export function selectorExclusiveError(command: string): string {
-  return `gateway ${command} accepts only one of --instance, --port, --all`;
+/** 选择器互斥文案（现 gatewaySelectorError）；family 缺省 'gateway'（现态逐字不变）。 */
+export function selectorExclusiveError(command: string, family: 'gateway' | 'server' = 'gateway'): string {
+  return `${family} ${command} accepts only one of --instance, --port, --all`;
 }
 
 /** 未知 flag 文案（现态 parser 默认口径：Unknown argument for <label>: X）。 */
