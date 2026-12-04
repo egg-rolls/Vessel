@@ -291,18 +291,21 @@ export {
   normalizeMetricsSnapshot,
 } from './metrics.js';
 export {
+  assemblePlatformHttp,
   isLoopbackListen,
   PLATFORM_LISTEN_GUARD_DOC,
   type PlatformAuthMode,
   type PlatformAuthResult,
   type PlatformGateway,
   type PlatformGatewayOptions,
+  type PlatformHttpAssembly,
   type PlatformNodeDescriptor,
   type PlatformNodeStatus,
   type PlatformNodeSummary,
   type PlatformRpcErrorCode,
   type PlatformRpcMethod,
   platformListenGuard,
+  type PlatformWsData,
   startPlatformGateway,
 } from './platform/index.js';
 // 0.43：体验型 plugin 宿主（CONTRACT-0.43）。

@@ -40,7 +40,12 @@ export {
   type PlatformRpcErrorCode,
   type PlatformRpcMethod,
 } from './rpc.js';
-export { startPlatformGateway } from './server.js';
+export {
+  assemblePlatformHttp,
+  type PlatformHttpAssembly,
+  type PlatformWsData,
+  startPlatformGateway,
+} from './server.js';
 export type {
   PlatformAuthOptions,
   PlatformGateway,

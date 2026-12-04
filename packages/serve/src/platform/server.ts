@@ -69,9 +69,25 @@ const WEB_BUILD_CHECK_MIN_MS = 5_000;
  * Bun 的 `websocket` handler 需要单一 `data` 类型；用 `kind` 判别便于将来加第二条通道
  * （例如 hub 代理）时不用改类型。
  */
-interface PlatformWsData {
+export interface PlatformWsData {
   kind: 'node-proxy';
   bridge: import('./proxy-ws.js').ProxyWsBridge;
+}
+
+/**
+ * M2a 装配 seam 的产出形状：Bun.serve 实例 + 实际端口 + HTTP teardown。
+ *
+ * `stop` 只做 HTTP 面 teardown（SSE/代理 WS/在途请求/定时器/auth flush/
+ * server.stop）；实例锁释放与 process.exit 不在这里（调用方 lifecycle）。
+ * `stop` 入参与 `PlatformGateway.stop` 同形（gateway-lifecycle-notice P3 关码）。
+ */
+export interface PlatformHttpAssembly {
+  /** 装配完成的 Bun.serve 实例（路由表/WS 分发/静态宿主均已接线）。 */
+  server: Bun.Server<PlatformWsData>;
+  /** 实际监听端口（支持传入 0 由系统分配；unix socket 回退请求端口）。 */
+  port: number;
+  /** HTTP teardown（与 `PlatformGateway.stop` 同一实现，零第二套）。 */
+  stop(options?: { wsCloseCode?: number; wsCloseReason?: string }): Promise<void>;
 }
 
 /**
@@ -530,7 +546,19 @@ export function resolvePlatformPublicOrigins(input: {
 /**
  * 启动平台监听。`staticDir/index.html` 缺失时 fail-fast（P10），错误信息带解析后路径。
  */
-export function startPlatformGateway(opts: PlatformGatewayOptions): PlatformGateway {
+/**
+ * M2a 装配 seam（宪15.5 提取非重写）：平台 HTTP 能力装配的**单源**。
+ *
+ * 路由表 / 静态宿主 / `/health` / `/platform/rpc` / build events SSE /
+ * PlatformProxy / authService / metrics 全部在这里装配；吃组合根注入的
+ * `PlatformGatewayOptions`，产出 Bun.serve 实例 + 端口 + HTTP teardown（`stop`）。
+ *
+ * **不持 lifecycle**：实例锁 / node-supervisor / 退出序列由调用方注入与管理
+ * （`opts.shutdown` / `opts.respawnNodes` 只是透传给 RPC 层的注入 seam）。
+ * 现 platform gateway（`startPlatformGateway`）与后续常驻面共用本函数，
+ * 零第二套装配。
+ */
+export function assemblePlatformHttp(opts: PlatformGatewayOptions): PlatformHttpAssembly {
   // 0.55 P0：fail-closed。非回环监听 + 没有 platform token ⇒ 拒绝启动（不是警告）。
   const listenGuard = platformListenGuard({
     hostname: opts.hostname,
@@ -1081,6 +1109,8 @@ export function startPlatformGateway(opts: PlatformGatewayOptions): PlatformGate
   guardListenerInheritance(server.port ?? opts.port, server);
 
   return {
+    // M2a：Bun.serve 实例本体交给调用方（常驻面复用同一装配）。
+    server,
     // Bun 对 unix socket 返回 undefined；平台只走 TCP，回退到请求端口。
     port: server.port ?? opts.port,
     async stop(options?: { wsCloseCode?: number; wsCloseReason?: string }): Promise<void> {
@@ -1154,4 +1184,16 @@ export function startPlatformGateway(opts: PlatformGatewayOptions): PlatformGate
       }
     },
   };
+}
+
+/**
+ * 0.49 G1：Platform Gateway 启动入口（现 platform gateway 消费共享装配）。
+ *
+ * M2a 起 HTTP 装配单源在 `assemblePlatformHttp`；本函数只保留冻结的
+ * `PlatformGateway` 对外形状（port + stop），零第二套装配、零行为变更。
+ * lifecycle（锁/supervisor/退出序列）依旧由组合根（cli.ts）管理。
+ */
+export function startPlatformGateway(opts: PlatformGatewayOptions): PlatformGateway {
+  const assembly = assemblePlatformHttp(opts);
+  return { port: assembly.port, stop: assembly.stop };
 }
