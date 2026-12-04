@@ -179,8 +179,12 @@ compose index 微步）：`VESSEL_USER_CONFIG` 显式 → 其 dirname；否则 `
   索引条目不删，显式清理归 M4c prune 扩面）。分类单源 `src/gateway/fleet-down-class.ts`
   （`classifyDownEntry` + `loadLaunchablePlane`，M4c prune 复用同一份判据）：配置面 =
   既有 loadConfig + resolveDataDir + loadNodeRegistry（registry ready ⇒ 条目 data_dir；
-  missing ⇒ 隐式单节点 = platformDataDir，resolveLocalNodes 同语义）；data_dir 等价判定
-  复用 `sameDataDir`（L3-04 单源，防同树异表示误判）。配置面不可读（config 校验错误 /
+  missing ⇒ 隐式单节点 = platformDataDir，resolveLocalNodes 同语义）；data_dir 等价判定 =
+  realpath 规范化层 + `sameDataDir` 委托（组合非副本）：比较前经 `comparableDataDir`
+  （局部复用防复发 lineageComparablePath 先例模式：Windows/WSL 双表示归一 +
+  realpathSync.native best-effort 解析 junction/symlink 物理等价，不存在路径上溯最近
+  存在祖先），规范化后 delegate `sameDataDir`（L3-04 单源，防同树异表示误判；零依赖
+  纯 path 叶契约零触）。配置面不可读（config 校验错误 /
   registry 损坏）⇒ **不打标记**（fail-honest，分类未知 ≠ 历史废弃）。默认折叠/过滤渲染
   归 M7（apps/web），本投影只供标记；K6 读时派生不落盘不动。
 - **status 不落盘（K6）**：running/stale/down 读时派生，索引只存定位字段 +
