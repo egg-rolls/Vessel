@@ -301,11 +301,13 @@ export function resolveBackupRootInfo(configPath: string, bytes: string): Backup
     const overrideDir = path.resolve(expandHomePath(envDataDir));
     // 谱系脱钩判据（P3）：双向互不包含（isWithinDir 单源，含相等；sameDataDir
     // 等价语义被包含判定覆盖）。比较前双表示 + realpath 规范化防同树异表示误拒。
-    const overrideCmp = lineageComparablePath(overrideDir);
-    const configDirCmp = lineageComparablePath(configDir);
+    // ★规范化必须吃**原始表示**（env 原值/configPath 原 dirname）：win32 的
+    // path.resolve 会先把 /mnt/d/... 变成 D:\mnt\d\...，WSL 形即丢失（G2b2 实证）。
+    const overrideCmp = lineageComparablePath(envDataDir);
+    const configDirCmp = lineageComparablePath(path.dirname(configPath));
     if (!isWithinDir(overrideCmp, configDirCmp) && !isWithinDir(configDirCmp, overrideCmp)) {
       throw new Error(
-        `config_backup_root_lineage_mismatch: VESSEL_DATA_DIR override (${overrideDir}) and the config lineage (${configDir}) are disjoint trees — ` +
+        `config_backup_root_lineage_mismatch: VESSEL_DATA_DIR override (${envDataDir}) and the config lineage (${configDir}) are disjoint trees — ` +
           `refusing to back up ${path.resolve(configPath)} with a root from the override dataDir ` +
           '(the snapshot would be undecryptable once the override tree is gone). ' +
           'Unset VESSEL_DATA_DIR, or back up with a process whose dataDir shares the config lineage.',
