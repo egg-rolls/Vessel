@@ -35,8 +35,7 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
     summary: 'help.group.gateway',
     positional: '<sub>',
     positionalErrors: {
-      missing:
-        'Missing gateway subcommand (start|stop|status|list|ps|restart|reload|nodes)',
+      missing: 'Missing gateway subcommand (start|stop|status|list|ps|restart|reload|nodes)',
       extra: (token) => `Unknown gateway subcommand: ${token}`,
     },
     validate: (p) =>
@@ -100,15 +99,18 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
       return {
         run: async (parsed) => {
           const f = parsed.flags;
-          return runGatewayCommand({
-            kind: 'stop',
-            ...(f['--timeout'] !== undefined ? { timeoutMs: f['--timeout'] } : {}),
-            keepNodes: f['--stop-nodes'] !== true && f['--no-keep-nodes'] !== true,
-            ...(f['--force'] === true ? { force: true } : {}),
-            // q-restart-p2a 旗标挂点：--wait-runs = run-end；缺省 boundary（P2b 消费）。
-            at: f['--wait-runs'] === true ? 'run-end' : 'boundary',
-            ...selectorFromFlags(f),
-          }, GATEWAY_DEPS);
+          return runGatewayCommand(
+            {
+              kind: 'stop',
+              ...(f['--timeout'] !== undefined ? { timeoutMs: f['--timeout'] } : {}),
+              keepNodes: f['--stop-nodes'] !== true && f['--no-keep-nodes'] !== true,
+              ...(f['--force'] === true ? { force: true } : {}),
+              // q-restart-p2a 旗标挂点：--wait-runs = run-end；缺省 boundary（P2b 消费）。
+              at: f['--wait-runs'] === true ? 'run-end' : 'boundary',
+              ...selectorFromFlags(f),
+            },
+            GATEWAY_DEPS,
+          );
         },
       };
     },
@@ -126,12 +128,15 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
       return {
         run: async (parsed) => {
           const f = parsed.flags;
-          return runGatewayCommand({
-            kind: 'status',
-            json: f['--json'],
-            ...(f['--rpc'] === true ? { rpc: true } : {}),
-            ...selectorFromFlags(f),
-          }, GATEWAY_DEPS);
+          return runGatewayCommand(
+            {
+              kind: 'status',
+              json: f['--json'],
+              ...(f['--rpc'] === true ? { rpc: true } : {}),
+              ...selectorFromFlags(f),
+            },
+            GATEWAY_DEPS,
+          );
         },
       };
     },
@@ -227,11 +232,14 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
         run: async (parsed) => {
           const f = parsed.flags;
           const scopes = f['--scope'] as string[][] | undefined;
-          return runGatewayCommand({
-            kind: 'reload',
-            ...(scopes !== undefined ? { scopes: [...new Set(scopes.flat())] } : {}),
-            ...selectorFromFlags(f),
-          }, GATEWAY_DEPS);
+          return runGatewayCommand(
+            {
+              kind: 'reload',
+              ...(scopes !== undefined ? { scopes: [...new Set(scopes.flat())] } : {}),
+              ...selectorFromFlags(f),
+            },
+            GATEWAY_DEPS,
+          );
         },
       };
     },

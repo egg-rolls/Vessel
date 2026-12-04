@@ -56,7 +56,10 @@ export function gatewayPortOverride(
 }
 
 /** 选择器互斥文案（现 gatewaySelectorError）；family 缺省 'gateway'（现态逐字不变）。 */
-export function selectorExclusiveError(command: string, family: 'gateway' | 'server' = 'gateway'): string {
+export function selectorExclusiveError(
+  command: string,
+  family: 'gateway' | 'server' = 'gateway',
+): string {
   return `${family} ${command} accepts only one of --instance, --port, --all`;
 }
 
