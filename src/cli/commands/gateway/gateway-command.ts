@@ -178,8 +178,8 @@ import { assertUniqueFeishuAppIds } from '../../../plugin/feishu-wiring';
 import { RpcClientError } from '../../../rpc';
 import { createHttpRpcClient } from '../../../rpc/http-client';
 import { isWithinDir, sanitizeToolOutputEnv } from '../../../runtime/tool-output-env';
-import { readPackageVersion } from '../../../shared/version';
 import { isPortBound } from '../../../shared/port-in-use';
+import { readPackageVersion } from '../../../shared/version';
 import type { GatewayCommand, GatewayInstallTarget, GatewaySelector } from '../../args';
 import { type ControlPlaneTarget, resolveControlPlaneTarget } from '../../control-plane-target';
 import { ui } from '../../output';
@@ -3726,7 +3726,10 @@ export async function runPlatformGatewayForeground(
     // 碰撞即误配，拒 spawn 正确（设计 P1 反证解）。复用 isPortBound（isAddressInUse 同源）。
     if (hubAutoStart) {
       const existingHub = await readHubLockFile(hubDataDir).catch(() => null); // benign: hub 锁探针——读不出按无 hub。
-      if ((existingHub === null || !isLiveOwnedRecord(existingHub)) && (await isPortBound(hubHostname, hubPort))) {
+      if (
+        (existingHub === null || !isLiveOwnedRecord(existingHub)) &&
+        (await isPortBound(hubHostname, hubPort))
+      ) {
         printErr(
           ui.err(
             `hub_port_in_use: hub port ${hubHostname}:${hubPort} is already in use ` +
