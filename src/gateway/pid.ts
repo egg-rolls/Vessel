@@ -193,6 +193,31 @@ export async function inspectProcess(
   }
   return { alive: true, ...(commandLine !== undefined ? { commandLine } : {}) };
 }
+/**
+ * q-product-robustness-guardrails P4：pid 复用身份核——进程活但命令行**可证非** vessel
+ * gateway ⇒ pid 已被 OS 回收给无关进程，记录应判 stale（防 isProcessAlive 假阳活拒启）。
+ * 复用 inspectProcess + isGatewayCommandLine（stopGateway degraded R3 同款身份核单源，
+ * 勿造第二套 liveness）。保守方向（判据只收紧不放松）：仅命令行可读且证非 gateway 才
+ * true；不可读 / 超时 / 进程死 ⇒ false（不猜——交既有 dead/stale 径或保守占用判定）。
+ */
+export async function isReusedPidForeign(
+  pid: number,
+  options: { platform?: NodeJS.Platform; runCommand?: CommandRunner } = {},
+): Promise<boolean> {
+  let info: ProcessInfo;
+  try {
+    info = await inspectProcess(pid, {
+      ...options,
+      // 身份核非热路径（spawn 守卫 / 锁竞争 degraded 才触发）：命令行探针给足超时——
+      // Win32 Get-CimInstance 冷启可达数秒，inspectProcess 缺省 2s 探针会超时回落
+      // commandLine=undefined 致保守漏判（复用核失败 ≠ 证非 gateway）。8s 上界有界。
+      runCommand: options.runCommand ?? createCommandRunner(8000),
+    });
+  } catch {
+    return false; // benign: 身份核探针失败保守不判复用（与 stop R3 不可读拒杀同向）。
+  }
+  return info.alive && info.commandLine !== undefined && !isGatewayCommandLine(info.commandLine);
+}
 export async function readGatewayPidRecord(
   dataDir: string,
   instance?: string,

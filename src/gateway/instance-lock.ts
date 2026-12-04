@@ -23,6 +23,7 @@ import {
   isBeforeBoot,
   normalizeGatewayInstance,
   isProcessAlive as pidIsAlive,
+  isReusedPidForeign,
   quarantineCorruptRecordIfUnchanged,
   readGatewayPidRecord,
   readGatewayStateFile,
@@ -133,10 +134,18 @@ async function lockIsStale(
   if (info.pid === process.pid) return true;
 
   const record = await readGatewayPidRecord(dataDir, instance, kind);
-  if (record === null) return false;
-  if (record.pid !== info.pid) return false;
-  const classification = await classifyGatewayRecord(record);
-  return classification.state === 'stale';
+  if (record !== null && record.pid === info.pid) {
+    const classification = await classifyGatewayRecord(record);
+    if (classification.state === 'stale') return true;
+    // P4（q-product-robustness-guardrails）：degraded + 身份核证 pid 复用（活但非 gateway）
+    // ⇒ 实为 stale，可回收（防 isProcessAlive 假阳活致锁假阳占用拒启）。复用单源身份核。
+    return classification.state === 'degraded' && (await isReusedPidForeign(info.pid));
+  }
+  // record===null：starting 持锁未写 pid，或 P4 占用守卫已清复用 pid 记录而锁仍活。
+  // 身份核证 lock pid 非 gateway ⇒ pid 复用可回收；否则保守持有（真 starting / 不可读）。
+  if (record === null) return await isReusedPidForeign(info.pid);
+  // record.pid !== info.pid：锁与记录异 pid，保守不回收（既有语义逐字保留）。
+  return false;
 }
 
 /**

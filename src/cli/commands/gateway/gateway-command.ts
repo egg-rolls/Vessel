@@ -106,6 +106,7 @@ import {
   isGatewayCommandLine,
   isLiveOwnedRecord,
   isProcessAlive,
+  isReusedPidForeign,
   normalizeGatewayInstance,
   readGatewayPidRecord,
   writeGatewayPid,
@@ -955,21 +956,30 @@ export async function prepareForegroundGatewayStart(
 
   if (entry !== undefined && entryOccupied(entry)) {
     const pid = entryPid(entry);
-    if (entry.record !== undefined) {
+    // P4（q-product-robustness-guardrails）：degraded + 身份核证 pid 复用（进程活但
+    // 命令行非 gateway）⇒ 实为 stale（SIGKILL 后 pid 被 OS 回收致 isProcessAlive 假阳活）。
+    // 条件清理后放行 spawn，复用读侧 stale 清理径（勿造第二套 liveness）。保守：仅 degraded
+    // 且命令行可证非 gateway 才放行；running（健康身份已核）/starting/不可读 ⇒ 仍占用拒启。
+    const reused =
+      entry.state === 'degraded' && pid !== undefined && (await isReusedPidForeign(pid));
+    if (!reused) {
+      if (entry.record !== undefined) {
+        return {
+          ok: false,
+          error: t('gateway.alreadyRunning', {
+            pid: entry.record.pid,
+            url: gatewayBaseUrl(entry.record, config.node?.tls !== undefined),
+          }),
+          ...(pid !== undefined ? { runningPid: pid } : {}),
+        };
+      }
       return {
         ok: false,
-        error: t('gateway.alreadyRunning', {
-          pid: entry.record.pid,
-          url: gatewayBaseUrl(entry.record, config.node?.tls !== undefined),
-        }),
+        error: t('gateway.alreadyRunningPid', { pid: pid ?? 0 }),
         ...(pid !== undefined ? { runningPid: pid } : {}),
       };
     }
-    return {
-      ok: false,
-      error: t('gateway.alreadyRunningPid', { pid: pid ?? 0 }),
-      ...(pid !== undefined ? { runningPid: pid } : {}),
-    };
+    await cleanupGatewayStateEntry(dataDir, entry).catch(() => undefined); // benign: stale 清理尽力而为——残留由对账兜底。
   }
   if (entry !== undefined && (entry.state === 'unknown' || entry.state === 'foreign-host')) {
     return {
@@ -3143,10 +3153,17 @@ async function preparePlatformStart(options: {
   });
   const entry = findStateEntry(snapshot.entries, options.instance);
   if (entry !== undefined && entryOccupied(entry)) {
-    return {
-      ok: false,
-      error: t('gateway.alreadyRunningPid', { pid: entryPid(entry) ?? 0 }),
-    };
+    const pid = entryPid(entry);
+    // P4：degraded + 身份核证 pid 复用 ⇒ 实为 stale，条件清理后放行（同 prepareForegroundGatewayStart）。
+    const reused =
+      entry.state === 'degraded' && pid !== undefined && (await isReusedPidForeign(pid));
+    if (!reused) {
+      return {
+        ok: false,
+        error: t('gateway.alreadyRunningPid', { pid: pid ?? 0 }),
+      };
+    }
+    await cleanupGatewayStateEntry(options.dataDir, entry).catch(() => undefined); // benign: stale 清理尽力而为——残留由对账兜底。
   }
   if (entry !== undefined && (entry.state === 'unknown' || entry.state === 'foreign-host')) {
     return {
