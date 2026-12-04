@@ -24,6 +24,7 @@ export const messages = {
   'nav.domain.plugins': '插件',
   'nav.domain.settings': '设置',
   'nav.domain.designLab': '设计实验室',
+  'nav.domain.mine': '我的',
   'nav.group.chat': '会话',
   'nav.group.items': '事项',
   'nav.group.current': '当前页在此分组',
@@ -157,6 +158,7 @@ export const messages = {
   'breadcrumb.settings': '设置',
   'breadcrumb.capabilities': '能力清单',
   'breadcrumb.designLab': '设计实验室',
+  'breadcrumb.mine': '我的',
 
   // Settings
   'settings.title': '设置',

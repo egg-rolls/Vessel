@@ -44,7 +44,13 @@ export type Route =
    * focusKey = 设置项 id 深链定位；query = 搜索词；category = 分类定位。
    * S6：visual 整页路由删除，parseRoute 别名直接解析成本路由。
    */
-  | { domain: 'settings'; focusKey?: string; query?: string; category?: string };
+  | { domain: 'settings'; focusKey?: string; query?: string; category?: string }
+  /**
+   * 「我的」移动整页（q-mobile-ui-restructure M2）：底导常驻末位 tab 的落点。
+   * 仅移动断点渲染（MinePage）；桌面 nav/路由零改动——不入 NAV_GROUPS/DOMAINS，
+   * 桌面侧栏/命令面板不投射本域（架构荐：入 Domain 联合 + Route 深链，与各 tab 同构）。
+   */
+  | { domain: 'mine' };
 
 /**
  * 导航 id 域：Route 域 + legacy visual（S6 整页删除后不再是路由，
@@ -208,6 +214,9 @@ export function parseRoute(hash: string): Route {
     case 'designLab':
       // q-design-lab-restore：恢复整页路由（用户裁定：独立页面可达，不再埋弹窗）。
       return { domain: 'designLab' };
+    case 'mine':
+      // q-mobile-ui-restructure M2：「我的」移动整页深链（桌面零渲染，见 Route 注）。
+      return { domain: 'mine' };
     case 'settings': {
       // 0.45 IA：旧 settings 子页作为别名跳到新的顶层页面。
       const tab = segments[1] ?? query.get('tab');
@@ -305,6 +314,8 @@ export function formatRoute(route: Route): string {
       return '#/capabilities';
     case 'designLab':
       return '#/designLab';
+    case 'mine':
+      return '#/mine';
     case 'settings': {
       const query = new URLSearchParams();
       if (route.focusKey) query.set('focus', route.focusKey);

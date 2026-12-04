@@ -168,5 +168,13 @@ export function DomainIcon({ domain }: { domain: Domain }) {
           <circle cx="13" cy="14" r="1.8" fill="var(--surface)" />
         </svg>
       );
+    case 'mine':
+      // 「我的」：单人头像轮廓（与 agents 多人区分；q-mobile-ui-restructure M2）。
+      return (
+        <svg {...common}>
+          <circle cx="10" cy="6.6" r="3.1" />
+          <path d="M3.8 16.4c0-3.2 2.8-5.6 6.2-5.6s6.2 2.4 6.2 5.6" />
+        </svg>
+      );
   }
 }

@@ -94,6 +94,9 @@ export function primaryRoute(domain: PrimaryDomain): Route {
       return { domain: 'settings' };
     case 'observe':
       return { domain: 'observe', tab: 'metrics' };
+    case 'mine':
+      // q-mobile-ui-restructure M2：「我的」移动整页（底导常驻末位）。
+      return { domain: 'mine' };
   }
 }
 
@@ -196,6 +199,8 @@ export function routeBreadcrumbSegments(
       return [{ label: t('breadcrumb.designLab'), route }];
     case 'settings':
       return [{ label: t('breadcrumb.settings'), route }];
+    case 'mine':
+      return [{ label: t('breadcrumb.mine'), route }];
   }
 }
 

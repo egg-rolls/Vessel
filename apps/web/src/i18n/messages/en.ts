@@ -24,6 +24,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'nav.domain.plugins': 'Plugins',
   'nav.domain.settings': 'Settings',
   'nav.domain.designLab': 'Design Lab',
+  'nav.domain.mine': 'Mine',
   'nav.group.chat': 'Chat',
   'nav.group.items': 'Items',
   'nav.group.current': 'Current page is in this group',
@@ -157,6 +158,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'breadcrumb.settings': 'Settings',
   'breadcrumb.capabilities': 'Capabilities',
   'breadcrumb.designLab': 'Design Lab',
+  'breadcrumb.mine': 'Mine',
 
   // Settings
   'settings.title': 'Settings',
