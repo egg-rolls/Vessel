@@ -48,6 +48,20 @@ export function AgentListRow({
           {nodeName}
           {agent.team ? ` · ${agent.team.name || agent.team.team_id}` : ''}
         </span>
+        {/* model pin（M1 additive 只读查看）：数据源 = member.model 直读（agents.list /
+            teams.get 双路透传既有），随 roster 失效事件（agent.* / run.*）重拉刷新。
+            mono 截断 + 字形；空 pin = 跟随节点默认，复用 modelPicker.followDefault（faint）。
+            纯派生显示，不改卡既有行为（整卡按钮入口 / role Badge / StatusChip / presence）。 */}
+        <span className="flex min-w-0 items-center gap-1 text-xs">
+          <span className="flex-none font-mono text-faint" aria-hidden="true">
+            ✦
+          </span>
+          {member.model ? (
+            <span className="min-w-0 truncate font-mono text-muted">{member.model}</span>
+          ) : (
+            <span className="truncate text-faint">{t('modelPicker.followDefault')}</span>
+          )}
+        </span>
         <span className="mt-auto inline-flex items-center gap-1 whitespace-nowrap text-sm text-muted">
           <span
             className={`size-1.75 rounded-full ${
