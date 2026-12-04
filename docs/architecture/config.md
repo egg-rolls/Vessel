@@ -82,15 +82,16 @@ evals / feishu / metrics / observability 全缺省时：CLI eval 不可用、不
 迁移运维见 [config-models](../operations/config-models.md) / [config-model-migration](../operations/config-model-migration.md)。
 
 - **ModelRef 解析**（`model-registry.ts:resolveModelRef`）：① 空 ref → 有效默认（`models.default` ??
-  legacy 合成条目 ?? 协议默认；`VESSEL_MODEL` 赢 `models.default`）② 别称精确命中 ③ 条目键精确命中
+  legacy 合成条目 ?? 协议默认；`VESSEL_MODEL` 赢 `models.default`）② 别称精确命中（已退役：
+  alias=条目键合并后 aliases map 构造上恒空，径保留无害）③ 条目键精确命中
   ④ 显式 `legacy:<name>/<model>` ref → 严格面：按首个 `/` 切分，name 段必须命中合成凭证、model 段
   非空原样作 wire；裸 `legacy:<name>` / name 不匹配 → `ModelRefError`（不落透传）
   ⑤ 未命中且 legacyPresent → ref 原样作 wire 走 legacy 合成凭证 ⑥ 未命中且无 legacy → `ModelRefError` + 候选（无 vendor 兜底）。
 - **无幻影条目**：合成凭证恒存在；合成条目只在 `legacyPresent=true` 时建——纯 default 层填充的
   `provider.model` 不是用户配置，不建条目（此时未命中 ref 走 ⑥）。
 - **缺省身份 ref/wire 分离**（`DefaultModelIdentity`）：`ref` 是宿主缺省 / spawn 继承 / 热应用比较键
-  （必须可重解析）；`wireModel` 只作请求体与展示。`defaultModelRefOf`：注册条目 → 条目键（alias
-  规范化后）；legacyPresent=true → wire 原值；false → 显式 `legacy:<name>/<wire>` 严格 ref。
+  （必须可重解析）；`wireModel` 只作请求体与展示。`defaultModelRefOf`：注册条目 → 条目键
+  （= 唯一 vessel 侧名称，alias 已合并入条目键）；legacyPresent=true → wire 原值；false → 显式 `legacy:<name>/<wire>` 严格 ref。
 - **端点定位** = `entry.provider`（协议适配器）+ `entry.credential → credentials.baseUrl`（必填，不回落协议默认）。
   规范协议集 openai / openai-compatible / anthropic / gemini；品牌工厂名保留注册供 legacy 兼容；凭证 id 大小写均可（`CREDENTIAL_ID_RE`）。
 - **param 优先级链**：请求显式（EU/harness）> 会话级 thinking 注入（BeforeLlm requestExtras）>
@@ -100,7 +101,9 @@ evals / feishu / metrics / observability 全缺省时：CLI eval 不可用、不
   同 wire 多 entry 价格不同 → 确定性取条目键序首个 + 写前 warning。
 - **legacy provider.\* 兼容面**：读时折成合成凭证 `legacy:<provider.name>` + 合成条目；env 层 /
   model-follow 写入口不动。**一次性迁移**（loader 首载钩子，withConfigLock + 幂等 +
-  fail-fast）细节见 [config-model-migration](../operations/config-model-migration.md)。
+  fail-fast；触发面 = 旧 vendors/aliases 块 ∪ entries[].alias——alias=条目键合并
+  q-model-alias-key-merge：alias 引用 pins/default 重写为条目键 + alias 字段删，
+  迁移序在 validator 拒 alias 之前）细节见 [config-model-migration](../operations/config-model-migration.md)。
 - **源头明文迁信封（①-f，q-config-secret-source-envelope）**：`vessel config migrate-secrets`
   显式 CLI（用户裁面，非首载自动）把 api_key 链明文迁 credentials.json 信封（复用
   CredentialStore 单存储 / root-secret 单信任根 / credentials 单 purpose，不造第二套密码系）；

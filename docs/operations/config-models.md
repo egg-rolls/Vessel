@@ -17,7 +17,7 @@ paths: [packages/config/src/models-validation.ts, packages/config/src/models-dis
 
 ```yaml
 models:
-  default: qwen4-max            # 有效默认 ref（别称或条目键），必须命中注册条目
+  default: qwen4-max            # 有效默认 ref（条目键 = 唯一 vessel 侧名称），必须命中注册条目
   credentials:                  # 凭证面：认证端点（可被任意多个模型共享）
     soulkiller-gw:
       base_url: https://gw.example.com/v1   # 必填；http(s)
@@ -25,7 +25,6 @@ models:
   entries:                      # 模型面：扁平条目（键 = ref 主处理柄）
     qwen4-max:
       name: dashscope/qwen4-max # wire 名（缺省 = 条目键）
-      alias: qwen               # 别称：单值、扁平唯一、不撞条目键
       provider: openai-compatible  # 协议适配（非品牌）；缺省 openai
       mode: chat                # wire 请求形状；缺省按 provider 推导
       credential: soulkiller-gw # 必填 ref → models.credentials
@@ -41,7 +40,7 @@ models:
 | 凭证 id | `^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$`（字母/数字/连字符，大小写均可）；`legacy:` 前缀保留给合成凭证 |
 | 凭证 baseUrl | 必填，http(s) URL；`api_key_env` 只写变量名 |
 | 条目键 | `^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}$`（wire 名可直接作键）；`legacy:` 前缀保留 |
-| alias | 非空字符串、不含 `/`；与条目键共享一个扁平 ref 命名空间（不撞键、全局唯一） |
+| alias | **已退役（q-model-alias-key-merge：alias=条目键合并）**——出现即 fail-loud 拒；条目键（id）= 唯一 vessel 侧名称。用户层首载自动迁移（alias 引用 pins/default 重写为条目键 + 字段删），项目层须手动 |
 | provider | 规范协议集 `openai` / `openai-compatible` / `anthropic` / `gemini`；品牌工厂名（google/mistral/ollama/cohere）保留注册供 legacy 兼容；未知 provider 解析期 fail-fast + 候选 |
 | mode | 枚举 `chat \| responses \| messages`；`responses` 是保留枚举（适配器未实现，配置即拒）；anthropic 只认 `messages`，openai 家族只认 `chat`；未知 provider（自定义插件工厂）只认枚举 |
 | credential | 必须命中 `models.credentials`（报错列已注册 id） |
@@ -78,8 +77,9 @@ vessel model credentials-list
 vessel model test [<entry>] [--credential <id>]     # 连通性测试
 ```
 
-管理面：插件两 tab（凭证 → 模型）+ 上述 CLI（RPC 8 方法）；WebUI ModelPicker 选项 =
-别称 + 条目键 + 跟随默认（无自由文本；存量未注册 pin 原样显示 + 标记）。
+管理面：插件两 tab（凭证 → 模型）+ 上述 CLI（RPC 8 方法；model_set 拒 alias 键）；
+WebUI ModelPicker 选项 = 条目键 + 跟随默认（alias 已合并入条目键；无自由文本；
+存量未注册 pin 原样显示 + 标记）。
 
 ## provider 新旧键（legacy 兼容面）
 
