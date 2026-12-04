@@ -127,6 +127,12 @@ export interface PruneReport {
     sessions: ObjectTally;
     runs: ObjectTally;
     trace: TraceBucketTally;
+    /**
+     * M4c：舰队索引 down 残留（历史废弃）条目。**只在显式 CLI `vessel prune`
+     * 出现**（pruneCommand 合并）；`pruneTenantData` / auto-prune 永不触碰
+     * 舰队索引（no background auto-prune），故为可选键，DATA 五类语义零改。
+     */
+    fleet_index_down?: ObjectTally;
   };
   skipped: {
     /** 目标 agent 名下仍有活写者 / 可 resume run 的会话（整只 agent 都留着） */
@@ -139,6 +145,14 @@ export interface PruneReport {
     kept_teams: number;
     /** 只因归档 / 停用时刻查不到才没清的（`--older-than` 下宁可留） */
     unknown_time: number;
+    /** M4c：down 但配置面有对应（可拉起，绝不删；仅 CLI prune 出现） */
+    kept_launchable_fleets?: number;
+    /** M4c：down 但分类未知（配置面不可读，fail-closed 不删；仅 CLI prune 出现） */
+    kept_unknown_class_fleets?: number;
+    /** M4c：down+历史废弃但 `--older-than` 下不够老（宁可留；仅 CLI prune 出现） */
+    kept_too_new_fleets?: number;
+    /** M4c：unregister 防误删匹配失败（条目已被新注册覆盖等；仅 CLI prune 出现） */
+    refused_fleet_entries?: number;
   };
   totals: { deleted: number; bytes: number };
   notes: PruneNote[];

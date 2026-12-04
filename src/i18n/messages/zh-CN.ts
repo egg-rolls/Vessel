@@ -825,12 +825,22 @@ export const zhCN = {
   'prune.bucket.sessions': '  sessions: {count} 个会话，{bytes}',
   'prune.bucket.runs': '  runs:     {count} 条 run 记录，{bytes}',
   'prune.bucket.trace': '  trace:    {count} 个文件，{bytes}',
+  'prune.bucket.fleetIndexDown':
+    '  fleet index: {count} 条历史废弃 down 条目（配置面无对应），{bytes}',
   'prune.skipped.active': '  保留：{count} 个会话仍有活写者 / 可 resume 的 run',
   'prune.skipped.refused': '  拒绝：{count} 个会话被删除守卫挡下（状态冲突或数据不可读）',
   'prune.skipped.keptAgents': '  保留：{count} 个目标 agent 没清干净（记录与数据一起留）',
   'prune.skipped.keptTeams': '  保留：{count} 个归档 team 还有 agent 没清掉',
   'prune.skipped.unknownTime':
     '  保留：{count} 个对象查不到归档 / 停用时刻（--older-than 下宁可留）',
+  'prune.skipped.keptLaunchableFleets':
+    '  保留：{count} 条 down 舰队条目仍可拉起（配置面有对应，绝不删）',
+  'prune.skipped.keptUnknownClassFleets':
+    '  保留：{count} 条 down 舰队条目分类未知（配置面不可读，fail-closed 不删）',
+  'prune.skipped.keptTooNewFleets':
+    '  保留：{count} 条历史废弃 down 舰队条目不够老（--older-than 下宁可留）',
+  'prune.skipped.refusedFleetEntries':
+    '  拒绝：{count} 条索引条目防误删匹配失败（删除前已被新注册覆盖等）',
   'prune.totals': 'total: {count} 项，{bytes}',
   'prune.note.sessionsBackendNotReadonly':
     '提示：会话库（session.backend=sqlite）打不开只读连接（库不存在或不可读），dry-run 枚举不了会话，agent 记录这次也不删。',

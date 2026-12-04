@@ -884,6 +884,8 @@ export const en: Record<MessageKey, string> = {
   'prune.bucket.sessions': '  sessions: {count} sessions, {bytes}',
   'prune.bucket.runs': '  runs:     {count} run records, {bytes}',
   'prune.bucket.trace': '  trace:    {count} files, {bytes}',
+  'prune.bucket.fleetIndexDown':
+    '  fleet index: {count} abandoned down entries (no config-plane match), {bytes}',
   'prune.skipped.active': '  kept: {count} sessions with a live writer / resumable run',
   'prune.skipped.refused':
     '  refused: {count} sessions blocked by the delete guard (conflicting state or unreadable data)',
@@ -892,6 +894,14 @@ export const en: Record<MessageKey, string> = {
   'prune.skipped.keptTeams': '  kept: {count} archived teams still have agents left',
   'prune.skipped.unknownTime':
     '  kept: {count} objects have no archive/close timestamp (kept under --older-than)',
+  'prune.skipped.keptLaunchableFleets':
+    '  kept: {count} down fleet entries are still launchable (config plane matches)',
+  'prune.skipped.keptUnknownClassFleets':
+    '  kept: {count} down fleet entries have unknown class (config plane unreadable; fail-closed)',
+  'prune.skipped.keptTooNewFleets':
+    '  kept: {count} abandoned down fleet entries are not older than the threshold',
+  'prune.skipped.refusedFleetEntries':
+    '  refused: {count} fleet index entries changed before deletion (pid/started_at mismatch)',
   'prune.totals': 'total: {count} items, {bytes}',
   'prune.note.sessionsBackendNotReadonly':
     'note: the session database (session.backend=sqlite) could not be opened read-only (missing or unreadable), so dry-run cannot enumerate sessions and agent records are kept too.',
