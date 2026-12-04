@@ -267,6 +267,13 @@ export interface PluginDescriptor {
   name: string;
   version: string;
   side?: PluginSide;
+  /**
+   * 航司装配边界（airline S1，设计稿 §2）：纯管理插件标记（manifest 透传，additive）。
+   * 管理面分类对宿主可见；执行面安装闸在装配层（loader descriptor →
+   * installPluginsIntoHost 名单），child 宿主行为零变化（本就不进执行 pluginHost）。
+   * 不进 reload 指纹（分类标记非运行参数，变更不触发子进程重激活）。
+   */
+  managementOnly?: boolean;
   /** 子进程入口（绝对路径，Bun 可直接执行的 TS / JS）。 */
   entry: string;
   /** plugin 包根目录（绝对路径，作为子进程 cwd）。 */

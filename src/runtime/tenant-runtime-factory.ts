@@ -993,7 +993,13 @@ export async function buildTenantRuntime(
     noteStartupMax(`plugin.load.max`, performance.now() - pluginStartedAt);
     if (plugin) {
       // E1：配置在 install 时透传（host 路径直接传；非 host 路径见 ExecutionUnit）。
-      plugins.push(plugin);
+      // 航司装配边界（airline S1，设计稿 §2）：managementOnly 纯管理插件留航司行政，
+      // 不入执行 pluginHost 安装名单（tools/blocks 不进 run）；管理面 RPC/贡献面仍经
+      // 下方 inProcessCapabilityPlugins 收集 → registerInProcessPluginEntries 双面桥
+      // 现链登记（单 manager / 单 reloader 不变，零第二 config→execution 路径）。
+      if (descriptor?.managementOnly !== true) {
+        plugins.push(plugin);
+      }
       // 收集原始 plugin（withPluginConfig 包装不透传 rpc）；登记发生在 manager 创建后。
       if (descriptor?.mode === 'in-process' && descriptor.capabilityManifest !== undefined) {
         inProcessCapabilityPlugins.push({ descriptor, plugin });

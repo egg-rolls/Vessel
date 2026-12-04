@@ -95,6 +95,8 @@ function manifestToServeDescriptor(
     name: manifest.name,
     version: manifest.version,
     side: manifest.side,
+    // 航司装配边界（airline S1）：纯管理插件分类透传给宿主（双面桥管理面可见）。
+    ...(manifest.managementOnly === true ? { managementOnly: true } : {}),
     entry: descriptor.entry,
     pluginDir,
     ...(uiDir !== undefined ? { uiDir } : {}),
