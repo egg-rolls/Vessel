@@ -3385,6 +3385,11 @@ function waitForTerminationSignal(): Promise<void> {
 
 export interface PlatformGatewayForegroundOptions {
   command: Extract<GatewayCommand, { kind: 'start' | 'restart' }>;
+  /**
+   * q-server-gateway-naming：命令族（server 平台族 / gateway 舰队族）。restart 停段
+   * 透传给 stopGateway 做常驻主 server 豁免区分；缺省按舰队族（豁免）处理。
+   */
+  commandFamily?: 'server' | 'gateway';
   /** 已构建的 WebUI 目录（必须含 `index.html`）。 */
   staticDir: string;
   env?: Record<string, string | undefined>;
@@ -3464,6 +3469,12 @@ export async function runPlatformGatewayForeground(
     if (command.stopNodesDeprecated === true) {
       printErr(ui.warn(t('gateway.restart.stopNodesDeprecated')));
     }
+    // q-server-gateway-naming（M1，用户裁示豁免权）：舰队族 restart 绝不重启常驻主
+    // server——豁免并指路 vessel server restart（不进停段，避免停豁免后误启动新实例）。
+    if (options.commandFamily !== 'server' && isResidentServerTarget(dataDir, env)) {
+      print(ui.info(t('server.exemptFromFleetStop')));
+      return 0;
+    }
     const entries = (await collectGatewayState(dataDir, { kind: 'platform' })).entries;
     const targets = await resolveGatewayTargets(dataDir, command, { entries });
     if (!targets.ok) {
@@ -3493,6 +3504,7 @@ export async function runPlatformGatewayForeground(
       selector: command,
       entries,
       stateKind: 'platform',
+      ...(options.commandFamily !== undefined ? { commandFamily: options.commandFamily } : {}),
       print,
       printErr,
       // 用户裁定 #5：缺省不限时 drain（去掉硬编码 10s）；显式 --timeout 才是上限。

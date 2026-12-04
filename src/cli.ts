@@ -362,7 +362,10 @@ let nodeCommand: NodeCommand | null = null;
 if (matchedSpec?.surface === 'foreground' && matchedSpec.load !== undefined) {
   const loaded = await matchedSpec.load();
   const domain = loaded.domain?.(parsed);
-  if (parsed.path[0] === 'gateway') gatewayCommand = (domain ?? null) as GatewayCommand | null;
+  // q-server-gateway-naming：server 族（平台网关）与 gateway 族（舰队网关）共用平台
+  // 前台管线（runPlatformGatewayForeground）；域对象同 GatewayCommand 形状。
+  if (parsed.path[0] === 'gateway' || parsed.path[0] === 'server')
+    gatewayCommand = (domain ?? null) as GatewayCommand | null;
   else if (parsed.path[0] === 'node') nodeCommand = (domain ?? null) as NodeCommand | null;
 }
 const args = { ...parsed.globals, gateway: gatewayCommand, node: nodeCommand };
@@ -531,6 +534,8 @@ if (isForegroundGateway && process.env.VESSEL_LEGACY_SERVE !== '1') {
   process.exit(
     await runPlatformGatewayForeground({
       command: args.gateway as Extract<GatewayCommand, { kind: 'start' | 'restart' }>,
+      // q-server-gateway-naming：server 平台族不豁免；gateway 舰队族豁免常驻主 server。
+      commandFamily: parsed.path[0] === 'server' ? 'server' : 'gateway',
       staticDir: resolveWebDistDir(platformWebDistConfig),
       ...(args.dataDirArg !== null ? { dataDirOverride: args.dataDirArg } : {}),
     }),
