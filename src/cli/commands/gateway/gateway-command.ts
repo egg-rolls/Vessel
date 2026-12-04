@@ -176,7 +176,7 @@ import { effectiveNodeToken, effectivePlatformToken } from '../../../node/token-
 import { assertUniqueFeishuAppIds } from '../../../plugin/feishu-wiring';
 import { RpcClientError } from '../../../rpc';
 import { createHttpRpcClient } from '../../../rpc/http-client';
-import { sanitizeToolOutputEnv } from '../../../runtime/tool-output-env';
+import { isWithinDir, sanitizeToolOutputEnv } from '../../../runtime/tool-output-env';
 import { readPackageVersion } from '../../../shared/version';
 import type { GatewayCommand, GatewayInstallTarget, GatewaySelector } from '../../args';
 import { type ControlPlaneTarget, resolveControlPlaneTarget } from '../../control-plane-target';
@@ -206,13 +206,43 @@ export interface GatewayCommandDeps {
    * legacy `VESSEL_LEGACY_SERVE=1` 下退回 node。
    */
   stateKind?: GatewayStateKind;
+  /**
+   * q-server-gateway-naming（M1，scope A 定稿）：命令族语义。
+   * - `'server'`＝平台网关族（`vessel server …`，常驻主平台 server）：stateKind 恒
+   *   platform，stop/restart 不豁免（仅 `vessel server stop` 才停常驻 server）。
+   * - `'gateway'`＝舰队网关族（`vessel gateway …`，per-fleet gateway）：目标若是常驻
+   *   主平台 server 则豁免并指路 `vessel server`。
+   * - 缺省（undefined）＝舰队编排（`vessel stop`/`vessel restart`）：同 gateway 族豁免。
+   * CLI rename only：RPC 契约（gateway.shutdown/platform.*）不动（ADR-103 / L-075）。
+   */
+  commandFamily?: 'server' | 'gateway';
 }
 
 function gatewayStateKind(
-  options: Pick<GatewayCommandDeps, 'stateKind'>,
+  options: Pick<GatewayCommandDeps, 'stateKind' | 'commandFamily'>,
   env: Record<string, string | undefined>,
 ): GatewayStateKind {
+  // server 族恒平台语义（rename 自旧 gateway 平台族）；其余沿用 stateKind/legacy 缺省。
+  if (options.commandFamily === 'server') return 'platform';
   return options.stateKind ?? (env.VESSEL_LEGACY_SERVE === '1' ? 'node' : 'platform');
+}
+
+/**
+ * q-server-gateway-naming（M1）：目标 dataDir 是否承载**常驻主平台 server**。
+ *
+ * 判据单源：主平台 server 的数据根落在机器配置根 `getUserConfigDir()`（`~/.vessel`）
+ * 树内（生产 `~/.vessel/data`）；per-fleet 舰队网关的数据根在机器根树外（canary/drill/
+ * 隔离舰队等）。据此区分豁免目标——舰队 stop/restart 与 gateway 族绝不终止常驻主
+ * server（用户裁示豁免权），仅 `vessel server stop`/SIGTERM/OS 守护才停（scope A）。
+ *
+ * 注意：本判据只服务 M1「豁免目标区分」；锁持有不随 stop 释放/退出豁免/supervisor
+ * 常驻归 M2 platform lifecycle 批，本批不触（防撞微步序）。
+ */
+export function isResidentServerTarget(
+  dataDir: string,
+  _env: Record<string, string | undefined> = process.env,
+): boolean {
+  return isWithinDir(getUserConfigDir(), dataDir);
 }
 
 interface ResolvedContext {
@@ -1118,6 +1148,18 @@ export async function stopGateway(
 
   let failed = false;
   const stateKind = gatewayStateKind(options, context.env);
+  // q-server-gateway-naming（M1，用户裁示豁免权）：舰队族（gateway 命令 / vessel
+  // stop / vessel restart，commandFamily !== 'server'）绝不终止常驻主平台 server。
+  // 目标是常驻 server（数据根在机器配置根树内）且平台族 ⇒ 豁免并指路 vessel server stop。
+  // 仅 `vessel server stop`（commandFamily === 'server'）/SIGTERM/OS 守护才停（scope A）。
+  if (
+    options.commandFamily !== 'server' &&
+    stateKind === 'platform' &&
+    isResidentServerTarget(context.dataDir, context.env)
+  ) {
+    print(ui.info(t('server.exemptFromFleetStop')));
+    return 0;
+  }
   // 0.55：缺省 = 只停平台层（node/hub 继续跑）；`--no-keep-nodes` 才是整体关闭。
   const keepForHandoff = options.keepNodes !== false && stateKind === 'platform';
   let keptNodes = 0;
