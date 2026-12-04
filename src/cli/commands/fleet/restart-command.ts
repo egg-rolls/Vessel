@@ -21,7 +21,11 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { loadConfig, type VesselConfig } from '../../../../packages/config/src/index';
+import {
+  type ConfigSources,
+  loadConfig,
+  type VesselConfig,
+} from '../../../../packages/config/src/index';
 import { resolveDataDir } from '../../../data/data-paths';
 import { cleanupChainOrphansWindows, spawnDetachedClean } from '../../../gateway/clean-spawn';
 import { isHumanTerminal } from '../../../gateway/gateway-banner';
@@ -59,6 +63,7 @@ import {
   stopGateway,
 } from '../gateway/gateway-command';
 import { nodeRestartCommand } from '../node-command';
+import { renderDataDirProvenance } from './data-dir-provenance';
 import { startFleetCommand } from './start-command';
 
 /** 冻结签名；接线方 = src/cli/registry.ts。 */
@@ -97,11 +102,13 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
   const print = deps.print ?? console.log;
   const printErr = deps.printErr ?? console.error;
   let config: VesselConfig;
+  let provenance: { sources: ConfigSources; paths: { user: string; project: string } } | undefined;
   if (deps.config !== undefined) {
     config = deps.config;
   } else {
     const loaded = await loadConfig({ env });
     config = loaded.config;
+    provenance = { sources: loaded.sources, paths: loaded.paths };
     for (const warning of loaded.validation.warnings) {
       printErr(ui.warn(`⚠ ${warning.message}`));
     }
@@ -149,6 +156,15 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
   const entries = snapshot.entries;
 
   print(ui.info(t('restart.inventory.title', { dataDir })));
+  // P3：破坏段前显式渲染 dataDir provenance + 条件响亮 warn（非交互，--yes/--force 语义保留）。
+  renderDataDirProvenance({
+    dataDir,
+    sources: provenance?.sources,
+    paths: provenance?.paths,
+    env,
+    print,
+    printErr,
+  });
   // 指路（审计 P0）：平台代码更新优先 gateway restart（handoff 保 node、run 不断）；
   // 本命令是舰队冷重启。只对缺省整舰队/选择器路径提示（name 定向 node 走 node restart）。
   if (name === undefined) print(ui.info(t('restart.platformHint')));

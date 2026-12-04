@@ -531,6 +531,11 @@ export const en: Record<MessageKey, string> = {
 
   // ── stop (fleet stop; CONTRACT-stop-semantics S2-S7) ──
   'stop.inventory.title': 'Fleet inventory (data root: {dataDir})',
+  // P3 (q-product-robustness-guardrails): dataDir provenance before destructive stop/restart.
+  'fleet.provenance.title': 'Target dataDir={dataDir} (source: {source})',
+  'fleet.provenance.configEnv': 'config source=VESSEL_USER_CONFIG env (possibly inherited): {path}',
+  'fleet.provenance.projectWarn':
+    'dataDir comes from the project layer ({projectPath}) but is OUTSIDE the cwd tree ({cwd}) — potential cross-fleet target; verify before destroying!',
   'stop.inventory.platform': 'platform {instance}: {state} (pid {pid}) {url}',
   'stop.inventory.child': '{kind} {name} (pid {pid}, instance {instance})',
   'stop.inventory.registryNode': 'registry node {name} ({nodeId})',

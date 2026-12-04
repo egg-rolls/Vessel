@@ -16,6 +16,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
+  type ConfigSources,
   getUserConfigDir,
   loadConfig,
   type VesselConfig,
@@ -46,6 +47,7 @@ import {
   resolveGatewayTargets,
   stopGateway,
 } from '../gateway/gateway-command';
+import { renderDataDirProvenance } from './data-dir-provenance';
 
 /** 冻结签名（CONTRACT-stop-semantics S1）；接线方 = src/commands/registry.ts。 */
 export interface StopFleetOptions extends GatewayCommandDeps {
@@ -82,11 +84,13 @@ export async function stopFleetCommand(options: StopFleetOptions = {}): Promise<
   const print = deps.print ?? console.log;
   const printErr = deps.printErr ?? console.error;
   let config: VesselConfig;
+  let provenance: { sources: ConfigSources; paths: { user: string; project: string } } | undefined;
   if (deps.config !== undefined) {
     config = deps.config;
   } else {
     const loaded = await loadConfig({ env });
     config = loaded.config;
+    provenance = { sources: loaded.sources, paths: loaded.paths };
     for (const warning of loaded.validation.warnings) {
       printErr(ui.warn(`⚠ ${warning.message}`));
     }
@@ -120,6 +124,7 @@ export async function stopFleetCommand(options: StopFleetOptions = {}): Promise<
     selector: selectorOption,
     timeoutMs: timeoutOption,
     force,
+    provenance,
     ...(options.at !== undefined ? { at: options.at } : {}),
     print,
     printErr,
@@ -136,6 +141,8 @@ async function stopLocalFleet(input: {
   selector?: GatewaySelector;
   timeoutMs?: number;
   force?: boolean;
+  /** P3：dataDir provenance（自载 config 时捕获；注入 config 缺省不渲染）。 */
+  provenance?: { sources: ConfigSources; paths: { user: string; project: string } };
   /** q-restart-p2b：断点轴（--wait-runs = run-end；缺省由目标进程配置决定）。 */
   at?: 'boundary' | 'run-end';
   print: (line: string) => void;
@@ -198,6 +205,15 @@ async function stopLocalFleet(input: {
   const poolFiles = await listPoolEngineFiles(poolDir);
 
   print(ui.info(t('stop.inventory.title', { dataDir })));
+  // P3：破坏段前显式渲染 dataDir provenance + 条件响亮 warn（非交互，--yes/--force 语义保留）。
+  renderDataDirProvenance({
+    dataDir,
+    sources: input.provenance?.sources,
+    paths: input.provenance?.paths,
+    env,
+    print,
+    printErr,
+  });
   for (const entry of targets.entries) {
     const pid = entry.record?.pid ?? entry.lock?.pid ?? '-';
     const url = entry.record !== undefined ? gatewayBaseUrl(entry.record, false) : '';

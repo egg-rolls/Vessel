@@ -494,6 +494,11 @@ export const zhCN = {
 
   // ── stop（舰队停；CONTRACT-stop-semantics S2–S7）──
   'stop.inventory.title': '舰队清点（数据根：{dataDir}）',
+  // P3（q-product-robustness-guardrails）：破坏段前 dataDir provenance 警示。
+  'fleet.provenance.title': '目标 dataDir={dataDir}（来源：{source}）',
+  'fleet.provenance.configEnv': 'config 来源=VESSEL_USER_CONFIG env（可能继承值）：{path}',
+  'fleet.provenance.projectWarn':
+    'dataDir 来自 project 层（{projectPath}）但在 cwd 树（{cwd}）之外——潜在跨境目标，破坏前务必确认！',
   'stop.inventory.platform': 'platform {instance}：{state}（pid {pid}）{url}',
   'stop.inventory.child': '{kind} {name}（pid {pid}，实例 {instance}）',
   'stop.inventory.registryNode': 'registry 节点 {name}（{nodeId}）',
