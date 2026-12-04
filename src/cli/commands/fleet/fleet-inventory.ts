@@ -10,6 +10,11 @@
  *    q-node-control-no-token-probe：无 token 时 node 监听被误判 no-token degraded）；
  * 3. 派生 {data_dir, kind, instance, node_id, port, pid, state, uptime_seconds, version}。
  *
+ * M4b 读侧过滤（additive③层1）：down 残留条目附 `down_class` 分类投影
+ * （launchable 可拉起 / abandoned 历史废弃可清理）——配置面 registry 对应判定
+ * 落分类单源 fleet-down-class（M4c prune 复用）；**索引条目不删**，默认折叠
+ * 渲染归 M7。配置面不可读 ⇒ 不打标记（fail-honest）。
+ *
  * **status 读时派生、不落盘**（K6 防第二真相源）：索引只定位；pid 文件在案时
  * 以 pid 记录为权威（索引条目漂移 → 用活记录字段覆盖展示，state 取状态机判定）；
  * pid/lock 全缺 → `down`（索引残留，进程已正常退出清理）。
@@ -23,6 +28,12 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import {
+  classifyDownEntry,
+  type FleetDownClass,
+  type LaunchablePlane,
+  loadLaunchablePlane,
+} from '../../../gateway/fleet-down-class';
 import {
   type FleetIndexEntry,
   fleetIndexPath,
@@ -60,6 +71,14 @@ export interface FleetInventoryEntry {
   index_drift?: boolean;
   /** 心跳提示（P2/K2：watchdog 顺带 touch，节流 ≥10s）；判活权威永远是 pid 探测。 */
   last_heartbeat?: number;
+  /**
+   * down 残留分类（M4b 读侧投影，K6 读时派生不落盘；分类单源 fleet-down-class）：
+   * `launchable` = 配置面 registry 有对应 data_dir（近期停止，保留显示 + 拉起可达）；
+   * `abandoned` = 配置面无对应（历史废弃，可清理标记；索引条目不删，显式清理归 M4c prune）。
+   * 仅 state === 'down' 且配置面可读时出现；配置面不可读 ⇒ 缺省（分类未知，不猜）。
+   * 默认折叠/过滤渲染归 M7（apps/web），本投影只供标记。
+   */
+  down_class?: FleetDownClass;
 }
 
 export interface FleetInventory {
@@ -126,6 +145,10 @@ export async function fleetInventory(options: FleetInventoryOptions = {}): Promi
   // index_present 仅表示「读到了可解析文件」，经 collect 前单独探一次）。
   const indexPresent = await readFleetIndexPresent(indexPath);
 
+  // M4b 读侧过滤：配置面拉起目标一次读（分类单源 fleet-down-class，M4c prune 复用）；
+  // 只读 fail-soft——配置面不可读 ⇒ undefined ⇒ down 条目不打标记（分类未知不猜）。
+  const plane = entries.length > 0 ? await loadLaunchablePlane({ env }) : undefined;
+
   const snapshots = new Map<string, GatewayStateSnapshot>();
   const fleets: FleetInventoryEntry[] = [];
   for (const item of entries) {
@@ -139,7 +162,7 @@ export async function fleetInventory(options: FleetInventoryOptions = {}): Promi
       });
       snapshots.set(key, snapshot);
     }
-    fleets.push(deriveEntry(item, findEntry(snapshot, item.instance), now()));
+    fleets.push(deriveEntry(item, findEntry(snapshot, item.instance), now(), plane));
   }
   return {
     as_of: new Date(now()).toISOString(),
@@ -163,11 +186,13 @@ function deriveEntry(
   item: FleetIndexEntry,
   entry: GatewayStateEntry | undefined,
   nowMs: number,
+  plane: LaunchablePlane | undefined,
 ): FleetInventoryEntry {
   const instance = normalizeGatewayInstance(item.instance);
   if (entry === undefined || entry.state === 'absent') {
     // pid/lock 全缺：进程已正常退出（exit 钩子清了 pid 文件）但索引残留，
     // 或 dataDir 已不可达。诚实报 down，不猜 running。
+    // M4b：down 残留读侧分类（可拉起/历史废弃）——配置面可读才打标记，索引条目不删。
     return {
       data_dir: item.data_dir,
       kind: item.kind,
@@ -182,6 +207,7 @@ function deriveEntry(
       ...(item.last_heartbeat !== undefined ? { last_heartbeat: item.last_heartbeat } : {}),
       state: 'down',
       reason: 'no-pid-record',
+      ...(plane !== undefined ? { down_class: classifyDownEntry(item, plane) } : {}),
     };
   }
   const record = entry.record;
