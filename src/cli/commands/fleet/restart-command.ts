@@ -53,6 +53,7 @@ import type { GatewaySelector } from '../../args';
 import { ui } from '../../output';
 import {
   type GatewayCommandDeps,
+  isResidentServerTarget,
   probeHttpHealth,
   resolveGatewayTargets,
   stopGateway,
@@ -136,6 +137,10 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
     });
   }
   const kind = deps.stateKind ?? (env.VESSEL_LEGACY_SERVE === '1' ? 'node' : 'platform');
+  // q-server-gateway-naming（M1，裁批③绝对豁免）：vessel restart 舰队编排绝不重启常驻
+  // 主平台 server（不停不启）。平台族 + 数据根在机器配置根 ~/.vessel 树内 ⇒ 豁免，指路
+  // vessel server restart。name 定向 node 走 node restart（下方委托），不经此豁免。
+  const exemptResidentServer = kind === 'platform' && isResidentServerTarget(dataDir, env);
   const collect = deps.collectState ?? collectGatewayState;
   const snapshot = await collect(dataDir, {
     ...(token !== undefined ? { token } : {}),
@@ -160,6 +165,7 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
         yes,
         force,
         timeoutMs,
+        exemptResidentServer,
         print,
         printErr,
       });
@@ -192,6 +198,7 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
     yes,
     force,
     timeoutMs,
+    exemptResidentServer,
     print,
     printErr,
   });
@@ -205,10 +212,17 @@ async function restartInstances(input: {
   yes?: boolean;
   force?: boolean;
   timeoutMs?: number;
+  /** q-server-gateway-naming：目标命中常驻主 server ⇒ 绝对豁免（不停不启）。 */
+  exemptResidentServer?: boolean;
   print: (line: string) => void;
   printErr: (line: string) => void;
 }): Promise<number> {
   const { deps, entries, print, printErr } = input;
+  // 绝对豁免（裁批③）：常驻主 server 不由舰队 restart 重启——早退指路，不进停/启段。
+  if (input.exemptResidentServer === true) {
+    print(ui.info(t('server.exemptFromFleetStop')));
+    return 0;
+  }
   // 停前快照：保留每个实例的 instance/port/host（start 段原样恢复）。
   const previous = entries.map((entry) => ({
     instance: entry.instance,
