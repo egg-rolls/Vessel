@@ -45,7 +45,6 @@ export interface EntryInfoDto {
 export interface ModelEntryDto {
   id: string;
   name: string;
-  alias?: string;
   provider: string;
   mode: string;
   credential?: string;
@@ -63,6 +62,7 @@ export interface MigrationReportDto {
   credentialsSplit: Array<{ from: string; to: string }>;
   needsReRecord: string[];
   danglingCredentials: string[];
+  /** alias=条目键合并后全部别称皆删（target = 条目键）；kept 仅旧报告兼容。 */
   droppedAliases: Array<{ alias: string; target: string; kept?: string }>;
   unmatchedPricing: string[];
   pinsRewritten: Array<{ file: string; member: string; from: string; to: string }>;
@@ -90,7 +90,6 @@ export interface TestResult {
 /** model_set entry（整条替换；未知键后端拒绝）。 */
 export interface ModelSetEntry {
   name?: string;
-  alias?: string;
   provider?: string;
   mode?: string;
   credential: string;

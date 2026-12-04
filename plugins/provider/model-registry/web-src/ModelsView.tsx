@@ -28,8 +28,9 @@ import type { ListResult, ModelEntryDto, ModelSetEntry, TestResult } from './typ
 
 /**
  * 模型面（两面重构 §9.1，替换 VendorsView）：扁平条目列表 + 默认模型 + 迁移报告。
- * 行操作 = 编辑 / 测试 / 删除；别称是条目字段（随 model_set 写入，无独立 RPC）。
- * legacy provider.* 合成条目只读显示。test 发真实请求（用户触发，成本提示先给）。
+ * 行操作 = 编辑 / 测试 / 删除；条目键（id）= 唯一 vessel 侧名称（alias 已合并入
+ * 条目键，q-model-alias-key-merge）。legacy provider.* 合成条目只读显示。
+ * test 发真实请求（用户触发，成本提示先给）。
  */
 /** 后台轮询间隔（SWR 规范 §4：usage 同款 15s 基线）。 */
 const MODELS_POLL_MS = 15_000;
@@ -129,10 +130,8 @@ export function ModelsView({ client, refreshKey, t }: ViewProps) {
   }
 
   const { entries, credentials, effective, migration } = data;
-  const refOptions = [
-    ...entries.filter((entry) => !entry.legacy).map((entry) => entry.id),
-    ...entries.flatMap((entry) => (entry.alias !== undefined ? [entry.alias] : [])),
-  ];
+  // default 下拉 options = ids only（alias 已合并入条目键，无第二 vessel 侧 ref）。
+  const refOptions = entries.filter((entry) => !entry.legacy).map((entry) => entry.id);
 
   const columns: readonly DataTableColumn<ModelEntryDto>[] = [
     {
@@ -150,17 +149,6 @@ export function ModelsView({ client, refreshKey, t }: ViewProps) {
       key: 'name',
       header: t('models.th.name'),
       cell: (row) => <span className="font-mono text-xs wrap-anywhere">{row.name}</span>,
-    },
-    {
-      key: 'alias',
-      header: t('models.th.alias'),
-      hide: 'compact',
-      cell: (row) =>
-        row.alias !== undefined ? (
-          <span className="font-mono text-xs">{row.alias}</span>
-        ) : (
-          <span className="text-xs text-faint">—</span>
-        ),
     },
     {
       key: 'provider',

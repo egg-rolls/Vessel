@@ -15,8 +15,9 @@ import {
 
 /**
  * 模型面表单（两面重构 §9.1）。字段序对齐用户裁定：
- * provider（协议下拉）→ 模型名称（name，占位 = 条目键）→ 别称 → 请求模式（随 provider 过滤）
+ * provider（协议下拉）→ 模型名称（name，占位 = 条目键）→ 请求模式（随 provider 过滤）
  * → 访问凭证*（下拉 = credentials；空时内联「去创建凭证」）→ 价格四元组（可选）
+ * 条目键（id）= 唯一 vessel 侧名称（alias 已合并入条目键，q-model-alias-key-merge）。
  * → param（temperature/maxTokens/topP/promptCache + extra JSON）→ info（展示元数据 + 自由 JSON）。
  * 语义校验在后端 validateModels（写前预校验回传，错误原文展示）。
  */
@@ -43,7 +44,6 @@ export function ModelForm({ initial, credentials, busy, t, onSave, onCancel }: M
   const [name, setName] = useState(
     initial !== undefined && initial.name !== initial.id ? initial.name : '',
   );
-  const [alias, setAlias] = useState(initial?.alias ?? '');
   const [mode, setMode] = useState(initial?.mode ?? defaultModeFor(initial?.provider ?? 'openai'));
   const [credential, setCredential] = useState(initial?.credential ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -137,8 +137,6 @@ export function ModelForm({ initial, credentials, busy, t, onSave, onCancel }: M
     const entry: ModelSetEntry = { credential };
     const wire = name.trim();
     if (wire !== '' && wire !== key) entry.name = wire;
-    const aliasValue = alias.trim();
-    if (aliasValue !== '') entry.alias = aliasValue;
     if (provider !== 'openai') entry.provider = provider;
     if (mode !== defaultModeFor(provider)) entry.mode = mode;
 
@@ -233,16 +231,6 @@ export function ModelForm({ initial, credentials, busy, t, onSave, onCancel }: M
               onChange={(event) => setName(event.target.value)}
               disabled={busy}
               placeholder={id.trim() !== '' ? id.trim() : 'dashscope/qwen4-max'}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </Field>
-          <Field label={t('models.form.alias')} hint={t('models.form.aliasHint')}>
-            <Input
-              value={alias}
-              onChange={(event) => setAlias(event.target.value)}
-              disabled={busy}
-              placeholder="qwen"
               autoComplete="off"
               spellCheck={false}
             />
