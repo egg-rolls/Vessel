@@ -168,13 +168,15 @@ Composer 槽位同源；类型徽标承接原分区语义（详见
 
 | 选择面 | 记录模块 | key | 值 | 写入 / 读取 / 清除 |
 | --- | --- | --- | --- | --- |
-| 会话（`#/chat/<sessionId>`） | `domains/chat/session-selection.ts` | `vessel.chat.lastSession.v1.default` | `session_id` | 选中即写（`useChatSessions`）；无路由 id 时恢复（`decideSessionRestore`）；会话被删（`not_found`）/ 记录失效时清 |
+| 会话（`#/chat/<sessionId>`） | `domains/chat/session-selection.ts` | `vessel.chat.lastSession.v1.default` | `session_id` | 选中即写（`useChatSessions`）；无路由 id 时恢复（`decideSessionRestore`；**移动壳 ≤680 bare `#/chat` 不自动恢复**，留 mobileRoot 卡片列、不清记录）；会话被删（`not_found`）/ 记录失效时清 |
 | 团队（`#/teams/<nodeKey>/<teamId>`） | `domains/team/team-selection.ts` | `vessel.team.lastTeam.v1.<nodeKey>` | `team_id` | 路由进入详情即写（`useTeamsView`）；`#/teams` 列表页无 `teamId` 时恢复（`decideTeamRestore`）；归档 / `not_found` / 不在已加载列表时清 |
 
 口径：
 
 1. **URL 权威**：路由里已经有 id（会话 id / `teamId`）时一律不覆盖，恢复只补「没有 id」
-   时的默认值；两者冲突时 URL 赢。
+   时的默认值；两者冲突时 URL 赢。**移动壳例外（F3-fix）**：≤680（`useViewportWidth`
+   ≤ `DRAWER_MAX_WIDTH`，与 AppShell `isMobile` 同源）bare `#/chat` 不自动 restore/new，
+   留在 mobileRoot 卡片列且不删记录；deep-link `#/chat/<id>` / `#/chat/new` 与桌面不受影响。
 2. **记录身份是 id**：`session_id` / `team_id`，不是名字——改名、同名都不影响；团队记录
    带 `nodeKey` 槽位，多节点同一份 `sessionStorage` 不会串。
 3. **列表未就绪不判失效**：列表请求失败 / 还没回来时保留记录（`wait`），别把「查不到」
