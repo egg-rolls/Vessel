@@ -792,8 +792,8 @@ const QUEUED_ICON_VEIL = 'bg-white/10 enabled:hover:bg-white/20';
  * `aria-label` + `title`（同一句 i18n），不再用可见文字：卡宽要跟列一致，几个中文标签会把
  * 那一行挤到换行。底色不用形状层的不透明灰，见 `QUEUED_ICON_VEIL`。
  *
- * **谁有写操作由调用方决定**（本组件只负责「给了就画」）：human 源给三颗（收回编辑 +
- * 取消排队 + 我已处理），agent 源给一颗「取消 hold 留档」（`onUnhold`）—— recall 对它
+ * **谁有写操作由调用方决定**（本组件只负责「给了就画」）：human 源给四颗（收回编辑 +
+ * 取消排队 + 我已处理 + 打断插入），agent 源给一颗「取消 hold 留档」（`onUnhold`）—— recall 对它
  * 不是删除而是 unhold 留档（消息退回可读 unread，模型仍能 read），所以那颗键说的是
  * 「留档」而不是「撤掉」。
  *
@@ -814,6 +814,8 @@ export function QueuedNotice({
   onClaim,
   onUnhold,
   onRetry,
+  onInterrupt,
+  interruptDisabled = false,
   label,
   identity,
   defaultOpen = false,
@@ -864,6 +866,18 @@ export function QueuedNotice({
    */
   onRetry?: (id: string) => void;
   /**
+   * 打断插入：按**条目 id**（`agents.send{message_id, interrupt:true}`）。缺省 = 不给这颗键。
+   *
+   * 语义是「打断当前 run、把这条立刻插到队首」—— 仅 human 源用户消息给（agent 源不给）。
+   * 动作本身（确认态 + RPC + 重读对齐）在调用方：本组件只负责「给了就画」。
+   */
+  onInterrupt?: (id: string) => void;
+  /**
+   * 打断插入键的可用性闸：chat 对端 agent 无 active run 时为 true —— 键仍渲染但 disabled，
+   * title/aria-label 换成「当前无运行中的任务」（D-D：disabled 比隐藏可发现）。缺省 false。
+   */
+  interruptDisabled?: boolean;
+  /**
    * 卡头结论句覆盖（失败 / deferred 行：「未发出 · 原因」）；缺省不画状态位 ——
    * 在 inbox 即等待，无需显示（用户裁定）。
    *
@@ -907,7 +921,7 @@ export function QueuedNotice({
   // 那是三条写操作的竞争（claim 还不可逆，抢在前面最糟）。
   const busy = item.cancelling;
   // 写操作行：一颗键都没给（agent 源）就整个不出现 —— 不留「有槽无键」的空行。
-  // 一行最多三颗 32px 正圆：卡片本身就是满宽块（`.notice-block`），这一行按列宽排，
+  // 一行最多四颗 32px 正圆：卡片本身就是满宽块（`.notice-block`），这一行按列宽排，
   // 小屏也不会把卡撑宽（`flex-none` + 定尺寸盒子）。
   // 只有**上方**间距（`pt-1.5`）：横向内衬由展开体那条 `.notice-block > .event-block-body`
   // 统一给（10px），这里再补 px 就是双重内衬，键会比正文多缩 10px。
@@ -917,7 +931,8 @@ export function QueuedNotice({
     onCancel !== undefined ||
     onEdit !== undefined ||
     onClaim !== undefined ||
-    onUnhold !== undefined
+    onUnhold !== undefined ||
+    onInterrupt !== undefined
   ) {
     controls = (
       <div className="flex items-center gap-1.5 pt-1.5">
@@ -975,6 +990,34 @@ export function QueuedNotice({
                 展开 / 收起，用在这里会被读成「展开」。所以这一颗走专门的 `check`
                 （「已处理」最直接的图形），不是临时找一个近似的。 */}
             <Icon name="check" size={14} />
+          </Button>
+        )}
+        {onInterrupt !== undefined && (
+          <Button
+            variant="plain"
+            className={controlClass}
+            // 第四颗键（human 源 additive）：打断当前 run 并把这条插到队首。无 active run
+            // 时 disabled + title「当前无运行中的任务」（D-D）；在途时 title「打断中…」。
+            // 语义色走次要档（controlClass 含 composerQuietIconTone）—— 用户主动操作非错误，
+            // 不用 danger 红。名字走 aria-label / title（图标键没有文字态）。
+            aria-label={
+              busy
+                ? t('chat.pending.interrupt.inFlight')
+                : interruptDisabled
+                  ? t('chat.pending.interrupt.noActiveRun')
+                  : t('chat.pending.interrupt')
+            }
+            title={
+              busy
+                ? t('chat.pending.interrupt.inFlight')
+                : interruptDisabled
+                  ? t('chat.pending.interrupt.noActiveRun')
+                  : t('chat.pending.interrupt')
+            }
+            disabled={busy || interruptDisabled}
+            onClick={() => onInterrupt(item.id)}
+          >
+            <Icon name="interrupt" size={14} />
           </Button>
         )}
         {onUnhold !== undefined && (
