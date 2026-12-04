@@ -19,9 +19,8 @@
  *   （`time`，`formatClock` 到分钟）。复制与时刻**静止时不显示**，只在 hover 卡头 /
  *   键盘聚焦（`focus-within`）/ 触屏（`pointer-coarse`）时出现 —— 与正文下方
  *   `MessageActions` 工具栏同一套显隐语言（显隐实现见 `.reasoning-actions`，chat.css）。
- *   有思考卡的那一轮，消息时间就只在这里出现 —— 正文下方的 `MessageActions`
- *   不再重复渲染（判据在调用方，见 `Transcript.tsx` 与
- *   `TranscriptWindow.tsx` 的「按 run 汇总」）；
+ *   有思考卡的那一轮，消息时间只在这里出现 —— 正文下方工具栏照常渲染（复制 / 引用 /
+ *   重试管正文，q-chat-body-toolbar 分治），但 meta 不重复时间（判据在调用方）；
  * - 动画（`styles/motion.css` 是唯一来源，本组件只挂 class）：
  *   入场 = `.motion-appear`（`entering`，只动透明度，只播挂载那一次），
  *   展开 / 收起 = `.motion-disclosure`（`<details>` 的尺寸过渡，原生可访问性不变）。
@@ -31,12 +30,12 @@
  *
  * 卡外没有别的东西（「助手」发言人名已按用户要求移除：它不提供信息）。
  *
- * 卡头近端动作组（q-tool-card-slot P1a，裁示③）：复用 `MessageActions`（与正文下方
- * 远端工具栏同一组件）——**单复制 + 动作菜单**（有正文可复制时点复制开菜单「复制思考 /
- * 复制正文」，ActionMenu 复用既有行级菜单形态）+ 调用方上移的 quote / retry。
- * 有思考卡的消息，正文下方远端 `MessageActions` **整组不渲染**（判据在调用方
- * Transcript）；无卡消息逐字不变。live 侧 P1b 跟进（缺省 actions/onCopyBody = 只有
- * 复制思考，旧行为）。时间仍在近端动作组右侧，同一容器 hover 显现，键盘可达。
+ * 卡头近端动作组（q-chat-body-toolbar 分治）：复用 `MessageActions`（与正文下方远端
+ * 工具栏同一组件）——**单复制 + 动作菜单**（有正文可复制时点复制开菜单「复制思考 /
+ * 复制正文」，ActionMenu 复用既有行级菜单形态）。思考 toolbar 只管思考过程（折叠 /
+ * 复制思考）+ 可选复制正文；quote / retry 作用于正文，归正文下方远端工具栏（调用方
+ * Transcript / TranscriptWindow），不再上移卡头。缺省 onCopyBody = 只有复制思考。
+ * 时间仍在近端动作组右侧，同一容器 hover 显现，键盘可达。
  *
  * 点击细节：动作组在 `<summary>` 里，而点 summary 默认会开合卡片 —— 近端容器统一
  * `preventDefault()` + `stopPropagation()` 把点击吃掉（菜单项 onSelect 在自己的
@@ -74,7 +73,6 @@ export function ReasoningBlock({
   streaming,
   entering = false,
   time,
-  actions,
   onCopyBody,
 }: {
   text: string;
@@ -92,13 +90,7 @@ export function ReasoningBlock({
    */
   time?: number;
   /**
-   * 近端附加动作（q-tool-card-slot P1a 裁示③）：quote / retry 从正文下方远端工具栏
-   * 上移到卡头近端，与复制同组（复用 MessageActions）。有思考卡的消息远端整组不渲染
-   * （判据在调用方 Transcript）；live 侧 P1b 跟进，缺省 = 只有复制（旧行为）。
-   */
-  actions?: readonly MessageAction[];
-  /**
-   * 复制正文（单复制 + 动作菜单，裁示③）：给了它，复制按钮点开菜单
+   * 复制正文（单复制 + 动作菜单，q-chat-body-toolbar）：给了它，复制按钮点开菜单
    * 「复制思考 / 复制正文」；缺省 = 直接复制思考（live 流式 / 无正文消息）。
    */
   onCopyBody?: () => void;
@@ -121,8 +113,8 @@ export function ReasoningBlock({
   const clampedVisible = !showAll && lines.length > PREVIEW_LINES;
   const copyable = hasReasoningCard(text);
   const clock = formatClock(time);
-  // 近端动作组（裁示③）：单复制（有正文 ⇒ 菜单「复制思考 / 复制正文」）+ quote / retry
-  // （调用方上移）。复用 MessageActions —— 与远端工具栏同一组件 / 同一显隐语言。
+  // 近端动作组（q-chat-body-toolbar 分治）：单复制（有正文 ⇒ 菜单「复制思考 / 复制正文」）。
+  // 复用 MessageActions —— 与远端工具栏同一组件 / 同一显隐语言。quote / retry 归正文远端。
   const nearActions: MessageAction[] = [];
   if (copyable) {
     nearActions.push(
@@ -143,7 +135,6 @@ export function ReasoningBlock({
         : { id: 'copy', label: t('chat.reasoning.copy'), onSelect: () => copy(text) },
     );
   }
-  if (actions !== undefined) nearActions.push(...actions);
 
   return (
     <details

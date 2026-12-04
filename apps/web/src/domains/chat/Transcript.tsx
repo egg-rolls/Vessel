@@ -205,44 +205,16 @@ const TranscriptMessage = memo(function TranscriptMessage({
   // 思考块就在这个 item 里渲：被 live 认领的消息走不到这里（见 historyReasoning）。
   // q-msg-visibility：思考过程 toggle / minimal 档关闭时不渲（与 live 同一判定）。
   const reasoning = showReasoning ? historyReasoning(message) : undefined;
-  // 有思考卡（q-tool-card-slot P1a 裁示③）：quote / retry / 复制正文全部上移卡头近端
-  // （ReasoningBlock 复用 MessageActions + 单复制菜单），正文下方远端工具栏**整组不渲染**
-  // （时间已在卡头）。无卡消息走下方原路径，逐字不变。
-  if (reasoning !== undefined) {
-    const hasBody = message.content.trim().length > 0;
-    const nearActions: MessageAction[] = [];
-    if (hasBody && onQuote !== undefined) {
-      nearActions.push({
-        id: 'quote',
-        label: t('chat.quote.action'),
-        onSelect: () => onQuote(message),
-      });
-    }
-    if (calls.length === 0 && previousUser !== undefined && previousUser.text.trim().length > 0) {
-      nearActions.push({
-        id: 'retry',
-        label: t('chat.message.retry'),
-        onSelect: () => onRetry(previousUser.index, previousUser.text),
-      });
-    }
-    return (
-      <div className="msg-assistant group relative max-w-full">
-        <MessageBlocks blocks={blocks} render={{ onJumpQuote }} />
-        <ReasoningBlock
-          text={reasoning}
-          streaming={false}
-          time={message.timestamp}
-          actions={nearActions}
-          {...(hasBody ? { onCopyBody: () => onCopy(message.content) } : {})}
-        />
-        {body && <Markdown className="msg-text" text={body} />}
-      </div>
-    );
-  }
-  // 时间归属：无思考卡的消息时间在正文下方工具栏（有卡时已在上面近端分支处理）。
-  const meta = clock !== '' ? clock : undefined;
+  const hasBody = message.content.trim().length > 0;
+  // 正文工具栏（远端）——q-chat-body-toolbar 用户裁示：正文下方必须有工具栏，两 toolbar
+  // 语义分治：正文 toolbar 管正文（复制 / 引用 / 重试），思考 toolbar 管思考过程（折叠 /
+  // 复制思考）+ 可选复制正文（复制菜单）。撤 q-tool-card-slot P1a「有卡 ⇒ 远端整组不渲染」
+  // 抑制：quote / retry 作用于正文，从卡头近端迁回正文远端（近端只留复制菜单）。
+  // 时间归属（沿用 P1a 前原态，勿重复）：有思考卡 ⇒ 时间在卡头（ReasoningBlock time），
+  // 正文工具栏 meta 空；无卡 ⇒ 时间在正文工具栏 meta。
+  const meta = reasoning === undefined && clock !== '' ? clock : undefined;
   const actions: MessageAction[] = [];
-  if (message.content.trim().length > 0) {
+  if (hasBody) {
     actions.push({
       id: 'copy',
       label: t('chat.message.copy'),
@@ -263,34 +235,63 @@ const TranscriptMessage = memo(function TranscriptMessage({
       onSelect: () => onRetry(previousUser.index, previousUser.text),
     });
   }
-  // 消息工具栏（复制 / 重试 / 时间）的位置按「是不是 run 结束消息」分两档
-  // （q-message-toolbar，用户提案）：
-  // - **run 结束消息**（无 tool_calls 的那条，带重试）：保持**正文下方一行、左对齐**；
-  // - **非 run 结束消息**（带 tool_calls 的中间段，工具栏只有复制）：`placement="side"`
-  //   浮在卡右上角内部（absolute，不占下方空间），避免正文下方空开一行造成割裂。
-  // 判据与 live 侧同源：live 的「最后一段正文」落盘后就是无 tool_calls 的这条
-  // （见 TranscriptWindow / RunItems 的 lastTextKey）。**有思考卡的消息走不到这里**
-  // （上面近端分支已整组上移卡头，q-tool-card-slot P1a）；本路径只服务无卡消息。
-  // 显隐（hover / focus-within / 触屏常显）在 `MessageActions` 自己身上。
+  // 工具栏摆放按「是不是 run 结束消息」分两档（q-message-toolbar，用户提案）：
+  // - run 结束消息（无 tool_calls，带重试）：正文下方一行、左对齐（bottom）；
+  // - 非 run 结束消息（带 tool_calls 的中间段）：placement="side" 浮卡右上角内部。
+  // 判据与 live 侧同源（lastTextKey）。有卡 / 无卡同一套远端工具栏（分治后不再整组上移）。
+  // 显隐（hover / focus-within / 触屏常显）在 MessageActions 自己身上。
   const isRunEnd = calls.length === 0;
+  // 有卡中间段 side 几何裁定（ux 视觉协同）：side 浮层须锚**正文区右上（卡头下方）**，
+  // 否则 absolute right-0 top-0 锚整个 .msg-assistant 容器顶 = 思考卡头角，与卡头近端
+  // 复制菜单 + time 同角重叠（pre-P1a 既有缺陷，分治恢复后复现）。修：body 包 relative
+  // wrapper（非 group ⇒ hover 仍消息级 .msg-assistant group 触发），side MessageActions
+  // 置 wrapper 内 ⇒ 锚正文首行右上（≡ MessageActions side 设计本意 :49）。卡头近端独占
+  // 卡头角。无卡 / run-end bottom 档零改（无卡容器顶 = 正文，side 本即锚正文右上）。
+  const withCard = reasoning !== undefined;
+  const sideInBody = withCard && !isRunEnd && actions.length > 0;
   return (
     <div className="msg-assistant group relative max-w-full">
-      {/* 块在最前：这条回复「针对哪一句」先于正文（注册表顺序）。表面统一渲染（P2）：
-          助手正文无底色气泡包裹 ⇒ 不折（与 live 的 `AssistantText` 同一口径）。 */}
-      <MessageContentSurface
-        lifted={lifted}
-        messageRole="assistant"
-        render={{ onJumpQuote }}
-        bodyClassName="msg-text"
-      />
-      {meta !== undefined || actions.length > 0 ? (
-        <MessageActions
-          className={isRunEnd ? 'mt-1' : undefined}
-          placement={isRunEnd ? 'bottom' : 'side'}
-          actions={actions}
-          meta={meta}
-        />
-      ) : null}
+      {withCard ? (
+        // 思考卡交错（块 → 思考 → 正文）：MessageContentSurface 不支持中间插槽，手动摆
+        // （见其头注释）。近端只留复制菜单（复制思考 / 复制正文）；quote / retry 已迁回
+        // 下方正文工具栏。time = 这条消息时刻（有卡时时间只出现在卡头，正文工具栏 meta 空）。
+        <>
+          <MessageBlocks blocks={blocks} render={{ onJumpQuote }} />
+          <ReasoningBlock
+            text={reasoning}
+            streaming={false}
+            time={message.timestamp}
+            {...(hasBody ? { onCopyBody: () => onCopy(message.content) } : {})}
+          />
+          {body && (
+            <div className={sideInBody ? 'relative' : undefined}>
+              <Markdown className="msg-text" text={body} />
+              {sideInBody ? <MessageActions placement="side" actions={actions} /> : null}
+            </div>
+          )}
+          {isRunEnd && actions.length > 0 ? (
+            <MessageActions className="mt-1" placement="bottom" actions={actions} />
+          ) : null}
+        </>
+      ) : (
+        // 无卡：表面统一渲染（P2）。助手正文无底色气泡 ⇒ 不折（与 live AssistantText 同口径）。
+        <>
+          <MessageContentSurface
+            lifted={lifted}
+            messageRole="assistant"
+            render={{ onJumpQuote }}
+            bodyClassName="msg-text"
+          />
+          {meta !== undefined || actions.length > 0 ? (
+            <MessageActions
+              className={isRunEnd ? 'mt-1' : undefined}
+              placement={isRunEnd ? 'bottom' : 'side'}
+              actions={actions}
+              meta={meta}
+            />
+          ) : null}
+        </>
+      )}
     </div>
   );
 });

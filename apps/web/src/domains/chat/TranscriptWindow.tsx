@@ -502,9 +502,9 @@ export function TranscriptWindow({
   // 「这个 run 有没有思考卡」：**按 run 汇总**判定，不看某条消息自己的渲染。
   // live 的思考是**独立 item**（`run-reasoning`），判据门槛与历史态同一个
   // `hasReasoningCard`（非空白文本才算一张卡），只是这边要先把 item 归到 run 上。
-  // 用途：这一轮**有**思考卡 ⇒ 时间已上移卡头，且正文下方的远端 `MessageActions`
-  // **整组**不渲染（q-tool-card-slot P1a/P1b：复制正文 / 引用 / 重试上移近端）；
-  // 没有卡的那一轮才把时间放回工具栏、保留远端组。
+  // 用途（q-chat-body-toolbar 分治后）：这一轮**有**思考卡 ⇒ 时间只在卡头，正文下方
+  // 工具栏 meta 不重复时间；**远端工具栏照常渲染**（复制 / 引用 / 重试管正文，撤 P1a/P1b
+  // 「整组不渲染」抑制）。没有卡的那一轮时间放回工具栏 meta。
   const reasoningRunsRef = useRef<Set<string>>(new Set());
   const reasoningRuns = useMemo(() => {
     const runs = new Set<string>();
@@ -776,25 +776,45 @@ export function TranscriptWindow({
             />
           );
         case 'run-text': {
-          // 正文只有一个形态：流式（`streaming`）与落盘都走 AssistantText → Markdown，
-          // 外层 class / 内层块结构完全相同；run 结束时只是 streaming 翻成 false
-          // （key 在 flush 前后不变，见 check-transcript-items 的 F2），DOM 原地复用。
-          // 折叠与入场也收在 AssistantText 里（`entering` = 事件流追加的新 item；
-          // 容器在 streaming 翻转前后不变，所以 `.msg-enter` 只播挂载那一次）。
+          // 正文只有一个形态：流式与落盘都走 AssistantText → Markdown（key flush 前后不变，
+          // DOM 原地复用）；折叠 / 入场收在 AssistantText 里。
           //
-          // `actions`：这一段的工具栏（复制正文）。摆放按「是不是 run 结束消息」分档
-          // （q-message-toolbar）：最后一段（lastTextKeyByRun）保持正文**下方一行、
-          // 左对齐**（`mt-1`）；中间段只有复制，用 `placement="side"` 浮在卡右上角
-          // 内部，不占下方空间。显隐（hover / focus-within / 触屏常显）由
-          // `MessageActions` 自己负责，这里不写。思考卡上不挂工具栏。
-          //
-          // 时间：这一轮**有**思考卡 ⇒ 时间只在卡头（见 `reasoningRuns`），正文下方
-          // 不重复；没有思考卡的那一轮才把时间放回工具栏的 meta。
-          // q-tool-card-slot P1b：有思考卡 ⇒ 远端工具栏**整组**不渲染（复制正文 / 引用 /
-          // 重试已上移思考卡近端，与历史侧 Transcript 同一裁定）；无卡 run 逐字不变。
+          // 正文工具栏（远端）——q-chat-body-toolbar 用户裁示：正文下方必须有工具栏，两
+          // toolbar 语义分治（正文管复制 / 引用 / 重试，思考管折叠 / 复制思考 + 可选复制正文）。
+          // 撤 q-tool-card-slot P1b「有思考卡 ⇒ 远端整组不渲染」抑制：quote / retry 从思考卡
+          // 近端迁回正文远端（与历史侧 Transcript 同构）。摆放按 isRunEnd 分档（bottom / side）。
+          // 时间（沿用 P1b 前原态，勿重复）：有思考卡 ⇒ 时间只在卡头，正文工具栏 meta 空；
+          // 无卡 ⇒ 时间放回 meta。显隐由 MessageActions 自己负责。
           const hasReasoning = reasoningRuns.has(item.runId);
           const clock = hasReasoning ? '' : formatClock(item.ts);
           const isRunEnd = lastTextKeyByRun.get(item.runId) === item.key;
+          const textActions: MessageAction[] = [];
+          if (item.text.trim().length > 0) {
+            textActions.push({
+              id: 'copy',
+              label: t('chat.message.copy'),
+              onSelect: () => copy(item.text),
+            });
+            if (onQuoteMessage !== undefined) {
+              textActions.push({
+                id: 'quote',
+                label: t('chat.quote.action'),
+                onSelect: () => onQuoteMessage({ role: 'assistant', content: item.text }),
+              });
+            }
+          }
+          // 重试只挂 run 最后一段正文且流式已结束（与历史侧 run-end 重试同判据）；
+          // 锚 = runInputOf（认领账本 ∨ 唯一输入，不猜）。
+          if (isRunEnd && !item.streaming) {
+            const input = runInputOf(item.runId);
+            if (input !== undefined) {
+              textActions.push({
+                id: 'retry',
+                label: t('chat.message.retry'),
+                onSelect: () => onRetryMessage(input.index, input.text),
+              });
+            }
+          }
           return (
             <AssistantText
               text={item.text}
@@ -802,17 +822,11 @@ export function TranscriptWindow({
               entering={isEntering(item.key)}
               onJumpQuote={jumpToMessage}
               actions={
-                !hasReasoning && item.text.trim().length > 0 ? (
+                textActions.length > 0 ? (
                   <MessageActions
                     className={isRunEnd ? 'mt-1' : undefined}
                     placement={isRunEnd ? 'bottom' : 'side'}
-                    actions={[
-                      {
-                        id: 'copy',
-                        label: t('chat.message.copy'),
-                        onSelect: () => copy(item.text),
-                      },
-                    ]}
+                    actions={textActions}
                     meta={
                       clock === '' ? undefined : (
                         <time dateTime={new Date(item.ts ?? 0).toISOString()}>{clock}</time>
@@ -831,39 +845,19 @@ export function TranscriptWindow({
           // ReasoningBlock 内部的 `.motion-disclosure` 负责（见 styles/motion.css）。
           // `time`：这一段自己的时刻（`startedAt`，也是排序依据，只读），渲染在卡头最右。
           //
-          // 近端动作组（q-tool-card-slot P1b，与历史侧同一裁定）：单复制菜单
-          // （复制思考 / 复制正文）+ 引用 + 重试。正文 = 本思考段所属的正文段
-          // （reasoningContext，时间线序同 run 下一个 run-text）；引用作用于这一段
-          // （live 段尚未落盘 ⇒ 无 message_id 信封，与旧无 id 消息同形：渲染不跳转）；
-          // 重试只挂 run 最后一张思考卡且流式已结束（run-end 判据与历史侧同源）。
+          // 近端动作组（q-chat-body-toolbar 分治）：只留单复制菜单（复制思考 / 复制正文）。
+          // quote / retry 作用于正文，已迁回正文远端工具栏（run-text，与历史侧同构）——
+          // 思考 toolbar 只管思考过程（折叠 / 复制思考）+ 可选复制正文。正文 = 本思考段
+          // 所属正文段（reasoningContext，时间线序同 run 下一个 run-text），供复制菜单。
           const context = reasoningContext.get(item.key);
           const body = context?.body ?? '';
           const hasBody = body.trim().length > 0;
-          const nearActions: MessageAction[] = [];
-          if (hasBody && onQuoteMessage !== undefined) {
-            nearActions.push({
-              id: 'quote',
-              label: t('chat.quote.action'),
-              onSelect: () => onQuoteMessage({ role: 'assistant', content: body }),
-            });
-          }
-          if (context?.isRunEnd === true && !context.bodyStreaming && !item.streaming) {
-            const input = runInputOf(item.runId);
-            if (input !== undefined) {
-              nearActions.push({
-                id: 'retry',
-                label: t('chat.message.retry'),
-                onSelect: () => onRetryMessage(input.index, input.text),
-              });
-            }
-          }
           return (
             <ReasoningBlock
               text={item.text}
               streaming={item.streaming}
               entering={isEntering(item.key)}
               {...(item.startedAt !== undefined ? { time: item.startedAt } : {})}
-              actions={nearActions}
               {...(hasBody ? { onCopyBody: () => copy(body) } : {})}
             />
           );
