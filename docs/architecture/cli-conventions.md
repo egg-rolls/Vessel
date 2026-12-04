@@ -15,7 +15,7 @@ paths: [src/cli.ts, src/cli/**, src/tools-engine/supervisor.ts, src/gateway/node
 ## 0. 一段话
 
 Vessel CLI 分两层：**顶层裸动词**（`vessel start/stop/status`）做全舰队编排，**组件命名空间**
-（`vessel gateway|node|hub|tools-engine <verb>`）做组件级操作，动词集在「适用处」对称
+（`vessel server|gateway|node|hub|tools-engine <verb>`）做组件级操作，动词集在「适用处」对称
 （start/stop/restart/status）。适用与否由**生命周期归属**决定，不由实现便利决定：
 tools-engine 是 node 监管的子进程，独立 stop 会被监管器拉起，所以它的动词条只有
 status/restart（drain + 受控重生），没有独立 start/stop。停止按依赖序优雅 drain（写 resume
@@ -44,13 +44,14 @@ status/restart（drain + 受控重生），没有独立 start/stop。停止按�
 | 类别 | 命令 | 层 | 性质 | 状态 |
 |---|---|---|---|---|
 | A 舰队编排 | `vessel start [--yes] [--instance\|--port\|--all] [--timeout] [<name>]` | 顶层 | 全舰队起（检测 → 分流 → startDaemonCommand 共享接缝 → 健康确认；已运行跳过，失败不回滚；远程 start 不支持） | 〔现行〕 |
-| A 舰队编排 | `vessel stop [--yes] [--timeout] [--instance\|--port\|--all] [--connect …]` | 顶层 | 全舰队优雅停（清点 → 确认 → 共享接缝 → 残留报告） | 〔现行〕 |
+| A 舰队编排 | `vessel stop [--yes] [--timeout] [--instance\|--port\|--all] [--connect …]` | 顶层 | 全舰队优雅停（清点 → 确认 → 共享接缝 → 残留报告）；**绝对豁免常驻主 server**（q-server-gateway-naming 裁批③，指路 `vessel server stop`） | 〔现行〕 |
 | A 舰队编排 | `vessel status [--json]` | 顶层 | 舰队一屏只读报告（配置 + 实例 + attach） | 〔现行〕 |
-| B 组件生命周期 | `vessel gateway start\|stop\|restart\|status\|reload\|list` | 命名空间 | 平台层；stop/restart 缺省 handoff 保 node/hub | 〔现行〕 |
+| B 组件生命周期 | `vessel server start\|stop\|restart\|status\|reload\|list\|ps` | 命名空间 | **常驻主平台 server**（平台族，rename 自旧 gateway 平台语义）；唯一停常驻 server 的 CLI 入口；stop/restart 缺省 handoff 保 node/hub | 〔现行〕 |
+| B 组件生命周期 | `vessel gateway start\|stop\|restart\|status\|reload\|list\|ps` | 命名空间 | **per-fleet 舰队网关**（舰队族）；stop/restart 缺省 handoff 保 node/hub；目标命中常驻主 server 则豁免指路 server | 〔现行〕 |
 | B 组件生命周期 | `vessel node start\|stop\|status\|reload` | 命名空间 | Node API 监听与实例锁；`restart` 见 §2 矩阵 | 〔现行〕（restart〔提案〕） |
 | B 组件生命周期 | `vessel hub start [--daemon]` | 命名空间 | 本地 Hub；`--daemon` 分离（等 hub.lock）；`stop`/`status` 见 §2 矩阵 | 〔现行〕（stop/status〔提案〕） |
 | B 组件生命周期 | `vessel tools-engine status\|restart` | 命名空间 | node 监管子进程；**无独立 start/stop**（§3.3） | 〔提案〕 |
-| B' 组件服务安装 | `vessel gateway install-service\|uninstall-service` | 命名空间 | systemd/launchd/schtasks 安装面，不是进程动词 | 〔现行〕 |
+| B' 组件服务安装 | `vessel server install-service\|uninstall-service` | 命名空间 | systemd/launchd/schtasks 安装面（常驻主 server OS 守护，裁批⑤），不是进程动词；旧 `gateway install-service` fail-closed 指路 server | 〔现行〕 |
 | C 组件数据面 | `vessel gateway nodes list\|add\|remove` | 命名空间 | registry 只写数据，不起停进程 | 〔现行〕 |
 | C 组件数据面 | `vessel node token`、`vessel hub directory\|watch\|join-code\|join\|node-list\|node-remove` | 命名空间 | 凭据 / 联邦配对数据面 | 〔现行〕 |
 | D 资源/数据命令 | `agent` `agents` `team` `model` `config` `token` `plugin` `attention` `federation` `logs` `errors` `doctor` `eval` `migrate` `trace` `prune` `dev` `completion` `update` | 平铺 | 操作资源/配置/观测数据，不操作进程生命周期 | 〔现行〕 |
