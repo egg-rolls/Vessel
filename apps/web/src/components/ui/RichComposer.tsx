@@ -740,7 +740,13 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
     forwardedRef,
     () => ({
       focus() {
-        rootRef.current?.focus();
+        const root = rootRef.current;
+        if (root === null) return;
+        root.focus();
+        // toolbar 点击后聚焦：恢复上次光标位（caretRef 既有接缝，勿造第二套）。浏览器
+        // contenteditable .focus() 默认 caret 置 start → toolbar 点击后光标跑最前；据此
+        // 恢复 caretRef.current（末位/上次位），正常输入/粘贴序零回归（q-composer 光标微修）。
+        setCaretOffset(root, caretRef.current);
       },
       element() {
         return rootRef.current;
