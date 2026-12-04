@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DRAWER_MAX_WIDTH } from '../../app/layout';
 import { useRefreshSignal } from '../../app/refresh';
 import type { Route } from '../../app/router';
+import { useViewportWidth } from '../../app/useViewportWidth';
 import { usePaletteEntities } from '../../components/PaletteEntities';
 import { useToast } from '../../components/ToastProvider';
 import { useConnection } from '../../gateway/ConnectionProvider';
@@ -276,8 +278,19 @@ export function useChatSessions({
   }, [selectedId]);
 
   // 路由变成真实 id / `new` 后决策必为 keep，不会重复导航。
+  // F3-fix（q-mobile-ui-restructure 闸3 证伪①）：移动壳判定与 AppShell isMobile 同源
+  // （navModeForWidth drawer ⇔ width ≤ DRAWER_MAX_WIDTH），复用既有断点 hook，不另造。
+  const mobile = useViewportWidth() <= DRAWER_MAX_WIDTH;
   useEffect(() => {
     if (!hasToken) {
+      setRestorePending(false);
+      return;
+    }
+    // mobile bare route（无 sessionId）⇒ 留在 mobileRoot 卡片列（ChatView mobileRoot）：
+    // 不自动 restore/new、不清 stored lastSession（桌面下次进入仍可 restore）。
+    // deep-link #/chat/<id> 与 #/chat/new 的 routeSessionId truthy，不受此 gate 影响；
+    // 桌面（width > 680）走原 decideSessionRestore 决策，语义零改动。
+    if (mobile && !routeSessionId) {
       setRestorePending(false);
       return;
     }
@@ -305,7 +318,7 @@ export function useChatSessions({
     }
     if (decision.clear) clearLastSession(browserSessionStorage());
     navigate({ domain: 'chat', sessionId: 'new' });
-  }, [hasToken, routeSessionId, knownSessionIds, navigate, sessionsUnavailable]);
+  }, [hasToken, mobile, routeSessionId, knownSessionIds, navigate, sessionsUnavailable]);
 
   // 服务端全文搜索：350ms debounce 后切换；「不支持」（方法级信号）保持本地过滤。
   // 单字符不请求：本地 title/preview/id 过滤已经覆盖，且服务端每次都要扫全部会话。
