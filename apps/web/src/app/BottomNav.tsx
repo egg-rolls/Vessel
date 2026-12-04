@@ -45,7 +45,9 @@ export function BottomNav({ route, navigate }: { route: Route; navigate: (route:
             onClick={() => navigate(mobileTabRoute(id))}
           >
             <DomainIcon domain={icon} />
-            <span>{mobileTabLabel(id)}</span>
+            {/* M1 type scale：底导 label 11.5px（text-sm=--size-sm，勘误：scale 无 11px 值）；
+                rebase 语义并集：F2 M3 配置化新结构承接，More 面已退役（M3④）旧改动作废 */}
+            <span className="text-sm">{mobileTabLabel(id)}</span>
           </button>
         );
       })}
