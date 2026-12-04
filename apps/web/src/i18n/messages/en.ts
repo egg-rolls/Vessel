@@ -1592,6 +1592,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.composer.placeholderDisconnected': 'Disconnected; reconnect to send',
   'chat.composer.placeholder': 'Enter a prompt',
   'chat.composer.sending': 'Sending',
+  'chat.composer.uploading': 'Uploading attachment…',
   'chat.composer.send': 'Send',
   'chat.composer.hint': 'Enter to send · Shift+Enter for a new line',
   // Session references (drag a session card onto the composer): chip a11y / remove / cap.

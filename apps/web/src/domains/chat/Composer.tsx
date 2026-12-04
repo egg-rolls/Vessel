@@ -14,7 +14,6 @@ import {
   ComposerSendButton,
   focusComposerInputOnBlankClick,
   refIndexForId,
-  refsToAttachmentsFiltered,
 } from './ComposerChrome';
 import { MemberModelSwitch, type MemberModelSwitchProps } from './MemberModelSwitch';
 import { ComposerQuoteBar } from './QuoteBlock';
@@ -161,13 +160,17 @@ export function Composer({
   const compositionEndRef = useRef(0);
   /** 会话卡 / OS 文件拖拽悬停在卡片上（drop 目标高亮）。 */
   const [dropActive, setDropActive] = useState(false);
+  /** 上传中瞬态占位卡存在（裁⑥a：上传中 send 阻断，待落定才发，零静默丢附件）。 */
+  const [uploading, setUploading] = useState(false);
   // canSend 按**剥引用锚 token 后**的正文判（q-reference-card-unify 裁点①）：
   // quote-only / session-only 草稿不因 token 文本算正文而变可发送（保住「必须有正文」现语义）。
+  // 上传中（uploading）阻断发送（裁⑥a）：附件未落定不发，待落定解阻；失败 chip retry/删后解阻不永久锁。
   const canSend =
     hasToken &&
     connected &&
     !disabled &&
     !submitting &&
+    !uploading &&
     stripReferenceTokens(value).trim().length > 0;
 
   // composer 内嵌扩展（插件贡献的原子卡片 scheme / OS 文件处理器）+ 编辑端口。
@@ -193,6 +196,10 @@ export function Composer({
   onChangeRef.current = onChange;
   const sessionRefsRef = useRef(sessionRefs);
   sessionRefsRef.current = sessionRefs;
+  const refsRef = useRef(refs);
+  refsRef.current = refs;
+  const onRemoveRefRef = useRef(onRemoveRef);
+  onRemoveRefRef.current = onRemoveRef;
   const lastQuoteSignalRef = useRef(quoteSignal);
 
   // quote 插卡（入口③）：信号自增 ⇒ 单槽顶替插锚（replaceQuoteToken 先剥旧 vessel-quote
@@ -245,6 +252,60 @@ export function Composer({
     }
   }, [value, quote, sessionRefs, allSchemes]);
 
+  // vessel-ref 单源 reconcile（q-composer-inline-card-lifecycle，宪15.5 零双态）：
+  // 附件**存在**派生自正文 vessel-ref token（token＝唯一真相，refs store 降格派生缓存
+  // + kind/inline 等 sidecar 元数据）。删 token（×/Backspace/cut/clear 全路径，均改 value）
+  // ⇒ 残留 ref 清除（零顶条复活、零 ghost 发送）。旧草稿 legacy ref（无 token）一次性
+  // 迁移插锚（顶条退役后 inline 卡为 file-ref 唯一视图，迁移保旧附件不丢）。
+  // uploading 瞬态占位卡（insertTransient）非 token 非 refs，不参与本 reconcile（落定才插 token+addRef）。
+  const vesselMigratedRef = useRef<Set<string>>(new Set());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: allSchemes 身份稳定，值/refs 经 live ref 读现值
+  useEffect(() => {
+    const current = valueRef.current;
+    const activeRefs = refsRef.current ?? [];
+    const removeRef = onRemoveRefRef.current;
+    const tokenCounts = new Map<string, number>();
+    for (const segment of parseSegments(current, allSchemes)) {
+      if (segment.type === 'atomic' && segment.scheme === 'vessel-ref') {
+        tokenCounts.set(segment.target, (tokenCounts.get(segment.target) ?? 0) + 1);
+      }
+    }
+    const migrationKey = sessionId ?? 'new';
+    // 旧草稿一次性迁移：legacy ref（出现序 ≥ token 数）补插锚 token（保旧附件，顶条退役不丢）。
+    if (!vesselMigratedRef.current.has(migrationKey)) {
+      vesselMigratedRef.current.add(migrationKey);
+      const seen = new Map<string, number>();
+      let appended = '';
+      for (const ref of activeRefs) {
+        const occurrence = seen.get(ref.path) ?? 0;
+        seen.set(ref.path, occurrence + 1);
+        if (occurrence >= (tokenCounts.get(ref.path) ?? 0)) {
+          const label =
+            (ref.name ?? ref.path.split(/[\\/]/).pop() ?? ref.path)
+              .replace(/[[\]\n]/g, '')
+              .trim() || ref.path;
+          appended += `[${label}](<vessel-ref:${ref.path}>)`;
+        }
+      }
+      if (appended !== '') {
+        const next = current + appended;
+        onChangeRef.current(next);
+        valueRef.current = next;
+        return; // 迁移插锚后下一拍 reconcile 再核 delete-sync
+      }
+    }
+    // delete-sync：ref 出现序 ≥ 该 path 的 token 数 ⇒ 残留（token 已删）⇒ 清除（高下标先删，避免位移）。
+    if (removeRef === undefined) return;
+    const seen = new Map<string, number>();
+    const residual: number[] = [];
+    activeRefs.forEach((ref, index) => {
+      const occurrence = seen.get(ref.path) ?? 0;
+      seen.set(ref.path, occurrence + 1);
+      if (occurrence >= (tokenCounts.get(ref.path) ?? 0)) residual.push(index);
+    });
+    for (const index of residual.sort((a, b) => b - a)) removeRef(index);
+  }, [value, refs, allSchemes, sessionId]);
+
   /** OS 文件（drop / 截图粘贴）→ 插件 drop 处理器（上传暂存 + 指针位置插卡）。 */
   const dispatchFiles = (files: File[], offset: number | null) => {
     if (port === undefined || dropHandlers.length === 0) return;
@@ -292,12 +353,13 @@ export function Composer({
   // q-reference-card-unify：quote/session 同口径——正文有锚 token ⇒ 行内卡（不进上方
   // 回落行）；无 token（旧草稿/编辑回填）⇒ 回落上方行。上方行由此降格为同一双视图机制
   // 的回落视图，非第二套 placement（与 file-ref chip 行完全同构）。
-  const inlineCounts = new Map<string, number>();
+  // q-composer-inline-card-lifecycle：file-ref 顶条**退役**——附件存在单源自正文 vessel-ref
+  // token（reconcile effect 派生 refs），inline 卡为 file-ref 唯一视图，上方不再回落 chip
+  // （删 token=删附件零复活零双态，宪15.5）。上方行仅余会话引用回落（session 双视图机制保留）。
   const quoteTargets = new Set<string>();
   const sessionTargets = new Set<string>();
   for (const segment of parseSegments(value, allSchemes)) {
     if (segment.type !== 'atomic') continue;
-    inlineCounts.set(segment.target, (inlineCounts.get(segment.target) ?? 0) + 1);
     if (segment.scheme === QUOTE_SCHEME) quoteTargets.add(segment.target);
     else if (segment.scheme === SESSION_SCHEME) sessionTargets.add(segment.target);
   }
@@ -312,7 +374,7 @@ export function Composer({
       description: sessionRefDescription(chip),
       badges: sessionRefBadges(chip, currentScope),
     }));
-  const refItems = [...refsToAttachmentsFiltered(refs ?? [], inlineCounts), ...sessionRefItems];
+  const refItems = [...sessionRefItems];
   // quote 回落预览条：仅当权威 quote 无正文锚 token 时渲染（有锚 ⇒ 行内卡已表达）。
   const quoteInline = quote?.messageId !== undefined && quoteTargets.has(quote.messageId);
   // 行内卡数据面（经 portal 保留 React 树上下文）：权威字段 + 跳转/删除回调。
@@ -455,7 +517,13 @@ export function Composer({
                 </Button>
               ) : (
                 <ComposerSendButton
-                  label={submitting ? t('chat.composer.sending') : t('chat.composer.send')}
+                  label={
+                    submitting
+                      ? t('chat.composer.sending')
+                      : uploading
+                        ? t('chat.composer.uploading')
+                        : t('chat.composer.send')
+                  }
                   disabled={!canSend}
                   onClick={onSubmit}
                 />
@@ -493,6 +561,7 @@ export function Composer({
               enterKeyHint="send"
               atomicSchemes={allSchemes}
               atomicPort={port}
+              onUploadingChange={setUploading}
             />
           </ComposerField>
         </ReferenceCardsProvider>

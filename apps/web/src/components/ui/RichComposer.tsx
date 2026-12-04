@@ -99,6 +99,8 @@ export interface RichComposerProps {
   onCompositionEnd?: () => void;
   /** clipboard 文件（截图粘贴）；给了才接管，否则走浏览器默认。 */
   onPasteFiles?: (files: File[]) => void;
+  /** 上传中瞬态占位卡存在性变化（q-composer-inline-card-lifecycle 裁⑥a：上传中 send 阻断）。 */
+  onUploadingChange?: (uploading: boolean) => void;
   /** 已注册的原子 scheme（缺省 = 纯文本编辑，token 按原文显示）。 */
   atomicSchemes?: readonly AtomicScheme[];
   /** 传给卡片渲染器的宿主编辑端口（不透明）。 */
@@ -410,6 +412,7 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
     onCompositionStart,
     onCompositionEnd,
     onPasteFiles,
+    onUploadingChange,
     atomicSchemes = [],
     atomicPort,
     ...aria
@@ -432,6 +435,15 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
   const [portals, setPortals] = useState<PortalEntry[]>([]);
   /** key → portal 条目（瞬态句柄 / 删除按 key 直查，不在 setState updater 里碰 DOM）。 */
   const portalMapRef = useRef(new Map<string, PortalEntry>());
+
+  // 上传中瞬态存在性（q-composer-inline-card-lifecycle 裁⑥a）：portals 里 data.status==='uploading'
+  // 的瞬态占位卡 ⇒ 通知宿主阻断 send（待落定才发，零静默丢附件）；settle/update/remove 改 portals 即重算。
+  useEffect(() => {
+    const uploading = portals.some(
+      (entry) => (entry.data as { status?: string } | undefined)?.status === 'uploading',
+    );
+    onUploadingChange?.(uploading);
+  }, [portals, onUploadingChange]);
 
   // live ref：imperative handle / 事件回调永远读最新 props（不重建句柄）。
   const live = useRef({

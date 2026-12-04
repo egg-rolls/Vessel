@@ -1517,6 +1517,7 @@ export const messages = {
   'chat.composer.placeholderDisconnected': '连接断开，重连后可继续发送',
   'chat.composer.placeholder': '输入 prompt',
   'chat.composer.sending': '发送中',
+  'chat.composer.uploading': '附件上传中…',
   'chat.composer.send': '发送',
   'chat.composer.hint': 'Enter 发送 · Shift+Enter 换行',
   // 会话引用（拖拽会话卡到输入框）：chip 读屏 / 删除 / 上限提示。
