@@ -106,6 +106,11 @@ export function stageFiles(
   const notify = (_kind: 'error' | 'success', _text: string) => {
     // 占位卡自身已显示错误态；toast 由卡片侧重试面承担，这里不重复打扰。
   };
+  // 连续多文件粘贴序（q-composer-inline-card-lifecycle 序 bug 修）：仅首文件用显式偏移
+  // （drop 指针 / 光标位），后续文件传 undefined ⇒ insertTransient 随当前 DOM 选区（上一张
+  // 卡之后）续插。瞬态 0 长度，若每文件都传同一 text offset，setCaretOffset 重映射会落到
+  // 上一张瞬态卡之前 → 新卡跑到旧卡前（序倒置）。后续随 DOM 选区保粘贴序≡文本 token 序。
+  let offset: number | undefined = at.offset ?? undefined;
   for (const file of files) {
     const transient = port.insertTransient(
       'vessel-ref',
@@ -113,8 +118,9 @@ export function stageFiles(
         status: 'uploading',
         name: file.name,
       } satisfies TransientData,
-      at.offset ?? undefined,
+      offset,
     );
+    offset = undefined;
     void stageOne(file, port, at, transient, notify, copy).catch(() => undefined);
   }
 }

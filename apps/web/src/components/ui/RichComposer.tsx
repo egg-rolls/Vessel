@@ -679,8 +679,17 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
       el.dataset.transient = key;
       el.dataset.scheme = scheme;
       const entry: PortalEntry = { key, el, scheme, name: '', target: '', data };
-      // 插到指定偏移（drop 指针位置）或当前光标处；瞬态不参与序列化。
-      setCaretOffset(root, at ?? caretRef.current);
+      // 插到指定偏移（drop 指针位置）或当前 DOM 光标处；瞬态不参与序列化（0 长度）。
+      // 连续粘贴（stageFiles 多文件）：无显式偏移时用**当前 DOM 选区**（上一张卡之后），
+      // 勿从 caretRef 重映射——瞬态 0 长度，text offset 重映射会落到上一张瞬态卡之前 → 序倒置。
+      if (at !== undefined) {
+        setCaretOffset(root, at);
+      } else {
+        const sel = window.getSelection();
+        if (sel === null || sel.rangeCount === 0 || !root.contains(sel.anchorNode)) {
+          setCaretOffset(root, caretRef.current);
+        }
+      }
       const selection = window.getSelection();
       if (selection !== null && selection.rangeCount > 0) {
         const range = selection.getRangeAt(0);
@@ -693,6 +702,9 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
       } else {
         root.appendChild(el);
       }
+      // 插入后同步 caretRef 为 live DOM 序列化光标（瞬态 0 长度 text offset 不变，但 DOM
+      // 选区已在 el 之后；后续无偏移插入据此 DOM 选区续插，保粘贴序≡文本 token 序）。
+      caretRef.current = serializeWithCaret(root, caretRef.current).caret;
       registerPortal(entry);
       updateEmpty();
       resize();
