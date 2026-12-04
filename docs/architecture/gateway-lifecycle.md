@@ -18,6 +18,16 @@ Node API 与本地 Hub **拉起来**；平台**不拥有**它们的生命周期�
 重启、崩溃）后 node/hub 继续跑，下一次 `gateway start` 按既有判据 **adopt** 回来。
 启动与等待**分段**：平台先能接请求，节点就绪在后台逐个结算，单个节点失败只标它自己。
 
+**P1 hub 碰撞 fail-loud 拒 spawn（q-product-robustness-guardrails，审计 H5）**：`hub.auto_start`
+（缺省 true，`direction:node` 忽略）将 spawn 本地 hub 时（非 adopt 活 hub），node spawn **前**经
+`shared/port-in-use.ts:isPortBound`（bind 探针，复用 `isAddressInUse` 同源识别，**不向占用方发起
+连接**）核 `hub.listen.port`（缺省 8643）占用；占用（可能另一舰队 hub）⇒ `hub_port_in_use`
+fail-loud 拒启（return 1，**零 node spawn、零平台 bind**），指路设隔离端口
+（`vessel config set hub.listen.port <port>`，P5）或停占用方。防 node 缺省连接跨境注册占用方
+hub（沙箱 hub EADDRINUSE 但 node 仍 spawn 连生产 hub 的 H5 辅链）。共享 hub 合法径＝`hub.url`
+显式 + `direction:node`（`hubAutoStart` false 不经此闸）；adopt 活 hub（`hub.lock`
+`isLiveOwnedRecord`）跳过探针。碰撞即误配，拒 spawn 正确（设计 P1 反证解）。
+
 ## 生命周期表（职责边界，冻结语义）
 
 | 动作 | gateway（平台层） | registry 里 `auto_start` 的 node | hub | 前端 |

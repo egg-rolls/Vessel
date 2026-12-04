@@ -178,6 +178,7 @@ import { RpcClientError } from '../../../rpc';
 import { createHttpRpcClient } from '../../../rpc/http-client';
 import { isWithinDir, sanitizeToolOutputEnv } from '../../../runtime/tool-output-env';
 import { readPackageVersion } from '../../../shared/version';
+import { isPortBound } from '../../../shared/port-in-use';
 import type { GatewayCommand, GatewayInstallTarget, GatewaySelector } from '../../args';
 import { type ControlPlaneTarget, resolveControlPlaneTarget } from '../../control-plane-target';
 import { ui } from '../../output';
@@ -3647,6 +3648,30 @@ export async function runPlatformGatewayForeground(
     const hubAutoStart = hubConfig?.autoStart !== false && hubConfig?.direction !== 'node';
     const hubHostname = (hubConfig?.listen?.hostname ?? HUB_DEFAULT_HOSTNAME).trim();
     const hubPort = hubConfig?.listen?.port ?? HUB_DEFAULT_PORT;
+    // hub 数据根单源（beginHub / derivedOrigins / P1 闸同消费；原 3859/3882 两处重复声明 hoist 合一）。
+    const hubDataDir =
+      hubConfig?.dataDir !== undefined
+        ? path.resolve(expandHome(hubConfig.dataDir))
+        : path.join(dataDir, 'hub');
+    // P1（q-product-robustness-guardrails）：hub 碰撞 fail-loud 拒 node spawn（审计 H5）。
+    // autoStart 本地 hub 将 spawn（非 adopt 活 hub）时，node spawn 前 bind 探针核 hub 端口
+    // 占用；占用（可能另一舰队 hub）⇒ 拒启指路，防 node 缺省连接跨境注册占用方 hub。
+    // 共享 hub 合法径＝hub.url 显式 + direction:node（hubAutoStart false，不经此闸）⇒
+    // 碰撞即误配，拒 spawn 正确（设计 P1 反证解）。复用 isPortBound（isAddressInUse 同源）。
+    if (hubAutoStart) {
+      const existingHub = await readHubLockFile(hubDataDir).catch(() => null); // benign: hub 锁探针——读不出按无 hub。
+      if ((existingHub === null || !isLiveOwnedRecord(existingHub)) && (await isPortBound(hubHostname, hubPort))) {
+        printErr(
+          ui.err(
+            `hub_port_in_use: hub port ${hubHostname}:${hubPort} is already in use ` +
+              "(possibly another fleet's hub). Refusing to spawn nodes to avoid cross-fleet " +
+              'registration. Set an isolated port (vessel config set hub.listen.port <port>) or ' +
+              'stop the occupant; to share an existing hub use hub.url with direction: node.',
+          ),
+        );
+        return 1;
+      }
+    }
 
     let nodes: ResolvedLocalNode[];
     try {
@@ -3856,10 +3881,6 @@ export async function runPlatformGatewayForeground(
     // 0.55：Hub 也分段——命中 adopt 立刻拿到 url；本进程 spawn 的只等 settle。
     let hubBegin: HubSupervisorBeginResult | undefined;
     if (hubAutoStart) {
-      const hubDataDir =
-        hubConfig?.dataDir !== undefined
-          ? path.resolve(expandHome(hubConfig.dataDir))
-          : path.join(dataDir, 'hub');
       hubBegin = await supervisor.beginHub({ dataDir: hubDataDir });
       if (!hubBegin.ok) {
         // 0.60：与收尾阶段同一条事件、同一套字段（`hub.start_failed`）。
@@ -3879,10 +3900,6 @@ export async function runPlatformGatewayForeground(
     // 读的是 hub data dir 里的 `registry.json`，不打 HTTP：hub 是独立进程、且本进程
     // 刚 spawn 的 hub 可能还没起来；若改成问 hub，「白名单依赖 hub 先起好」这个耦合
     // 就回来了。文件缺失 / 损坏 / hub 在别的机器上 ⇒ 空集，行为与今天逐字一致。
-    const hubDataDir =
-      hubConfig?.dataDir !== undefined
-        ? path.resolve(expandHome(hubConfig.dataDir))
-        : path.join(dataDir, 'hub');
     const derivedOrigins = await readHubDerivedOrigins({ hubDataDir });
     if (derivedOrigins.origins.length > 0) {
       // 只在真的有派生来源时打，老配置的启动输出逐字不变。
