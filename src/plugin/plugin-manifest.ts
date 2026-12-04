@@ -394,6 +394,20 @@ export interface PluginManifest {
   /** 显式允许覆盖同 id 的内置插件 */
   override?: boolean;
   /**
+   * 航司装配边界（airline S1，设计稿 §2）：纯管理插件标记，缺省 false。
+   *
+   * 声明 `managementOnly: true` = 本插件只有管理面（航司行政），**没有执行面**：
+   * 不装进执行 pluginHost（tools/blocks 不入 run），装配层跳过
+   * installPluginsIntoHost；管理面（RPC / 贡献 / UI）仍经双面桥现链暴露
+   * （contributes.rpc / events 白名单 + WebUI plugin-sdk 宿主）。
+   *
+   * 声明契约：执行面插件（贡献 tools/blocks 或 provider 路由）**不得**声明本标记
+   * （反证③：执行插件误留行政 ⇒ 双面桥边界重设计报 backend-arch 裁）。
+   * child 体验插件本就不进执行 pluginHost（子进程由单实例 manager 宿主，
+   * 管理面经平台代理桥接）；本标记对其为显式分类，装配行为零变化。
+   */
+  managementOnly?: boolean;
+  /**
    * per-capability 生命周期声明（q-plugin-lifecycle §6.1，additive 可选）。
    * 真源是宿主 install 期注册面审计；本声明只允许比推导**更保守**（声明 restart 采纳，
    * 谎报 hot → warn + 取 restart，fail-honest）。缺省 = 完全由宿主推导。
@@ -1790,6 +1804,15 @@ export function parsePluginManifest(raw: unknown, options: PluginManifestOptions
 
   const description = optionalString(raw.description, 'description');
 
+  // 航司装配边界（airline S1）：纯管理插件标记；非 boolean 声明 fail-closed。
+  let managementOnly = false;
+  if (raw.managementOnly !== undefined) {
+    if (typeof raw.managementOnly !== 'boolean') {
+      fail('plugin_manifest_invalid', 'managementOnly must be a boolean');
+    }
+    managementOnly = raw.managementOnly;
+  }
+
   let ui: { dir: string; embed?: PluginUiEmbed } | undefined;
   if (raw.ui !== undefined) {
     if (!isRecord(raw.ui)) fail('plugin_manifest_invalid', 'ui must be an object');
@@ -1918,6 +1941,7 @@ export function parsePluginManifest(raw: unknown, options: PluginManifestOptions
     permissions,
     dependencies,
     ...(raw.override === true ? { override: true } : {}),
+    ...(managementOnly ? { managementOnly: true } : {}),
     ...(lifecycle !== undefined ? { lifecycle } : {}),
   };
 }

@@ -168,6 +168,13 @@ export interface PluginDescriptor {
   capabilityManifest?: PluginManifest;
   /** 0.43：in-process 插件覆盖同 id 内置插件时，package.json 的 `vessel.override` */
   override?: boolean;
+  /**
+   * 航司装配边界（airline S1，设计稿 §2）：清单 `managementOnly: true` 的显式透传。
+   * 纯管理插件留航司行政——装配层据此跳过执行 pluginHost 安装
+   * （installPluginsIntoHost）；管理面仍经双面桥现链（rpc/events 白名单）暴露。
+   * child 与 in-process 两模式同口径（各自清单解析出同一标记）。
+   */
+  managementOnly?: true;
 }
 
 /** 读取目录下的子目录名；目录不存在返回空 */
@@ -485,6 +492,7 @@ function readPlugin(base: string, category: string, source: PluginSource): Plugi
         source,
         mode: 'child',
         manifest,
+        ...(manifest.managementOnly === true ? { managementOnly: true } : {}),
       };
     }
   }
@@ -510,6 +518,7 @@ function readPlugin(base: string, category: string, source: PluginSource): Plugi
     ...(capabilityManifest !== undefined ? { capabilityManifest } : {}),
     ...(manifestId !== undefined && manifestId !== shortName ? { aliases: [shortName] } : {}),
     ...(override ? { override: true } : {}),
+    ...(capabilityManifest?.managementOnly === true ? { managementOnly: true } : {}),
   };
 }
 
