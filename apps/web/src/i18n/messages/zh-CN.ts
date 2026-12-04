@@ -171,6 +171,14 @@ export const messages = {
   'mobile.bottomNav.hint': '最多 {max} 个 tab（含「我的」）；「我的」常驻末位，不可移除或移动。',
   'mobile.bottomNav.invalid': '底导配置非法，已拒绝：{reason}',
 
+  // 移动卡片先行 / 长按 / 未连提示（q-mobile-ui-restructure M4/M5/M6，mobile.* additive）
+  'mobile.pull.pull': '下拉刷新',
+  'mobile.pull.release': '释放刷新',
+  'mobile.search.close': '关闭搜索',
+  'mobile.connect.title': '连上你电脑上的 Vessel',
+  'mobile.connect.desc': '手机连上电脑里的 Vessel，就能随时查看和对话。',
+  'mobile.connect.action': '去连接',
+
   // Settings
   'settings.title': '设置',
   'settings.category.visual': '视觉',

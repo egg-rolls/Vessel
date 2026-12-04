@@ -35,6 +35,7 @@ export function ShellRouteView({
   panes,
   mobile = false,
   counts,
+  searchSignal = 0,
 }: {
   route: Route;
   navigate: (route: Route) => void;
@@ -45,6 +46,8 @@ export function ShellRouteView({
   mobile?: boolean;
   /** 核心项计数（待批）；我的页 grid badge 复用同一计数轨。 */
   counts?: Partial<Record<PrimaryDomain, number>>;
+  /** 移动顶栏搜索钮 nonce（M4 会话/团队 scoped 过滤面）。 */
+  searchSignal?: number;
 }) {
   return (
     <>
@@ -61,6 +64,8 @@ export function ShellRouteView({
           sessionsOpen={chatSessionsOpen}
           onCloseSessions={onCloseSessions}
           panes={panes}
+          mobile={mobile}
+          searchSignal={searchSignal}
         />
       )}
       {route.domain === 'hub' && <HubView />}

@@ -9,9 +9,11 @@ import {
   CountBadge,
   Icon,
   Input,
+  PullToRefreshIndicator,
   SearchInput,
   SidebarShell,
   useEnteringItemKeys,
+  usePullToRefresh,
 } from '../../components/ui';
 import type { NodeRoster } from '../../gateway/team-roster';
 import type { SessionInfo } from '../../gateway/types';
@@ -96,6 +98,9 @@ export function SessionList({
   onOpenConnection,
   writesDisabled,
   renameSignal,
+  mobile = false,
+  searchSignal = 0,
+  onRefresh,
 }: {
   sessions: readonly SessionInfo[];
   hiddenCount: number;
@@ -167,6 +172,12 @@ export function SessionList({
   writesDisabled: boolean;
   /** 命令面板触发当前会话行内重命名；每次递增。 */
   renameSignal: number;
+  /** ≤680 移动卡片列整页（q-mobile-ui-restructure M4）：搜索面/下拉刷新/卡片密度。 */
+  mobile?: boolean;
+  /** 移动顶栏搜索钮 nonce → 开会话 scoped 过滤面（renameSignal 同族）。 */
+  searchSignal?: number;
+  /** 下拉刷新真重拉（retryLoad=loadSessions force）；缺省不启用下拉。 */
+  onRefresh?: () => void;
 }) {
   useLocale();
   const toast = useToast();
@@ -181,6 +192,31 @@ export function SessionList({
   // 搜索中不插入默认会话行，避免“无匹配”被一条非搜索结果掩盖；
   // 是否已在列表里出现由调用方判断（它拿得到完整列表，这里只有窗口化的行）。
   const showDefault = defaultSession !== undefined && !query.trim();
+
+  // M4 移动搜索面：顶栏搜索钮 nonce → 开过滤面 + focus（复用既有 controls SearchInput）。
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const lastSearchSignal = useRef(0);
+  useEffect(() => {
+    if (!mobile || searchSignal === lastSearchSignal.current) return;
+    lastSearchSignal.current = searchSignal;
+    setSearchOpen(true);
+  }, [mobile, searchSignal]);
+  useEffect(() => {
+    if (mobile && searchOpen) searchRef.current?.focus();
+  }, [mobile, searchOpen]);
+  const closeSearch = () => {
+    onQueryChange('');
+    setSearchOpen(false);
+  };
+
+  // M4 下拉刷新（D-U4）：接管移动滚动区，真重拉走 onRefresh（retryLoad force）。
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pull = usePullToRefresh(
+    scrollRef,
+    onRefresh ?? (() => {}),
+    mobile && onRefresh !== undefined,
+  );
 
   // 入场判定（motion.css 契约 ①）：首屏整批 = 历史不播，之后 live 追加的会话才挂
   // `.motion-appear`。reset 身份含渲染窗口与查询：showMore 翻出的历史页、搜索换屏
@@ -249,6 +285,7 @@ export function SessionList({
     <SidebarShell
       as="div"
       title={t('chat.sessionList.title')}
+      {...(mobile ? { className: 'mobile-page', scrollRef } : {})}
       actions={
         <>
           {pendingAskCount !== undefined && pendingAskCount > 0 && onOpenPending !== undefined && (
@@ -265,7 +302,7 @@ export function SessionList({
           <Button type="button" size="small" variant="primary" onClick={onNew}>
             {t('chat.sessionList.new')}
           </Button>
-          {compact && (
+          {compact && !mobile && (
             <IconButton label={t('nav.closeSessions')} onClick={onCloseDrawer}>
               ×
             </IconButton>
@@ -273,14 +310,32 @@ export function SessionList({
         </>
       }
       controls={
-        <SearchInput
-          value={query}
-          onChange={onQueryChange}
-          placeholder={t('chat.sessionList.search')}
-          ariaLabel={t('chat.sessionList.search')}
-        />
+        mobile ? (
+          searchOpen ? (
+            <div className="flex items-center gap-2">
+              <SearchInput
+                ref={searchRef}
+                value={query}
+                onChange={onQueryChange}
+                placeholder={t('chat.sessionList.search')}
+                ariaLabel={t('chat.sessionList.search')}
+              />
+              <IconButton label={t('mobile.search.close')} onClick={closeSearch}>
+                ×
+              </IconButton>
+            </div>
+          ) : null
+        ) : (
+          <SearchInput
+            value={query}
+            onChange={onQueryChange}
+            placeholder={t('chat.sessionList.search')}
+            ariaLabel={t('chat.sessionList.search')}
+          />
+        )
       }
     >
+      {mobile && <PullToRefreshIndicator state={pull} />}
       {error && sessions.length > 0 && (
         <StaleNotice message={t('common.staleData', { detail: error })} onRetry={onRetry} />
       )}
@@ -572,7 +627,7 @@ export function SessionList({
                           )}
                         </button>
                         <ActionMenu
-                          className="items-center pr-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"
+                          className="session-card-menu items-center pr-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"
                           label={t('chat.sessionList.actions', { title })}
                           items={[
                             {

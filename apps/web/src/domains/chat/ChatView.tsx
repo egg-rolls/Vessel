@@ -106,12 +106,18 @@ export function ChatView({
   sessionsOpen,
   onCloseSessions,
   panes,
+  mobile = false,
+  searchSignal = 0,
 }: {
   route: ChatRoute;
   navigate: (route: Route) => void;
   sessionsOpen: boolean;
   onCloseSessions: () => void;
   panes: PaneResizeApi;
+  /** ≤680 移动壳（q-mobile-ui-restructure M4）：root=卡片列整页 / subroute=聊天整页。 */
+  mobile?: boolean;
+  /** 移动顶栏搜索钮 nonce（→会话 scoped 过滤面；renameSignal 同族）。 */
+  searchSignal?: number;
 }) {
   const {
     client,
@@ -140,6 +146,11 @@ export function ChatView({
 
   const selectedId = route.sessionId && route.sessionId !== 'new' ? route.sessionId : null;
   const draftActive = route.sessionId === 'new';
+  // M4 卡片先行：移动 root（无 sessionId/new）=会话卡片列整页；subroute=聊天整页。
+  // 桌面双 pane 并排逐字不变（响应式分治）。
+  const mobileRoot = mobile && !selectedId && !draftActive;
+  const showRail = !mobile || mobileRoot;
+  const showConversation = !mobile || !mobileRoot;
   // 会话分区的「待批」计数：数「归到本会话」的 permission + ask（含成员 bridge 的父会话
   // 归属，历史脏数据靠 roster 上溯兑底）。注意它数的是「去待批页能看到几条」，与会话页
   // Composer 槽位「只渲自己 run 的请求」那条守卫不是同一个判据。
@@ -540,269 +551,276 @@ export function ChatView({
       {...(catalogAgentId !== undefined ? { agentId: catalogAgentId } : {})}
     >
       <div className="chat-workspace">
-        <SessionRail
-          sessions={sessionsApi.sessionWindow.shown}
-          hiddenCount={sessionsApi.sessionWindow.hiddenCount}
-          listReset={`${epoch}:${sessionsApi.renderLimit}:${sessionsApi.query}`}
-          selectedId={selectedId}
-          draftActive={draftActive}
-          pendingBySession={sessionsApi.pendingBySession}
-          inflightBySession={sessionsApi.sessionInflight}
-          pendingAskCount={sessionPendingCount}
-          onOpenPending={openPendingPage}
-          agentAddresses={sessionsApi.agentAddresses}
-          agentAddressesById={sessionsApi.agentAddressesById}
-          agentDepths={sessionsApi.agentDepths}
-          agentRoles={sessionsApi.agentRoles}
-          agentLabels={sessionsApi.agentLabels}
-          agentRetiredLabels={sessionsApi.agentRetiredLabels}
-          defaultSession={sessionsApi.defaultSessionEntry}
-          primarySessionIds={sessionsApi.primarySessionIds}
-          query={sessionsApi.query}
-          onQueryChange={sessionsApi.setQuery}
-          searchSnippets={sessionsApi.activeServerSearch?.snippets}
-          loading={sessionsApi.sessionsLoading}
-          error={sessionsApi.sessionsError}
-          onRetry={sessionsApi.retryLoad}
-          hasToken={hasToken}
-          onSelect={selectSession}
-          onNew={startNewSession}
-          onRename={sessionsApi.handleRename}
-          onDelete={sessionsApi.openDelete}
-          onViewRuns={viewSessionRuns}
-          onShowMore={sessionsApi.showMore}
-          compact={compact}
-          onCloseDrawer={onCloseSessions}
-          onOpenConnection={openConnectionPage}
-          writesDisabled={!connected}
-          renameSignal={sessionsApi.renameSignal}
-          sessionsOpen={sessionsOpen}
-          drawerRef={drawerRef}
-          panes={panes}
-        />
+        {showRail && (
+          <SessionRail
+            sessions={sessionsApi.sessionWindow.shown}
+            hiddenCount={sessionsApi.sessionWindow.hiddenCount}
+            listReset={`${epoch}:${sessionsApi.renderLimit}:${sessionsApi.query}`}
+            selectedId={selectedId}
+            draftActive={draftActive}
+            pendingBySession={sessionsApi.pendingBySession}
+            inflightBySession={sessionsApi.sessionInflight}
+            pendingAskCount={sessionPendingCount}
+            onOpenPending={openPendingPage}
+            agentAddresses={sessionsApi.agentAddresses}
+            agentAddressesById={sessionsApi.agentAddressesById}
+            agentDepths={sessionsApi.agentDepths}
+            agentRoles={sessionsApi.agentRoles}
+            agentLabels={sessionsApi.agentLabels}
+            agentRetiredLabels={sessionsApi.agentRetiredLabels}
+            defaultSession={sessionsApi.defaultSessionEntry}
+            primarySessionIds={sessionsApi.primarySessionIds}
+            query={sessionsApi.query}
+            onQueryChange={sessionsApi.setQuery}
+            searchSnippets={sessionsApi.activeServerSearch?.snippets}
+            loading={sessionsApi.sessionsLoading}
+            error={sessionsApi.sessionsError}
+            onRetry={sessionsApi.retryLoad}
+            hasToken={hasToken}
+            onSelect={selectSession}
+            onNew={startNewSession}
+            onRename={sessionsApi.handleRename}
+            onDelete={sessionsApi.openDelete}
+            onViewRuns={viewSessionRuns}
+            onShowMore={sessionsApi.showMore}
+            compact={compact}
+            onCloseDrawer={onCloseSessions}
+            onOpenConnection={openConnectionPage}
+            writesDisabled={!connected}
+            renameSignal={sessionsApi.renameSignal}
+            sessionsOpen={sessionsOpen}
+            drawerRef={drawerRef}
+            panes={panes}
+            mobile={mobile}
+            searchSignal={searchSignal}
+            onRefresh={sessionsApi.retryLoad}
+          />
+        )}
 
-        <section
-          className="conversation"
-          aria-label={t('chat.main.conversationLabel')}
-          inert={compact && sessionsOpen ? true : undefined}
-        >
-          <h1 className="sr-only">{t('chat.main.heading')}</h1>
+        {showConversation && (
+          <section
+            className="conversation"
+            aria-label={t('chat.main.conversationLabel')}
+            inert={compact && sessionsOpen ? true : undefined}
+          >
+            <h1 className="sr-only">{t('chat.main.heading')}</h1>
 
-          {/* 手柄与页头 / 转录区同属 content-stage：纵范围到转录区底部为止，
+            {/* 手柄与页头 / 转录区同属 content-stage：纵范围到转录区底部为止，
             不再纵跨整列压到输入区上（拖输入框右缘不会再被手柄抢走）。 */}
-          <div className="content-stage">
-            {!panes.disabled('chat') && (
-              <ResizeHandle
-                pane="chat"
-                api={panes}
-                label={t('resize.chat')}
-                className="resize-handle resize-handle-content"
+            <div className="content-stage">
+              {!panes.disabled('chat') && (
+                <ResizeHandle
+                  pane="chat"
+                  api={panes}
+                  label={t('resize.chat')}
+                  className="resize-handle resize-handle-content"
+                />
+              )}
+
+              <ChatHeader
+                selectedId={selectedId}
+                selectedSession={sessionsApi.selectedSession}
+                sessionDetail={sessionsApi.sessionDetail}
+                agents={transcriptApi.sessionAgents}
+                activeAgentId={transcriptApi.activeAgent?.id}
+                draftActive={draftActive}
+                onSelectAgent={(agentId) => {
+                  if (!selectedId) return;
+                  navigate({
+                    domain: 'chat',
+                    sessionId: selectedId,
+                    ...(agentId ? { agent: agentId } : {}),
+                  });
+                }}
               />
-            )}
 
-            <ChatHeader
-              selectedId={selectedId}
-              selectedSession={sessionsApi.selectedSession}
-              sessionDetail={sessionsApi.sessionDetail}
-              agents={transcriptApi.sessionAgents}
-              activeAgentId={transcriptApi.activeAgent?.id}
-              draftActive={draftActive}
-              onSelectAgent={(agentId) => {
-                if (!selectedId) return;
-                navigate({
-                  domain: 'chat',
-                  sessionId: selectedId,
-                  ...(agentId ? { agent: agentId } : {}),
-                });
-              }}
-            />
+              {selectedId && (
+                <PluginPanels
+                  slot="session-detail"
+                  context={{ session: selectedId }}
+                  className="flex-none px-4 pb-2"
+                />
+              )}
 
-            {selectedId && (
-              <PluginPanels
-                slot="session-detail"
-                context={{ session: selectedId }}
-                className="flex-none px-4 pb-2"
-              />
-            )}
-
-            {/* 投影卡的「读回完整原文」（0.54）只影响时间线里的工具卡，所以只包住转录区：
+              {/* 投影卡的「读回完整原文」（0.54）只影响时间线里的工具卡，所以只包住转录区：
               `sessions.events` 按 `tool_call_id` 找那条工具结果。sessionId 用这份消息属于哪个
               会话（detail 到了以它为准，切会话的中途不会去读隔壁会话的日志）。 */}
-            {/* 工具卡摘要的名字表（roster 派生）：`agent` / `inbox` 卡头不再直接回显内部 id。
+              {/* 工具卡摘要的名字表（roster 派生）：`agent` / `inbox` 卡头不再直接回显内部 id。
               范围与上面那条同一个理由 —— 只有转录区里的工具卡读它；没有 roster 时是空表，
               卡片一律退短 id，不编名字。 */}
-            <AgentNamesProvider names={agentNames}>
-              {/* 节点展示名表（问题2）：agent 工具卡的路由副行 / 展开体把 node 段换成
+              <AgentNamesProvider names={agentNames}>
+                {/* 节点展示名表（问题2）：agent 工具卡的路由副行 / 展开体把 node 段换成
                   节点名。与 agent 名字表同一个注入理由 —— 卡片不拉连接模块进渲染树。 */}
-              <NodeNamesProvider names={nodeNames}>
-                <ProjectionReadbackProvider
-                  client={client}
-                  sessionId={sessionsApi.sessionDetail?.session_id ?? selectedId ?? undefined}
-                >
-                  <TranscriptWindow
-                    hasToken={hasToken}
-                    selectedId={selectedId}
-                    activeAgent={transcriptApi.activeAgent}
-                    draftActive={draftActive}
-                    restorePending={sessionsApi.restorePending}
-                    hydrateError={transcriptApi.hydrateError}
-                    hydrating={transcriptApi.hydrating}
-                    hydrateStale={transcriptApi.hydrateStale}
-                    hasTranscript={transcriptApi.hasTranscript}
-                    hasEarlier={transcriptApi.hasEarlier}
-                    visibleGroups={transcriptApi.visibleGroups}
-                    renderedGroups={transcriptApi.renderedGroups}
-                    transcriptWindow={transcriptApi.transcriptWindow}
-                    transcriptMessages={transcriptApi.transcriptMessages}
-                    historyIndex={transcriptApi.historyIndex}
-                    isHiddenMessage={transcriptApi.isHiddenMessage}
-                    noticeKindOf={transcriptApi.noticeKindOf}
-                    messageIndexOffset={transcriptApi.messageIndexOffset}
-                    sessionFailure={transcriptApi.sessionFailure}
-                    sessionSystemContext={transcriptApi.sessionSystemContext}
-                    projectionSummary={sessionsApi.sessionDetail?.projection_summary}
-                    detailNotice={transcriptApi.detailNotice}
-                    onDismissDetailNotice={transcriptApi.dismissDetailNotice}
-                    earlierError={transcriptApi.earlierError}
-                    onDismissEarlierError={transcriptApi.dismissEarlierError}
-                    onRetryEarlier={() => {
-                      // 重试只重取「上一页」：服务端游标由窗口首条决定，失败后窗口没动，
-                      // 因此直接重发同一个 before 请求（不经本地扩窗，避免白扩一页）。
-                      if (!selectedId) return;
-                      void sessionsApi.loadEarlierDetail(client, selectedId, { epoch });
-                    }}
-                    verbosity={transcriptApi.visibility.verbosity}
-                    cardsDefaultOpen={transcriptApi.cardsDefaultOpen}
-                    errorLevel={transcriptApi.errorLevel}
-                    entries={transcriptApi.activeAgent ? snapshot.entries : EMPTY_ENTRIES}
-                    snapshotVersion={snapshot.version}
-                    detailSessionId={sessionsApi.sessionDetail?.session_id}
-                    sendTick={submitApi.sendTick}
-                    onRetryDetail={transcriptApi.reloadDetail}
-                    onLoadEarlier={transcriptApi.loadEarlier}
-                    onConfigureConnection={() => navigate({ domain: 'gateway' })}
-                    onGoChat={() => navigate({ domain: 'chat' })}
-                    onEditMessage={handleEditMessage}
-                    onRetryMessage={handleRetryMessage}
-                    onQuoteMessage={handleQuoteMessage}
-                    quoteJumpRef={quoteJumpRef}
-                    // 已答提问：服务端 answered 记录按 answered_at 落进时间线（item kind
-                    // ask-answered），不再是滚动区末尾的额外一段。子 agent 详情页讲的是另一个
-                    // run，那里不画（TranscriptWindow 按 activeAgent 自己断，同失败卡的口径）。
-                    answeredAsks={transcriptApi.activeAgent ? EMPTY_ANSWERED_ASKS : answeredAsks}
-                    // 0.56 乐观渲染：本地待确认的灰气泡（点击那一帧就在屏上）。
-                    // 子 agent 详情页不画（那一屏讲的是另一个 run），数据仍照常订阅。
-                    pendingSends={
-                      transcriptApi.activeAgent ? EMPTY_PENDING_SENDS : pendingSendsApi.pending
-                    }
-                    onRetryPending={pendingSendsApi.retry}
-                    onDismissPending={pendingSendsApi.dismiss}
-                  />
-                </ProjectionReadbackProvider>
-              </NodeNamesProvider>
-            </AgentNamesProvider>
+                <NodeNamesProvider names={nodeNames}>
+                  <ProjectionReadbackProvider
+                    client={client}
+                    sessionId={sessionsApi.sessionDetail?.session_id ?? selectedId ?? undefined}
+                  >
+                    <TranscriptWindow
+                      hasToken={hasToken}
+                      selectedId={selectedId}
+                      activeAgent={transcriptApi.activeAgent}
+                      draftActive={draftActive}
+                      restorePending={sessionsApi.restorePending}
+                      hydrateError={transcriptApi.hydrateError}
+                      hydrating={transcriptApi.hydrating}
+                      hydrateStale={transcriptApi.hydrateStale}
+                      hasTranscript={transcriptApi.hasTranscript}
+                      hasEarlier={transcriptApi.hasEarlier}
+                      visibleGroups={transcriptApi.visibleGroups}
+                      renderedGroups={transcriptApi.renderedGroups}
+                      transcriptWindow={transcriptApi.transcriptWindow}
+                      transcriptMessages={transcriptApi.transcriptMessages}
+                      historyIndex={transcriptApi.historyIndex}
+                      isHiddenMessage={transcriptApi.isHiddenMessage}
+                      noticeKindOf={transcriptApi.noticeKindOf}
+                      messageIndexOffset={transcriptApi.messageIndexOffset}
+                      sessionFailure={transcriptApi.sessionFailure}
+                      sessionSystemContext={transcriptApi.sessionSystemContext}
+                      projectionSummary={sessionsApi.sessionDetail?.projection_summary}
+                      detailNotice={transcriptApi.detailNotice}
+                      onDismissDetailNotice={transcriptApi.dismissDetailNotice}
+                      earlierError={transcriptApi.earlierError}
+                      onDismissEarlierError={transcriptApi.dismissEarlierError}
+                      onRetryEarlier={() => {
+                        // 重试只重取「上一页」：服务端游标由窗口首条决定，失败后窗口没动，
+                        // 因此直接重发同一个 before 请求（不经本地扩窗，避免白扩一页）。
+                        if (!selectedId) return;
+                        void sessionsApi.loadEarlierDetail(client, selectedId, { epoch });
+                      }}
+                      verbosity={transcriptApi.visibility.verbosity}
+                      cardsDefaultOpen={transcriptApi.cardsDefaultOpen}
+                      errorLevel={transcriptApi.errorLevel}
+                      entries={transcriptApi.activeAgent ? snapshot.entries : EMPTY_ENTRIES}
+                      snapshotVersion={snapshot.version}
+                      detailSessionId={sessionsApi.sessionDetail?.session_id}
+                      sendTick={submitApi.sendTick}
+                      onRetryDetail={transcriptApi.reloadDetail}
+                      onLoadEarlier={transcriptApi.loadEarlier}
+                      onConfigureConnection={() => navigate({ domain: 'gateway' })}
+                      onGoChat={() => navigate({ domain: 'chat' })}
+                      onEditMessage={handleEditMessage}
+                      onRetryMessage={handleRetryMessage}
+                      onQuoteMessage={handleQuoteMessage}
+                      quoteJumpRef={quoteJumpRef}
+                      // 已答提问：服务端 answered 记录按 answered_at 落进时间线（item kind
+                      // ask-answered），不再是滚动区末尾的额外一段。子 agent 详情页讲的是另一个
+                      // run，那里不画（TranscriptWindow 按 activeAgent 自己断，同失败卡的口径）。
+                      answeredAsks={transcriptApi.activeAgent ? EMPTY_ANSWERED_ASKS : answeredAsks}
+                      // 0.56 乐观渲染：本地待确认的灰气泡（点击那一帧就在屏上）。
+                      // 子 agent 详情页不画（那一屏讲的是另一个 run），数据仍照常订阅。
+                      pendingSends={
+                        transcriptApi.activeAgent ? EMPTY_PENDING_SENDS : pendingSendsApi.pending
+                      }
+                      onRetryPending={pendingSendsApi.retry}
+                      onDismissPending={pendingSendsApi.dismiss}
+                    />
+                  </ProjectionReadbackProvider>
+                </NodeNamesProvider>
+              </AgentNamesProvider>
 
-            {/* 待处理条带与转录区**同一个容器**（`.content-stage`），但不在滚动区里：
+              {/* 待处理条带与转录区**同一个容器**（`.content-stage`），但不在滚动区里：
               条带只负责「还有几条在等」，跟着输入区一起常驻。宽度 / 内边距由它自己
               对齐消息列（见 PendingStrip.tsx）。数据源是服务端持久真相
               （`agents.inbox{ agent_id }`，agent 级全量，I-1），刷新 / 切会话都不丢；
               `refreshKey` 只是「再读一次盘」的触发器（本会话新受理一次发送 / run 数变化 /
               inbox 变更 live 事件：`inbox read/delete` 消费、新条目入队，**agent 级**判据，
               含跨会话 / wake-quiet 投递；面板展开重读在条带内部，D-5）。 */}
-            {/* idle（无在飞 run）但还有 running 异步作业 → 「等待异步任务」徽标（q-async-bash-viz C）。
+              {/* idle（无在飞 run）但还有 running 异步作业 → 「等待异步任务」徽标（q-async-bash-viz C）。
                 有在飞 run 时不挂（那时链路本就在跑，不是「停了还是在等」的疑问态）。 */}
-            {!runningGroup && (
-              <AwaitingJobsBadge count={awaitingJobs.count} jobIds={awaitingJobs.jobIds} />
-            )}
-            <PendingStrip
-              sessionId={selectedId}
-              agentId={catalogAgentId}
-              client={client}
-              epoch={epoch}
-              refreshKey={
-                submitApi.sendTick + transcriptApi.visibleGroups.length + inboxRefreshTick
-              }
-              runStateKey={transcriptApi.runningGroup?.runId ?? null}
-              pendings={transcriptApi.activeAgent ? EMPTY_PENDING_SENDS : pendingSendsApi.pending}
-              sentMessageIds={pendingSendsApi.sentMessageIds}
-              onRefillDraft={refillDraftFromStrip}
-              onRetryPending={(pending) => {
-                void submitApi.handleRetryPending(pending);
-              }}
-              // 「编辑」= 内容回输入框 + 条带那条消失（两步都在这里落地：草稿槽在
-              // `useChatSubmit`，store 在 `usePendingSends`）。条带已经先把服务端那份撤掉
-              // 了（见 PendingStrip.tsx 的 editRow），所以这里不会再冒出第二条一样的消息。
-              onEditPending={(pending) => {
-                refillDraftFromStrip(pending.text);
-                pendingSendsApi.dismiss(pending);
-              }}
-              onDismissPending={pendingSendsApi.dismiss}
-              // 真相源对账（P0-A）：每次读盘后用服务端 entries 收口客户端 pending ——
-              // `inbox read` 消费排队消息没有回显，不对账那行「等待中」会常驻到刷新。
-              onReconcile={pendingSendsApi.reconcile}
-              // 兜底认领升级：queued 事件缺席时 pending 靠摘要认领服务端条目，读到
-              // 真实条目后升级成精确 id，对账与写操作才都有强身份可用。
-              onAttachMessage={pendingSendsApi.attachMessage}
-            />
-          </div>
+              {!runningGroup && (
+                <AwaitingJobsBadge count={awaitingJobs.count} jobIds={awaitingJobs.jobIds} />
+              )}
+              <PendingStrip
+                sessionId={selectedId}
+                agentId={catalogAgentId}
+                client={client}
+                epoch={epoch}
+                refreshKey={
+                  submitApi.sendTick + transcriptApi.visibleGroups.length + inboxRefreshTick
+                }
+                runStateKey={transcriptApi.runningGroup?.runId ?? null}
+                pendings={transcriptApi.activeAgent ? EMPTY_PENDING_SENDS : pendingSendsApi.pending}
+                sentMessageIds={pendingSendsApi.sentMessageIds}
+                onRefillDraft={refillDraftFromStrip}
+                onRetryPending={(pending) => {
+                  void submitApi.handleRetryPending(pending);
+                }}
+                // 「编辑」= 内容回输入框 + 条带那条消失（两步都在这里落地：草稿槽在
+                // `useChatSubmit`，store 在 `usePendingSends`）。条带已经先把服务端那份撤掉
+                // 了（见 PendingStrip.tsx 的 editRow），所以这里不会再冒出第二条一样的消息。
+                onEditPending={(pending) => {
+                  refillDraftFromStrip(pending.text);
+                  pendingSendsApi.dismiss(pending);
+                }}
+                onDismissPending={pendingSendsApi.dismiss}
+                // 真相源对账（P0-A）：每次读盘后用服务端 entries 收口客户端 pending ——
+                // `inbox read` 消费排队消息没有回显，不对账那行「等待中」会常驻到刷新。
+                onReconcile={pendingSendsApi.reconcile}
+                // 兜底认领升级：queued 事件缺席时 pending 靠摘要认领服务端条目，读到
+                // 真实条目后升级成精确 id，对账与写操作才都有强身份可用。
+                onAttachMessage={pendingSendsApi.attachMessage}
+              />
+            </div>
 
-          <ComposerSlot
-            pendingItem={transcriptApi.pendingItem}
-            pendingItems={transcriptApi.pendingItems}
-            queueChips={transcriptApi.queueChips}
-            responding={responding}
-            connected={connected}
-            onStop={stopHandler}
-            stopping={transcriptApi.stopBusy}
-            onDecide={handleDecidePermission}
-            onRespondAsk={handleRespondAsk}
-            value={submitApi.input}
-            onChange={submitApi.setInput}
-            onSubmit={() => void submitApi.handleSend()}
-            submitting={submitApi.submitting}
-            targetLabel={targetLabel}
-            hasToken={hasToken}
-            onOpenConnection={() => navigate({ domain: 'gateway' })}
-            focusSignal={composerFocus}
-            refs={submitApi.refs}
-            onRemoveRef={submitApi.removeRef}
-            onAddRef={submitApi.addRef}
-            onUpdateRef={submitApi.updateRef}
-            client={client}
-            contextUsage={transcriptApi.contextUsage}
-            memberModel={
-              // 成员模型切换入口（model-registry P2）：会话带归属成员才显示 agent 模式；
-              // 当前模型读 system_context.model（这具 body 最后看到的），不是 pin。
-              // 草稿态（B1）= draft 模式：agent 尚未创建，选择落草稿槽 pending，
-              // 首次发送随 createAgent 透传（useChatSubmit）。
-              sessionsApi.selectedSession?.agent
-                ? {
-                    agentId: sessionsApi.selectedSession.agent.id,
-                    agentName: sessionsApi.selectedSession.agent.name,
-                    currentModel: sessionsApi.sessionDetail?.system_context?.model,
-                  }
-                : draftActive
+            <ComposerSlot
+              pendingItem={transcriptApi.pendingItem}
+              pendingItems={transcriptApi.pendingItems}
+              queueChips={transcriptApi.queueChips}
+              responding={responding}
+              connected={connected}
+              onStop={stopHandler}
+              stopping={transcriptApi.stopBusy}
+              onDecide={handleDecidePermission}
+              onRespondAsk={handleRespondAsk}
+              value={submitApi.input}
+              onChange={submitApi.setInput}
+              onSubmit={() => void submitApi.handleSend()}
+              submitting={submitApi.submitting}
+              targetLabel={targetLabel}
+              hasToken={hasToken}
+              onOpenConnection={() => navigate({ domain: 'gateway' })}
+              focusSignal={composerFocus}
+              refs={submitApi.refs}
+              onRemoveRef={submitApi.removeRef}
+              onAddRef={submitApi.addRef}
+              onUpdateRef={submitApi.updateRef}
+              client={client}
+              contextUsage={transcriptApi.contextUsage}
+              memberModel={
+                // 成员模型切换入口（model-registry P2）：会话带归属成员才显示 agent 模式；
+                // 当前模型读 system_context.model（这具 body 最后看到的），不是 pin。
+                // 草稿态（B1）= draft 模式：agent 尚未创建，选择落草稿槽 pending，
+                // 首次发送随 createAgent 透传（useChatSubmit）。
+                sessionsApi.selectedSession?.agent
                   ? {
-                      draftModel: submitApi.draftModel,
-                      onDraftModelChange: submitApi.setDraftModel,
+                      agentId: sessionsApi.selectedSession.agent.id,
+                      agentName: sessionsApi.selectedSession.agent.name,
+                      currentModel: sessionsApi.sessionDetail?.system_context?.model,
                     }
-                  : undefined
-            }
-            pendingFetch={pendingFetch}
-            onRetryPendingFetch={() => {
-              void hydrateInteractions();
-            }}
-            sessionRefs={submitApi.sessionRefs}
-            onRemoveSessionRef={submitApi.removeSessionRef}
-            onAddSessionRef={submitApi.addSessionRef}
-            quote={submitApi.quote}
-            onRemoveQuote={submitApi.removeQuote}
-            onJumpQuote={(messageId) => quoteJumpRef.current?.(messageId)}
-            quoteSignal={quoteSignal}
-            currentScope={composerScope}
-            sessionId={selectedId ?? undefined}
-          />
-        </section>
+                  : draftActive
+                    ? {
+                        draftModel: submitApi.draftModel,
+                        onDraftModelChange: submitApi.setDraftModel,
+                      }
+                    : undefined
+              }
+              pendingFetch={pendingFetch}
+              onRetryPendingFetch={() => {
+                void hydrateInteractions();
+              }}
+              sessionRefs={submitApi.sessionRefs}
+              onRemoveSessionRef={submitApi.removeSessionRef}
+              onAddSessionRef={submitApi.addSessionRef}
+              quote={submitApi.quote}
+              onRemoveQuote={submitApi.removeQuote}
+              onJumpQuote={(messageId) => quoteJumpRef.current?.(messageId)}
+              quoteSignal={quoteSignal}
+              currentScope={composerScope}
+              sessionId={selectedId ?? undefined}
+            />
+          </section>
+        )}
 
         {createTarget && (
           <ConfirmDialog

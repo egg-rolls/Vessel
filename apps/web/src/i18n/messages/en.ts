@@ -172,6 +172,14 @@ export const messages: Record<keyof typeof zhMessages, string> = {
     'Up to {max} tabs (incl. Mine); Mine is pinned last and cannot be removed or moved.',
   'mobile.bottomNav.invalid': 'Invalid bottom nav config, rejected: {reason}',
 
+  // Mobile card-first / long-press / connect prompt (q-mobile-ui-restructure M4/M5/M6, mobile.* additive)
+  'mobile.pull.pull': 'Pull to refresh',
+  'mobile.pull.release': 'Release to refresh',
+  'mobile.search.close': 'Close search',
+  'mobile.connect.title': 'Connect to Vessel on your computer',
+  'mobile.connect.desc': 'Link your phone to Vessel on your computer to view and chat anytime.',
+  'mobile.connect.action': 'Connect',
+
   // Settings
   'settings.title': 'Settings',
   'settings.category.visual': 'Visual',

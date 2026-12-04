@@ -27,6 +27,8 @@ export interface SidebarShellProps {
   id?: string;
   className?: string;
   shellRef?: Ref<HTMLElement>;
+  /** 滚动区 ref（q-mobile-ui-restructure M4 下拉刷新接管 .sidebar-scroll；additive，桌面零消费）。 */
+  scrollRef?: Ref<HTMLDivElement>;
   /** 提供时启用窄屏抽屉；不提供则保持普通列。 */
   drawer?: SidebarDrawerOptions;
 }
@@ -41,6 +43,7 @@ export function SidebarShell({
   id,
   className,
   shellRef,
+  scrollRef,
   drawer,
 }: SidebarShellProps) {
   // aside / div 都满足 HTMLElement；用回调避免把 Ref<HTMLElement> 窄化成 HTMLDivElement。
@@ -72,7 +75,9 @@ export function SidebarShell({
           </div>
         </header>
         {controls != null && <div className="sidebar-controls">{controls}</div>}
-        <div className="sidebar-scroll">{children}</div>
+        <div className="sidebar-scroll" ref={scrollRef}>
+          {children}
+        </div>
       </Tag>
       {drawer?.open && (
         <button

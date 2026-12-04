@@ -51,6 +51,9 @@ export const SessionRail = memo(function SessionRail({
   sessionsOpen,
   drawerRef,
   panes,
+  mobile = false,
+  searchSignal = 0,
+  onRefresh,
 }: {
   sessions: readonly SessionInfo[];
   hiddenCount: number;
@@ -98,8 +101,15 @@ export const SessionRail = memo(function SessionRail({
   sessionsOpen: boolean;
   drawerRef: RefObject<HTMLElement | null>;
   panes: PaneResizeApi;
+  /** ≤680 移动整页（非抽屉）：静态卡片列，suppress 抽屉 a11y/遮罩/手柄（M4）。 */
+  mobile?: boolean;
+  /** 移动顶栏搜索钮 nonce → 会话 scoped 过滤面。 */
+  searchSignal?: number;
+  /** 下拉刷新真重拉（sessionsApi.retryLoad）。 */
+  onRefresh?: () => void;
 }) {
-  const drawerA11y = compact ? { role: 'dialog' as const, 'aria-modal': sessionsOpen } : {};
+  const drawerA11y =
+    compact && !mobile ? { role: 'dialog' as const, 'aria-modal': sessionsOpen } : {};
 
   return (
     <>
@@ -107,10 +117,10 @@ export const SessionRail = memo(function SessionRail({
         {...drawerA11y}
         ref={drawerRef}
         id="chat-sessions"
-        className={`chat-session-column ${sessionsOpen ? 'open' : ''}`.trim()}
+        className={`chat-session-column ${mobile ? 'mobile-page' : ''} ${sessionsOpen ? 'open' : ''}`.trim()}
         aria-label={t('chat.main.sessionsLabel')}
-        inert={compact && !sessionsOpen ? true : undefined}
-        aria-hidden={compact && !sessionsOpen ? true : undefined}
+        inert={compact && !mobile && !sessionsOpen ? true : undefined}
+        aria-hidden={compact && !mobile && !sessionsOpen ? true : undefined}
       >
         <SessionList
           sessions={sessions}
@@ -148,8 +158,11 @@ export const SessionRail = memo(function SessionRail({
           onOpenConnection={onOpenConnection}
           writesDisabled={writesDisabled}
           renameSignal={renameSignal}
+          mobile={mobile}
+          searchSignal={searchSignal}
+          {...(onRefresh !== undefined ? { onRefresh } : {})}
         />
-        {!panes.disabled('sessions') && (
+        {!mobile && !panes.disabled('sessions') && (
           <ResizeHandle
             pane="sessions"
             api={panes}
@@ -159,7 +172,7 @@ export const SessionRail = memo(function SessionRail({
         )}
       </aside>
 
-      {compact && sessionsOpen && (
+      {compact && !mobile && sessionsOpen && (
         <button
           type="button"
           className="drawer-backdrop"

@@ -88,6 +88,9 @@ export function AppShell() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
+  // M4 搜索终态（lead 裁 M4 绑定，替换 F2 palette interim）：移动 chat/teams 根页搜索钮
+  // → scoped 过滤面 nonce（会话/团队列既有 controls 过滤面）；mine 根页仍走全局 palette。
+  const [mobileSearchSignal, setMobileSearchSignal] = useState(0);
   const [entityMap, setEntityMap] = useState<ReadonlyMap<string, readonly PaletteItem[]>>(
     new Map(),
   );
@@ -510,6 +513,20 @@ export function AppShell() {
 
   const closePalette = useCallback(() => setPaletteOpen(false), []);
 
+  // 移动根页搜索钮：chat/teams 根 → scoped 过滤面 nonce；其余（mine 根）→ 全局 palette。
+  const openMobileSearch = useCallback(() => {
+    if (route.domain === 'chat' && !route.sessionId) {
+      setMobileSearchSignal((value) => value + 1);
+      return;
+    }
+    if (route.domain === 'teams' && !('teamId' in route)) {
+      setMobileSearchSignal((value) => value + 1);
+      return;
+    }
+    setPaletteQuery('');
+    setPaletteOpen(true);
+  }, [route]);
+
   // 破坏性动作离开面板后仍需二次确认；非破坏动作直接执行。
   const runPaletteItem = useCallback((item: PaletteItem) => {
     if (item.danger || item.confirm) {
@@ -569,10 +586,7 @@ export function AppShell() {
             route={route}
             navigate={navigate}
             center={<MessageBar items={messageItems} />}
-            onOpenPalette={() => {
-              setPaletteQuery('');
-              setPaletteOpen(true);
-            }}
+            onOpenPalette={openMobileSearch}
           />
         ) : (
           <AppBar
@@ -619,6 +633,7 @@ export function AppShell() {
               panes={panes}
               mobile={isMobile}
               counts={navCounts}
+              searchSignal={mobileSearchSignal}
             />
           </main>
         </div>

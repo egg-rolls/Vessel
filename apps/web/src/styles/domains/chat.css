@@ -2118,3 +2118,30 @@ button.tool-image-thumb:focus-visible {
     transition: none;
   }
 }
+/* ── M4 卡片先行移动变体（q-mobile-ui-restructure）─────────
+   ≤680 会话 tab 根页 = 卡片列整页（非抽屉）；行高 70px 量级双行（E-R2 Telegram
+   heightDefault=70dp 锚）。字号映射归 M1（session-title 14 medium / 预览 12.5 muted），
+   此处不重复 font-size；桌面并排 / 680-1023 抽屉档逐字不变（响应式分治）。 */
+@media (max-width: 680px) {
+  /* 移动整页：覆盖 ≤1023 抽屉档的 fixed/hidden/transform（specificity 0,2,0 胜）。 */
+  .chat-session-column.mobile-page {
+    position: static;
+    width: auto;
+    height: 100%;
+    max-height: none;
+    visibility: visible;
+    transform: none;
+    box-shadow: none;
+    transition: none;
+  }
+
+  .mobile-page .session-row {
+    min-height: 70px;
+    border-radius: var(--radius-md);
+  }
+
+  .mobile-page .session-main {
+    padding: 10px 12px;
+    gap: 3px;
+  }
+}

@@ -67,6 +67,36 @@
   }
 }
 
+/* ── 下拉刷新指示器（q-mobile-ui-restructure M4 / D-U4）─────
+   复用 vela-loading sprite 轨，缩小到 32px；高度由 hook 位移驱动（rubber-band）。
+   指示器在滚动区顶端，overflow:hidden 裁切位移；reduced-motion 全局压制动画。 */
+.pull-refresh {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.pull-refresh-spinner {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+
+/* 128px 原生 sprite 整数倍口径不变（background-size 256×128 / keyframe -256px），
+   仅 transform scale(0.25) 视觉缩到 32px——复用既有 vela-steps 动画，不另立 keyframe。 */
+.pull-refresh-spinner .vela-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 128px;
+  height: 128px;
+  margin: -64px 0 0 -64px;
+  transform: scale(0.25);
+}
+
 /* ── AppBar 中心提示轨 ────────────────────────────────── */
 
 /* 横向滚动条隐藏；滚轮 / 触控板 / 拖动仍可滚动。 */
