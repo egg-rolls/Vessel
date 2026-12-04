@@ -446,15 +446,19 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.session.copyIdTitle': 'Copy session ID: {title}',
   // Member model switch entry (model-registry P2): member-level pin, next body / resumed run
   'chat.memberModel.button': 'Model',
-  'chat.memberModel.tooltip': 'Switch member model (applies to the next body)',
+  'chat.memberModel.tooltip': 'Switch member model (applies immediately via respawn)',
   'chat.memberModel.title': 'Switch model · {name}',
   'chat.memberModel.currentPin': 'Currently pinned: {model}',
   'chat.memberModel.currentBody': 'This body currently runs: {model}',
   'chat.memberModel.currentUnknown':
     'Current model of this body is unknown (no run yet, or older gateway).',
   'chat.memberModel.hint':
-    'Picking a registered model pins it for this member: the live body and current run stay unchanged; it applies to the next body / resumed run, when an environment notice is appended to the session. Empty = no change.',
+    'Picking a registered model pins it for this member: a live body respawns immediately (the current run is interrupted and restarted); without a live body it applies to the next body, when an environment notice is appended to the session. Empty = no change.',
   'chat.memberModel.saved': 'Model updated for {name}; applies to the next body / resumed run',
+  // M3 respawn feedback, semantics a (q-model-live-switch): honest three-state, never unconditional "respawned"
+  'chat.memberModel.savedRespawned': 'Model updated for {name}; effective immediately (respawned)',
+  'chat.memberModel.respawnFailed':
+    'Model pin saved for {name}, but respawn failed: {error}; the new model applies to the next body',
   'chat.memberModel.failed': 'Model switch failed',
   // D-D cross-member confirmation (q-model-live-switch M2): cancel = no update, no respawn
   'chat.memberModel.crossConfirmTitle': 'Switch member model · {name}',
@@ -1340,6 +1344,10 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'agents.form.noChange': 'Change at least one field.',
   'agents.form.created': 'Created agent {name}',
   'agents.form.updated': 'Updated agent {name}',
+  // M3 respawn feedback, semantics a (q-model-live-switch): honest three-state on the model path
+  'agents.form.updatedRespawned': 'Updated agent {name}; model effective immediately (respawned)',
+  'agents.form.respawnFailed':
+    'Agent {name} saved, but model respawn failed: {error}; the new model applies to the next body',
   'agents.form.createFailed': 'Create failed',
   'agents.form.updateFailed': 'Update failed',
   // ModelPicker (native shared component, data source = plugin.model-registry.list)

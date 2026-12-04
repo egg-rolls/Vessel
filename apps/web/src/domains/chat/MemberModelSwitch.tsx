@@ -2,9 +2,11 @@
  * 会话页成员模型切换入口（model-registry P2）。
  *
  * 切换动作 = 成员级 pin 变更（canonical `agents.update {model}`，现有 wire 字段，零新增）：
- * live body / EU 不变（前缀不变量），下一具 body / 续接 run 生效，届时由 P0-1 Step D
- * 机制在会话追加一条环境信息卡（scope=model，只一次）。前端不造「立即生效」假象，
- * 文案写明生效点。空 = 不修改（wire 拒空串 model；unpin 属另行批准的语义变更，本期不做）。
+ * q-model-live-switch D-A=a 即时 respawn —— 有活体 ⇒ 立即重生新 body 生效（当前 run 中断
+ * 重启，跨成员须 ConfirmDialog D-D）；无活体 / 重生失败 ⇒ 下一具 body 生效（respawn_error
+ * fail-loud）。新 body 首 run 由 backend 自动追加 model-change-notice 环境信息卡（前端零新卡）。
+ * toast 按返回元数据三态诚实呈现，不造无条件「立即生效」假象。
+ * 空 = 不修改（wire 拒空串 model；unpin 属另行批准的语义变更，本期不做）。
  *
  * 入口挂在会话输入框工具栏（`Composer` → `ComposerField` 扩展槽）：会话带归属成员
  * （`session.agent`）才显示；紧凑 pill 显示当前模型，读 `sessions.get.system_context.model`
@@ -140,8 +142,16 @@ export function MemberModelSwitch({
     setBusy(true);
     setError(null);
     try {
-      await client.updateAgent({ agent_id: agentId, model: value });
-      toast.success(t('chat.memberModel.saved', { name }));
+      const saved = await client.updateAgent({ agent_id: agentId, model: value });
+      // M3 三态诚实（绑定 C）：respawn_error fail-loud 不静默；respawned 才说「已重生」；
+      // next_body / 缺省（旧 gateway）沿用诚实「下一具 body」文案，禁无条件「已重生」。
+      if (saved.respawn_error !== undefined) {
+        toast.error(t('chat.memberModel.respawnFailed', { name, error: saved.respawn_error }));
+      } else if (saved.applies_to === 'respawned') {
+        toast.success(t('chat.memberModel.savedRespawned', { name }));
+      } else {
+        toast.success(t('chat.memberModel.saved', { name }));
+      }
       setConfirming(false);
       setOpen(false);
       setValue('');

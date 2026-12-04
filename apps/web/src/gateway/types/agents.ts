@@ -63,7 +63,7 @@ export type AgentRole = 'member' | 'temporary';
  * 'next_body'；重生失败 ⇒ 'next_body'+respawn_error）；system_prompt 仍从下一个
  * Body 生效，名称立即生效。
  */
-export interface AgentSummary {
+export interface AgentSummary extends AgentRespawnMeta {
   agent_id?: string;
   id?: string;
   name?: string;
@@ -98,6 +98,21 @@ export interface AgentSummary {
   depth?: number;
 }
 
+/**
+ * q-model-live-switch M3 additive：`agents.update` 成功条目的 respawn 元数据
+ * （entry 级，backend agentLifecycleItemSchema；非 agent 固有属性）。web 客户端
+ * `unwrapAgentResult` 将其合并进返回的 AgentSummary —— 可选字段，create / close /
+ * 旧 gateway 缺失，读侧必须容错（缺省按 next_body 诚实呈现，禁无条件「已重生」）。
+ */
+export interface AgentRespawnMeta {
+  /** 'respawned' = 有活体即时重生生效；'next_body' = 无活体 / 重生失败 / 仅 system_prompt 变更。 */
+  applies_to?: 'next_body' | 'respawned';
+  /** 重生失败原因（fail-loud 不静默；pin 已落盘，新 model 下一具 body 生效）。 */
+  respawn_error?: string;
+  /** 重生成功的新 body session id。 */
+  respawned_session_id?: string;
+}
+
 export interface AgentCreateInput {
   name?: string;
   model?: string;
@@ -128,7 +143,7 @@ export interface AgentUpdateInput {
 }
 
 /** canonical `agents.create|update|close` 是批量形状；Web 每次只发一条。 */
-export interface AgentBatchSuccess {
+export interface AgentBatchSuccess extends AgentRespawnMeta {
   ok: true;
   agent: AgentSummary;
 }

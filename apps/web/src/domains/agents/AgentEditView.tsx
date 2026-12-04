@@ -1,7 +1,8 @@
 /**
  * Agent 编辑整页（canonical `agents.update`，单条批量形状）。
  *
- * name 立即生效；model / system_prompt 从下一个 Body 生效。model 走 ModelPicker：
+ * name 立即生效；model 即时 respawn 生效（q-model-live-switch D-A=a，无活体 / 重生失败 ⇒
+ * 下一具 body，respawn_error fail-loud）；system_prompt 从下一个 Body 生效。model 走 ModelPicker：
  * 存量 pin 经读 DTO 预填（model-registry A+B 用户批准，agents.* 只读回显 record.model），
  * 未注册 pin 原样显示 + 标记，不静默丢；空值项 = 不修改（保留现 pin）。
  * system_prompt 仍无读字段，留空表示不修改，不伪造现值。
@@ -69,11 +70,18 @@ export function AgentEditView({
     setError(null);
     try {
       const saved = await teamControl(node).updateAgent(result.input);
-      toast.success(
-        t('agents.form.updated', {
-          name: saved.name?.trim() || draft.name.trim() || displayName,
-        }),
-      );
+      const savedName = saved.name?.trim() || draft.name.trim() || displayName;
+      // M3 三态诚实（仅 model 变更径；绑定 C）：respawn_error fail-loud；respawned 才说
+      // 「已重生」；next_body / 缺省 / 非 model 变更沿用现 saved 文案。
+      if (result.input.model !== undefined && saved.respawn_error !== undefined) {
+        toast.error(
+          t('agents.form.respawnFailed', { name: savedName, error: saved.respawn_error }),
+        );
+      } else if (result.input.model !== undefined && saved.applies_to === 'respawned') {
+        toast.success(t('agents.form.updatedRespawned', { name: savedName }));
+      } else {
+        toast.success(t('agents.form.updated', { name: savedName }));
+      }
       onSaved();
       onBack();
     } catch (caught) {

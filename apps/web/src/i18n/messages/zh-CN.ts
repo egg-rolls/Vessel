@@ -436,14 +436,18 @@ export const messages = {
   'chat.session.copyIdTitle': '复制会话 ID：{title}',
   // 成员模型切换入口（model-registry P2）：成员级 pin，下一具 body / 续接 run 生效
   'chat.memberModel.button': '模型',
-  'chat.memberModel.tooltip': '切换成员模型（下一具 body 生效）',
+  'chat.memberModel.tooltip': '切换成员模型（即时重生生效）',
   'chat.memberModel.title': '切换模型 · {name}',
   'chat.memberModel.currentPin': '当前固定（pin）：{model}',
   'chat.memberModel.currentBody': '本具 body 当前使用：{model}',
   'chat.memberModel.currentUnknown': '本具 body 当前模型未知（尚未跑过 run 或旧 gateway）。',
   'chat.memberModel.hint':
-    '选择注册模型 = 为该成员固定（pin）：活体 body 与当前 run 不变，下一具 body / 续接 run 生效，届时会话会追加一条环境信息卡。留空 = 不修改。',
+    '选择注册模型 = 为该成员固定（pin）：有活体 body 时立即重生生效（当前运行中断重启）；无活体则下一具 body 生效，届时会话会追加一条环境信息卡。留空 = 不修改。',
   'chat.memberModel.saved': '已更新 {name} 的模型，下一具 body / 续接 run 生效',
+  // M3 respawn 反馈 a 语义（q-model-live-switch）：三态诚实，禁无条件「已重生」
+  'chat.memberModel.savedRespawned': '已更新 {name} 的模型，立即生效（已重生）',
+  'chat.memberModel.respawnFailed':
+    '{name} 的模型 pin 已保存，但重生失败：{error}；新模型下一具 body 生效',
   'chat.memberModel.failed': '模型切换失败',
   // D-D 跨成员确认（q-model-live-switch M2）：改他人模型须确认；取消 = 不 update 不 respawn
   'chat.memberModel.crossConfirmTitle': '切换成员模型 · {name}',
@@ -1279,6 +1283,10 @@ export const messages = {
   'agents.form.noChange': '请至少修改一个字段。',
   'agents.form.created': '已创建智能体 {name}',
   'agents.form.updated': '已更新智能体 {name}',
+  // M3 respawn 反馈 a 语义（q-model-live-switch）：model 变更径三态诚实
+  'agents.form.updatedRespawned': '已更新智能体 {name}，模型立即生效（已重生）',
+  'agents.form.respawnFailed':
+    '智能体 {name} 已保存，但模型重生失败：{error}；新模型下一具 body 生效',
   'agents.form.createFailed': '创建失败',
   'agents.form.updateFailed': '更新失败',
   // ModelPicker（native 共享组件，数据源 = plugin.model-registry.list）

@@ -59,7 +59,9 @@ export abstract class AgentsClient extends RunsClient {
   }
 
   // ── Agent CRUD（0.25；canonical `agents.create|update|close`）──
-  // update 的 model / system_prompt 从下一个 Body 生效，name 立即生效。
+  // update 的 model 即时 respawn 生效（q-model-live-switch D-A=a：有活体 ⇒ 重生新 body；
+  // 无活体 / 重生失败 ⇒ 下一具 body，respawn_error fail-loud）；system_prompt 从下一个
+  // Body 生效，name 立即生效。与 types/agents.ts AgentSummary 注释同口径。
 
   async createAgent(input: AgentCreateInput): Promise<AgentSummary> {
     return unwrapAgentResult(
@@ -67,6 +69,11 @@ export abstract class AgentsClient extends RunsClient {
     );
   }
 
+  /**
+   * 成功返回值携 entry 级 respawn 元数据（M3 additive，经 unwrapAgentResult 合并）：
+   * applies_to:'respawned' = 即时生效；'next_body' / 缺省 = 下一具 body；
+   * respawn_error 存在 ⇒ 重生失败（pin 已落盘），调用方须 fail-loud 呈现。
+   */
   async updateAgent(input: AgentUpdateInput): Promise<AgentSummary> {
     return unwrapAgentResult(
       await this.rpc<AgentBatchResponse>('agents.update', { agents: [input] }),
