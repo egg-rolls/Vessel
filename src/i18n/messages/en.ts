@@ -76,6 +76,18 @@ export const en: Record<MessageKey, string> = {
   'help.cmd.gatewayReload': 'hot-reload config/plugins without restarting',
   'help.cmd.gatewayInstall': 'register login autostart (systemd / launchd / schtasks)',
   'help.cmd.gatewayUninstall': 'remove the system service registration',
+  'help.cmd.serverStart':
+    'start the resident main platform server detached and exit once up (default); --foreground keeps it in front; --instance names it. Fleet gateway (per-fleet): vessel gateway start; fleet-level orchestration: vessel start',
+  'help.cmd.serverStop':
+    'stop the resident main platform server gracefully (waits for active runs to finish, unlimited + progress; --force kills with audit). Only vessel server stop stops the resident server — vessel stop / vessel gateway stop exempt it',
+  'help.cmd.serverStatus': 'pid/port/uptime/version/service state of the resident main platform server',
+  'help.cmd.serverRestart':
+    'restart the resident main platform server (handoff: node/hub stay alive and are adopted, runs uninterrupted); keeps --daemon. Use vessel restart for a fleet cold restart (exempts the resident server)',
+  'help.cmd.serverReload': 'hot-reload config/plugins of the resident main platform server without restarting',
+  'help.cmd.serverList': 'list resident main platform server instances and PID files',
+  'help.cmd.serverPs': 'list resident main platform server processes, docker ps style',
+  'help.cmd.serverInstall': 'register the resident main platform server for login autostart (systemd / launchd / schtasks)',
+  'help.cmd.serverUninstall': 'remove the system service registration of the resident main platform server',
   'help.cmd.tokenList': 'list token purposes with fingerprints only (never prints values)',
   'help.cmd.tokenShow': 'print one token value (loopback + interactive terminal only)',
   'help.cmd.tokenRotate': 'rotate the root secret: every derived token changes',
@@ -188,7 +200,8 @@ export const en: Record<MessageKey, string> = {
   'help.group.federation': 'cross-node team delivery and directory queries',
   'help.group.federationPeer':
     'manage federation peers in user config (add / list / remove, hot-reload)',
-  'help.group.gateway': 'gateway lifecycle and instance management',
+  'help.group.gateway': 'fleet gateway (per-fleet gateway) lifecycle and instance management',
+  'help.group.server': 'resident main platform server (WebUI host + platform RPC + fleet management)',
   'help.group.gatewayNodes': 'local nodes in nodes.json',
   'help.group.hub': 'hub service and node joining',
   'help.group.hubNode': 'hub-side node pairings',
@@ -410,6 +423,8 @@ export const en: Record<MessageKey, string> = {
   'update.updated': 'Vessel updated: {command}',
 
   // ── gateway (0.12) ──
+  'server.exemptFromFleetStop':
+    'The resident main platform server is exempt from fleet stop/restart: vessel stop / vessel gateway stop do not stop it. Use `vessel server stop` to stop the resident server (`vessel server restart` to restart it).',
   'gateway.notRunning': 'Gateway is not running.',
   'gateway.running': 'running',
   'gateway.alreadyRunning': 'Gateway is already running (pid {pid}): {url}',

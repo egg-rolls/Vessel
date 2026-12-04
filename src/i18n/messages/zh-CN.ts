@@ -69,6 +69,18 @@ export const zhCN = {
   'help.cmd.gatewayReload': '热重载 config / plugins，不重启进程',
   'help.cmd.gatewayInstall': '注册登录自启（systemd / launchd / schtasks）',
   'help.cmd.gatewayUninstall': '移除系统服务注册',
+  'help.cmd.serverStart':
+    '启动常驻主平台 server（缺省后台分离、就绪即退）；--foreground 保留前台；--instance 命名实例。舰队网关（per-fleet）用 vessel gateway start；舰队级编排用 vessel start',
+  'help.cmd.serverStop':
+    '优雅停止常驻主平台 server（等活跃 run 自然跑完，不限时 + 进度；--force 强杀并审计）。仅 vessel server stop 才停常驻 server——vessel stop / vessel gateway stop 豁免它',
+  'help.cmd.serverStatus': '常驻主平台 server 的 PID/端口/运行时长/版本/服务状态',
+  'help.cmd.serverRestart':
+    '重启常驻主平台 server（handoff：node/hub 保活并被 adopt，run 不断）；沿用 --daemon。舰队级冷重启用 vessel restart（豁免常驻 server）',
+  'help.cmd.serverReload': '热重载常驻主平台 server 的 config / plugins，不重启进程',
+  'help.cmd.serverList': '列出常驻主平台 server 实例与 PID 文件',
+  'help.cmd.serverPs': '列出常驻主平台 server 进程，docker ps 式',
+  'help.cmd.serverInstall': '注册常驻主平台 server 登录自启（systemd / launchd / schtasks）',
+  'help.cmd.serverUninstall': '移除常驻主平台 server 的系统服务注册',
   'help.cmd.tokenList': '列出 token 用途与指纹（永不打印值）',
   'help.cmd.tokenShow': '打印某个 token 的值（只回环 + 交互式终端）',
   'help.cmd.tokenRotate': '轮换根密钥：所有派生 token 一起换',
@@ -171,7 +183,8 @@ export const zhCN = {
   'help.group.dev': '开发期维护命令（dev-only）',
   'help.group.federation': '跨节点 Team 投递与目录查询',
   'help.group.federationPeer': '管理用户配置中的 federation peer（add / list / remove，热重载）',
-  'help.group.gateway': 'Gateway 生命周期与实例管理',
+  'help.group.gateway': '舰队网关（per-fleet gateway）生命周期与实例管理',
+  'help.group.server': '常驻主平台 server（WebUI 宿主 + 平台 RPC + 舰队管理）',
   'help.group.gatewayNodes': 'nodes.json 里的本地节点',
   'help.group.hub': 'Hub 服务与节点加入',
   'help.group.hubNode': 'hub 侧节点配对',
@@ -382,6 +395,8 @@ export const zhCN = {
   'update.updated': 'Vessel 已更新：{command}',
 
   // ── gateway（0.12）──
+  'server.exemptFromFleetStop':
+    '常驻主平台 server 豁免舰队 stop/restart：vessel stop / vessel gateway stop 不停它。停常驻 server 用 `vessel server stop`（重启用 `vessel server restart`）。',
   'gateway.notRunning': 'Gateway 未运行。',
   'gateway.running': '运行中',
   'gateway.alreadyRunning': 'Gateway 已在运行（pid {pid}）：{url}',
