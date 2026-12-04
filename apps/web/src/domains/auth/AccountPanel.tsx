@@ -31,7 +31,7 @@ const NODE_TONE: Readonly<Record<NodeDotState, NavStatusTone>> = {
   unknown: 'muted',
 };
 
-const NODE_STATE_KEY: Readonly<Record<NodeDotState, string>> = {
+export const NODE_STATE_KEY: Readonly<Record<NodeDotState, string>> = {
   up: 'account.node.state.up',
   connecting: 'account.node.state.connecting',
   down: 'account.node.state.down',
@@ -60,7 +60,7 @@ const ROW_CLASS =
 
 const HEADING_CLASS = 'px-2.5 font-mono text-2xs uppercase tracking-widest text-faint select-none';
 
-function NodeStateDot({ state }: { state: NodeDotState }) {
+export function NodeStateDot({ state }: { state: NodeDotState }) {
   return (
     <span
       className="size-1.5 flex-none rounded-full bg-faint data-[tone=accent]:bg-accent data-[tone=amber]:bg-amber data-[tone=amber]:pulse-soft data-[tone=danger]:bg-danger"

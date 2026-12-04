@@ -24,6 +24,8 @@ export interface NavGridBlockProps {
   onClick: () => void;
   /** 可达名（缺省 = label）；计数/状态并入 aria-label。 */
   ariaLabel?: string;
+  /** 禁用（picker 可添加集：已选/达 cap 时不可点）。 */
+  disabled?: boolean;
 }
 
 export function NavGridBlock({
@@ -34,6 +36,7 @@ export function NavGridBlock({
   status,
   onClick,
   ariaLabel,
+  disabled = false,
 }: NavGridBlockProps) {
   const countText = count !== undefined && count > 0 ? t('nav.count', { count }) : undefined;
   const accessibleName = [ariaLabel ?? label, countText].filter(Boolean).join(' · ');
@@ -41,10 +44,11 @@ export function NavGridBlock({
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-current={active ? 'page' : undefined}
       aria-label={accessibleName}
       className={cn(
-        'relative flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-md px-1 py-2 text-center transition-colors duration-150',
+        'relative flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-md px-1 py-2 text-center transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45',
         active
           ? 'bg-accent-soft text-accent-ink'
           : 'bg-raised text-muted hover:bg-hover hover:text-ink',
