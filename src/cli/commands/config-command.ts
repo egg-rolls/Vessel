@@ -683,6 +683,10 @@ export async function configRestoreCommand(
       ];
       if (meta?.note !== undefined) parts.push(`note=${meta.note}`);
       if (meta?.attribution !== undefined) parts.push(describeAttribution(meta.attribution));
+      // 修①消费面：包裹根谱系（fp/origin，零密钥值；旧快照无字段不展示）。
+      if (meta?.rootLineage !== undefined) {
+        parts.push(`rootLineage: fp=${meta.rootLineage.fp} origin=${meta.rootLineage.origin}`);
+      }
       return parts.join('  ');
     });
     return { exitCode: 0, stdout: lines.join('\n'), stderr: '' };

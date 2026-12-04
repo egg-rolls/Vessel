@@ -11,7 +11,8 @@
  * - `rootFp` = 包裹时 root 的单向指纹 ⇒ 轮换后按指纹选旧 root（`.history` 归档，
  *   ①-c 旧 root 保留），历史快照持续可解；
  * - `meta` 明文嵌入（①-b 单文件 .enc.json）：pid/ts/source/sha256/configPath/note/
- *   attribution——**首批冻结形状原样收编**（L-019，字段名/分级词零另立）；
+ *   attribution/rootLineage（包裹根谱系审计，root-lineage-protection 修① additive）
+ *   ——**首批冻结形状原样收编**（L-019，字段名/分级词零另立）；
  *   meta 非机密（forensic 可读），config 字节只以密文存在。
  *
  * 两层失败语义（①-d，architect 裁）：**密文落盘 = 保护核心**，本模块任何
@@ -25,10 +26,11 @@
  */
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import * as path from 'node:path';
+import { isWithinDir } from '@vessel-agent/core';
 import { parse as parseYaml } from 'yaml';
-import type { ConfigBackupMeta } from './config-backup.js';
+import type { ConfigBackupMeta, ConfigBackupRootLineage } from './config-backup.js';
 import { expandHomePath } from './env-file.js';
 import { getUserConfigDir } from './loader.js';
 import {
@@ -214,13 +216,69 @@ function dataDirFromBytes(bytes: string): string | undefined {
 }
 
 /**
- * 解析备份信封应使用的 root-secret 文件路径（helper 只有 configPath + 字节，
- * 三 seam 消费点不传 dataDir——单源红利，派生规则在此收口）：
+ * 包裹根选取来源（resolveBackupRootInfo 五分支枚举，root-lineage-protection 修①）：
+ * 落 meta.rootLineage.origin 审计可追；枚举词冻结，勿另立第二套分级。
+ */
+export type BackupRootOrigin =
+  | 'env-override'
+  | 'bytes-data-dir'
+  | 'isolated-layout'
+  | 'production-layout'
+  | 'config-dir-fallback';
+
+/** 包裹根路径判定结果（file = 实际 root-secret 文件路径；origin = 选取分支）。 */
+export interface BackupRootInfo {
+  file: string;
+  origin: BackupRootOrigin;
+}
+
+/**
+ * 谱系比较前的路径规范化（P3 精化，steward 守门条件）：
+ * 1. Windows/WSL 双表示归一——win32 进程里 `/mnt/d/...`（WSL 形）归一为 `D:\...`；
+ *    非 win32 进程里 `D:/...`/`D:\...`（Windows 形）归一为 `/mnt/d/...`；反斜杠由
+ *    path.resolve 承担。防同树异表示误拒（G2b）。
+ * 2. junction/symlink realpath 层——realpathSync.native 解析既有树的链接；路径不存在
+ *    （瞬态 override dataDir 可能尚未建）时逐级上溯到最近存在祖先 realpath 再拼回
+ *    余段（best-effort，不掩盖：比较语义只用于谱系包含判定，非读取）。
+ * 只服务比较，不改选取返回的实际文件路径。
+ */
+function lineageComparablePath(input: string): string {
+  let p = expandHomePath(input).trim();
+  if (process.platform === 'win32') {
+    const wsl = p.match(/^[/\\]mnt[/\\]([a-zA-Z])([/\\].*)?$/);
+    if (wsl !== null) p = `${wsl[1].toUpperCase()}:${wsl[2] ?? '\\'}`;
+  } else {
+    const win = p.match(/^([a-zA-Z]):[/\\](.*)$/);
+    if (win !== null) p = `/mnt/${win[1].toLowerCase()}/${win[2].replace(/\\/g, '/')}`;
+  }
+  return realpathBestEffort(path.resolve(p));
+}
+
+/** realpath best-effort：不存在的路径上溯最近存在祖先解析链接后拼回余段。 */
+function realpathBestEffort(p: string): string {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    // benign: ENOENT/EACCES 等 ⇒ 上溯祖先；谱系比较只损失链接解析精度，不静默吞读取错误。
+  }
+  const parent = path.dirname(p);
+  if (parent === p) return p;
+  return path.join(realpathBestEffort(parent), path.basename(p));
+}
+
+/**
+ * 解析备份信封应使用的 root-secret 文件路径 + 选取来源（helper 只有 configPath +
+ * 字节，三 seam 消费点不传 dataDir——单源红利，派生规则在此收口；
+ * root-lineage-protection 修①单源扩展：origin 与 file 同一判定产出，宪 15.5 零第二套）：
  *
  * 1. env `VESSEL_DATA_DIR`（本进程数据根，隔离舰队/gateway 权威信号；
  *    注意 model-migration.ts migrationDataDir 实为 config-first〔root.data_dir ?? env〕，
  *    与本函数 env-first 优先级反转——N4 注释勘误，非「同口径」；解密候选 collectBackupRoots
  *    已对称扩 env root 候选〔q-config-backup-root-symmetry〕保隔离语义）；
+ *    **修②谱系校验（P2/P3/P4 裁）**：override dataDir 与 configDir 规范化后互不包含
+ *    ⇒ 脱钩，fail-loud 拒写（throw config_backup_root_lineage_mismatch）——隔离进程的
+ *    根只保护隔离树内的 config；跨谱系包裹会落「瞬态根快照」（D9 b P0 实证：瞬态树
+ *    消失即真不可解，假保护比无保护更坏）。宁缺毋滥，不落不可解快照。
  * 2. 快照字节里的 `data_dir`（自定义数据根，best-effort）；
  * 3. `<configDir>/root-secret` 存在（隔离布局：config 就在 dataDir 内）；
  * 4. `<configDir>/data/root-secret` 存在（生产缺省布局）；
@@ -230,29 +288,63 @@ function dataDirFromBytes(bytes: string): string | undefined {
  * 生成/读取由 ensureRootSecret 承担（自动生成 + 权限 fail-closed，既有语义）；
  * 失败上抛 ⇒ 调用方 fail-loud 拒写（密文落盘是保护核心，①-d）。
  */
-export function resolveBackupRootFile(configPath: string, bytes: string): string {
+export function resolveBackupRootInfo(configPath: string, bytes: string): BackupRootInfo {
   const configDir = path.dirname(path.resolve(configPath));
   const envDataDir = (process.env.VESSEL_DATA_DIR ?? '').trim();
-  if (envDataDir !== '') return rootSecretPath(path.resolve(expandHomePath(envDataDir)));
+  if (envDataDir !== '') {
+    const overrideDir = path.resolve(expandHomePath(envDataDir));
+    // 谱系脱钩判据（P3）：双向互不包含（isWithinDir 单源，含相等；sameDataDir
+    // 等价语义被包含判定覆盖）。比较前双表示 + realpath 规范化防同树异表示误拒。
+    const overrideCmp = lineageComparablePath(overrideDir);
+    const configDirCmp = lineageComparablePath(configDir);
+    if (!isWithinDir(overrideCmp, configDirCmp) && !isWithinDir(configDirCmp, overrideCmp)) {
+      throw new Error(
+        `config_backup_root_lineage_mismatch: VESSEL_DATA_DIR override (${overrideDir}) and the config lineage (${configDir}) are disjoint trees — ` +
+          `refusing to back up ${path.resolve(configPath)} with a root from the override dataDir ` +
+          '(the snapshot would be undecryptable once the override tree is gone). ' +
+          'Unset VESSEL_DATA_DIR, or back up with a process whose dataDir shares the config lineage.',
+      );
+    }
+    return { file: rootSecretPath(overrideDir), origin: 'env-override' };
+  }
   const bytesDataDir = dataDirFromBytes(bytes);
   if (bytesDataDir !== undefined) {
-    return rootSecretPath(path.resolve(expandHomePath(bytesDataDir)));
+    return {
+      file: rootSecretPath(path.resolve(expandHomePath(bytesDataDir))),
+      origin: 'bytes-data-dir',
+    };
   }
   const isolated = path.join(configDir, 'root-secret');
-  if (existsSync(isolated)) return isolated;
+  if (existsSync(isolated)) return { file: isolated, origin: 'isolated-layout' };
   const production = path.join(configDir, 'data', 'root-secret');
-  if (existsSync(production)) return production;
-  return configDir === getUserConfigDir() ? production : isolated;
+  if (existsSync(production)) return { file: production, origin: 'production-layout' };
+  return {
+    file: configDir === getUserConfigDir() ? production : isolated,
+    origin: 'config-dir-fallback',
+  };
 }
 
-/** 取备份包裹 root（ensure 语义：不存在自动生成；失败上抛，保护核心 fail-loud）。 */
-export function ensureBackupRoot(configPath: string, bytes: string): Buffer {
-  const file = resolveBackupRootFile(configPath, bytes);
-  const read = ensureRootSecret(file);
+/** 兼容出口：只要路径的既有消费点（单源委托 resolveBackupRootInfo，零第二套判定）。 */
+export function resolveBackupRootFile(configPath: string, bytes: string): string {
+  return resolveBackupRootInfo(configPath, bytes).file;
+}
+
+/**
+ * 取备份包裹 root + 谱系（ensure 语义：不存在自动生成；失败上抛，保护核心 fail-loud）。
+ * 修①：返回 file/origin 供 meta.rootLineage 落盘（fp 由调用方 rootSecretFingerprint
+ * 单源计算，零密钥值）；修②脱钩校验在 resolveBackupRootInfo env 分支（dedup 之后，
+ * backupConfigBytes 写前单 choke point，覆盖全部写者）。
+ */
+export function ensureBackupRoot(
+  configPath: string,
+  bytes: string,
+): { root: Buffer; file: string; origin: BackupRootOrigin } {
+  const info = resolveBackupRootInfo(configPath, bytes);
+  const read = ensureRootSecret(info.file);
   if (!read.ok) {
     throw new Error(`config_backup_root_failed: ${read.error.code}: ${read.error.message}`);
   }
-  return read.value.secret;
+  return { root: read.value.secret, file: info.file, origin: info.origin };
 }
 
 /**
@@ -268,8 +360,11 @@ export function ensureBackupRoot(configPath: string, bytes: string): Buffer {
  *
  * 诚实边界：源 dataDir 取源 config **现 bytes** 的 data_dir（best-effort；快照后
  * 改过 data_dir 则现值≠快照时值）；备份进程的 VESSEL_DATA_DIR override 是进程态
- * 不落 meta，若包裹根来自该 override 且其 dataDir 已消失则根材料不可追（P0 实证
- * D9 b 即此形态：瞬态 dataDir 根丢失，非收集面可修）。
+ * 不落 meta——root-lineage-protection 批起新快照 meta.rootLineage 记录包裹根谱系
+ * （fp/rootFile/origin）且脱钩写前拒写（resolveBackupRootInfo env 分支校验）；
+ * **本批之前的旧快照**无谱系字段，若包裹根来自已消失的瞬态 override dataDir
+ * 则根材料不可追（P0 实证 D9 b 即此形态，非收集面可修；dedup 对已有不可解快照
+ * 仍跳过的面候后续批，本批不动 dedup 语义）。
  */
 export function backupRootCandidateFiles(
   configPath: string,
@@ -336,6 +431,8 @@ export function collectBackupRoots(
  * 告知——「no match」细分 perms / 从未归档 / env 根 / 真无条目 + 引导）。
  * 与 collectBackupRoots 同一候选文件集单源；**不消费任何密钥值**（只读 stat/
  * 权限/条目数，perms fail-closed 判定不变：宽于 0600 的 .history 仍不消费）。
+ * root-lineage-protection 修①：rootLineage（信封 meta.rootLineage，调用方注入）
+ * 存在时首行直指包裹根来源（origin/rootFile/fp），泛分类升级为谱系直告。
  */
 export function diagnoseBackupRootMiss(
   configPath: string,
@@ -343,6 +440,7 @@ export function diagnoseBackupRootMiss(
   dataDir?: string,
   sourceConfigPath?: string,
   envRootName?: string,
+  rootLineage?: ConfigBackupRootLineage,
 ): string {
   const files = backupRootCandidateFiles(configPath, dataDir, sourceConfigPath);
   const permsBlocked: string[] = [];
@@ -365,6 +463,18 @@ export function diagnoseBackupRootMiss(
     historyEntries += readRootSecretHistory(file).length;
   }
   const lines: string[] = [];
+  // 修①消费面（G4）：有谱系记录时直指包裹根来源（origin/rootFile/fp，零密钥值），
+  // 不再只给泛分类——env-override 瞬态树丢失是 D9 b 实证的真不可解形态。
+  if (rootLineage !== undefined) {
+    lines.push(
+      `backup-time root lineage recorded: origin=${rootLineage.origin} rootFile=${rootLineage.rootFile} fp=${rootLineage.fp}. ` +
+        (rootLineage.origin === 'env-override'
+          ? 'The wrapping root came from a VESSEL_DATA_DIR override (a transient/isolated process tree); ' +
+            'if that dataDir no longer exists, the root material is lost and this snapshot is undecryptable.'
+          : `The wrapping root came from the ${rootLineage.origin} selection; ` +
+            'if that root file/tree no longer exists, the root material is lost.'),
+    );
+  }
   if (permsBlocked.length > 0) {
     lines.push(
       `root history archive(s) exist but are NOT consumed (permissions wider than 0600, fail-closed): ${permsBlocked.join(', ')}. ` +

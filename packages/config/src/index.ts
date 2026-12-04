@@ -64,12 +64,15 @@ export {
   type ConfigBackupMeta,
   type ConfigBackupOptions,
   type ConfigBackupResult,
+  type ConfigBackupRootLineage,
   type ConfigBackupSource,
   configBackupSha8,
   listConfigBackups,
   readConfigBackupBytes,
 } from './config-backup.js';
 export {
+  type BackupRootInfo,
+  type BackupRootOrigin,
   backupRootCandidateFiles,
   type ConfigBackupEnvelope,
   collectBackupRoots,
@@ -80,6 +83,7 @@ export {
   type GcmBox,
   parseConfigBackupEnvelope,
   resolveBackupRootFile,
+  resolveBackupRootInfo,
 } from './config-backup-envelope.js';
 export {
   type ConfigBackupGitDegradation,

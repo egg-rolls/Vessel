@@ -45,6 +45,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
+  type BackupRootOrigin,
   collectBackupRoots,
   decryptConfigBackup,
   diagnoseBackupRootMiss,
@@ -53,6 +54,7 @@ import {
   parseConfigBackupEnvelope,
 } from './config-backup-envelope.js';
 import { enqueueConfigBackupCommit } from './config-backup-git.js';
+import { rootSecretFingerprint } from './root-secret.js';
 
 /** 备份来源（meta.source）：writer = RPC 写单源；watch = 热重载消费/基线；init = CLI 直写。 */
 export type ConfigBackupSource = 'writer' | 'watch' | 'init';
@@ -101,6 +103,22 @@ export interface ConfigBackupAttribution {
 }
 
 /**
+ * 包裹根谱系（root-lineage-protection 修①，additive 审计字段；P1 裁三件最小集）。
+ * 落 meta 明文段（非信封演进：GcmBox 加密格式零触，L3-03 边界不动）；旧快照无
+ * 字段零回归，旧读者忽略。**零密钥值**：只 fp（rootSecretFingerprint 单源，
+ * ≡信封 rootFp）/rootFile 绝对路径（审计可追，meta.configPath 全路径先例同类）/
+ * origin（resolveBackupRootInfo 五分支枚举）。
+ */
+export interface ConfigBackupRootLineage {
+  /** 包裹根指纹（sha256 前 8 位，≡信封 rootFp；单向不可逆）。 */
+  fp: string;
+  /** 包裹根文件绝对路径（审计可追）。 */
+  rootFile: string;
+  /** 包裹根选取来源（resolveBackupRootInfo 五分支枚举词冻结）。 */
+  origin: BackupRootOrigin;
+}
+
+/**
  * 快照 meta（首批冻结形状，③-f 原样收编进信封 meta 明文段，L-019）。
  * **pid 语义 = 落备份的进程，非直写者**（派生记录；真实写者见 attribution）。
  */
@@ -112,6 +130,8 @@ export interface ConfigBackupMeta {
   configPath: string;
   note?: string;
   attribution?: ConfigBackupAttribution;
+  /** 包裹根谱系（修① additive 可选；本批前旧快照无字段）。 */
+  rootLineage?: ConfigBackupRootLineage;
 }
 
 /** 备份目录名（③-d：随 configDir 隔离；L-064① 基线保护件，卫生清理不得删）。 */
@@ -190,6 +210,9 @@ async function listSnapshotFiles(dir: string): Promise<string[]> {
  * 信封加密（保护核心）+ 原子写（同目录 tmp + rename）+ 0600；同 sha8 去重
  * （含遗留明文形状）；**全历史保留，无修剪**（①-e）。密文落盘任何失败抛
  * `config_backup_failed`（fail-loud，①-d 保护核心）——调用方据此拒写，绝不静默跳过。
+ * 修①：meta.rootLineage 记录包裹根谱系（fp/rootFile/origin，additive 审计）；
+ * 修②：env override 与 config 谱系脱钩时写前 fail-loud 拒写
+ * （config_backup_root_lineage_mismatch，宁缺毋滥不落不可解快照；dedup 之后）。
  * git commit 入队异步（①-g 串行队列，S1 锁持有时间不拉长），失败 E 形降级
  * 广播不拒写（①-d 增强层）。
  */
@@ -211,6 +234,11 @@ export async function backupConfigBytes(
     }
 
     await mkdir(dir, { recursive: true });
+    // 保护核心（①-d）：根密钥取/生成 + 信封加密 + 密文落盘，任何失败上抛拒写。
+    // 修②写前单 choke point（P2 裁）：脱钩校验在 ensureBackupRoot 内、dedup 之后
+    // （同 sha8 已有快照 dedup 先返不触校验——dedup 语义零触）；覆盖全部写者
+    // （S1 writer / S2 watch 基线+变更 / S3 init / CLI restore 写前快照）。
+    const { root, file: rootFile, origin } = ensureBackupRoot(target, bytes);
     const now = new Date();
     const base = `config-${backupTimestamp(now)}-${sha8}`;
     const fileName = `${base}.enc.json`;
@@ -228,9 +256,10 @@ export async function backupConfigBytes(
       // 核心——写失败随 backupFailed fail-loud 拒写；attribution **解析**失败是增强层
       // 缺口，装配层降级为「无 attribution + 响亮日志」，绝不因归属解析失败拒写。
       ...(options.attribution !== undefined ? { attribution: options.attribution } : {}),
+      // 修① additive：包裹根谱系审计（fp ≡ 信封 rootFp，rootSecretFingerprint
+      // 单源；零密钥值，只 fp/path/origin）。落盘属保护核心，随 backupFailed fail-loud。
+      rootLineage: { fp: rootSecretFingerprint(root), rootFile, origin },
     };
-    // 保护核心（①-d）：根密钥取/生成 + 信封加密 + 密文落盘，任何失败上抛拒写。
-    const root = ensureBackupRoot(target, bytes);
     const envelope = encryptConfigBackup(bytes, root, meta);
     const tmp = `${snapshotPath}.tmp-${process.pid}-${Date.now()}`;
     await writeFile(tmp, `${JSON.stringify(envelope, null, 2)}\n`, {
@@ -366,7 +395,7 @@ export async function readConfigBackupBytes(
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('no root secret matches fingerprint')) {
         throw new Error(
-          `${message}\n${diagnoseBackupRootMiss(target, envelope.rootFp, dataDir, sourceConfigPath, envRootName)}`,
+          `${message}\n${diagnoseBackupRootMiss(target, envelope.rootFp, dataDir, sourceConfigPath, envRootName, envelope.meta.rootLineage)}`,
         );
       }
       throw error;
