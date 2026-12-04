@@ -196,9 +196,11 @@ export function SessionList({
   const showDefault = defaultSession !== undefined && !query.trim();
 
   // M4 移动搜索面：顶栏搜索钮 nonce → 开过滤面 + focus（复用既有 controls SearchInput）。
-  const [searchOpen, setSearchOpen] = useState(false);
+  // searchOpen 初值随 query：带活跃过滤返回根页时过滤面可见（防隐形过滤）。
+  const [searchOpen, setSearchOpen] = useState(mobile && query.trim() !== '');
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const lastSearchSignal = useRef(0);
+  // ref 初值=当前 signal：remount 不自动开面（仅后续 nonce 递增触发）。
+  const lastSearchSignal = useRef(searchSignal);
   useEffect(() => {
     if (!mobile || searchSignal === lastSearchSignal.current) return;
     lastSearchSignal.current = searchSignal;
