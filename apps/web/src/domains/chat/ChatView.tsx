@@ -722,6 +722,7 @@ export function ChatView({
               refreshKey={
                 submitApi.sendTick + transcriptApi.visibleGroups.length + inboxRefreshTick
               }
+              runStateKey={transcriptApi.runningGroup?.runId ?? null}
               pendings={transcriptApi.activeAgent ? EMPTY_PENDING_SENDS : pendingSendsApi.pending}
               sentMessageIds={pendingSendsApi.sentMessageIds}
               onRefillDraft={refillDraftFromStrip}
