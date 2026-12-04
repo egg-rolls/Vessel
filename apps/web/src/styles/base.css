@@ -14,6 +14,10 @@ body,
 #root {
   height: 100%;
   margin: 0;
+  /* 抑制移动浏览器 text autosizing 放大（「字体雷霆大」根因，全断点；
+     单处根抑制，禁各组件散加。q-mobile-ui-restructure M1 / E-R3） */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
