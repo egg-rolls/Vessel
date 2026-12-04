@@ -21,7 +21,7 @@ export function PageScaffold({ title, subtitle, children, className }: PageScaff
   return (
     <div
       className={cn(
-        'mx-auto flex w-full max-w-[var(--content-max)] flex-col p-6 pb-10 max-compact:px-3 max-compact:pt-4 max-compact:pb-7',
+        'mx-auto flex w-full max-w-[var(--content-max)] shrink-0 flex-col p-6 pb-10 max-compact:px-3 max-compact:pt-4 max-compact:pb-7',
         className,
       )}
     >
