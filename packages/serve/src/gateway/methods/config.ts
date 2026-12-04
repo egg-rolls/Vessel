@@ -95,6 +95,9 @@ const NUMBER_KEYS: Readonly<
   // q-vision-image-budget-fix ①B：图片 token 预算比例。与 config validator /
   // ui-settings 同界（[0,1] 浮点）；EU 构造期读 visionSettings，写后需重启生效。
   'vision.imageTokenBudgetRatio': { min: 0, max: 1, integer: false },
+  // q-product-robustness-guardrails P5：本地 Hub 监听端口。与 config validator
+  // （validateHubSettings）/ ui-settings 同界（整数 [0, 65535]）；hub 重启生效。
+  'hub.listen.port': { min: 0, max: 65535 },
 };
 
 const ENUM_KEYS: Readonly<Record<string, readonly string[]>> = {

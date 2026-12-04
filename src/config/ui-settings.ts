@@ -179,6 +179,10 @@ export type SettableConfigKey =
   // q-config-key-registration：父进程侧存活看门狗总开关（YAML gateway.supervise.enabled）。
   // 用户治理裁示「config 变更走 CLI 单源」（L-101）⇒ 注册白名单，CLI/serve 同口径可写。
   | 'gateway.supervise.enabled'
+  // q-product-robustness-guardrails P5：本地 Hub 监听端口（YAML hub.listen.port）。
+  // 既有 schema 键（types/hub.ts HubListenConfig.port，hub/server.ts:287 消费）入
+  // config.set 白名单——用户可 CLI 设端口隔离，免手编 yaml（L-101 单源；勿造别名双键）。
+  | 'hub.listen.port'
   // q-team-limit-config：Team present 成员上限（YAML agent.team_member_limit）。
   | 'agent.teamMemberLimit'
   // q-vision-image-budget-fix ①B：图片 token 预算比例（YAML vision.image_token_budget_ratio）。
@@ -280,6 +284,8 @@ const CONFIG_SET_TARGETS: Readonly<Record<string, ConfigSetTarget>> = {
   'agent.cwd': { block: 'agent', yamlKey: 'cwd' },
   // q-config-key-registration：gateway.supervise 子块三层键（observability.log.* 同款）。
   'gateway.supervise.enabled': { block: 'gateway', subBlock: 'supervise', yamlKey: 'enabled' },
+  // q-product-robustness-guardrails P5：hub.listen 子块三层键（同款先例）。
+  'hub.listen.port': { block: 'hub', subBlock: 'listen', yamlKey: 'port' },
   'agent.teamMemberLimit': { block: 'agent', yamlKey: 'team_member_limit' },
   'vision.imageTokenBudgetRatio': { block: 'vision', yamlKey: 'image_token_budget_ratio' },
   'emptyResponse.enabled': { block: 'empty_response', yamlKey: 'enabled' },
@@ -391,6 +397,14 @@ export async function setUserConfigValue(
   const logEnum = LOG_ENUM_VALUES[key];
   if (logEnum !== undefined && (typeof value !== 'string' || !logEnum.includes(value))) {
     throw new Error(`invalid_enum: ${key}=${JSON.stringify(value)}`);
+  }
+  // q-product-robustness-guardrails P5：与 config validator（validateHubSettings）同形状
+  // 同界（整数 [0, 65535]；0=ephemeral 由 validator 既有语义放行）。CLI/serve 先转 number。
+  if (
+    key === 'hub.listen.port' &&
+    (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 65535)
+  ) {
+    throw new Error(`invalid_number: ${key}=${JSON.stringify(value)} (integer in [0, 65535])`);
   }
   if (key === 'agent.cwd' && (typeof value !== 'string' || value.trim() === '')) {
     throw new Error(`invalid_path: ${JSON.stringify(value)}`);

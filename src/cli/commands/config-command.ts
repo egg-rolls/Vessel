@@ -389,6 +389,18 @@ export async function configSetCommand(
       };
     }
     parsed = ratio;
+  } else if (key === 'hub.listen.port') {
+    // q-product-robustness-guardrails P5：与 config validator / serve config.set 同界
+    //（整数 [0, 65535]）；hub 监听端口隔离 CLI 单源（L-101）。
+    const port = Number(value);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) {
+      return {
+        exitCode: 2,
+        stdout: '',
+        stderr: t('config.set.invalidNumber', { key, min: 0, max: 65535 }),
+      };
+    }
+    parsed = port;
   } else if (key === 'emptyResponse.nudge') {
     if (value.trim() === '') {
       return { exitCode: 2, stdout: '', stderr: t('config.set.invalidNudge') };

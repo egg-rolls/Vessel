@@ -82,6 +82,7 @@ project 写工作区 `vessel.yaml` 覆盖层，未注入项目路径 → `not_fo
 | 自动回收 | `autoPrune.{enabled,intervalHours,olderThanHours,dryRun}`（见 [config-data](config-data.md)） |
 | 环境信息 | `envInjection.default` / `envInjection.scopes.<scope>` / `envInjection.channels.<scope>` |
 | gateway | `gateway.supervise.enabled`（boolean；YAML `gateway.supervise.enabled`；父进程侧存活看门狗总开关，缺省 false，写后需重启生效；见 [config-gateway](config-gateway.md)） |
+| hub | `hub.listen.port`（整数 [0, 65535]；YAML `hub.listen.port`；本地 Hub 监听端口，写后需重启生效；q-product-robustness-guardrails P5，见 [config-hub](config-hub.md)） |
 | 移动底导 | `mobile.bottomNav`（string 携 JSON array；YAML `mobile.bottom_nav`；q-mobile-ui-restructure D-1，见 [config-ui](config-ui.md)） |
 
 - `envInjection.scopes.*` 值 `request|run|off`；`trim` / `model` 钉死 run，拒 `request`（前缀不变量），

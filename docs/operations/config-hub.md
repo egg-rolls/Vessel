@@ -34,6 +34,10 @@ hub:
 - hub 进程非回环 `hub.listen.hostname` 必须 `allow_remote: true` + TLS cert/key + 非空 `token_env`；
   不提供 `--insecure`。`hub` 不接受明文 `token`，只允许 `token_env`；`allow_file_secrets`（默认 false）
   才允许 SecretStore 不可用时回退 AES-256-GCM 文件，否则 fail-closed。
+- `hub.listen.port`（整数 [0, 65535]，缺省 8643）已入 `config.set` 白名单
+  （q-product-robustness-guardrails P5，L-101 CLI 单源）：`vessel config set hub.listen.port <p>`
+  落用户层，hub 重启生效；多舰队同机隔离设不同端口免撞缺省 8643。值域与 config validator
+  （`validateHubSettings`）/ serve `config.set` / `setUserConfigValue` 同界。
 - `pairing_ttl_seconds`（默认 300，范围 60–3600）：一次性 join code 有效期；码只存 hash、先烧后用。
   `vessel hub join-code` 在 hub 侧生成，`vessel hub join` 在节点侧消费；hub 签发 `scope: node` token
   只存 sha256。旧 `hub pair` / `hub node add` / `hub token *` / `hub data-token` 已删除。
