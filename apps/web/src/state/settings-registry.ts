@@ -51,7 +51,7 @@ export interface SettingDef {
   fallback?: string;
   source: SettingSource;
   /** view 型：渲染自定义子视图而非控件。 */
-  view?: 'designLab' | 'connection' | 'advancedConfig' | 'engine';
+  view?: 'designLab' | 'connection' | 'advancedConfig' | 'engine' | 'bottomNav';
   /** 只读（环境变量覆盖 / 旧 gateway 无写面 / map 型键 / 说明行）。 */
   readOnly?: boolean;
   /** 只读但可重置（local.nav.groups：[全部展开]）。 */
@@ -523,8 +523,36 @@ const CORE_SETTINGS_BASE: readonly SettingDef[] = CORE_SETTING_SPECS.map((spec) 
   };
 });
 
-/** 核心设置全量 = 通用键表 + 环境信息粒度组（q-env-granularity）。 */
-export const CORE_SETTINGS: readonly SettingDef[] = [...CORE_SETTINGS_BASE, ...ENV_NOTICE_SETTINGS];
+/**
+ * 移动底导配置键（q-mobile-ui-restructure M3，additive）。
+ * type:'string'（携 JSON array；勿用 array 型——array 强制 readOnly 走只读 JSON 视图，
+ * 参照 CORE_SETTINGS_BASE array readOnly pattern）。本条目仅供 uiStore overlay 消费 +
+ * useSettingsWriter 写路径 + readDisplayValue 缺省回落；**渲染由 view.bottomNav picker
+ * 承接**（SettingsContent 过滤本 string 条目，避免与 picker 双行）。值域全语义镜像
+ * validator 见 app/mobile-nav.ts#parseMobileBottomNav（backend packages/config/src/mobile.ts）。
+ */
+const MOBILE_BOTTOM_NAV_SETTING: SettingDef = {
+  id: 'mobile.bottomNav',
+  key: 'mobile.bottomNav',
+  scope: 'user',
+  type: 'string',
+  source: 'core',
+  titleKey: 'settings.item.bottomNav.title',
+  descriptionKey: 'settings.item.bottomNav.desc',
+  category: 'display',
+  group: 'bottomNav',
+  default: '["chat","teams","mine"]',
+  fallback: '["chat","teams","mine"]',
+  readOnly: true,
+  keywords: ['bottomNav', 'bottom nav', '底部导航', '底导', '菜单栏', 'tab', 'mine', '我的'],
+};
+
+/** 核心设置全量 = 通用键表 + 环境信息粒度组（q-env-granularity）+ 移动底导键。 */
+export const CORE_SETTINGS: readonly SettingDef[] = [
+  ...CORE_SETTINGS_BASE,
+  ...ENV_NOTICE_SETTINGS,
+  MOBILE_BOTTOM_NAV_SETTING,
+];
 
 /**
  * 本地呈现偏好（scope=local，浏览器 localStorage；§7.1 键名全部原名保留）。
@@ -666,6 +694,31 @@ export const VIEW_SETTINGS: readonly SettingDef[] = [
     descriptionKey: 'settings.item.view.advancedConfig.desc',
     category: 'advancedConfig',
     keywords: ['config', 'yaml', 'json', '高级', '来源', 'sources'],
+  },
+  {
+    // 移动底导定制 picker（q-mobile-ui-restructure M3）：已选列表拖序/移除（mine 除外）
+    // + 可添加 17 方形块。写路径经 mobile.bottomNav string 键（config.set scope=user）。
+    id: 'view.bottomNav',
+    key: 'view.bottomNav',
+    scope: 'user',
+    type: 'view',
+    view: 'bottomNav',
+    source: 'core',
+    titleKey: 'settings.item.view.bottomNav.title',
+    descriptionKey: 'settings.item.view.bottomNav.desc',
+    category: 'display',
+    group: 'bottomNav',
+    keywords: [
+      'bottomNav',
+      'bottom nav',
+      '底部导航',
+      '底导',
+      '菜单栏',
+      'tab',
+      'mine',
+      '我的',
+      '定制',
+    ],
   },
 ];
 
