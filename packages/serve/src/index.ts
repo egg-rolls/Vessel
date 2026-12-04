@@ -304,8 +304,8 @@ export {
   type PlatformNodeSummary,
   type PlatformRpcErrorCode,
   type PlatformRpcMethod,
-  platformListenGuard,
   type PlatformWsData,
+  platformListenGuard,
   startPlatformGateway,
 } from './platform/index.js';
 // 0.43：体验型 plugin 宿主（CONTRACT-0.43）。
