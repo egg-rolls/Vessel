@@ -101,6 +101,7 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
     'proxyNodes',
     'remoteShutdown',
     'remoteRespawn',
+    'remotePortAllocation',
     'supervise',
     'enginePool',
     'webDist',

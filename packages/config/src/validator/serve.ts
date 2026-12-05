@@ -668,6 +668,16 @@ export function validateGatewaySettings(
     });
   }
 
+  // airline S2b：远程 port 仲裁开关同口径只认显式布尔（独立于 remoteShutdown/remoteRespawn；缺省 false）。
+  const remotePortAllocation = (gateway as Record<string, unknown>).remotePortAllocation;
+  if (remotePortAllocation !== undefined && typeof remotePortAllocation !== 'boolean') {
+    errors.push({
+      path: 'gateway.remotePortAllocation',
+      message:
+        'gateway.remotePortAllocation must be a boolean (true = 允许非回环 platform.nodes.allocatePort；缺省 false)',
+    });
+  }
+
   // q-config-priority（用户裁定#2）：静态产物目录只认非空字符串（路径存在性由
   // 启动期 index.html fail-fast 判，这里不碰文件系统）。
   const webDist = (gateway as Record<string, unknown>).webDist;

@@ -131,6 +131,14 @@ export interface GatewayConfig {
    * loader snake→camel 自动映射（remoteShutdown 先例）。
    */
   remoteRespawn?: boolean;
+  /**
+   * airline S2b：是否允许非回环 `platform.nodes.allocatePort`（YAML
+   * `gateway.remote_port_allocation`；缺省 **false**）。与 remote_shutdown / remote_respawn
+   * 独立的 opt-in —— machine 级 port 仲裁是不同特权动作，最小授权各自开。开启后非回环
+   * 仍必须经已配置共享密钥的 TLS 反代 + 平台 token（平台 RPC 内 fail-closed）；回环仲裁
+   * 不受本键影响（仍恒要求 token）。loader snake→camel 自动映射（remoteRespawn 先例）。
+   */
+  remotePortAllocation?: boolean;
   /** 0.58：父进程侧存活看门狗（探活 + 受限重启）；缺省关。 */
   supervise?: GatewaySuperviseConfig;
   /** engine 池 S1：gateway 监督的共享 engine 池；缺省不建池（零回归）。 */
