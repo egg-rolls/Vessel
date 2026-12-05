@@ -85,7 +85,10 @@ export function projectEngineStatus(health: unknown, version?: string): EngineSt
     return {
       ...base,
       phase: 'degraded',
-      error: errorSummary('config_capabilities_stale', 'config layer read failed; capabilities stale'),
+      error: errorSummary(
+        'config_capabilities_stale',
+        'config layer read failed; capabilities stale',
+      ),
     };
   }
   if (status === 'draining') {
@@ -125,9 +128,13 @@ export function createEngineMethods(deps: EngineMethodsDeps): RpcMethodDefinitio
           throw new RpcError('forbidden', message, { reason });
         };
         if (!deps.enabled) {
-          deny('engine_web_control_disabled', 'engine web control is disabled (engine_web_control.enabled)');
+          deny(
+            'engine_web_control_disabled',
+            'engine web control is disabled (engine_web_control.enabled)',
+          );
         }
-        if (!isHumanAdmin(ctx)) deny('not_human_admin', 'engine.status requires a human admin principal');
+        if (!isHumanAdmin(ctx))
+          deny('not_human_admin', 'engine.status requires a human admin principal');
         if (ctx.connection !== 'http') {
           deny('bearer_required', 'engine.status requires Authorization: Bearer over HTTP');
         }
@@ -136,10 +143,14 @@ export function createEngineMethods(deps: EngineMethodsDeps): RpcMethodDefinitio
         if (!gate.ok) {
           const retryAfter = retryAfterSeconds(gate.retryAfterMs);
           deps.audit.record({ principalKey, method, result: 'limited', reason: 'rate_limited' });
-          throw new RpcError('quota_exceeded', `engine.status rate limit exceeded; retry after ${retryAfter}s`, {
-            reason: 'rate_limited',
-            retry_after_seconds: retryAfter,
-          });
+          throw new RpcError(
+            'quota_exceeded',
+            `engine.status rate limit exceeded; retry after ${retryAfter}s`,
+            {
+              reason: 'rate_limited',
+              retry_after_seconds: retryAfter,
+            },
+          );
         }
         let health: unknown;
         try {
