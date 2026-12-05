@@ -987,6 +987,8 @@ export function assemblePlatformHttp(opts: PlatformGatewayOptions): PlatformHttp
             shutdown: opts.shutdown,
             // q-start-semantics：down node 重拉注入（同步等 report；未注入 = not_found 零表面）。
             respawn: opts.respawnNodes,
+            // airline S2b：machine 级 port 仲裁注入（同步等 allocation；未注入 = not_found 零表面）。
+            allocatePort: opts.allocatePort,
             proxySecretConfigured: opts.proxySecret !== undefined && opts.proxySecret !== '',
             // R1.2：原始 socket 回环（与 resolvePlatformAuth 同源 address；先于 proxySecretOk 合取）。
             socketLoopback: isLoopbackAddress(address),

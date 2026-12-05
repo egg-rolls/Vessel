@@ -249,6 +249,23 @@ export interface PlatformGatewayOptions {
    * remote_shutdown —— 不同特权动作独立 opt-in）；回环仍恒要求平台 token。
    */
   respawnNodes?: { handle: () => Promise<PlatformRespawnReport>; remoteAllowed: boolean };
+  /**
+   * airline S2b：`platform.nodes.allocatePort` 的 machine 级 port 仲裁序列（组合根注入，
+   * 闭包捕获塔台已仲裁的 resolved nodes + instance + platformPort）。省略 = 方法不暴露
+   * （RPC 回 not_found，零表面，老 build 兼容）。**同步等仲裁结果**（读时派生，非 defer）。
+   * 仲裁单源留塔台：handle 复用组合根同款 nodeListenFromConfig + preferLiveNodeListen +
+   * 端口冲突仲裁叶，node 侧只消费返回值、勿自仲裁（设计 §9 约束①/K6 单源）。
+   * `remoteAllowed` = config `gateway.remote_port_allocation === true`（缺省 false，独立于
+   * remote_shutdown/remote_respawn —— 不同特权动作独立 opt-in）；回环仍恒要求平台 token。
+   * 塔台死 ⇒ 本方法不可达（RPC fail）⇒ 消费侧走 S4 D1 disk 降级径（本注入不实现降级）。
+   */
+  allocatePort?: {
+    handle: (input: {
+      node_id?: string;
+      instance?: string;
+    }) => Promise<PlatformPortAllocationResult>;
+    remoteAllowed: boolean;
+  };
 }
 
 /**
@@ -269,6 +286,34 @@ export interface PlatformRespawnReport {
     reason?: string;
   }>;
 }
+
+/**
+ * airline S2b：`platform.nodes.allocatePort` 的仲裁结果（塔台单源投影；平台面契约，
+ * 不 import node dispatcher / supervisor / CLI 类型）。port = 塔台仲裁出的监听端口
+ * （活进程自写记录优先，否则 registry + node config 推导）——与组合根 LocalNodeSpec.port
+ * 同源。`source` 标注仲裁来源：'record' = 活进程 gateway.pid 记录；'config' = 配置推导。
+ */
+export interface PlatformPortAllocation {
+  node_id: string;
+  name: string;
+  port: number;
+  host: string;
+  url: string;
+  source: 'record' | 'config';
+}
+
+/**
+ * airline S2b：port 仲裁判别结果。ok:false 的 code 是平台面错误码子集，RPC 层据此
+ * 映射 HTTP 状态（invalid_params→400 / node_not_found→404 / port_conflict→409）。
+ * 组合根闭包把内部 LocalNodeStartError 投影成本形状，平台 RPC 不 import CLI 错误类型。
+ */
+export type PlatformPortAllocationResult =
+  | { ok: true; allocation: PlatformPortAllocation }
+  | {
+      ok: false;
+      code: 'invalid_params' | 'node_not_found' | 'port_conflict';
+      message: string;
+    };
 
 /**
  * 0.58：代理的注入参数（组合根提供真相，平台只做路由/白名单/转发）。

@@ -53,6 +53,8 @@ export type {
   PlatformNodeDescriptor,
   PlatformNodeStatus,
   PlatformNodeSummary,
+  PlatformPortAllocation,
+  PlatformPortAllocationResult,
   PlatformProxyOptions,
   WebDistProbe,
   WebDistProbeResult,

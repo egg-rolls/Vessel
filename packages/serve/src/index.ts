@@ -302,6 +302,8 @@ export {
   type PlatformNodeDescriptor,
   type PlatformNodeStatus,
   type PlatformNodeSummary,
+  type PlatformPortAllocation,
+  type PlatformPortAllocationResult,
   type PlatformRpcErrorCode,
   type PlatformRpcMethod,
   type PlatformWsData,

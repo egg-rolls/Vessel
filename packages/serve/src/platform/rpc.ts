@@ -11,12 +11,14 @@ import { logEvent } from '../log-event.js';
 import { RPC_VERSION, type RpcRequest } from '../rpc.js';
 import type { PlatformAuthResult } from './auth.js';
 import { PlatformNodeNotFoundError, type PlatformRegistry } from './registry.js';
-import type { PlatformNodeCredential, PlatformRespawnReport } from './types.js';
+import type { PlatformNodeCredential, PlatformPortAllocationResult, PlatformRespawnReport } from './types.js';
 
 /** 平台方法 allowlist（契约 §2.3 冻结；Q4-C 表尾 additive `gateway.shutdown`；
  * q-start-semantics 表尾 additive `gateway.nodes.respawn`，写操作同归 gateway.* 族；
  * q-manifest-first P2② 表尾 additive `capabilities.list`，用户裁 A 授权：只增不改不删，
- * 旧客户端零影响——老 build 无此方法仍 not_found，新客户端读 manifest 辨三因）。 */
+ * 旧客户端零影响——老 build 无此方法仍 not_found，新客户端读 manifest 辨三因；
+ * airline S2b 表尾 additive `platform.nodes.allocatePort`，machine 级 port 仲裁塔台面，
+ * ADR-103 现契约不动——只增不改不删，老 build 无此方法仍 not_found）。 */
 export type PlatformRpcMethod =
   | 'platform.nodes.list'
   | 'platform.nodes.get'
@@ -25,7 +27,8 @@ export type PlatformRpcMethod =
   | 'platform.health.get'
   | 'gateway.shutdown'
   | 'gateway.nodes.respawn'
-  | 'capabilities.list';
+  | 'capabilities.list'
+  | 'platform.nodes.allocatePort';
 
 export const PLATFORM_RPC_METHODS: readonly PlatformRpcMethod[] = [
   'platform.nodes.list',
@@ -36,6 +39,7 @@ export const PLATFORM_RPC_METHODS: readonly PlatformRpcMethod[] = [
   'gateway.shutdown',
   'gateway.nodes.respawn',
   'capabilities.list',
+  'platform.nodes.allocatePort',
 ];
 
 /** 平台侧错误码；只新增平台码，不改 node 冻结错误码。 */
@@ -51,7 +55,10 @@ export type PlatformRpcErrorCode =
   | 'internal'
   // M2b（A 径①深径豁免，lead 裁 D）：常驻主 server 豁免无旗标 shutdown（additive 平台码，
   // 只增不改 node 冻结码；HTTP 409 = 目标语义冲突，指路 vessel server stop）。
-  | 'resident_server_exempt';
+  | 'resident_server_exempt'
+  // airline S2b：machine 级 port 仲裁冲突（additive 平台码，只增不改 node 冻结码；
+  // HTTP 409 = 仲裁出的端口与平台/hub/舰队他 node 冲突或非固定正整数，fail-loud 不静默改派）。
+  | 'port_conflict';
 
 export interface PlatformRpcContext {
   auth: PlatformAuthResult;
@@ -89,6 +96,20 @@ export interface PlatformRpcContext {
   respawn?: {
     handle: () => Promise<PlatformRespawnReport>;
     /** config gateway.remote_respawn === true；缺省 false（独立于 remote_shutdown）。 */
+    remoteAllowed: boolean;
+  };
+  /**
+   * airline S2b：组合根注入的 machine 级 port 仲裁序列（闭包捕获塔台已仲裁 resolved
+   * nodes + instance + platformPort）。省略 = `platform.nodes.allocatePort` 回 not_found
+   * （零表面，老 build 兼容）。**同步等仲裁结果**（读时派生，非 defer）。仲裁单源留塔台
+   * （设计 §9 约束①）；塔台死 ⇒ 本方法不可达 ⇒ 消费侧 S4 D1 disk 降级（本面不实现）。
+   */
+  allocatePort?: {
+    handle: (input: {
+      node_id?: string;
+      instance?: string;
+    }) => Promise<PlatformPortAllocationResult>;
+    /** config gateway.remote_port_allocation === true；缺省 false（独立 opt-in）。 */
     remoteAllowed: boolean;
   };
   /**
@@ -489,6 +510,105 @@ export async function handlePlatformRpc(
         return failure(id, 'internal', `gateway.nodes.respawn failed: ${message}`, 500, extra);
       }
     }
+    case 'platform.nodes.allocatePort': {
+      // airline S2b：machine 级 port 仲裁塔台面。node→塔台 port 请求〔node_id/instance〕
+      // →塔台仲裁（复用组合根同源推导叶）→返 port。六闸逐字复用 gateway.nodes.respawn
+      // 鉴权形状；差异 = 读时仲裁（同步等 allocation，非 defer）。塔台死⇒本方法不可达
+      // （RPC fail）⇒消费侧 S4 D1 disk 降级径（本面不实现降级）。仲裁单源留塔台
+      // （设计 §9 约束①/K6：node 侧只消费返回值、勿自仲裁、勿造第二真相源）。
+      const allocatePort = ctx.allocatePort;
+      // 「非回环」谓词与 shutdown/respawn 统一 isRemote（原始 socket 非回环，或经已配置反代）。
+      const isRemote =
+        !ctx.socketLoopback || (ctx.proxySecretConfigured === true && ctx.auth.proxySecretOk);
+      const source = isRemote ? 'remote' : 'loopback';
+      // 闸 1：未注入 = 与未知方法完全相同（not_found 200，零表面，不打日志）。
+      if (allocatePort === undefined) {
+        return failure(id, 'not_found', 'Unknown platform method', 200, extra);
+      }
+      // 闸 2：params 省略或空对象通过；非对象 → invalid_params。
+      const allocParams = paramsRecord(request.params);
+      if (allocParams === null) {
+        logEvent('warn', 'platform.allocatePort.rejected', { code: 'invalid_params', source });
+        return failure(id, 'invalid_params', 'params must be an object', 400, extra);
+      }
+      // 闸 3/4 先于闸 5：不向未授权远程调用者泄露 token 是否有效。
+      // 闸 3：非回环必须显式 opt-in（gateway.remote_port_allocation；缺省 false）。
+      if (isRemote && !allocatePort.remoteAllowed) {
+        logEvent('warn', 'platform.allocatePort.rejected', {
+          code: 'remote_port_allocation_disabled',
+          source,
+        });
+        return failure(
+          id,
+          'platform_unauthorized',
+          'remote_port_allocation_disabled: 非回环 platform.nodes.allocatePort 未开启。配置 gateway.remote_port_allocation: true ' +
+            '并经已配置共享密钥的 TLS 反代访问；或在本机（回环）跑 port 仲裁。',
+          401,
+          extra,
+        );
+      }
+      // 闸 4：非回环必须经已配置密钥的 TLS 反代（fail-closed）。
+      if (isRemote && (ctx.proxySecretConfigured !== true || !ctx.auth.proxySecretOk)) {
+        logEvent('warn', 'platform.allocatePort.rejected', {
+          code: 'remote_port_allocation_requires_proxy',
+          source,
+        });
+        return failure(
+          id,
+          'platform_unauthorized',
+          'remote_port_allocation_requires_proxy: 非回环 platform.nodes.allocatePort 必须经已配置共享密钥的 TLS 反代' +
+            '（gateway.proxy_secret_env + 反代注入 X-Vessel-Proxy-Secret 头）；裸公网直连一律拒绝。',
+          401,
+          extra,
+        );
+      }
+      // 闸 5：token 恒要求 —— 回环匿名 / 浏览器会话 cookie 一律拒，无迁移豁免。
+      if (ctx.auth.mode !== 'token') {
+        logEvent('warn', 'platform.allocatePort.rejected', {
+          code: 'allocate_port_token_required',
+          source,
+        });
+        return failure(
+          id,
+          'platform_unauthorized',
+          'allocate_port_token_required: platform.nodes.allocatePort 需要 Authorization: Bearer <平台 token>' +
+            '（gateway.token 或 gateway.token_env 的值；浏览器会话 cookie 不构成 port 仲裁能力）。',
+          401,
+          extra,
+        );
+      }
+      // params 字段校验：node_id / instance 可选字符串（省略 node_id ⇒ 恰好一个节点，
+      // 与 platform.nodes.credentials 同口径；多节点必须指定）。
+      const nodeIdParam = allocParams.node_id;
+      if (nodeIdParam !== undefined && typeof nodeIdParam !== 'string') {
+        return failure(id, 'invalid_params', 'node_id must be a string', 400, extra);
+      }
+      const instanceParam = allocParams.instance;
+      if (instanceParam !== undefined && typeof instanceParam !== 'string') {
+        return failure(id, 'invalid_params', 'instance must be a string', 400, extra);
+      }
+      // 闸 6：受理日志（无 token）→ 同步仲裁 → 返回 allocation。
+      logEvent('info', 'platform.allocatePort.accepted', { source });
+      let result: PlatformPortAllocationResult;
+      try {
+        result = await allocatePort.handle({
+          ...(nodeIdParam !== undefined ? { node_id: nodeIdParam } : {}),
+          ...(instanceParam !== undefined ? { instance: instanceParam } : {}),
+        });
+      } catch (error) {
+        // handler 抛错（如 registry 不可读）：fail loud，不假成功。
+        const message = error instanceof Error ? error.message : String(error);
+        logEvent('warn', 'platform.allocatePort.failed', { source, message });
+        return failure(id, 'internal', `platform.nodes.allocatePort failed: ${message}`, 500, extra);
+      }
+      if (result.ok) {
+        return success(id, result.allocation, extra);
+      }
+      const status =
+        result.code === 'node_not_found' ? 404 : result.code === 'port_conflict' ? 409 : 400;
+      logEvent('warn', 'platform.allocatePort.rejected', { code: result.code, source });
+      return failure(id, result.code, result.message, status, extra);
+    }
     case 'capabilities.list': {
       // q-manifest-first P2②（用户裁 A additive）：平台方法 manifest——从 allowlist
       // 同源生成（不手抄第二份清单），注入状态显形。三因可分辨：
@@ -510,7 +630,9 @@ export async function handlePlatformRpc(
           methods: PLATFORM_RPC_METHODS.map((name) => ({
             name,
             permission:
-              name === 'gateway.shutdown' || name === 'gateway.nodes.respawn'
+              name === 'gateway.shutdown' ||
+              name === 'gateway.nodes.respawn' ||
+              name === 'platform.nodes.allocatePort'
                 ? ('admin' as const)
                 : ('read' as const),
             injected:
@@ -518,7 +640,9 @@ export async function handlePlatformRpc(
                 ? ctx.shutdown !== undefined
                 : name === 'gateway.nodes.respawn'
                   ? ctx.respawn !== undefined
-                  : true,
+                  : name === 'platform.nodes.allocatePort'
+                    ? ctx.allocatePort !== undefined
+                    : true,
           })),
           tools: [],
           plugins: [],
