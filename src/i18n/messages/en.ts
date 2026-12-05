@@ -606,7 +606,15 @@ export const en: Record<MessageKey, string> = {
   'restart.unknownTarget':
     'Unknown restart target "{name}" in fleet {dataDir} (no matching gateway instance or registered node).',
   'node.restartManaged':
-    'This node is managed by the platform; restart the whole fleet with `vessel restart` (or just the platform with `vessel gateway restart`).',
+    'This record points to the platform process itself (legacy serve mode); vessel node restart does not act on the platform. Use `vessel restart` (whole fleet) or `vessel server restart` (platform only).',
+  'node.restartViaSupervisor':
+    'node is managed by the platform; restarting via the platform supervisor (stop + respawn).',
+  'node.restartManagedNoPlatform':
+    'node is managed but no reachable platform record was found; cannot restart via the supervisor. Inspect the platform (vessel gateway status).',
+  'node.restartRespawnFailed':
+    'platform respawn failed: {detail}. The node stays down; run vessel start or inspect the platform log.',
+  'node.restartCriterionFailed':
+    'node respawn returned but pid/started_at did not change; restart NOT verified (no false complete).',
   'stop.remote.title': 'Remote platform inventory: {url}',
   'stop.remote.health': 'platform: {status} (version {version}, node_count {count})',
   'stop.remote.node': 'node {name} ({nodeId}): {status} {apiUrl}',

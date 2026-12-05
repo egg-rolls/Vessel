@@ -560,7 +560,13 @@ export const zhCN = {
   'restart.unknownTarget':
     '舰队 {dataDir} 内找不到重启目标「{name}」（无匹配的 gateway 实例或登记 node）。',
   'node.restartManaged':
-    '该 node 由平台托管；请用 `vessel restart` 重启整个舰队（或 `vessel gateway restart` 只重启平台）。',
+    '该记录指向 platform 进程自身（legacy serve 模式）；vessel node restart 不作用于平台。请用 `vessel restart`（整舰队）或 `vessel server restart`（只平台）。',
+  'node.restartViaSupervisor': '该 node 由平台托管；经平台 supervisor 重启（停＋respawn）。',
+  'node.restartManagedNoPlatform':
+    '该 node 受托管但找不到可达的平台记录；无法经 supervisor 重启。请检查平台（vessel gateway status）。',
+  'node.restartRespawnFailed':
+    '平台 respawn 失败：{detail}。node 保持 down；请运行 vessel start 或检查平台日志。',
+  'node.restartCriterionFailed': 'node respawn 已返回但 pid/started_at 未变更；重启未核验（不假成功）。',
   'stop.remote.title': '远程平台清点：{url}',
   'stop.remote.health': 'platform：{status}（version {version}，node_count {count}）',
   'stop.remote.node': 'node {name}（{nodeId}）：{status} {apiUrl}',

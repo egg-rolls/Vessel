@@ -671,6 +671,7 @@ async function restartManagedNode(
 ): Promise<number> {
   const print = deps.print ?? console.log;
   const printErr = deps.printErr ?? console.error;
+  print(ui.info(t('node.restartViaSupervisor')));
   const platform = await findManagingPlatform(context.dataDir, record, token);
   if (platform?.record === undefined) {
     printErr(ui.err(t('node.restartManagedNoPlatform')));
