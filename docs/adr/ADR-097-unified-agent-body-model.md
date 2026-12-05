@@ -130,6 +130,6 @@ related: [40, 54, 81, 86, 88, 91, 92, 95, 96]
 > 仍 fail-closed。`isHumanPrincipal` 独立 predicate（不复用 `isHumanAdmin`，后者误纳
 > team-scoped admin token，仅保留给 `canUseGlobal`／M4 引擎控制 admin-only）；并显式排除
 > 凭据模型裁④新增 `scope:'team'`（无 `agent_id`，落地即 fail-closed）。会话读授权
-> `adminPrivateVisibility` 缺省 `human-full`（`hide-private` admin 开关：服务端 config 键
-> `auth.admin_private_visibility`＋cli 装配本批；admin UI 形态另批 frontend-ux）。
+> `adminPrivateVisibility` 缺省 `human-full`（`hide-private` admin 开关整体＝follow-up 批：
+> config 键＋枚举面＋admin UI，读面与枚举面同批交付；本批装配缝显式传 `human-full`）。
 > 存量 private 不迁移（对 human 可读、对 agent／team-scoped 仍 `not_found`）。

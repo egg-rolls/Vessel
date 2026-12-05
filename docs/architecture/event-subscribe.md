@@ -95,9 +95,9 @@ true`；`localOnly`（`createLocalRpcDispatcher`）恒豁免。**未启用 ⇒ �
 **待裁项**：
 ①admin 对 private 会话可见性＝**C3 已裁**（q-c3-admin-full-visibility-no-private §7 S2′）：装配缝
 `adminPrivateVisibility` 缺省 `human-full`（human＝无 `agent_id` 且非 team-scoped，admin 与非 admin
-全可见含 private）；`hide-private`＝admin 开关（humans 退回 0.28 口径，private 不可见）。服务端
-config 键 `auth.admin_private_visibility`＋cli 装配取值本批落地；admin UI 开关形态另批
-（frontend-ux 原型先行）。②非 admin 控制台 global 页
+全可见含 private）；`hide-private`＝admin 开关（humans 退回 0.28 口径，private 不可见）。
+hide-private 开关（config 键＋枚举面＋admin UI）整体＝follow-up 批（读面与枚举面同批交付）；
+本批装配缝显式传 `human-full`，无 config 读路径。②非 admin 控制台 global 页
 （agents/pending）降级＝服务端 admin-only fail-closed（`canUseGlobal` 仍 `isHumanAdmin`），前端降级
 方案留白（P1 服务端按 member/team 过滤的全局流另立项）。
 
