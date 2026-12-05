@@ -5,7 +5,7 @@
  * 附加字段，由 cli 用 Object.assign 注入；合并后可直接写进类型。
  */
 
-import type { Logger } from '@vessel-agent/core';
+import type { LiveMetricsSources, Logger } from '@vessel-agent/core';
 import type { VesselConfig } from '../../packages/config/src/index';
 import type {
   AgentControlLike,
@@ -15,12 +15,18 @@ import type {
 import type { FeishuChannelLike, MetricsControlLike } from '../cli/control-plane-types';
 import { resolveFederationOptions } from '../federation/federation-config';
 import { loadFederationPeerSecrets } from '../federation/federation-secrets';
+import { createLiveMetricsProvider } from '../observability/observability-wiring';
 import { latestEvalReport } from '../plugin/eval-wiring';
 import { PluginLoader } from '../plugin/plugin-loader';
 
 export interface GatewayControlPlaneOptions {
   config: VesselConfig;
   metrics?: MetricsControlLike;
+  /**
+   * O3：live metrics 事实源（engine supervisor / scheduler / node 健康探测）。
+   * 缺省 = 只导累加器域 + timeline 降级率（不报假零）。
+   */
+  liveMetrics?: LiveMetricsSources;
   feishu?: FeishuChannelLike;
   /**
    * 0.19 S3：canonical `teams.*` 注入面（结构化接口，serve 不依赖 agent）。
@@ -60,7 +66,8 @@ export async function buildGatewayControlPlane(
   if (options.metrics) {
     const metrics = options.metrics;
     // web 的 MetricsProvider 是函数，不是 { snapshot } 对象。
-    controlPlane.metrics = () => metrics.snapshot();
+    // O3：live 面扩展——累加器快照 + 读取时投影的 live 维度（零新聚合器）。
+    controlPlane.metrics = createLiveMetricsProvider(metrics, options.liveMetrics);
   }
 
   if (options.feishu) {

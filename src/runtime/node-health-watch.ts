@@ -68,7 +68,13 @@ import {
   loadConfig,
   type VesselConfig,
 } from '../../packages/config/src/index';
-import { atomicWrite, type Logger, withDeadline } from '../../packages/core/src/index';
+import {
+  atomicWrite,
+  type Logger,
+  QuantileBuckets,
+  type QuantileSummary,
+  withDeadline,
+} from '../../packages/core/src/index';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { resolveFederationOptions } from '../federation/federation-config';
@@ -153,11 +159,28 @@ export interface NodeHealthWatchOptions {
   probeTarget?: (target: string) => Promise<HealthProbeFacts>;
 }
 
+/**
+ * O3：探测聚合（up 率 + 延迟分布）。
+ *
+ * **分布非 per-target**：只导聚合计数与分位桶，不导 target 维度（target 是高基数键）。
+ * 采集点 = 每 target 每 tick 的**最终一次探测尝试**（与 G1 `dur_ms` 同一时点族，
+ * 但不含 D1 retry 的 2s 人为等待——那不是探测延迟）。
+ */
+export interface NodeHealthWatchStats {
+  probes_total: number;
+  probes_up: number;
+  /** `probes_up / probes_total`；`probes_total === 0` 时为 0（消费方按无数据省略）。 */
+  up_rate: number;
+  latency_ms: QuantileSummary;
+}
+
 export interface NodeHealthWatch {
   start(): void;
   stop(): void;
   /** 立即跑一轮（验证 / 诊断用；与节拍 tick 共用防重入闸）。 */
   tick(): Promise<void>;
+  /** O3：探测聚合快照（每次返回新对象；零探测 ⇒ `probes_total: 0`）。 */
+  stats(): NodeHealthWatchStats;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -482,6 +505,10 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
   // 重启后重新基线（与 watcher 无持久状态同口径）。
   const failureStreak = new Map<string, number>();
   const lastUpFacts = new Map<string, HealthProbeFacts>();
+  // O3：探测聚合（up 率 + 延迟分位桶）。进程生命周期累计、O(1) 内存；不导 per-target。
+  const probeLatency = new QuantileBuckets();
+  let probesTotal = 0;
+  let probesUp = 0;
   // D1 retry 等待：一次性 delay 复用节拍同一 timers 注入缝（非新周期定时器；缺省 unref
   // 不留进程；stop 后 tick 循环在 delay 后检查 stopped 断链）。
   const delay = (ms: number): Promise<void> => new Promise((resolve) => void setTimer(resolve, ms));
@@ -520,6 +547,8 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
       for (const target of targets) {
         if (stopped) return;
         const probeStartedAt = Date.now();
+        // O3：本次尝试的起点（retry 会重置，避免把 2s 人为等待算进探测延迟）。
+        let attemptStartedAt = probeStartedAt;
         let facts: HealthProbeFacts;
         try {
           facts = await probe(target);
@@ -544,6 +573,7 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
           const firstError = facts.error;
           await delay(HEALTH_PROBE_RETRY_DELAY_MS);
           if (stopped) return;
+          attemptStartedAt = Date.now();
           let retry: HealthProbeFacts;
           let retryMessage: string | undefined;
           try {
@@ -564,6 +594,11 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
           });
           facts = retry;
         }
+        // O3 采集点（与 G1 dur_ms 同一时点族）：记**原始**探测结果——D2 suspect 改写
+        // 之前，否则「保留上次成功事实」会把失败探测洗成 up，up 率就失真了。
+        probesTotal += 1;
+        if (facts.reachable) probesUp += 1;
+        probeLatency.observe(Date.now() - attemptStartedAt);
         if (facts.reachable) {
           failureStreak.delete(target);
           lastUpFacts.set(target, facts);
@@ -642,5 +677,13 @@ export function createNodeHealthWatch(options: NodeHealthWatchOptions): NodeHeal
       }
     },
     tick,
+    stats(): NodeHealthWatchStats {
+      return {
+        probes_total: probesTotal,
+        probes_up: probesUp,
+        up_rate: probesTotal > 0 ? probesUp / probesTotal : 0,
+        latency_ms: probeLatency.summary(),
+      };
+    },
   };
 }

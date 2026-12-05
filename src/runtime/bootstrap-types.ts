@@ -8,6 +8,7 @@ import type { AgentService, AgentTeamService, MemberStatus } from '@vessel-agent
 import type { EngineClient } from '@vessel-agent/engine-client';
 import type { loadConfig, VesselConfig } from '../../packages/config/src/index';
 import type {
+  LiveMetricsSources,
   Logger,
   RunnableAgent,
   RunOptions,
@@ -279,6 +280,12 @@ export interface BootstrapResult {
   feishu?: FeishuChannelLike;
   /** 0.4：metrics 控制面；observability 块缺省或 metrics:false 时为 undefined */
   metrics?: MetricsControlLike;
+  /**
+   * O3：live metrics 事实源（engine child supervisor / scheduler / node 健康探测）。
+   * cli 网络面把它交给 `buildGatewayControlPlane`，与本地面（local-rpc-surface /
+   * repl-context）共用同一份——两表面同源。
+   */
+  liveMetrics?: LiveMetricsSources;
   /**
    * 恢复一次 run 并等待完成（CLI `--resume-run` 使用）。
    * 失败抛带稳定 code 的错误：run_not_found / run_not_resumable /

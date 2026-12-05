@@ -8,12 +8,14 @@
 
 import { getUserConfigPath, type VesselConfig } from '../../packages/config/src/index';
 import type {
+  LiveMetricsSources,
   MemoryWorkingContext,
   Message,
   RunnableAgent,
   TenantPaths,
 } from '../../packages/core/src/index';
 import { createLocalRunAdapter } from '../agent/local-run-adapter';
+import { createLiveMetricsProvider } from '../observability/observability-wiring';
 import { createReplSettings } from '../config/ui-settings';
 import {
   addAutoApproveRule,
@@ -117,6 +119,8 @@ export interface ReplContextAssemblyContext {
   mcpControl: TenantRuntimeBundle['mcp'];
   runs: DurableRunsControlLike | undefined;
   metrics: TenantRuntimeBundle['metrics'];
+  /** O3：live metrics 事实源（读取时投影；缺省 = 只导累加器域）。 */
+  liveMetrics?: LiveMetricsSources;
   feishuChannel: TenantRuntimeBundle['feishu'];
   shutdown: (options?: { drain?: boolean }) => Promise<void>;
   permissionsControl: PermissionsControlLike;
@@ -145,6 +149,7 @@ export function createReplContext(rc: ReplContextAssemblyContext): {
     mcpControl,
     runs,
     metrics,
+    liveMetrics,
     feishuChannel,
     shutdown,
     permissionsControl,
@@ -223,7 +228,8 @@ export function createReplContext(rc: ReplContextAssemblyContext): {
     ...(mcpControl ? { mcp: mcpControl } : {}),
     ...(runs ? { runs } : {}),
     // 0.4 注入面：未启用时保持 undefined。
-    ...(metrics ? { metrics: () => metrics.snapshot() } : {}),
+    // O3：live 面扩展——累加器快照 + 读取时投影的 live 维度（零新聚合器）。
+    ...(metrics ? { metrics: createLiveMetricsProvider(metrics, liveMetrics) } : {}),
     ...(feishuChannel ? { feishu: { status: () => feishuChannel.status() } } : {}),
     newSessionId,
     onExit: () => {

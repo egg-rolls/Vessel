@@ -10,10 +10,13 @@
 
 import { DEFAULT_OBSERVABILITY_OPTIONS, type VesselConfig } from '../../packages/config/src/index';
 import {
+  composeLiveMetrics,
   type EventBus,
   type EventStream,
+  type LiveMetricsSources,
   MemoryEventStream,
   MetricsCollector,
+  type MetricsSnapshot,
 } from '../../packages/core/src/index';
 import { MemoryEventBus } from '../../packages/core/src/kernel/index';
 import type { MetricsControlLike } from '../cli/control-plane-types';
@@ -79,4 +82,18 @@ export function disposeMetrics(metrics: MetricsControlLike | undefined): void {
   } catch {
     // best-effort
   }
+}
+
+/**
+ * O3：live metrics provider —— 既有累加器快照 + **读取时**投影的 live 维度。
+ *
+ * 复用 `MetricsProvider` live 面（`metrics.get` live + `/v1/metrics`），不新增端点 /
+ * RPC、不新增聚合器：`sources` 缺省时与旧的 `() => metrics.snapshot()` 逐字等价
+ * （只多派生 timeline 范围读降级率，core 进程内计数恒可读）。
+ */
+export function createLiveMetricsProvider(
+  metrics: MetricsControlLike,
+  sources?: LiveMetricsSources,
+): () => MetricsSnapshot {
+  return () => composeLiveMetrics(metrics.snapshot(), sources);
 }

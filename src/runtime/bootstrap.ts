@@ -19,6 +19,7 @@ import {
   type VesselConfig,
 } from '../../packages/config/src/index';
 import {
+  type LiveMetricsSources,
   MemoryWorkingContext,
   NON_BLOCKING_TOOLS,
   Runtime,
@@ -901,6 +902,28 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
   };
   const collectedFeatures = collectFeatures(ASSEMBLY_FEATURES, assemblyContext, 'dispatcher');
 
+  // ── O3：live metrics 事实源（读取时投影，零新聚合器）──────────────
+  // 三个 owner 的只读投影：engine child supervisor（池模式无 supervisor ⇒ 省略，
+  // 池事实由平台 `/metrics` 导出）、tenant scheduler、node 健康探测。
+  // 全部用 getter 晚绑定读现值（supervisor 晚装配 / watcher 晚回填都不需要重建）。
+  const liveMetrics: LiveMetricsSources = {
+    engine: () => {
+      const supervisor = engineSupervisorRef.current;
+      if (supervisor === undefined) return undefined;
+      return {
+        restarts: supervisor.restarts,
+        disabled: supervisor.disabled,
+        transport_active: supervisor.transport.active,
+        unavailable_rejections: supervisor.unavailableRejections,
+      };
+    },
+    runs: () => {
+      const stats = bundle.scheduler.stats();
+      return { queued: stats.queued, running: stats.running };
+    },
+    nodeHealth: () => nodeHealthWatch?.stats(),
+  };
+
   // P1 批9（纯移动 local-rpc-surface.ts）+ P2：opts = 共享底座 + feature 收集
   // 结果展开（第一批四 feature：attachments/jobs/kanban/restart，两表面共消费）。
   const localDispatcher: LocalRpcDispatcher = buildLocalRpcSurface({
@@ -924,6 +947,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     loaded,
     pluginSurface,
     metrics,
+    liveMetrics,
     tenantPaths,
     logger,
     sessionControl,
@@ -1030,6 +1054,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     mcpControl,
     runs,
     metrics,
+    liveMetrics,
     feishuChannel,
     shutdown,
     permissionsControl,
@@ -1104,6 +1129,8 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     runs,
     feishu: feishuChannel,
     metrics,
+    // O3：live metrics 事实源（cli 网络面 buildGatewayControlPlane 消费同一份）。
+    liveMetrics,
     resumeRun,
     shutdown,
     beginDrain,

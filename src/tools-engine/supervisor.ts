@@ -48,6 +48,12 @@ export interface EngineSupervisor {
   readonly transport: EngineTransport;
   readonly restarts: number;
   readonly disabled: boolean;
+  /**
+   * O3：fail-closed 拒绝计数——transport 不可用（disabled / 无 child / 非 active）
+   * 时 `request` / `notify` 被拒的累计次数。engine 降级进 metrics 的唯一事实源
+   * （只增不减的标量，不新建聚合器）。
+   */
+  readonly unavailableRejections: number;
 }
 
 function errorMessage(error: unknown): string {
@@ -78,6 +84,8 @@ export function createEngineSupervisor(options: EngineSupervisorOptions): Engine
   let restartTimestamps: number[] = [];
   let restartTimer: ReturnType<typeof setTimeout> | undefined;
   let restartCount = 0;
+  /** O3：fail-closed 拒绝累计（见 `EngineSupervisor.unavailableRejections`）。 */
+  let unavailableRejections = 0;
   let startResolve: (() => void) | undefined;
   let startReject: ((error: unknown) => void) | undefined;
   let startPromise: Promise<void> | undefined;
@@ -205,6 +213,8 @@ export function createEngineSupervisor(options: EngineSupervisorOptions): Engine
     request(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
       const current = child;
       if (disabled || current === undefined || current.status !== 'active') {
+        // O3：拒绝即降级事实（计数只增不减；不改 fail-closed 行为）。
+        unavailableRejections += 1;
         return Promise.reject(new Error(ENGINE_ERROR.unavailable));
       }
       try {
@@ -215,7 +225,10 @@ export function createEngineSupervisor(options: EngineSupervisorOptions): Engine
     },
     notify(method: string, params: unknown): void {
       const current = child;
-      if (disabled || current === undefined) return;
+      if (disabled || current === undefined) {
+        unavailableRejections += 1; // O3：同上（notify 静默丢弃也计一次降级）。
+        return;
+      }
       current.engineNotify(method, params);
     },
   };
@@ -229,6 +242,9 @@ export function createEngineSupervisor(options: EngineSupervisorOptions): Engine
     },
     get disabled() {
       return disabled;
+    },
+    get unavailableRejections() {
+      return unavailableRejections;
     },
   };
 }

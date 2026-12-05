@@ -2200,6 +2200,8 @@ async function runWithConfig(result: BootstrapResult) {
       logger,
       dataDir,
       ...(result.metrics ? { metrics: result.metrics } : {}),
+      // O3：live metrics 事实源（与本地面同源；engine/scheduler/node 健康）。
+      ...(result.liveMetrics ? { liveMetrics: result.liveMetrics } : {}),
       ...(result.feishu ? { feishu: result.feishu } : {}),
       // 0.19 S3：canonical teams.* 只在默认 tenant 的 AgentService 存在时注入。
       ...(result.agent?.team ? { teams: result.agent.team } : {}),

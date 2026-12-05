@@ -12,7 +12,7 @@
 
 import type { VesselConfig } from '../../packages/config/src/index';
 import { buildConfigSnapshot, type loadConfig } from '../../packages/config/src/index';
-import type { Logger, TenantPaths } from '../../packages/core/src/index';
+import type { LiveMetricsSources, Logger, TenantPaths } from '../../packages/core/src/index';
 import { pruneTrace, rebuildMetrics } from '../../packages/core/src/index';
 import type {
   ConfigSnapshotLike,
@@ -26,6 +26,7 @@ import { sanitizeConfigForSnapshot } from '../config/config-snapshot';
 import { withDataLock } from '../data/data-lock';
 import { createGatewayConfigSet } from '../gateway/gateway-config-control';
 import { createGatewayMcpSetServer } from '../gateway/gateway-mcp-control';
+import { createLiveMetricsProvider } from '../observability/observability-wiring';
 import type { resolveGatewayAuth } from '../gateway/serve-auth';
 import { setPluginConfigValue } from '../plugin/plugin-config';
 import type { createPluginReloader } from '../plugin/plugin-host-assembly';
@@ -68,6 +69,8 @@ export interface LocalRpcSurfaceInput {
   loaded: Awaited<ReturnType<typeof loadConfig>>;
   pluginSurface: ReturnType<typeof createPluginSurface>;
   metrics: TenantRuntimeBundle['metrics'];
+  /** O3：live metrics 事实源（读取时投影；缺省 = 只导累加器域）。 */
+  liveMetrics?: LiveMetricsSources;
   tenantPaths: TenantPaths;
   logger: Logger;
   sessionControl: SessionControl;
@@ -101,6 +104,7 @@ export function buildLocalRpcSurface(input: LocalRpcSurfaceInput): LocalRpcDispa
     loaded,
     pluginSurface,
     metrics,
+    liveMetrics,
     tenantPaths,
     logger,
     sessionControl,
@@ -216,7 +220,8 @@ export function buildLocalRpcSurface(input: LocalRpcSurfaceInput): LocalRpcDispa
     // 显式 disabled 补行 + 活配置口径由工厂统一提供；catalog 首次注入本地面。
     plugins: pluginSurface.entries,
     pluginCatalog: pluginSurface.catalog,
-    ...(metrics ? { metrics: () => metrics.snapshot() } : {}),
+    // O3：live 面扩展——累加器快照 + 读取时投影的 live 维度（零新聚合器）。
+    ...(metrics ? { metrics: createLiveMetricsProvider(metrics, liveMetrics) } : {}),
     metricsControl: {
       ...(typeof (metrics as unknown as { reset?: unknown })?.reset === 'function'
         ? { reset: () => (metrics as unknown as { reset: () => void }).reset() }
