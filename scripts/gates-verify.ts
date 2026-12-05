@@ -22,7 +22,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const ROOT = join(import.meta.dir, '..');
 const USAGE =
@@ -409,3 +409,41 @@ function verifyGates(cs: ChangeSet, args: ReturnType<typeof parseArgs>, say: (s:
   log.push(`[正控 output]\n${ctl.output}`);
   return code;
 }
+function main(): number {
+  const args = parseArgs(process.argv.slice(2));
+  const log: string[] = [];
+  const say = (s: string): void => {
+    log.push(s);
+    console.log(s);
+  };
+  let code = 0;
+  try {
+    assertToolchain();
+    const cs = collectChanges(args.base, args.head, args.worktree);
+    const counts = independentCounts(cs);
+    const range = args.worktree ? 'worktree(vs HEAD，含未跟踪)' : `${args.base}..${args.head}`;
+    say(`gates-verify | range=${range} | label=${args.label} | at=${new Date().toISOString()}`);
+    say(
+      `[E-N3 独立计数] files=${counts.files} +${counts.added} -${counts.removed} commits=${counts.commits} test=${counts.tests} apps/web=${counts.web} binary=${counts.binary}（源=git numstat/shortstat/rev-list，未读任何报告文件）`,
+    );
+    log.push(
+      `[E-N3 raw] numstat:\n${cs.numstatRaw}[E-N3 raw] shortstat: ${cs.shortstatRaw.trim() || '(empty)'}\n[E-N3 raw] rev-list --count ${range} = ${counts.commits}`,
+    );
+    const cross = crossCheck(cs);
+    say(`[计数核对] ${cross.detail}`);
+    if (!cross.ok) code = 1;
+    if (verifyGates(cs, args, say, log) !== 0) code = 1;
+    say(`[判定] ${code === 0 ? 'ALL GREEN' : 'FAIL'}（阻断性：任一门禁/正控/断言/计数核对失败 ⇒ exit 1；参数/环境错误 ⇒ exit 2）`);
+  } catch (e) {
+    const msg = e instanceof Error ? (e.stack ?? e.message) : String(e);
+    say(`[${e instanceof ArgError ? '参数' : '环境'}] ${msg}`);
+    code = 2;
+  }
+  const out = resolveOut(args.out, args.label);
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, `${log.join('\n')}\n`, 'utf8');
+  console.log(`[log] ${out}`);
+  return code;
+}
+
+process.exit(main());
