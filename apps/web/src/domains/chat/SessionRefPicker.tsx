@@ -250,6 +250,7 @@ export function SessionRefPicker({
       >
         {visible.map((session, index) => {
           const isRef = referenced.has(session.session_id);
+          const title = sessionTitle(session);
           const agentName = session.agent?.name?.trim();
           return (
             // biome-ignore lint/a11y/useFocusableInteractive: aria-activedescendant 模式下选项不接收焦点
@@ -271,8 +272,9 @@ export function SessionRefPicker({
               onPointerEnter={() => setActive(index)}
               onClick={() => pick(session)}
             >
-              <span className="min-w-0 flex-1 truncate">{sessionTitle(session)}</span>
-              {agentName && (
+              <span className="min-w-0 flex-1 truncate">{title}</span>
+              {/* 未命名会话标题≡agent 名：同名时不渲染右列，避免左右逐字同文与读屏双读 */}
+              {agentName && agentName !== title && (
                 <span
                   className={cn(
                     'flex-none font-mono text-2xs',
