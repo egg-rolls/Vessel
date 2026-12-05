@@ -73,6 +73,7 @@ export function AgentListRow({
         : t('agents.tree.subordinates', { total: stats.total })
       : undefined;
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: 键盘走 APG Tree 委托（ul[role=tree] onKeyDown，Enter/Space 同动作）
     <li
       role="treeitem"
       aria-level={depth + 1}
@@ -83,11 +84,13 @@ export function AgentListRow({
       tabIndex={tabIndex}
       className="roster-item min-w-0"
       style={{ '--depth': flat ? 0 : Math.min(depth, 4) } as CSSProperties}
+      onClick={(event) => {
+        // 嵌套 group 在 li 内：阻止冒泡，点子行不触发父行 onOpen。
+        event.stopPropagation();
+        onOpen();
+      }}
     >
-      <div
-        className={`roster-row${flat ? ' is-flat' : ''}${active ? ' is-active' : ''}`}
-        onClick={onOpen}
-      >
+      <div className={`roster-row${flat ? ' is-flat' : ''}${active ? ' is-active' : ''}`}>
         {flat ? null : branch ? (
           <button
             type="button"

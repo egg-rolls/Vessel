@@ -52,14 +52,6 @@ import { AgentEditView } from './AgentEditView';
 import { AgentListRow, RosterPlaceholderRow } from './AgentListRow';
 import { agentDisplayName, filterAgentsByQuery } from './agent-search';
 import {
-  buildRosterTree,
-  groupRosterByDepth,
-  type RosterOrphanGroup,
-  type RosterTreeNode,
-  type RosterVisibleRow,
-  visibleRosterRows,
-} from './roster-tree';
-import {
   type AgentHashTarget,
   agentBodyHash,
   agentDetailHash,
@@ -67,6 +59,14 @@ import {
   agentHashTarget,
   withQuery,
 } from './agent-url';
+import {
+  buildRosterTree,
+  groupRosterByDepth,
+  type RosterOrphanGroup,
+  type RosterTreeNode,
+  type RosterVisibleRow,
+  visibleRosterRows,
+} from './roster-tree';
 
 export interface AgentsViewProps {
   route: Extract<Route, { domain: 'agents' }>;
@@ -201,6 +201,25 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
   /** join 缺口 / 旧 gateway ⇒ 整屏 depth 分组 fallback（判据读整节点 roster，与筛选无关）。 */
   const treeTrusted = useMemo(() => rosters.every(rosterParentJoinComplete), [rosters]);
   const tree = useMemo(() => buildRosterTree(filtered), [filtered]);
+  // APG Tree 键盘态（hooks 必须在早退分支之前）：焦点行 + 可见行序（与渲染同序单源）。
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const treeHostRef = useRef<HTMLDivElement>(null);
+  const visibleRows = useMemo<RosterVisibleRow[]>(() => {
+    if (depthFlat || !treeTrusted) {
+      const ordered = depthFlat ? filtered : groupRosterByDepth(filtered).flatMap((g) => g.agents);
+      return ordered.map((agent) => ({
+        key: rowKeyOf(agent),
+        kind: 'member' as const,
+        depth: agent.member.depth ?? 0,
+        parentKey: null,
+        hasChildren: false,
+        collapsed: false,
+        agent,
+      }));
+    }
+    return visibleRosterRows(tree, collapsed, rowKeyOf);
+  }, [depthFlat, treeTrusted, filtered, tree, collapsed]);
+  const rowIndex = useMemo(() => new Map(visibleRows.map((row, i) => [row.key, i])), [visibleRows]);
   const failed = rosters.filter((roster) => !roster.ok);
   const allFailed = rosters.length > 0 && failed.length === rosters.length;
   const partialErrors = rosters.reduce((sum, roster) => sum + roster.partialErrors, 0);
@@ -354,38 +373,15 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
   };
   // ── APG Tree 键盘（S11）：roving tabindex + ↑↓←→/Home/End/Enter/Space。
   // 行序单源 = visibleRows（与渲染同序）；focus ≠ selection（E2），只管焦点落点。
-  const [focusedKey, setFocusedKey] = useState<string | null>(null);
-  const treeHostRef = useRef<HTMLDivElement>(null);
-  const visibleRows = useMemo<RosterVisibleRow[]>(() => {
-    if (depthFlat || !treeTrusted) {
-      const ordered = depthFlat ? filtered : groupRosterByDepth(filtered).flatMap((g) => g.agents);
-      return ordered.map((agent) => ({
-        key: rowKeyOf(agent),
-        kind: 'member' as const,
-        depth: agent.member.depth ?? 0,
-        parentKey: null,
-        hasChildren: false,
-        collapsed: false,
-        agent,
-      }));
-    }
-    return visibleRosterRows(tree, collapsed, rowKeyOf);
-  }, [depthFlat, treeTrusted, filtered, tree, collapsed]);
-  const rowIndex = useMemo(
-    () => new Map(visibleRows.map((row, i) => [row.key, i])),
-    [visibleRows],
-  );
   // roster 刷新后旧焦点行消失 ⇒ 回落首行（roving tabindex 恒有一个 0）。
   const activeKey =
     focusedKey !== null && rowIndex.has(focusedKey) ? focusedKey : visibleRows[0]?.key;
   const tabIndexFor = (key: string): number => (key === activeKey ? 0 : -1);
   const focusRow = (key: string) => {
     setFocusedKey(key);
-    treeHostRef.current
-      ?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`)
-      ?.focus();
+    treeHostRef.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`)?.focus();
   };
-  const onTreeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const onTreeKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>('[data-row-key]');
     const key = target?.dataset.rowKey;
     if (!key) return;
@@ -430,7 +426,7 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
     event.preventDefault();
     if (next) focusRow(next.key);
   };
-  const onTreeFocusCapture = (event: FocusEvent<HTMLDivElement>) => {
+  const onTreeFocusCapture = (event: FocusEvent<HTMLElement>) => {
     const key = (event.target as HTMLElement).closest<HTMLElement>('[data-row-key]')?.dataset
       .rowKey;
     if (key) setFocusedKey(key);
@@ -466,6 +462,7 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
         onToggle={() => toggleCollapse(key)}
       >
         {!isCollapsed && node.children.length > 0 && (
+          // biome-ignore lint/a11y/useSemanticElements: APG Tree 范式 = ul[role=group]（fieldset 语义不符）
           <ul role="group">
             {node.children.map((child, i) =>
               renderNode(child, i + 1, node.children.length, teamId),
@@ -478,7 +475,14 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
 
   /** 平铺行（深度≥2 筛选 / fallback 共用）：无 caret / 导轨；行序 = 输入 roster 序。 */
   const renderFlatRows = (agents: readonly RosterAgent[], lchip: boolean): ReactNode => (
-    <ul role="tree" aria-label={t('agents.title')} className="roster-tree roster-flat">
+    <ul
+      // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: APG Tree 范式 = ul[role=tree]（li[role=treeitem] 子项）
+      role="tree"
+      aria-label={t('agents.title')}
+      className="roster-tree roster-flat"
+      onKeyDown={onTreeKeyDown}
+      onFocusCapture={onTreeFocusCapture}
+    >
       {agents.map((agent, i) => (
         <AgentListRow
           key={rowKeyOf(agent)}
@@ -582,7 +586,14 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
       }
     }
     body = (
-      <ul role="tree" aria-label={t('agents.title')} className="roster-tree">
+      <ul
+        // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: APG Tree 范式 = ul[role=tree]（li[role=treeitem] 子项）
+        role="tree"
+        aria-label={t('agents.title')}
+        className="roster-tree"
+        onKeyDown={onTreeKeyDown}
+        onFocusCapture={onTreeFocusCapture}
+      >
         {top.map((entry, i) =>
           entry.kind === 'node' ? (
             renderNode(entry.node, i + 1, top.length, null)
@@ -595,6 +606,7 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
               posinset={i + 1}
               setsize={top.length}
             >
+              {/* biome-ignore lint/a11y/useSemanticElements: APG Tree 范式 = ul[role=group]（fieldset 语义不符） */}
               <ul role="group">
                 {entry.group.children.map((child, ci) =>
                   renderNode(child, ci + 1, entry.group.children.length, null),
@@ -733,13 +745,8 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
           </div>
         )}
 
-        {/* 树宿主：键盘事件委托 + roving tabindex 焦点定位（Loading/Empty 态下无行，handler 空转）。 */}
-        <div
-          ref={treeHostRef}
-          className="min-w-0"
-          onKeyDown={onTreeKeyDown}
-          onFocusCapture={onTreeFocusCapture}
-        >
+        {/* 树宿主：roving tabindex 焦点定位锚（键盘 handler 挂各 ul[role=tree]，事件委托）。 */}
+        <div ref={treeHostRef} className="min-w-0">
           {body}
         </div>
       </PageScaffold>

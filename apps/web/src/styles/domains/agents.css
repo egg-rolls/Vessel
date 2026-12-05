@@ -34,7 +34,7 @@
 /* 层级导轨：每级一条 1px 中性竖线（A2/A6：--faint，不用 accent——--accent≡--ok
    同值 ⇒ 与 completed 绿 chip 同色族易混；亮档 ≈4.0:1 / 暗档 ≈5.9:1，≥3:1）。 */
 .roster-row::before {
-  content: '';
+  content: "";
   position: absolute;
   left: var(--space-2);
   top: 0;
@@ -84,10 +84,9 @@
   cursor: pointer;
 }
 button.roster-caret::after {
-  content: '';
+  content: "";
   position: absolute;
-  inset: calc((var(--roster-caret-glyph) - var(--roster-caret-hit)) / 2)
-    calc(-1 * var(--space-2))
+  inset: calc((var(--roster-caret-glyph) - var(--roster-caret-hit)) / 2) calc(-1 * var(--space-2))
     calc((var(--roster-caret-glyph) - var(--roster-caret-hit)) / 2)
     calc(var(--roster-caret-glyph) - var(--roster-caret-hit) + var(--space-2));
 }
@@ -159,6 +158,11 @@ button.roster-caret::after {
   line-height: 16px;
 }
 
+/* ── 平铺（深度≥2 筛选 / fallback 分组）：行分隔线，无缩进无导轨。── */
+.roster-flat .roster-row {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
 /* ── 父占位行（A9 现形态）：muted 成员行形，非成员——无点/chip/caret，不可点。── */
 .roster-row.is-placeholder {
   cursor: default;
@@ -169,12 +173,6 @@ button.roster-caret::after {
 }
 .roster-row.is-placeholder:hover {
   background: none;
-}
-
-/* ── 平铺（深度≥2 筛选 / fallback 分组）：行分隔线，无缩进无导轨。── */
-.roster-flat .roster-row {
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
 }
 .roster-flat .roster-item:last-child > .roster-row {
   border-bottom: 0;
