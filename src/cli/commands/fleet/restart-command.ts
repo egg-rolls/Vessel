@@ -73,6 +73,7 @@ import {
   formatLifecycleResult,
   type LifecycleComponentState,
   type LifecycleComponentVerdict,
+  skippedLifecycleVerdict,
   verifyLifecycleRestart,
 } from './restart-criteria';
 import { startFleetCommand } from './start-command';
@@ -293,7 +294,25 @@ async function restartChildrenKeepPlatform(
       }
     }
   }
-  if (failedStep !== undefined) {
+  const verdicts =
+    failedStep !== undefined
+      ? []
+      : (
+          await verifyLifecycleRestart({
+            before,
+            capture: () => captureLifecycleState(captureOptions),
+            sleep: deps.sleep,
+            budgetMs: ORCHESTRATE_HEALTH_WAIT_MS,
+            pollMs: ORCHESTRATE_POLL_MS,
+          })
+        ).map((verdict) =>
+          verdict.kind === 'platform'
+            ? skippedLifecycleVerdict('platform', verdict.name, 'keep-platform')
+            : verdict,
+        );
+  const result = buildLifecycleResult('restart --keep-platform', verdicts, failedStep);
+  print(formatLifecycleResult(result));
+  if (result.status !== 'complete' && result.status !== 'skipped') {
     printErr(ui.err(t('restart.failed')));
     return 1;
   }
