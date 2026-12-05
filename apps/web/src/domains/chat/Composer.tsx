@@ -16,6 +16,7 @@ import {
   refIndexForId,
 } from './ComposerChrome';
 import { MemberModelSwitch, type MemberModelSwitchProps } from './MemberModelSwitch';
+import { SessionRefPicker, type SessionRefPickerProps } from './SessionRefPicker';
 import { ComposerQuoteBar } from './QuoteBlock';
 import {
   HOST_REFERENCE_SCHEMES,
@@ -67,6 +68,7 @@ export function Composer({
   client,
   contextUsage,
   memberModel,
+  sessionPicker,
   sessionRefs,
   onRemoveSessionRef,
   onAddSessionRef,
@@ -122,6 +124,15 @@ export function Composer({
    * 缺省（会话无归属成员且非草稿）不渲染。
    */
   memberModel?: MemberModelSwitchProps;
+  /**
+   * M2 任意会话 picker 数据源（cross-platform-parity v2）：sessions 全量 + roster
+   * 地址（与 SessionList 拖拽同源）+ mobile 判据。缺省不渲染入口 pill；落点复用
+   * 下方 onAddSessionRef（与 drop / A 菜单项同一函数，零第二条引用路径）。
+   */
+  sessionPicker?: Pick<
+    SessionRefPickerProps,
+    'sessions' | 'agentAddresses' | 'agentAddressesById' | 'mobile'
+  >;
   /**
    * 待发送的会话引用（拖拽会话卡到输入框产生；草稿槽持有，与 refs 同族）。
    * 缺省 / 空数组时不渲染会话引用 chip。
@@ -509,7 +520,22 @@ export function Composer({
             contextUsage={contextUsage}
             sessionId={sessionId}
             port={port}
-            slot={memberModel !== undefined ? <MemberModelSwitch {...memberModel} /> : undefined}
+            slot={
+              sessionPicker !== undefined || memberModel !== undefined ? (
+                <>
+                  {sessionPicker !== undefined &&
+                    sessionRefs !== undefined &&
+                    onAddSessionRef !== undefined && (
+                      <SessionRefPicker
+                        {...sessionPicker}
+                        sessionRefs={sessionRefs}
+                        onAddSessionRef={onAddSessionRef}
+                      />
+                    )}
+                  {memberModel !== undefined && <MemberModelSwitch {...memberModel} />}
+                </>
+              ) : undefined
+            }
             primary={
               !hasToken || !connected ? (
                 <Button variant="primary" onClick={onOpenConnection}>
