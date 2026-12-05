@@ -3,13 +3,14 @@
  *
  * 会话实时态一屏：state / run 状态 / token 用量 / 上下文预算 / queue 深度 / 最后活动。
  *
- * 缺省 = 调用者自身：CLI 上下文是人类管理面（operator），其会话即 `main` agent 的
- * primary body —— 与 Web 默认会话同一口径（`apps/web/src/domains/chat/main-session.ts`
- * 的 `findMainSession`：`id === 'main'` → bodies primary → `session_id`）。
- * `--id` 指定其它会话；授权由 gateway `sessions.get` 的权限链判定，本命令不绕过。
+ * 缺省身份链：显式 `--id` > env `VESSEL_SESSION_ID`（trim 非空；bash 工具注入，
+ * agent 上下文即自身会话）> operator 语义（`main` agent primary body，与 Web
+ * `findMainSession` 同口径）。env 命中跳过 `agents.list`；env 脏值走既有
+ * not_found 可读错误（文案点名 VESSEL_SESSION_ID），绝不回落 main。env 可伪造
+ * ⇒ 非安全边界；授权由 gateway `sessions.get` 的权限链判定，本命令不绕过。
  *
  * 只读包装三个既有 RPC，不新增服务端面：
- * - `agents.list`：仅缺省身份解析时用（显式 `--id` 不调）；
+ * - `agents.list`：仅 operator 缺省解析时用（显式 `--id` 或 env 命中不调）；
  * - `sessions.get`（`message_limit: 1`）：状态 / 用量 / 上下文 / 事件尾；不拉全量历史；
  * - `health.get`：scheduler 队列（best-effort —— 失败只缺 queue 字段，不打挂命令）。
  *
@@ -35,7 +36,7 @@ export interface CommandResult {
 
 export interface SessionStatusCommandOptions extends ControlPlaneTargetOptions {
   json?: boolean;
-  /** 显式会话 id；缺省解析调用者自身（main primary body）。 */
+  /** 显式会话 id；缺省＝env VESSEL_SESSION_ID（trim 非空）> operator main primary body。 */
   id?: string;
   now?: () => number;
 }
@@ -92,6 +93,23 @@ export function resolveCallerSessionId(agentsResult: unknown): string | undefine
   const fromPrimary = pickString(primary, 'session_id') ?? pickString(primary, 'body_id');
   const sessionId = fromPrimary ?? pickString(main, 'session_id');
   return sessionId?.trim() || undefined;
+}
+
+/**
+ * 显式身份解析（纯函数）：`--id`（trim 非空）> env `VESSEL_SESSION_ID`（trim 非空）
+ * > undefined（交调用方走 operator 缺省 `resolveCallerSessionId`）。
+ * env 命中不做本地形状判定——合法性单源＝gateway RPC（脏值 ⇒ not_found 可读错误，
+ * 绝不回落 main）。与 fleet restart「flags > env」先例同口径（restart-command.ts）。
+ */
+export function resolveFlagOrEnvSessionId(
+  flagId: string | undefined,
+  envSessionId: string | undefined,
+): { sessionId: string | undefined; resolvedFrom: 'flag' | 'env' | 'main-agent' } {
+  const flag = flagId?.trim() || undefined;
+  if (flag !== undefined) return { sessionId: flag, resolvedFrom: 'flag' };
+  const env = envSessionId?.trim() || undefined;
+  if (env !== undefined) return { sessionId: env, resolvedFrom: 'env' };
+  return { sessionId: undefined, resolvedFrom: 'main-agent' };
 }
 
 /** scheduler 快照里属于该会话的排队 run（queue 深度 / 队首位置）。 */
@@ -176,9 +194,11 @@ export async function sessionStatusCommand(
   const target = resolved.target;
 
   try {
-    // ── 1. 会话 id：显式 --id，或缺省解析调用者自身（main primary body）──
-    let sessionId = options.id?.trim() || undefined;
-    const resolvedFrom = sessionId !== undefined ? 'flag' : 'main-agent';
+    // ── 1. 会话 id：显式 --id > env VESSEL_SESSION_ID > operator 缺省（main primary body）──
+    const env = options.env ?? process.env;
+    const explicit = resolveFlagOrEnvSessionId(options.id, env.VESSEL_SESSION_ID);
+    let sessionId = explicit.sessionId;
+    const resolvedFrom = explicit.resolvedFrom;
     if (sessionId === undefined) {
       let agentsResult: unknown;
       try {
@@ -208,7 +228,10 @@ export async function sessionStatusCommand(
         return {
           exitCode: 1,
           stdout: '',
-          stderr: t('sessionStatus.notFound', { id: sessionId }),
+          stderr: t(
+            resolvedFrom === 'env' ? 'sessionStatus.notFoundEnv' : 'sessionStatus.notFound',
+            { id: sessionId },
+          ),
         };
       }
       if (error instanceof RpcClientError && error.code === 'not_supported') {
