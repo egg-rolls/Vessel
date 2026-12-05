@@ -6,6 +6,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { defineMethods, type RpcMethodDefinition, type RpcMethodTable } from '../../packages/serve/src/rpc';
 import { parseLiteral, skipTrivia } from './literal';
 import { importMap, matchDelim, splitTopLevel } from './source-scan';
@@ -47,7 +48,7 @@ async function callFactory(
   const spec = imports.get(name);
   if (spec === undefined) throw new Error(`collect: factory ${name} has no import binding`);
   const file = path.resolve(path.dirname(gatewayFile), spec.replace(/\.js$/, '.ts'));
-  const mod = (await import(file)) as Record<string, unknown>;
+  const mod = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
   const fn = mod[name];
   if (typeof fn !== 'function') throw new Error(`collect: ${name} is not a function`);
   const deps = name === 'createInteractionMethods' ? { ackNotify: () => {} } : {};
