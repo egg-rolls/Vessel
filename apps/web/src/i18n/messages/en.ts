@@ -1740,6 +1740,18 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   // field labels are locale-independent fixed markers (session-ref.ts, block P1)
   // and do not go through i18n.
   'chat.sessionRef.header': 'Referenced sessions',
+  // M2 any-session picker (cross-platform-parity v2): entry pill ≠ A menu item; same addSessionRef sink.
+  'chat.sessionRef.picker.entry': 'Reference',
+  'chat.sessionRef.picker.title': 'Reference any session',
+  'chat.sessionRef.picker.search': 'Search sessions…',
+  'chat.sessionRef.picker.searchLabel': 'Search sessions',
+  'chat.sessionRef.picker.resultsLabel': 'Session list',
+  'chat.sessionRef.picker.empty': 'No sessions yet',
+  'chat.sessionRef.picker.noMatch': 'No sessions match “{query}”',
+  'chat.sessionRef.picker.referenced': 'Referenced',
+  'chat.sessionRef.picker.count': '{n} sessions',
+  'chat.sessionRef.picker.footer': '↑↓ select · Enter to reference · Esc to close',
+  'chat.sessionRef.picker.added': 'Added to references',
   'chat.refs.label': 'Referenced files',
   'chat.refs.remove': 'Remove reference {name}',
   'chat.refs.kind.file': 'File',

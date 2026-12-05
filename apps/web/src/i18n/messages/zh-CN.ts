@@ -1658,6 +1658,19 @@ export const messages = {
   // 引用块卡头（显示侧）。发送信封的头部/field 标签是 locale 无关固定标记
   // （session-ref.ts，块 P1），不走 i18n。
   'chat.sessionRef.header': '引用会话',
+  // M2 任意会话 picker（cross-platform-parity v2）：入口 pill ≠ A 菜单项「引用此会话」；
+  // 落点同一 addSessionRef。上限提示复用 chat.sessionRef.reject.tooMany，关闭复用 common.close。
+  'chat.sessionRef.picker.entry': '引用会话',
+  'chat.sessionRef.picker.title': '引用任意会话',
+  'chat.sessionRef.picker.search': '搜索会话…',
+  'chat.sessionRef.picker.searchLabel': '搜索会话',
+  'chat.sessionRef.picker.resultsLabel': '会话列表',
+  'chat.sessionRef.picker.empty': '暂无会话',
+  'chat.sessionRef.picker.noMatch': '没有匹配「{query}」的会话',
+  'chat.sessionRef.picker.referenced': '已引用',
+  'chat.sessionRef.picker.count': '{n} 个会话',
+  'chat.sessionRef.picker.footer': '↑↓ 选择 · Enter 引用 · Esc 关闭',
+  'chat.sessionRef.picker.added': '已加入引用',
   'chat.refs.label': '引用的文件',
   'chat.refs.remove': '移除引用 {name}',
   'chat.refs.kind.file': '文件',
