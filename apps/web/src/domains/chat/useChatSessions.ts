@@ -387,17 +387,31 @@ export function useChatSessions({
   }, [permissions, asks]);
 
   // 命令面板：最近 20 个会话（跨域可搜）+ 当前会话的改名/删除动作（离开 Chat 时清除）。
+  // session-card-title S5 P2：label 保持会话名（对象视图）＋agent 名括注助扫读
+  // （新键 palette.entity.sessionWithAgent）；agent 名复用卡面同一批派生源
+  // （session.agent 主路径＋地址/roster 反查回落），无 agent ⇒ 原 label 不变。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: t 必须进依赖
   const paletteEntities = useMemo(
     () =>
-      sessions.slice(0, 20).map((session) => ({
-        id: `session-${session.session_id}`,
-        group: 'entity' as const,
-        label: sessionTitle(session),
-        keywords: [session.session_id, session.preview ?? ''],
-        hint: t('palette.hint.session'),
-        run: () => navigate({ domain: 'chat', sessionId: session.session_id }),
-      })),
-    [sessions, navigate],
+      sessions.slice(0, 20).map((session) => {
+        const title = sessionTitle(session);
+        const agentName =
+          session.agent?.name?.trim() ||
+          agentAddresses.get(session.session_id)?.split('@')[0]?.trim() ||
+          agentLabels.get(session.session_id)?.split('@')[0]?.trim() ||
+          agentRetiredLabels.get(session.session_id)?.split('@')[0]?.trim();
+        return {
+          id: `session-${session.session_id}`,
+          group: 'entity' as const,
+          label: agentName
+            ? t('palette.entity.sessionWithAgent', { title, agent: agentName })
+            : title,
+          keywords: [session.session_id, session.preview ?? ''],
+          hint: t('palette.hint.session'),
+          run: () => navigate({ domain: 'chat', sessionId: session.session_id }),
+        };
+      }),
+    [sessions, navigate, agentAddresses, agentLabels, agentRetiredLabels, t],
   );
   usePaletteEntities('chat-entities', paletteEntities);
 
