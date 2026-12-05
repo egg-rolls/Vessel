@@ -25,6 +25,7 @@ import type {
 import { createDefaultTraceRedactor } from '@vessel-agent/core';
 import { guardListenerInheritance } from '@vessel-agent/core/socket-inherit-guard';
 import { createAgentRegistry } from './agents-registry.js';
+import { MethodRateLimiter } from './auth/ratelimit.js';
 import { ClientBackpressure } from './backpressure.js';
 import {
   type DurableCheckpointLike,
@@ -37,6 +38,7 @@ import {
   sortCheckpoints,
   toRunSummary,
 } from './durable.js';
+import { createEngineAudit, principalAuditKey } from './engine-audit.js';
 import type { EvalsGatewayOptions } from './evals.js';
 import type { SeqEvent } from './event-buffer.js';
 import {
@@ -115,6 +117,7 @@ import {
   createToolMethods,
   mergePluginList,
 } from './gateway/methods/config.js';
+import { createEngineMethods } from './gateway/methods/engine.js';
 import { createEvalMethods } from './gateway/methods/evals.js';
 import { createFeishuMethods } from './gateway/methods/feishu.js';
 import { createFleetMethods, type FleetMethodsDeps } from './gateway/methods/fleet.js';
@@ -357,6 +360,14 @@ export interface GatewayOptions {
    * adminPrivateVisibility＝待裁①开关（缺省 aligned-0.28；最终值待用户答＋闸2）。
    */
   sessionAuthz?: { enabled?: boolean; adminPrivateVisibility?: AdminPrivateVisibility };
+  /**
+   * M4 P1：引擎控制 web 面（engine.status 只读）。装配缝**仅在 auth.enabled=true 时**
+   * 注入（auth 未启用 ⇒ undefined ⇒ 方法零暴露）；enabled 缺省 false（开关 false ⇒ 拒绝）。
+   * 启动期读取，翻转须重启（tools_engine 池开关先例）。
+   */
+  engineWebControl?: { enabled: boolean; statusRatePerMinute?: number };
+  /** M4 P1：引擎控制审计 JSONL 落盘文件（装配缝注入 `<dataDir>/audit/engine-control.jsonl`）。 */
+  engineAuditFile?: string;
   /** Vessel 版本（capabilities.list） */
   version?: string;
   /** 已脱敏配置快照（asm ConfigSnapshot） */
@@ -2743,11 +2754,34 @@ export function startGateway(opts: GatewayOptions): Gateway {
     metrics: opts.metrics,
   };
 
+  // M4 P1：engine.status 装配（auth.enabled 绑定已在装配缝完成；未注入 ⇒ 不装配 ⇒ 零暴露）。
+  // 审计双 sink：JSONL 落盘（opts.engineAuditFile）＋总线 best-effort（publishDiagnostic 同口径）。
+  const engineAudit =
+    opts.engineWebControl !== undefined
+      ? createEngineAudit({
+          file: opts.engineAuditFile,
+          publish: (record) => publishDiagnostic('engine.control.audit', 'engine', { ...record }),
+        })
+      : undefined;
+  const engineMethods =
+    opts.engineWebControl !== undefined && engineAudit !== undefined
+      ? createEngineMethods({
+          enabled: opts.engineWebControl.enabled,
+          version: opts.version,
+          methodTable: currentMethodTable,
+          limiter: new MethodRateLimiter(),
+          ratePerMinute: opts.engineWebControl.statusRatePerMinute ?? 30,
+          audit: engineAudit,
+        })
+      : [];
+
   const rpcMethods: RpcMethodDefinition[] = [
     // 顺序与拆分前一致：health → capabilities → config → sessions → runs →
     // events.list → events.subscribe → tools/plugins → metrics → mcp → trace →
     // tenants → interactions → evals → feishu → gateway。
     ...createConfigMethods(configMethodsDeps),
+    // M4 P1：engine.status（只读；auth.enabled=false 时 engineMethods 为空数组，零暴露）。
+    ...engineMethods,
     ...createSessionMethods({
       sessionAuthz,
       sessionFor: () => session,
@@ -4300,6 +4334,33 @@ export function startGateway(opts: GatewayOptions): Gateway {
       method: record.method,
       ...(record.params !== undefined ? { params: record.params } : {}),
     };
+    // M4 P1：engine.* 凭据闸——仅 Authorization Bearer。query token 已在入口拒（POST /v1/rpc），
+    // node 不认 cookie；这里挡「回环匿名 admin 无 Bearer」路径（auth.enabled=true 但 node 未配
+    // 显式 token 时 anonymous 仍成立）。denied 必记审计；未装配（auth 关）⇒ 不进此闸，零回归。
+    if (engineAudit !== undefined && request.method.startsWith('engine.')) {
+      if (!authorized(req)) {
+        engineAudit.record({
+          principalKey: principalAuditKey(principal),
+          method: request.method,
+          result: 'denied',
+          reason: 'bearer_required',
+        });
+        return json(
+          {
+            v: PROTOCOL_VERSION,
+            id,
+            ok: false,
+            error: {
+              code: 'forbidden',
+              message: 'engine.* requires Authorization: Bearer',
+              details: { reason: 'bearer_required' },
+            },
+          },
+          200,
+          extra,
+        );
+      }
+    }
     const response: RpcResponse = await dispatcher.dispatchFor(request, principal, 'http');
     if (response.ok) rememberRunsStartResult(request.method, response.result);
     return json(response, 200, extra);
