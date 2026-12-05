@@ -186,6 +186,14 @@ export function useMasterKeyLogin(options: MasterKeyLoginOptions = {}): MasterKe
     return () => window.clearTimeout(timer);
   }, [retryAfter, locale, focusInput]);
 
+  // A（canary 闸 3）：submit 异步续体里的 focusInput() 落在 busy=true 渲染尚未
+  // 提交时——输入框 DOM 仍 disabled，focus() 空操作 ⇒ 主钮禁用后焦点丢到 BODY。
+  // 等待/错误落地且 busy=false 提交后再聚焦（focusInput 内 preventScroll:true）；
+  // 归零回焦仍走 tick 既有路径。三载体（移动面/LoginPage/浮层）同享此语义。
+  useEffect(() => {
+    if (!busy && (retryAfter > 0 || error !== null)) focusInput();
+  }, [busy, retryAfter, error, focusInput]);
+
   const toggleShown = useCallback(() => {
     setShown((current) => !current);
     focusInput();
