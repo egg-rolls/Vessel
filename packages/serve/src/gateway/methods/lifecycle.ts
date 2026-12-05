@@ -192,5 +192,65 @@ export function createLifecycleMethods(deps: LifecycleMethodsDeps): RpcMethodDef
         }
       },
     },
+    {
+      // 升级该 node 二进制（不可逆风险最高 ⇒ 显式确认＋版本回滚路径）：confirm 必须
+      // 显式 true（handler 闸，拒绝留审计）；回滚＝显式旧 version＋allow_downgrade:true＋
+      // confirm:true（CLI vessel update 缺省确认/--yes 同口径）。version 形状＝dist-tag/
+      // semver 安全字符集（供应链面；版本序/安装形态由 applier 核）。
+      name: 'node.update',
+      permission: 'admin',
+      params_schema: {
+        type: 'object',
+        properties: {
+          version: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 64,
+            pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]*$',
+          },
+          allow_downgrade: { type: 'boolean' },
+          confirm: { type: 'boolean' },
+        },
+      },
+      result_schema: {
+        type: 'object',
+        required: ['accepted', 'from', 'to'],
+        properties: {
+          accepted: { type: 'boolean' },
+          from: { type: 'string' },
+          to: { type: 'string' },
+        },
+      },
+      handler: async (params, ctx) => {
+        const version = typeof params.version === 'string' ? params.version : undefined;
+        const target = version ?? 'latest';
+        // 显式确认闸：缺省/false ⇒ 拒绝（invalid_params）；审计 rejected 留痕。
+        if (params.confirm !== true) {
+          auditLifecycle(ctx, 'node.update', target, 'rejected', 'confirmation_required');
+          throw new RpcError(
+            'invalid_params',
+            'node.update requires explicit confirm:true (irreversible binary swap; ' +
+              'rollback = node.update {version:<previous>, allow_downgrade:true, confirm:true})',
+          );
+        }
+        const applier = deps.nodeUpdate;
+        if (!applier) {
+          auditLifecycle(ctx, 'node.update', target, 'unsupported');
+          throw new RpcError('not_supported', 'node.update is not supported by this gateway');
+        }
+        const input: NodeUpdateInput = {
+          ...(version !== undefined ? { version } : {}),
+          ...(params.allow_downgrade === true ? { allow_downgrade: true } : {}),
+        };
+        try {
+          const result = await applier(input);
+          auditLifecycle(ctx, 'node.update', `${result.from}->${result.to}`, 'accepted');
+          return result;
+        } catch (error) {
+          auditLifecycle(ctx, 'node.update', target, 'error', auditReason(error));
+          throw error;
+        }
+      },
+    },
   ];
 }
