@@ -218,3 +218,40 @@ function collectSnapshot(dataDir: string, configPath: string): Snapshot {
     logs,
   };
 }
+/** 人类可读摘要（与 JSON 同落盘内容，stdout 直读）。 */
+function humanSummary(s: Snapshot): string {
+  const lines: string[] = [
+    `taken_at=${s.taken_at} platform=${s.platform} data_dir=${s.data_dir}`,
+    `config: sha256=${s.config.sha256 ?? 'MISSING'} bytes=${String(s.config.bytes)}` +
+      ` auth.enabled=${String(s.config.auth_enabled)}` +
+      ` gateway.supervise.enabled=${String(s.config.supervise_enabled)}`,
+    `watchdog: enabled=${String(s.watchdog.enabled)} updated_at=${s.watchdog.updated_at ?? 'MISSING'}`,
+  ];
+  const named: [string, ProcessReading][] = [
+    ['platform', s.processes.platform],
+    ['node', s.processes.node],
+    ...s.processes.children.map((c): [string, ProcessReading] => [`child:${c.name ?? '?'}`, c]),
+  ];
+  for (const [role, p] of named) {
+    lines.push(
+      `${role}: pid=${String(p.pid)} started_at=${p.started_at ?? 'MISSING'} alive=${String(p.alive)}`,
+    );
+  }
+  for (const log of s.logs) lines.push(`log ${log.path}: lines=${log.lines} bytes=${log.bytes}`);
+  return lines.join('\n');
+}
+/** snapshot 子命令（信息性）：落 JSON＋摘要；0 成功／2 读写错误。永不阻断、零 HTTP。 */
+function runSnapshot(dataDir: string, configPath: string, label: string, out?: string): number {
+  const snapshot = collectSnapshot(dataDir, configPath);
+  const ts = snapshot.taken_at.replace(/[:.]/g, '-');
+  const target = out ?? join(process.cwd(), 'docs', 'dev', 'tmp', label, `snapshot-${ts}.json`);
+  try {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, `${JSON.stringify(snapshot, null, 2)}\n`);
+  } catch (error) {
+    process.stderr.write(`snapshot 落盘失败: ${String(error)}\n`);
+    return 2;
+  }
+  process.stdout.write(`${humanSummary(snapshot)}\nsnapshot: ${target}\n`);
+  return 0;
+}
