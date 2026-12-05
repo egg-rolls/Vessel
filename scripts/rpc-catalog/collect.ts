@@ -36,3 +36,52 @@ export async function collectMethodTable(repoRoot: string): Promise<RpcMethodTab
   }
   return defineMethods(defs);
 }
+
+async function callFactory(
+  el: string,
+  imports: Map<string, string>,
+  gatewayFile: string,
+): Promise<RpcMethodDefinition[]> {
+  const name = /^\.\.\.\s*([A-Za-z0-9_$]+)\s*\(/.exec(el)?.[1];
+  if (name === undefined) throw new Error(`collect: unsupported spread: ${el.slice(0, 48)}`);
+  const spec = imports.get(name);
+  if (spec === undefined) throw new Error(`collect: factory ${name} has no import binding`);
+  const file = path.resolve(path.dirname(gatewayFile), spec.replace(/\.js$/, '.ts'));
+  const mod = (await import(file)) as Record<string, unknown>;
+  const fn = mod[name];
+  if (typeof fn !== 'function') throw new Error(`collect: ${name} is not a function`);
+  const deps = name === 'createInteractionMethods' ? { ackNotify: () => {} } : {};
+  const out = fn(deps) as RpcMethodDefinition[];
+  if (!Array.isArray(out)) throw new Error(`collect: ${name} did not return an array`);
+  return out;
+}
+
+function parseInline(el: string): RpcMethodDefinition {
+  const name = /name:\s*'([^']+)'/.exec(el)?.[1];
+  const permission = /permission:\s*'(read|write|admin)'/.exec(el)?.[1];
+  if (name === undefined || permission === undefined) {
+    throw new Error('collect: inline method missing name/permission');
+  }
+  const def: RpcMethodDefinition = {
+    name,
+    permission: permission as RpcMethodDefinition['permission'],
+    handler: stubHandler,
+  };
+  const params = schemaBlock(el, 'params_schema');
+  if (params !== undefined) def.params_schema = params;
+  const result = schemaBlock(el, 'result_schema');
+  if (result !== undefined) def.result_schema = result;
+  return def;
+}
+
+function schemaBlock(el: string, key: string): Record<string, unknown> | undefined {
+  const at = el.indexOf(`${key}:`);
+  if (at < 0) return undefined;
+  const open = el.indexOf('{', at);
+  if (open < 0) throw new Error(`collect: ${key} is not an object literal`);
+  const value = parseLiteral(el.slice(open, matchDelim(el, open) + 1));
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`collect: ${key} did not parse to an object`);
+  }
+  return value as Record<string, unknown>;
+}
