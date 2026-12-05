@@ -56,7 +56,7 @@ export interface AgentsViewProps {
 }
 
 type AgentRoute = Extract<Route, { domain: 'agents' }>;
-type FilterKey = 'nodeKey' | 'teamId' | 'state' | 'presence';
+type FilterKey = 'nodeKey' | 'teamId' | 'state' | 'presence' | 'depth';
 
 // 低频基线（q-sse-shared-pa ①）：本 node 新鲜度由 agent.* / run.* 事件触发承接；
 // 跨 node roster 无事件源（E9 缺口），基线照旧兜底远端节点。
@@ -79,6 +79,7 @@ function withFilter(route: AgentRoute, key: FilterKey, value: string): AgentRout
     ...(route.teamId ? { teamId: route.teamId } : {}),
     ...(route.state ? { state: route.state } : {}),
     ...(route.presence ? { presence: route.presence } : {}),
+    ...(route.depth ? { depth: route.depth } : {}),
   };
   if (value) next[key] = value;
   else delete next[key];
@@ -172,7 +173,7 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
   const allFailed = rosters.length > 0 && failed.length === rosters.length;
   const partialErrors = rosters.reduce((sum, roster) => sum + roster.partialErrors, 0);
   const hasFilters = Boolean(
-    route.nodeKey || route.teamId || route.state || route.presence || query.trim(),
+    route.nodeKey || route.teamId || route.state || route.presence || route.depth || query.trim(),
   );
 
   // 归档 Team 只读，不能再绑定新 Agent。
@@ -417,6 +418,18 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
                 {t(`agents.presence.${presence}`)}
               </option>
             ))}
+          </Select>
+          {/* A5（用户裁）：深度筛选入口 = toolbar 第二行「深度 全部 ▾」。
+              basis-full 空件强制换行（TableToolbar 是 flex-wrap，不改共享组件）。 */}
+          <div className="basis-full" aria-hidden="true" />
+          <Select
+            className="net-select w-auto min-w-32 h-control py-0"
+            value={route.depth ?? ''}
+            aria-label={t('agents.filter.depth')}
+            onChange={(event) => navigate(withFilter(route, 'depth', event.target.value))}
+          >
+            <option value="">{t('agents.filter.depthAll')}</option>
+            <option value="2">{t('agents.filter.depthGe2')}</option>
           </Select>
           <div className="ml-auto flex items-center gap-2">
             <span className="text-sm tabular-nums text-muted">
