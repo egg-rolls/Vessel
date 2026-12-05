@@ -289,6 +289,10 @@ async function stopLocalFleet(input: {
       }
     }
     print(ui.info(t('stop.nothingRunning')));
+    // 无 skipped 缺口：hub 恒显式（未运行 ⇒ skipped:not-running）。
+    if (!edgeVerdicts.some((item) => item.kind === 'hub')) {
+      edgeVerdicts.push(skippedLifecycleVerdict('hub', 'hub', 'not-running'));
+    }
     print(
       formatLifecycleResult(buildLifecycleResult('stop', edgeVerdicts, hubFailed ? 'stop' : undefined)),
     );
@@ -325,6 +329,17 @@ async function stopLocalFleet(input: {
           pid_before: item.pid,
         },
   );
+  // 无 skipped 缺口：hub 恒显式；registry 已知但不在停段观测的 node ⇒ skipped:not-running。
+  if (!verdicts.some((item) => item.kind === 'hub')) {
+    verdicts.push(skippedLifecycleVerdict('hub', 'hub', 'not-running'));
+  }
+  if (registry?.kind === 'ready') {
+    for (const node of registry.registry.nodes) {
+      if (!verdicts.some((item) => item.kind === 'node' && item.name === node.name)) {
+        verdicts.push(skippedLifecycleVerdict('node', node.name, 'not-running'));
+      }
+    }
+  }
   print(formatLifecycleResult(buildLifecycleResult('stop', verdicts, code !== 0 ? 'stop' : undefined)));
 
   // S5.4 池残留提示（最终兜底）：停止方不 terminate engine，只如实报告。
