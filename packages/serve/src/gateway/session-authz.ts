@@ -6,12 +6,13 @@
  * 不可判定 ⇒ not_found fail-closed。
  * @module @vessel-agent/serve/gateway/session-authz
  */
+import type { PrincipalScope } from '@vessel-agent/config';
 import type { AgentControlLike } from '../agent-control.js';
-import { RpcError } from '../rpc.js';
+import { RpcError, isTeamScopedPrincipal } from '../rpc.js';
 import { ADMIN_VIEWER } from './methods/agents.js';
 export interface SessionAuthzPrincipal {
   role: 'read' | 'write' | 'admin';
-  scope?: string;
+  scope?: PrincipalScope;
   team_id?: string;
   agent_id?: string;
 }
@@ -25,16 +26,37 @@ export interface SessionAuthzDeps {
 export interface SessionAuthz {
   enabled: boolean;
   canReadSession(principal: SessionAuthzPrincipal, sessionId: string): Promise<void>;
+  /**
+   * C1 批量口（search/runs per-hit/per-item 过滤）：一次 bindings map＋共享 decide，
+   * 返回可见子集；不可见/无绑定 ⇒ 不在集内（调用方丢弃该项），不逐条 throw。
+   * disabled ⇒ 全集（逐字节不变）；判定语义与 canReadSession 逐字一致。
+   */
+  filterVisible(
+    principal: SessionAuthzPrincipal,
+    sessionIds: readonly string[],
+  ): Promise<Set<string>>;
   canUseGlobal(principal: SessionAuthzPrincipal): boolean;
 }
+/** ≡ agents.ts `isHumanAdmin(ctx)`（role==='admin' && agent_id undefined）；形状差＝本模块直收
+ * principal（无 ctx）。共享单源抽取列 P1（闸1 C4 互引）。 */
 function isHumanAdmin(p: SessionAuthzPrincipal): boolean {
   return p.role === 'admin' && p.agent_id === undefined;
 }
-function isTeamScoped(p: SessionAuthzPrincipal): boolean {
-  return p.scope === 'control' && typeof p.team_id === 'string' && p.team_id.length > 0;
-}
 function notFound(sessionId: string): RpcError {
   return new RpcError('not_found', 'Session not found', { resource: 'session', id: sessionId });
+}
+/** viewer 口径 ≡ sessions.ts `bindingViewerOf`（agent 自身／人类 admin=ADMIN_VIEWER／其它 undefined）。 */
+function viewerOf(p: SessionAuthzPrincipal): string | undefined {
+  return p.agent_id ?? (isHumanAdmin(p) ? ADMIN_VIEWER : undefined);
+}
+/** 共享 decide（canReadSession ≡ filterVisible 唯一判定）：binding 在场（agent.list 已按
+ * viewer 过滤＝镜像 registry canView）＋team-scoped 同 team（isTeamScopedPrincipal 单源）。 */
+function decide(
+  p: SessionAuthzPrincipal,
+  binding: { id: string; team_id?: string } | undefined,
+): boolean {
+  if (binding === undefined) return false;
+  return !isTeamScopedPrincipal(p) || binding.team_id === p.team_id;
 }
 export function createSessionAuthz(deps: SessionAuthzDeps): SessionAuthz {
   const { enabled } = deps;
@@ -67,11 +89,16 @@ export function createSessionAuthz(deps: SessionAuthzDeps): SessionAuthz {
       if (!enabled) return;
       // 待裁① legacy-full＝维持现状（admin 全可见含 private）；aligned-0.28 走镜像口径。
       if (isHumanAdmin(principal) && adminPrivate === 'legacy-full') return;
-      const viewer = principal.agent_id ?? (isHumanAdmin(principal) ? ADMIN_VIEWER : undefined);
-      const binding = (await bindings(viewer)).get(sessionId);
-      if (binding === undefined) throw notFound(sessionId);
-      if (isTeamScoped(principal) && binding.team_id !== principal.team_id)
-        throw notFound(sessionId);
+      const binding = (await bindings(viewerOf(principal))).get(sessionId);
+      if (!decide(principal, binding)) throw notFound(sessionId);
+    },
+    async filterVisible(principal, sessionIds) {
+      if (!enabled) return new Set(sessionIds);
+      if (isHumanAdmin(principal) && adminPrivate === 'legacy-full') return new Set(sessionIds);
+      const map = await bindings(viewerOf(principal));
+      const visible = new Set<string>();
+      for (const id of sessionIds) if (decide(principal, map.get(id))) visible.add(id);
+      return visible;
     },
     canUseGlobal(principal) {
       return !enabled || isHumanAdmin(principal);
