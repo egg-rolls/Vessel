@@ -913,7 +913,6 @@ export const zhCN = {
   'sessionComposition.notAvailable':
     '该 gateway 不支持 sessions.composition（需要较新 serve 装配；非空数据）',
   'sessionComposition.snapshot': '快照',
-  'sessionComposition.at': '时刻',
   'sessionComposition.model': '模型',
   'sessionComposition.total': '总 tokens',
   'sessionComposition.corrected': '校正后',

@@ -55,6 +55,7 @@ status/restart（drain + 受控重生），没有独立 start/stop。停止按�
 | C 组件数据面 | `vessel gateway nodes list\|add\|remove` | 命名空间 | registry 只写数据，不起停进程 | 〔现行〕 |
 | C 组件数据面 | `vessel node token`、`vessel hub directory\|watch\|join-code\|join\|node-list\|node-remove` | 命名空间 | 凭据 / 联邦配对数据面 | 〔现行〕 |
 | D 资源/数据命令 | `agent` `agents` `team` `model` `config` `token` `plugin` `attention` `federation` `logs` `errors` `doctor` `eval` `migrate` `trace` `prune` `dev` `completion` `update` | 平铺 | 操作资源/配置/观测数据，不操作进程生命周期 | 〔现行〕 |
+| D 资源/数据命令 | `vessel session status [--json]`、`vessel session composition [--id <session_id>] [--limit <n>] [--json]` | 命名空间 | 会话只读数据面（composition＝`sessions.composition` RPC 的 context.composition 快照，**新→旧**、**11 成分键 tokens 降序**、limit 1..100 缺省 1、越界报错不静默截断；空数组 exit 0、not_supported/not_found exit 1 可读不谎报空）；只读不 bootstrap／不取 tenant 写锁／不输出 token；**AI-first 可发现性**（补登：status 既存但此前未登记，本批随 composition 一并登记） | 〔现行〕 |
 | E 入口模式 | REPL（缺省）/ `--run` / `--pipe` / `--serve` / `--resume-run` / `--tools` / `--version` / `--help` / `demo` / `--feishu` | 入口 | 不是命令分派面，走 cli.ts 主路径 | 〔现行〕 |
 
 > D 类是历史平铺命令，**不**强行塞进两层模型；它们的输出/退出码/错误契约（§4–§7）同样适用。

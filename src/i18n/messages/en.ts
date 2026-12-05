@@ -981,7 +981,6 @@ export const en: Record<MessageKey, string> = {
   'sessionComposition.notAvailable':
     'sessions.composition is not available on this gateway (requires a newer serve assembly; not empty data)',
   'sessionComposition.snapshot': 'snapshot',
-  'sessionComposition.at': 'at',
   'sessionComposition.model': 'model',
   'sessionComposition.total': 'total tokens',
   'sessionComposition.corrected': 'corrected',
