@@ -77,7 +77,8 @@ call :log "lock released"
 exit /b 0
 
 :log
-echo [%DATE% %TIME%] %~1>> "%LOG_PATH%"
+rem redirect-first: a trailing digit in the message would parse as a handle (9>>)
+>> "%LOG_PATH%" echo [%DATE% %TIME%] %~1
 exit /b 0
 
 :selfcheck
