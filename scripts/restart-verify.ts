@@ -142,3 +142,79 @@ function readLog(path: string): LogReading | null {
     return null; // benign: 日志缺失是合法读数，verify 信息性项据此判
   }
 }
+/** 只读采集：config sha/字节＋auth/watchdog＋pid 族＋log marker；零 HTTP（不触 864x）。 */
+function collectSnapshot(dataDir: string, configPath: string): Snapshot {
+  let configText: string | null = null;
+  let sha256: string | null = null;
+  let bytes: number | null = null;
+  try {
+    const buffer = readFileSync(configPath);
+    bytes = buffer.length;
+    sha256 = createHash('sha256').update(buffer).digest('hex');
+    configText = buffer.toString('utf8');
+  } catch {
+    // benign: config 缺失 ⇒ null 读数，verify 阻断项据此 FAIL
+  }
+  const watchdogRaw = readJsonOrNull(join(dataDir, 'platform-watchdog.json'));
+  const watchdogConfig =
+    isRecord(watchdogRaw) && isRecord(watchdogRaw.config) ? watchdogRaw.config : null;
+  const childrenRaw = readJsonOrNull(join(dataDir, 'platform-children.json'));
+  const childrenList =
+    isRecord(childrenRaw) && Array.isArray(childrenRaw.children) ? childrenRaw.children : [];
+  const children: ProcessReading[] = [];
+  for (const entry of childrenList) {
+    if (!isRecord(entry)) continue;
+    const pid =
+      typeof entry.pid === 'number' && Number.isInteger(entry.pid) && entry.pid > 0
+        ? entry.pid
+        : null;
+    const child: ProcessReading = {
+      pid,
+      started_at: typeof entry.started_at === 'string' ? entry.started_at : null,
+      port: null,
+      alive: pid === null ? null : probeAlive(pid),
+    };
+    if (typeof entry.name === 'string') child.name = entry.name;
+    children.push(child);
+  }
+  const logs: LogReading[] = [];
+  try {
+    for (const name of readdirSync(join(dataDir, 'logs')).sort()) {
+      if (name !== 'gateway.log' && !/^node-.*\.log$/.test(name)) continue;
+      const reading = readLog(join(dataDir, 'logs', name));
+      if (reading !== null) logs.push(reading);
+    }
+  } catch {
+    // benign: logs 目录缺失 ⇒ 空清单（信息性项据此判）
+  }
+  return {
+    v: 1,
+    taken_at: new Date().toISOString(),
+    platform: process.platform,
+    data_dir: dataDir,
+    config: {
+      path: configPath,
+      sha256,
+      bytes,
+      auth_enabled: configText === null ? null : scanYamlBool(configText, ['auth', 'enabled']),
+      supervise_enabled:
+        configText === null ? null : scanYamlBool(configText, ['gateway', 'supervise', 'enabled']),
+    },
+    watchdog: {
+      enabled:
+        watchdogConfig !== null && typeof watchdogConfig.enabled === 'boolean'
+          ? watchdogConfig.enabled
+          : null,
+      updated_at:
+        isRecord(watchdogRaw) && typeof watchdogRaw.updated_at === 'string'
+          ? watchdogRaw.updated_at
+          : null,
+    },
+    processes: {
+      platform: readProcess(join(dataDir, 'platform.pid')),
+      node: readProcess(join(dataDir, 'gateway.pid')),
+      children,
+    },
+    logs,
+  };
+}
