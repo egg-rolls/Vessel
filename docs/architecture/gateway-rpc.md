@@ -1,7 +1,7 @@
 ---
 title: 统一 RPC 方法表
 kind: current
-triggers: [rpc, method, canonical, envelope, permission, agents.create, sessions.create, sessions.restart, sessions.activate, agents.dispatch, allow_auto_create, teams.spawnFrozen, manifest, platform.fleet.list, platform.fleet.status, fleet inventory, 方法表, 信封, 权限, 契约, 生命周期契约, 附件, 冻结, 舰队索引]
+triggers: [rpc, method, canonical, envelope, permission, agents.create, sessions.create, sessions.restart, sessions.activate, agents.dispatch, allow_auto_create, teams.spawnFrozen, manifest, platform.fleet.list, platform.fleet.status, fleet inventory, 方法表, 信封, 权限, 契约, 生命周期契约, 附件, 冻结, 舰队索引, allocatePort, port 仲裁, 塔台, airline, K6 调和]
 paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, src/agent/agent-owner-server.ts, src/agent/agent-owner-client.ts, src/rpc/http-client.ts, src/data/attachments-list.ts, src/cli/control-plane-target.ts, src/session/session-events.ts, src/gateway/fleet-index.ts, src/cli/commands/fleet/fleet-inventory.ts, src/data/data-paths.ts, apps/web/src/gateway/node/**, apps/web/src/stores/configStore.ts, packages/tui/src/rpc.ts]
 ---
 
@@ -157,9 +157,10 @@ compose index 微步）：`VESSEL_USER_CONFIG` 显式 → 其 dirname；否则 `
 
 - **命名边界（K3）**：`platform.fleet.*` 是 **node canonical 表**方法（`POST /v1/rpc`，
   vessel op=rpc 可达，permission read→allow），**不是** Platform Gateway `POST /platform/rpc`
-  的方法——平台入口 8 方法 allowlist（5 只读 + `gateway.shutdown` / `gateway.nodes.respawn`
-  两写项 + 只读 `capabilities.list`（q-manifest-first P2②），均经批准 additive；新增平台入口方法仍须改 ADR，见
-  [gateway-capabilities](gateway-capabilities.md) C 组）。
+  的方法——平台入口 9 方法 allowlist（5 只读 + `gateway.shutdown` / `gateway.nodes.respawn`
+  两写项 + 只读 `capabilities.list`（q-manifest-first P2②）+ `platform.nodes.allocatePort`
+  （airline S2b additive，machine 级 port 仲裁塔台面），均经批准 additive；新增平台入口方法仍须改 ADR，见
+  [gateway-capabilities](gateway-capabilities.md) C 组；方法逐条契约见上「0.49 入口」条）。
 - **`platform.fleet.list`（read）**：`params: {}` → `{ as_of, index_path, index_present,
   fleets: [{ data_dir, kind: 'platform'|'node', instance, node_id?, host, port, pid,
   started_at, version, daemon?, state, reason?, uptime_seconds?, index_drift?,
