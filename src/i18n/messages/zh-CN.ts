@@ -567,7 +567,8 @@ export const zhCN = {
     '该 node 受托管但找不到可达的平台记录；无法经 supervisor 重启。请检查平台（vessel gateway status）。',
   'node.restartRespawnFailed':
     '平台 respawn 失败：{detail}。node 保持 down；请运行 vessel start 或检查平台日志。',
-  'node.restartCriterionFailed': 'node respawn 已返回但 pid/started_at 未变更；重启未核验（不假成功）。',
+  'node.restartCriterionFailed':
+    'node respawn 已返回但 pid/started_at 未变更；重启未核验（不假成功）。',
   'stop.remote.title': '远程平台清点：{url}',
   'stop.remote.health': 'platform：{status}（version {version}，node_count {count}）',
   'stop.remote.node': 'node {name}（{nodeId}）：{status} {apiUrl}',
