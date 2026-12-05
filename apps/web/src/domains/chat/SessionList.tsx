@@ -515,8 +515,8 @@ export function SessionList({
                     // 身份**单源** —— 复用上面四级第二行已派生的同一批事实（session.agent
                     // 主路径 + roster 反查回落），不新增第二套反查 / 副本；首字母复用生产
                     // avatarMonogram（无第二份规则），色相 / temporary 复用 depthProps /
-                    // roleProps（hueOf 单源）。只在移动卡片列画（mobile prop = 既有 ≤680
-                    // 判据，勿新造断点）⇒ 桌面零 DOM 改动。
+                    // roleProps（hueOf 单源）。cross-platform-parity B：三端同画（原
+                    // mobile 门已解除），规格同移动 FINAL，零新断点 / 零新色值。
                     const cueName =
                       ownAgentName ||
                       agentAddress?.split('@')[0]?.trim() ||
@@ -612,10 +612,11 @@ export function SessionList({
                               <span className="session-title">
                                 <StatusGlyph status={session.status} />
                                 {/* 最小 agent cue：StatusGlyph 之后、标题文本之前（gap 6 既有）。
-                                    装饰性 ⇒ aria-hidden（地址行仍在承载可读文本；④A 批再把 agent
-                                    名并入卡片可及名）。退役不消费 depth / role（状态语义优先，
-                                    与第二行灰档同口径）。 */}
-                                {mobile && cueMonogram !== null && (
+                                    cross-platform-parity B：去掉 mobile 门，桌面/rail 同显
+                                    （规格同移动 FINAL）。装饰性 ⇒ aria-hidden（agent 名由下方
+                                    sr-only 并入卡片可及名）。退役不消费 depth / role（状态语义
+                                    优先，与第二行灰档同口径）。 */}
+                                {cueMonogram !== null && (
                                   <span
                                     className={
                                       cueLive ? 'session-agent-cue' : 'session-agent-cue retired'
