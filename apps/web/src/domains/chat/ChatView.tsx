@@ -845,6 +845,14 @@ export function ChatView({
               sessionRefs={submitApi.sessionRefs}
               onRemoveSessionRef={submitApi.removeSessionRef}
               onAddSessionRef={submitApi.addSessionRef}
+              sessionPicker={{
+                // M2 任意会话 picker：sessions 全量（非渲染窗）+ roster 地址与
+                // SessionList 拖拽同源；mobile = 既有 ≤680 判据（sheet/popover 分治）。
+                sessions: sessionsApi.sessions,
+                agentAddresses: sessionsApi.agentAddresses,
+                agentAddressesById: sessionsApi.agentAddressesById,
+                mobile,
+              }}
               quote={submitApi.quote}
               onRemoveQuote={submitApi.removeQuote}
               onJumpQuote={(messageId) => quoteJumpRef.current?.(messageId)}
