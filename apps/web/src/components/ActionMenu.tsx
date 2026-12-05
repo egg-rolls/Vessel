@@ -129,7 +129,7 @@ export function ActionMenu({
               key={item.id}
               type="button"
               className={cn(
-                'rounded-md bg-transparent px-2.5 py-2 text-left text-sm text-ink transition-colors hover:bg-hover disabled:opacity-45',
+                'rounded-md bg-transparent px-2.5 py-2 text-left text-sm text-ink transition-colors hover:bg-hover disabled:opacity-45 pointer-coarse:min-h-touch',
                 item.danger && 'text-danger hover:bg-danger-soft',
               )}
               role="menuitem"
