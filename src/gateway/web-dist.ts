@@ -68,7 +68,7 @@ export interface WebDistStatus {
   indexFile: string;
   exists: boolean;
   stale: boolean;
-  /** 比 index.html 新的最新源文件；仅 stale 时有值 */
+  /** 比基线（构建开始快照 / 产物 mtime 的更早者）新的最新源文件；仅 stale 时有值 */
   newestSource?: { path: string; mtimeMs: number };
 }
 
@@ -88,6 +88,30 @@ async function fileMtime(file: string): Promise<number | undefined> {
   try {
     const info = await stat(file);
     return info.isFile() ? info.mtimeMs : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 构建开始源快照侧车：gateway 自有、构建成功后写（dist 已 gitignore；不改任何既有产物格式）。 */
+const SOURCE_SNAPSHOT_FILE = '.vessel-build-source.json';
+
+/** 构建开始时的源快照（epoch ms）。stale 判据以它为基线之一 —— 见 `inspectWebDist`。 */
+interface SourceSnapshot {
+  v: 1;
+  sourceMtimeMs: number;
+  builtAt: number;
+}
+
+async function readSourceSnapshot(staticDir: string): Promise<SourceSnapshot | undefined> {
+  try {
+    const raw: unknown = JSON.parse(
+      await readFile(path.join(staticDir, SOURCE_SNAPSHOT_FILE), 'utf8'),
+    );
+    const s = raw as Partial<SourceSnapshot> | null;
+    if (typeof s !== 'object' || s === null || s.v !== 1) return undefined;
+    if (typeof s.sourceMtimeMs !== 'number' || typeof s.builtAt !== 'number') return undefined;
+    return { v: 1, sourceMtimeMs: s.sourceMtimeMs, builtAt: s.builtAt };
   } catch {
     return undefined;
   }
@@ -167,7 +191,14 @@ export async function inspectWebDist(options: InspectWebDistOptions = {}): Promi
     extraFiles,
     Math.max(1, options.maxFiles ?? DEFAULT_MAX_FILES),
   );
-  if (newest === undefined || indexMtime >= newest.mtimeMs) {
+  // 竞态修复（web-dist-stale-race）：基线取「构建开始源快照」与产物 mtime 的**更早者**。
+  // 只比产物 mtime 有盲区：构建进行中落盘的源比刚写出的 index.html 旧 ⇒ 恒 stale=false，
+  // 重启亦不自愈。快照由 runBuild 在构建成功后写入；无快照（旧产物 / 外部构建）退化为
+  // 原判据，严格向后兼容。取 min 而非「只信快照」：产物被外部重建时旧快照仍保守判
+  // stale，一轮重建即收敛，不留盲区。
+  const snapshot = await readSourceSnapshot(staticDir);
+  const baseline = Math.min(indexMtime, snapshot?.sourceMtimeMs ?? indexMtime);
+  if (newest === undefined || baseline >= newest.mtimeMs) {
     return { staticDir, indexFile, exists: true, stale: false };
   }
   return { staticDir, indexFile, exists: true, stale: true, newestSource: newest };
@@ -865,6 +896,13 @@ async function runBuild(
   const ring = createLineRing();
   const sink = createWriteStream(logPath, { flags: 'w' });
   const timeoutMs = options.buildTimeoutMs ?? 180_000;
+  // 构建开始源快照（与 inspectWebDist 默认口径同源同参）：构建期间落盘的源比它新
+  // ⇒ 本轮产物即 stale。必须在 spawn 前取 —— 快照之后的任何落盘都逃不过基线。
+  const sourceSnapshot = await newestSourceMtime(
+    DEFAULT_WEB_SRC_DIR,
+    [DEFAULT_WEB_INDEX, DEFAULT_WEB_VITE_CONFIG],
+    DEFAULT_MAX_FILES,
+  );
 
   buildState.phase = 'running';
   buildState.startedAt = startedAt;
@@ -1004,6 +1042,21 @@ async function runBuild(
 
   if (outcome.code === 0 && !outcome.timedOut) {
     const footprint = await distFootprint(DEFAULT_WEB_DIST_DIR);
+    // 快照落盘只在成功时：失败 / 中断保留旧快照，判据保守、下一轮仍会重建。
+    await writeFile(
+      path.join(DEFAULT_WEB_DIST_DIR, SOURCE_SNAPSHOT_FILE),
+      `${JSON.stringify({ v: 1, sourceMtimeMs: sourceSnapshot?.mtimeMs ?? 0, builtAt: Date.now() })}\n`,
+      'utf8',
+    ).catch(() => undefined); // benign: 快照写失败退化为产物 mtime 判据（与修复前一致），不影响本轮产物。
+    // 构建后复核：期间有更新的源落盘 ⇒ 本轮产物已 stale（restale=1）；快照基线保证
+    // 下一轮自查 / 重启必重建。不在此立即循环重建 —— 交给 60s 限频的运行期自查。
+    const afterNewest = await newestSourceMtime(
+      DEFAULT_WEB_SRC_DIR,
+      [DEFAULT_WEB_INDEX, DEFAULT_WEB_VITE_CONFIG],
+      DEFAULT_MAX_FILES,
+    );
+    const restale =
+      afterNewest !== undefined && afterNewest.mtimeMs > (sourceSnapshot?.mtimeMs ?? 0);
     buildState.phase = 'done';
     buildState.last = {
       phase: 'done',
@@ -1017,6 +1070,7 @@ async function runBuild(
       dur: durMs,
       assets: footprint.assets,
       bytes: footprint.bytes,
+      ...(restale ? { restale: 1 } : {}),
     });
   } else {
     const exit = outcome.code ?? -1;
