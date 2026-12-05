@@ -29,6 +29,7 @@ import { ADMIN_RPC_NAMESPACES } from './admin.js';
 import { AGENTS_RPC_NAMESPACES } from './agents.js';
 import { ATTACHMENTS_RPC_NAMESPACES } from './attachments.js';
 import { CONFIG_RPC_NAMESPACES } from './config.js';
+import { ENGINE_RPC_NAMESPACES } from './engine.js';
 import { EVALS_RPC_NAMESPACES } from './evals.js';
 import { FEISHU_RPC_NAMESPACES } from './feishu.js';
 import { FLEET_RPC_NAMESPACES } from './fleet.js';
@@ -62,6 +63,8 @@ export const NODE_RPC_NAMESPACES: ReadonlySet<string> = new Set<string>([
   ...AGENTS_RPC_NAMESPACES,
   ...ATTACHMENTS_RPC_NAMESPACES,
   ...CONFIG_RPC_NAMESPACES,
+  // M4 P1：engine.status 只读投影（变更方法 P2 占位已在 proxy-config DENIED 表预登记）。
+  ...ENGINE_RPC_NAMESPACES,
   ...EVALS_RPC_NAMESPACES,
   ...FEISHU_RPC_NAMESPACES,
   ...FLEET_RPC_NAMESPACES,

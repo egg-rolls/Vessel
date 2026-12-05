@@ -103,6 +103,12 @@ const DENIED_RPC_METHODS: ReadonlySet<string> = new Set([
   'node.restart',
   'node.restart.self',
   'node.update',
+  // M4 P1 预登记（brief §1-4）：P2 引擎变更方法**尚未实现**亦先列占位——
+  // engine 命名空间已入单源白名单（engine.status 只读），防未来 P2 方法因命名空间
+  // 命中而被代理误放行；P2 落地时须显式评审解除本闸（不删表，只按裁示改）。
+  'engine.start',
+  'engine.stop',
+  'engine.restart',
 ]);
 
 /** 代理的全部上限；组合根可以按部署覆盖（`PlatformProxyLimits` 是唯一真相）。 */
