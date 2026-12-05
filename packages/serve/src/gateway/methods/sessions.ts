@@ -6,6 +6,7 @@
 
 import { createHash } from 'node:crypto';
 import {
+  deriveLastMessage,
   errorSummary,
   formatClearedToolResult,
   indexToolCalls,
@@ -2046,12 +2047,16 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
             latestLoading,
           ]);
         const owner = bindings.get(state.session_id);
+        // additive（q-session-last-message）：全轮次最新对话消息，从**已加载**的
+        // messages 尾读时派生（零额外读盘）；派生不出 ⇒ 整字段缺省（非 null、不抛错）。
+        const lastMessage = deriveLastMessage(all);
         const withImages =
           imageDelivery === undefined ? projected : attachImageDelivery(projected, imageDelivery);
         return {
           ...(owner === undefined ? {} : { agent: owner }),
           session: {
             ...toSessionView(state, latest),
+            ...(lastMessage !== undefined ? { last_message: lastMessage } : {}),
             ...(contextUsage !== undefined ? { context_usage: contextUsage } : {}),
             ...(systemContext !== undefined ? { system_context: systemContext } : {}),
             ...(eventCursor !== undefined ? { event_cursor: eventCursor } : {}),

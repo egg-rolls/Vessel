@@ -453,6 +453,21 @@ export const sessionMessageSchema = {
   },
 };
 
+/**
+ * core SessionLastMessage（additive，q-session-last-message）：全轮次最新一条
+ * 对话消息（user/assistant，跳纯 tool_result）。**整字段缺省 = 没有可用数据**。
+ */
+export const sessionLastMessageSchema = {
+  type: 'object',
+  required: ['role', 'text', 'truncated'],
+  properties: {
+    role: { type: 'string', enum: ['user', 'assistant'] },
+    text: { type: 'string' },
+    truncated: { type: 'boolean' },
+    at: { type: 'number' },
+  },
+};
+
 export const runStateSchema = {
   type: 'object',
   required: ['run_id', 'session_id', 'messages', 'started_at', 'status'],
@@ -475,6 +490,8 @@ export const runStateSchema = {
     error: { type: 'string' },
     title: { type: 'string' },
     preview: { type: 'string' },
+    // Additive（q-session-last-message）：全轮次最新对话消息（读时派生，与 preview 并存）。
+    last_message: sessionLastMessageSchema,
     updated_at: { type: 'number' },
     branch: { type: 'string' },
     // Additive（会话级上下文用量，从事件日志尾窗派生）：缺省 = 没有可用数据。
@@ -522,6 +539,9 @@ export const sessionInfoSchema = {
     // Additive (title_source): `manual` / `generated`；无标记（旧数据 / 未命名）时
     // 该 key 不出现。封闭联合，故这里能收窄成 enum。
     title_source: { type: 'string', enum: ['manual', 'generated'] },
+    // Additive（q-session-last-message）：全轮次最新对话消息（读时派生单源 =
+    // messages 尾）。与 preview（首轮末条 user）并存不改其语义；缺省 = 没有可用数据。
+    last_message: sessionLastMessageSchema,
     // Additive (0.52, `agent`): 会话的**归属**。让「会话卡片第二行」不再靠前端拿 session id
     // 去 agents / team members / body_history 三份名单反查 —— 那三份各有门槛（只认 primary
     // body、只认 member、roster 拉不到就没有），反查不到就是一行空白。字段全部可选：
