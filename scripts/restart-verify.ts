@@ -27,7 +27,7 @@ import { dirname, join } from 'node:path';
 
 const USAGE =
   '用法: bun run scripts/restart-verify.ts snapshot [--label L] [--data-dir D] [--config C] [--out FILE]\n' +
-  '      bun run scripts/restart-verify.ts verify --before FILE [--after FILE] [--scope any|platform|node]\n' +
+  '      bun run scripts/restart-verify.ts verify --before FILE [--after FILE] [--scope all|platform|node]\n' +
   '        [--script-exit N] [--health]\n';
 const DEFAULT_HEALTH_PORTS = [8642, 8644];
 const HEALTH_TIMEOUT_MS = 3000;
@@ -290,45 +290,61 @@ function processChanged(before: ProcessReading, after: ProcessReading): boolean 
   if (before.pid === null || after.pid === null) return false;
   return before.pid !== after.pid || before.started_at !== after.started_at;
 }
+/** hub 目标读数：显式 hub.lock 优先；缺则回退 manifest child:hub（旧快照）；双缺 ⇒ 全 null（fail loud）。 */
+function hubReading(s: Snapshot): ProcessReading {
+  const explicit = s.processes.hub;
+  if (explicit !== undefined && explicit.pid !== null) return explicit;
+  return (
+    s.children.find((c) => c.name === 'hub') ??
+    explicit ?? { pid: null, started_at: null, port: null, alive: null }
+  );
+}
 /** 阻断性核心四项：pid/started_at 变更、进程存活、config sha 未变、auth.enabled 一致。 */
 function collectCoreChecks(
   before: Snapshot,
   after: Snapshot,
-  scope: 'any' | 'platform' | 'node',
+  scope: 'all' | 'platform' | 'node',
 ): Check[] {
   const b = before.processes;
   const a = after.processes;
+  const empty: ProcessReading = { pid: null, started_at: null, port: null, alive: null };
+  // hub 为显式目标（不依赖 manifest 在位）；manifest child:hub 并入 hub 目标，免双重判定。
   const pairs: [string, ProcessReading, ProcessReading][] = [
     ['platform', b.platform, a.platform],
     ['node', b.node, a.node],
+    ['hub', hubReading(before), hubReading(after)],
   ];
-  for (const child of b.children) {
+  for (const child of b.children.filter((c) => c.name !== 'hub')) {
     const match = a.children.find((c) => c.name === child.name);
-    pairs.push([
-      `child:${child.name ?? '?'}`,
-      child,
-      match ?? { pid: null, started_at: null, port: null, alive: null },
-    ]);
+    pairs.push([`child:${child.name ?? '?'}`, child, match ?? empty]);
   }
-  const changed = pairs
-    .filter(([name, x, y]) => (scope === 'any' || name === scope) && processChanged(x, y))
-    .map(([name]) => name);
-  const missing = pairs
+  const targeted = pairs.filter(([name]) => scope === 'all' || name === scope);
+  const changed = targeted.filter(([, x, y]) => processChanged(x, y)).map(([name]) => name);
+  const missing = targeted
     .filter(([, x, y]) => x.pid === null || y.pid === null)
     .map(([name]) => name);
-  const pass = scope === 'any' ? changed.length > 0 : changed.length === 1;
+  const unchanged = targeted
+    .filter(([, x, y]) => x.pid !== null && y.pid !== null && !processChanged(x, y))
+    .map(([name]) => name);
+  // all＝逐组件 AND（全部目标均须变更）；platform|node＝显式单组件。弱 any 已移除（顶层判据不足）。
+  const pass = scope === 'all' ? changed.length === targeted.length : changed.length === 1;
   const checks: Check[] = [
     {
       name: 'pid-or-started-changed',
       blocking: true,
       pass,
-      detail: `scope=${scope} changed=[${changed.join(',')}] missing=[${missing.join(',')}]`,
+      detail:
+        `scope=${scope} changed=[${changed.join(',')}] missing=[${missing.join(',')}]` +
+        ` unchanged=[${unchanged.join(',')}]`,
     },
   ];
   const current: [string, ProcessReading][] = [
     ['platform', a.platform],
     ['node', a.node],
-    ...a.children.map((c): [string, ProcessReading] => [`child:${c.name ?? '?'}`, c]),
+    ['hub', hubReading(after)],
+    ...a.children
+      .filter((c) => c.name !== 'hub')
+      .map((c): [string, ProcessReading] => [`child:${c.name ?? '?'}`, c]),
   ];
   const dead = current.filter(([, p]) => p.alive !== true).map(([name]) => name);
   checks.push({
@@ -453,7 +469,7 @@ interface VerifyOptions {
   after: string | null;
   dataDir: string;
   configPath: string;
-  scope: 'any' | 'platform' | 'node';
+  scope: 'all' | 'platform' | 'node';
   scriptExit: number | null;
   health: boolean;
 }
@@ -542,9 +558,16 @@ async function main(): Promise<number> {
     process.stderr.write(`verify 需要 --before <snapshot.json>\n${USAGE}`);
     return 2;
   }
-  const scope = args.get('scope') ?? 'any';
-  if (scope !== 'any' && scope !== 'platform' && scope !== 'node') {
-    process.stderr.write(`--scope 只认 any|platform|node: ${scope}\n`);
+  // 顶层（platform＋node＋hub＋children 全停）默认 all＝逐组件 AND；any 弱语义（任一变更即 PASS）已移除。
+  const scope = args.get('scope') ?? 'all';
+  if (scope === 'any') {
+    process.stderr.write(
+      '--scope any 已移除：任一变更即 PASS 对顶层判据不足；用 all（缺省，逐组件 AND）或显式 platform|node\n',
+    );
+    return 2;
+  }
+  if (scope !== 'all' && scope !== 'platform' && scope !== 'node') {
+    process.stderr.write(`--scope 只认 all|platform|node: ${scope}\n`);
     return 2;
   }
   let scriptExit: number | null = null;
