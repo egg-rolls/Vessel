@@ -108,12 +108,14 @@
 }
 
 /* ── 最小 agent cue（q-session-card-preview S5 · 用户裁 Q4/Q6-Q10）──────
-   标题行 StatusGlyph 之后、标题文本之前（gap 6px 既有，零新间距值）；只画在移动
-   卡片列（JSX 侧 mobile prop 门 ⇒ 桌面零 DOM 改动），CSS 再收在 .mobile-page 下。
+   标题行 StatusGlyph 之后、标题文本之前（gap 6px 既有，零新间距值）。
+   cross-platform-parity B①：解除 .mobile-page 作用域为三端共享（值零改，
+   JSX 侧 mobile 门同步解除）——桌面/rail 同规格：16px 实心 depth 色相圆 +
+   双字母；temporary .6；退役空心 muted；无身份不画（JSX cueMonogram null 门）。
    几何复用 StatusGlyph（16px 圆 + mono 10px）；fill 复用 depth-color（与上面地址档
    同算法同 tokens）；首字母复用 avatarMonogram（domains/auth/avatar-initial）
    ——零新色值 / 零新 token / 零新组件。实心 fill 本身即身份标记（非文本对比 ≥3:1）。 */
-.mobile-page .session-agent-cue {
+.session-agent-cue {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -131,18 +133,18 @@
 /* depth 色相 fill：与 .session-agent-address 同 tokens、同 @supports 护栏
    （不支持 oklch ⇒ 保持 accent-ink，零回归）。 */
 @supports (color: oklch(0.5 0.1 180)) {
-  .mobile-page .session-agent-cue[data-depth] {
+  .session-agent-cue[data-depth] {
     background: oklch(var(--depth-l) var(--depth-c) var(--depth-h));
   }
 }
 
 /* temporary 60%：与地址档同口径（D-8 用户已接受 light ~2.7:1 现状；暗档达标）。 */
-.mobile-page .session-agent-cue[data-role="temporary"] {
+.session-agent-cue[data-role="temporary"] {
   opacity: 0.6;
 }
 
 /* 退役 body：空心 muted 圆 —— 形状 + 灰度双通道（非仅色相，1.4.1）。 */
-.mobile-page .session-agent-cue.retired {
+.session-agent-cue.retired {
   background: transparent;
   border: 1px solid var(--muted);
   color: var(--muted);
