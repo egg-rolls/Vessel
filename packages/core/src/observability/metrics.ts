@@ -233,7 +233,7 @@ export class MetricsAccumulator {
         consecutive: this.errorLoop.consecutive,
         rate: this.errorLoop.consecutive / this.errorLoop.failures,
       };
-    };
+    }
     // q-error-e3：空 map 省略字段（缺省快照逐字节不变）；字典序保证重建形状一致。
     if (this.errors.size > 0) {
       snapshot.errors = [...this.errors.entries()]

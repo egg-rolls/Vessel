@@ -8,7 +8,6 @@
  */
 
 export * from '../events/index.js';
-export * from './metrics.js';
 export {
   composeLiveMetrics,
   type EngineHealthFacts,
@@ -23,6 +22,7 @@ export {
   type RunLiveFacts,
   type TimelineRangeReadFacts,
 } from './live-metrics.js';
+export * from './metrics.js';
 export {
   DURATION_BUCKET_BOUNDS_MS,
   QuantileBuckets,

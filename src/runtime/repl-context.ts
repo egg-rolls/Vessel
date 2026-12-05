@@ -15,13 +15,13 @@ import type {
   TenantPaths,
 } from '../../packages/core/src/index';
 import { createLocalRunAdapter } from '../agent/local-run-adapter';
-import { createLiveMetricsProvider } from '../observability/observability-wiring';
 import { createReplSettings } from '../config/ui-settings';
 import {
   addAutoApproveRule,
   listAutoApproveRules,
   removeAutoApproveRule,
 } from '../data/permission-store';
+import { createLiveMetricsProvider } from '../observability/observability-wiring';
 import type { createLocalRpcClient } from '../rpc/index';
 import type { DurableRunsControlLike } from '../run/durable-wiring';
 import type { createRunControl } from '../run/run-control';
