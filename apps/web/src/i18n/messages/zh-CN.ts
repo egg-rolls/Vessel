@@ -1465,6 +1465,7 @@ export const messages = {
   'chat.sessionList.named': '已命名：标题由你设定，自动命名不会覆盖',
   'chat.sessionList.actions': '会话 {title} 的操作',
   'chat.sessionList.rename': '重命名',
+  'chat.sessionList.reference': '引用此会话',
   'chat.sessionList.viewRuns': '查看运行',
   'chat.sessionList.viewInfo': '查看信息',
   'chat.sessionInfo.title': '会话信息',
