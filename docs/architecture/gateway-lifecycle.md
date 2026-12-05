@@ -1,8 +1,8 @@
 ---
 title: Gateway 单点启动与进程生命周期（职责与边界）
 kind: current
-triggers: [gateway, lifecycle, 生命周期, 单点启动, adopt, 接管, 分段启动, readiness, 错误域, 隔离, node, hub, 重启, 停机, stop, detached, 孤儿, engine 池, engine_pool, drain, quiesce, 排水, 优雅停止, force, 舰队, vessel stop, vessel restart, 自重启, 看门狗, supervise, supervisor, respawn, supervisor 常驻, fleets.json, 舰队索引, fleet index, 航司, airline, 塔台, 飞机, 再起飞, degraded, node-local 监督, K6 调和, RespawnScheduler, port 仲裁]
-paths: [src/gateway/**, src/cli/commands/gateway/gateway-command.ts, src/cli/commands/fleet/stop-command.ts, src/cli/commands/fleet/restart-command.ts, src/cli/commands/node-command.ts, src/node/node-drain.ts, src/data/data-paths.ts, packages/serve/src/platform/rpc.ts, packages/serve/src/platform/types.ts]
+triggers: [gateway, lifecycle, 生命周期, 单点启动, adopt, 接管, 分段启动, readiness, 错误域, 隔离, node, hub, 重启, 停机, stop, detached, 孤儿, engine 池, engine_pool, drain, quiesce, 排水, 优雅停止, force, 舰队, vessel stop, vessel restart, 自重启, 看门狗, supervise, supervisor, respawn, supervisor 常驻, fleets.json, 舰队索引, fleet index, 航司, airline, 塔台, 飞机, 再起飞, degraded, node-local 监督, K6 调和, RespawnScheduler, port 仲裁, keep-platform, hub restart, pid 判据, started_at, lifecycle.result, skipped, partial]
+paths: [src/gateway/**, src/cli/commands/gateway/gateway-command.ts, src/cli/commands/fleet/stop-command.ts, src/cli/commands/fleet/restart-command.ts, src/cli/commands/fleet/restart-criteria.ts, src/cli/commands/node-command.ts, src/cli/commands/hub-command.ts, src/hub/runtime.ts, src/cli/command-spec.ts, src/node/node-drain.ts, src/data/data-paths.ts, packages/serve/src/platform/rpc.ts, packages/serve/src/platform/types.ts]
 ---
 
 # Gateway 单点启动与进程生命周期
@@ -49,11 +49,11 @@ hub）⇒ 无本地碰撞面放行（fail-soft 同 `readHubDerivedOrigins`）。
 | `vessel gateway stop --stop-nodes` | 停 | **停掉本机注册并属于本机的**（归属复核） | 停 | 停 |
 | `vessel stop`（舰队级） | 停（**豁免常驻主 server**，见下「server/gateway 命名分离」） | **停掉归属可复核的**（manifest 三元复核） | 停（manifest 内） | 不可访问 |
 | `vessel server stop`（平台族） | 停常驻主 server | 缺省不动 | 缺省不动 | 不可访问 |
-| `vessel restart [name]`（舰队级） | stop → start（**stop 段豁免常驻主 server**） | stop → start（**stop 未全成 → 不 start**） | stop → start | 短暂中断 |
+| `vessel restart [name]`（舰队级） | stop → start（**含常驻主，无豁免**；q-lifecycle-restart） | stop → start（**stop 未全成 → 不 start**） | stop → start | 短暂中断 |
 | gateway 被强杀 / 崩溃 | 死 | 存活 | 存活 | 不可访问 |
 
 - `--no-keep-nodes` / `--keep-nodes` 是 stop 的兼容别名（前者 = `--stop-nodes`，后者 = 缺省）；`--all` 只表示**所有 gateway 实例**，不表示连 node 一起停。**`gateway restart` 的 `--stop-nodes` / `--no-keep-nodes` 已弃用**：只打 warning 指路 `vessel restart`，不再停 node（用户裁定 #6：gateway restart 恒平台-only）。
-- `vessel restart [name]`：name 先按 gateway 实例名匹配（重启该实例舰队），未命中再按 registry node 名匹配（委托 `node restart` 只重启该 node）；缺省 = 本舰队全量。stop 段复用 `stopGateway` 共享接缝（缺省优雅不限时 + 进度，`--force` 传播），start 段复用既有 daemon start 接缝；确认一次覆盖 stop+start。
+- `vessel restart [name]`：name 先按 gateway 实例名匹配（重启该实例舰队），未命中再按 registry node 名匹配（委托 `node restart` 只重启该 node）；缺省 = 本舰队全量。stop 段复用 `stopGateway` 共享接缝（缺省优雅不限时 + 进度，`--force` 传播），start 段复用既有 daemon start 接缝；确认一次覆盖 stop+start。**q-lifecycle-restart（闸2 裁点①②④）**：目标集＝platform（含常驻主，`stopResidentServer` 携 `server_stop:true` 过闸7）＋全部 node＋hub；停序 node（优雅 drain at=boundary）→hub→platform（`stopSpawnedChildren` 两遍排序），启序 platform→hub→node（形态A 平台管线承载）；完成判据＝**pid＋started_at 变更**（health 仅附加，禁 health-only），结果 additive 单行 JSON `lifecycle.result`（complete/partial/unknown/skipped）；反向开关 **`--keep-platform`**＝重启 node+hub 保留平台（停 children 接缝＋启 `startHubStep`＋`respawnFleetInstance`；platform 组件 skipped:keep-platform）。
 - `vessel stop`：缺省停 resolved data root 内所有实例的舰队，停前只读清点 + y/N 确认（`--yes` 跳过；非交互无 `--yes` 拒绝）；`--connect` 远程停需 opt-in（只认显式 flag，远程不强杀，见 [remote-shutdown.md](../operations/remote-shutdown.md)）。standalone hub / external node 只报告不动。
 - 两种停止都要打印「谁还在跑 / 停了谁、哪个没停下来及原因」。
 
@@ -61,7 +61,7 @@ hub）⇒ 无本地碰撞面放行（fail-soft 同 `readHubDerivedOrigins`）。
 
 **server＝常驻主平台 server**（WebUI 宿主 + 平台 RPC + 舰队管理；数据根在机器配置根 `~/.vessel` 树内，生产 `~/.vessel/data`）；**gateway＝per-fleet 舰队网关**（数据根在机器根树外）。旧 `vessel gateway` 平台语义 rename 至 `vessel server`（不留别名，宪 10§8）；`install-service/uninstall-service` 归 server（裁批⑤）。CLI rename only：`gateway.shutdown`/`platform.*` RPC 契约不动（ADR-103 / L-075 零新增）。
 
-**stop 豁免权（裁批③，用户裁示）**：`vessel stop` / `vessel restart`（舰队编排）与 `vessel gateway stop/restart`（舰队族）**绝对豁免常驻主 server**——判据单源 `isResidentServerTarget`（`gateway-command.ts`）：目标数据根 ∈ `getUserConfigDir()`（`~/.vessel`）树内 ⇒ 平台族 stop/restart 不清点、不确认、不停任何进程，指路 `vessel server stop`。**仅 `vessel server stop`（commandFamily='server'，不豁免）/ SIGTERM / OS 守护终止才停常驻 server**。per-fleet 舰队网关（树外数据根）照常停（零回归）。前台 restart 舰队族命中常驻 server 早退豁免（不进停段，避免停豁免后误启新实例）。
+**stop 豁免权（裁批③，用户裁示；q-lifecycle-restart 更新）**：`vessel stop`（舰队编排）与 `vessel gateway stop/restart`（舰队族）**绝对豁免常驻主 server**——判据单源 `isResidentServerTarget`（`gateway-command.ts`）：目标数据根 ∈ `getUserConfigDir()`（`~/.vessel`）树内 ⇒ 平台族 stop/restart 不清点、不确认、不停任何进程，指路 `vessel server stop`。**仅 `vessel server stop`（commandFamily='server'，不豁免）/ SIGTERM / OS 守护终止才停常驻 server**。per-fleet 舰队网关（树外数据根）照常停（零回归）。前台 restart 舰队族命中常驻 server 早退豁免（不进停段，避免停豁免后误启新实例）。**例外（q-lifecycle-restart 闸2 裁点①）**：顶层 `vessel restart` 与自重启编排者**不再豁免**——经 `stopGateway` additive `stopResidentServer:true`（跳 M1 早退＋携 `server_stop:true` 过闸7）真停常驻主；`vessel stop` 的豁免扩面候 main 裁（裁点①文义覆盖 stop/start，实施 brief 实施点只列 restart；lifecycle spec 诚实声明 stop exemptsResidentServer:true）。
 
 > 边界：M1 只做 rename + 豁免目标区分；**锁持有 / 退出豁免 / 深径豁免已由 M2b 落地（见下节）**；**supervisor 常驻现态已由 M2c 实证（见下节，零代码变更）**；受理即返回（async accept）归 M3。同 cli.ts/stopFleetCommand 面后续微步序贯，防撞。
 
@@ -129,8 +129,9 @@ hub）⇒ 无本地碰撞面放行（fail-soft 同 `readHubDerivedOrigins`）。
 - 优雅受理失败（老版本无 `gateway.shutdown` / 网络）→ 回退强杀 + `node.drain.skipped` 审计持久化。停止凭据以目标 node 自身 config/dataDir 为权威（进程内 spec token 优先）。
 - **stop-nodes 意图 marker（q-handoff-stop-nodes-race）**：真停（`--stop-nodes` / 舰队级 stop/restart）的 drain 窗口内 node/hub 仍活、判活/身份判定单源 `isLiveOwnedRecord`（pid 存活 + started_at 非本次 boot 前）/ hub lock 的 adopt 判据全绿，但它们已被判死——并发 `gateway start` / `gateway restart`（平台-only handoff）此刻 adopt 会接管即将被杀的 node/hub（adopted node 的看门狗还会违背停意重 spawn）。停止方在 drain **前**写 `<dataDir>/platform-stop-nodes[-<instance>].json`（记停止方 pid），drain 毕（无论成败）清除；启动方（daemon 父进程 spawn 前 / 前台 adopt/spawn 判定前）见有效 marker 就**候 drain 毕再 adopt/spawn**（等待必须在 daemon spawn 之前：父进程 waitMs 预算会杀还没写 PID 的子进程）。有效性 = 停止方进程仍活着（drain 候 run 段不限时，故不设固定 TTL）；停止方已死 = 残留，启动方顺手清掉继续。与 handoff marker 互为反向意图，同样不进契约、不改 adopt 判据本身（`src/gateway/stop-nodes-marker.ts`）。
 - **respawn 唯 explicit start（q-start-semantics）**：平台活但 node down 时，`gateway start` 的 already_running 分支经 `/platform/rpc gateway.nodes.respawn`（六闸复用 `gateway.shutdown` 形状：未注入 not_found 零表面 / params 空对象 / 非回环须 `gateway.remote_respawn` opt-in + 已配置密钥反代 / token 恒要求；**同步等 report**，非 defer）触活 daemon 跑 `NodeSupervisor.respawn(specs)` 薄包装 = marker 闸（守卫①，双闸同族）+ 重置 settlePromise + `begin`+`settle`（claim 单源判据 `isLiveOwnedRecord`：活 adopt、down spawn；spawn 分支停摘旧看门狗按新 pid 重臂）。**并发重入合并**（B1：单 in-flight promise，防两 CLI start 交错双 spawn）；本进程已在停止（stopping/noRestart）⇒ 拒绝。只 spawn down node：不触 platform 锁/pid、不杀平台；restart 平台-only 路径不经 respawn（两路径不相交）；watchdog 不自动 respawn 干净停止（守卫③）。活 node 重跑 begin 的 ready→adopted 重分类 benign（皆 up、manifest/stop 所有权不变）。
-- **托管 node 不独立 restart**（提示 `vessel restart` / `gateway restart`），避免与平台 supervisor 的 respawn 打架。
-- **自重启 = 预约受理 + detached 编排者**（`vessel restart --self` / `gateway.restart` RPC）：写 continuation 标记 + handoff 文件（TTL 10min）→ spawn 编排者 → 立即返回「正在重启」；编排者等触发者 run 终态（有界，缺省 120s，超时撤销不重启）后 stop/start。RPC 契约、Windows WMI 干净父系 spawn 与启动健康确认见 [gateway-rpc](gateway-rpc.md) 的 `gateway.restart` 条。
+- **托管 node restart 经平台 supervisor**（q-lifecycle-restart 闸2 裁点②）：停复用 `nodeStopCommand` additive `allowManaged` 接缝（归属复核/审计保留；intent=restart ⇒ node 受理点发 gateway.restart），启经 `gateway.nodes.respawn`（claim 单源 spawn down node，防与 respawn 打架）；判据 pid/started_at＋additive JSON。孤儿态直启不变；记录指向 platform 自身（legacy G1）非托管 node ⇒ 指路顶层。显式 registry node（dataDir 异于舰队根）的托管判定沿用 node stop 既有局限（manifest 在舰队根，node 自身 dataDir 看不到）＝诚实界。
+- **自重启 = 预约受理 + detached 编排者**（`vessel restart --self` / `gateway.restart` RPC）：写 continuation 标记 + handoff 文件（TTL 10min）→ spawn 编排者 → 立即返回「正在重启」；编排者等触发者 run 终态（有界，缺省 120s，超时撤销不重启）后 stop/start。**q-lifecycle-restart**：stop 段目标集全覆盖（platform＋node＋hub 基线观测；`stopResidentServer:true` 真停常驻主——修 ops guide §7 实证的恒 NO-OP 假阳性）；完成判据＝pid＋started_at（`restart-criteria.ts` 单源：capture/judge/verify/buildResult；health 仅附加；health 绿 pid 未变 ⇒ unknown 不得 complete）；结果 additive JSON。RPC 契约、Windows WMI 干净父系 spawn 见 [gateway-rpc](gateway-rpc.md) 的 `gateway.restart` 条。
+- **`vessel hub restart`（q-lifecycle-restart 闸2 裁点④）**：独立重启本 hub（platform/node 不碰）。hub 步骤函数单源 `hub-command.ts:stopHubStep/startHubStep`（顶层 --keep-platform 同消费）：stop 读 hub.lock → `terminateChild`（POSIX SIGTERM 经 runtime.stop 释放 8643 bind＋hub.lock；Windows 无条件终止后 `reclaimStaleHubLock` 条件回收，hub/runtime.ts 单源；stopSpawnedChildren hub 径同回收）；start 复用 `startHubDaemonCommand` **spawn 非 adopt**（旧 hub 已停 ⇒ beginHub adopt dedup 不命中）；判据 pid/started_at；未运行 ⇒ skipped:not-running（additive exit 0）。
 
 ## 职责边界
 
