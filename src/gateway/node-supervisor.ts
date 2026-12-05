@@ -735,7 +735,7 @@ async function waitUntilDead(
  * 所以 POSIX 直接 `SIGKILL`（Windows 上 taskkill /F 本身就是强制终止，force 与
  * 非 force 同口径）。
  */
-async function terminateChild(
+export async function terminateChild(
   pid: number,
   options: {
     platform: NodeJS.Platform;

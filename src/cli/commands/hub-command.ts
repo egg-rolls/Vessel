@@ -18,7 +18,15 @@ import {
   type VesselConfig,
 } from '../../../packages/config/src/index';
 import { expandHome, resolveDataDir } from '../../data/data-paths';
-import { collectGatewayState, isLiveOwnedRecord, isProcessAlive } from '../../gateway/pid';
+import { terminateChild } from '../../gateway/node-supervisor';
+import {
+  collectGatewayState,
+  type CommandRunner,
+  createCommandRunner,
+  deleteRecordIfOwned,
+  isLiveOwnedRecord,
+  isProcessAlive,
+} from '../../gateway/pid';
 import { createHubJoinStore } from '../../hub/join-store';
 import {
   HUB_NODE_STATE_FILE,
@@ -29,6 +37,8 @@ import {
 import { hubNodeTokenSecretKey } from '../../hub/outbound-wiring';
 import {
   defaultHubDataDir,
+  HUB_LOCK_FILE,
+  type HubLockFile,
   type HubRuntime,
   readHubLockFile,
   type StartHubRuntimeOptions,
@@ -531,6 +541,69 @@ async function startHubDaemonCommand(
   }
   output(deps, ui.err(`hub start failed or timed out; see log: ${logPath}`));
   return 1;
+}
+
+// ── q-lifecycle-restart：hub 步骤函数（单源；vessel hub restart / 顶层 --keep-platform 同消费）──
+
+/** hub 停/启步骤依赖（seam 与 stopSpawnedChildren 同形）。 */
+export interface HubStepDeps {
+  platform?: NodeJS.Platform;
+  sleep?: (ms: number) => Promise<void>;
+  runCommand?: CommandRunner;
+  timeoutMs?: number;
+  force?: boolean;
+}
+
+export type HubStopResult =
+  | { status: 'stopped'; pid: number }
+  | { status: 'skipped'; reason: 'not-running'; pid?: number }
+  | { status: 'failed'; pid?: number; reason: string };
+
+/**
+ * hub stop 步骤：读 hub.lock → pid 判活 → terminateChild（POSIX SIGTERM 经 runtime.stop
+ * 释放 8643 bind＋hub.lock；Windows 无条件终止 ⇒ 确认死亡后条件回收残留 hub.lock，
+ * bind 由 OS 随进程死亡释放）。未运行 ⇒ skipped:not-running（additive 回报）。
+ * brief §10 硬要求：hub stop 须释放 bind＋hub.lock（否则 restart 的 start 撞 P1 闸 hub_port_in_use）。
+ */
+export async function stopHubStep(
+  hubDataDir: string,
+  deps: HubStepDeps = {},
+): Promise<HubStopResult> {
+  const lock = await readHubLockFile(hubDataDir);
+  if (lock === null || !isProcessAlive(lock.pid)) {
+    if (lock !== null) await reclaimStaleHubLock(hubDataDir, lock);
+    return { status: 'skipped', reason: 'not-running', ...(lock !== null ? { pid: lock.pid } : {}) };
+  }
+  const ok = await terminateChild(lock.pid, {
+    platform: deps.platform ?? process.platform,
+    runCommand: deps.runCommand ?? createCommandRunner(3_000),
+    sleep: deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))),
+    timeoutMs: deps.timeoutMs ?? 10_000,
+    ...(deps.force === true ? { force: true } : {}),
+    dataDir: hubDataDir,
+  });
+  if (!ok) {
+    return { status: 'failed', pid: lock.pid, reason: 'not confirmed stopped within budget' };
+  }
+  await reclaimStaleHubLock(hubDataDir, lock);
+  return { status: 'stopped', pid: lock.pid };
+}
+
+/** 条件回收 stale hub.lock（compare-and-delete：pid＋started_at 匹配且 pid 已死才删）。 */
+async function reclaimStaleHubLock(hubDataDir: string, lock: HubLockFile): Promise<void> {
+  if (isProcessAlive(lock.pid)) return;
+  await deleteRecordIfOwned(
+    path.join(hubDataDir, HUB_LOCK_FILE),
+    { pid: lock.pid, started_at: lock.started_at },
+    {
+      parse: (raw) => {
+        if (typeof raw !== 'object' || raw === null) return null;
+        const info = raw as { pid?: unknown; started_at?: unknown };
+        if (typeof info.pid !== 'number' || typeof info.started_at !== 'number') return null;
+        return { pid: info.pid, started_at: info.started_at };
+      },
+    },
+  ).catch(() => undefined); // benign: 回收失败不阻断停止（下次 acquireHubLock 同口径回收）。
 }
 
 async function directoryCommand(
