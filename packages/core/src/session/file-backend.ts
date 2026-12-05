@@ -32,6 +32,7 @@ import type {
   LegacyRunSnapshot,
   ResumeScanRecord,
   SessionInfo,
+  SessionLastMessage,
   SessionState,
   SessionStatus,
   SessionStore,
@@ -41,6 +42,7 @@ import { atomicWrite } from './atomic-write.js';
 import { PROJECTION_CACHE_SUFFIX } from './projection-cache.js';
 import {
   compareSessionInfo,
+  deriveLastMessage,
   deriveSessionMeta,
   isPlaceholderTitle,
   normalizeResumeAfterRestart,
@@ -510,6 +512,84 @@ async function readFilePrefix(path: string, max: number): Promise<string | null>
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * 冷读壳**尾部**后缀上限（字节）：last_message 只要 messages 尾几条消息。
+ * 真机 485 壳实测：473 个 64 KiB 窗口内直接命中，12 个长 tool 爆发退回整份 parse。
+ */
+const INFO_TAIL_SUFFIX_BYTES = 64 * 1024;
+
+/**
+ * 只读文件**尾 max 字节**（bounded suffix read，镜像 `readFilePrefix`）。ENOENT → null；
+ * 其它错误原样抛。头缘切断多字节字符只影响窗口最旧一条（parse 必败 ⇒ 退回整份）。
+ */
+async function readFileSuffix(path: string, size: number, max: number): Promise<string | null> {
+  let handle: Awaited<ReturnType<typeof open>>;
+  try {
+    handle = await open(path, 'r');
+  } catch (error) {
+    if (isNotFound(error)) return null;
+    throw error;
+  }
+  try {
+    const len = Math.min(size, max);
+    const buf = Buffer.alloc(len);
+    const { bytesRead } = await handle.read(buf, 0, len, Math.max(0, size - len));
+    return buf.toString('utf8', 0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * 壳尾部后缀 → 最新对话消息（结构提取，免整份 parse；q-session-last-message）。
+ *
+ * 信任模型与 `infoFromHeader` 同：壳是 `writeSession` 的 `JSON.stringify(…, null, 2)`
+ * 产物——顶层数组闭合 `\n  ]`（2 空格缩进）与消息元素起始 `\n    {`（4 空格缩进）
+ * 在 pretty-printed JSON 里结构无歧义（字符串内容的真实换行都被转义成 `\n` 两字符，
+ * 裸换行字节只出现在结构空白）。任何不认（旧壳 / 手改 / 窗口切断 / 形状异常）⇒
+ * undefined ⇒ 调用方退回整份 parse（fail-safe，语义不回归）。
+ */
+function lastMessageFromSuffix(suffix: string): SessionLastMessage | undefined {
+  // 候选顶层数组闭合从后向前（cleared_tool_call_ids 是字符串数组，闭合前是 `"` 被挡掉）。
+  let close = suffix.lastIndexOf('\n  ]');
+  while (close !== -1) {
+    if (suffix[close - 1] === '}') {
+      const found = lastConvInWindow(suffix, close);
+      if (found !== undefined) return found;
+    }
+    close = suffix.lastIndexOf('\n  ]', close - 1);
+  }
+  return undefined;
+}
+
+/** 一个候选数组闭合 → 窗内最新 user/assistant（逐条懒 parse，命中即停）。 */
+function lastConvInWindow(suffix: string, close: number): SessionLastMessage | undefined {
+  const window: Message[] = [];
+  let end = close;
+  let start = suffix.lastIndexOf('\n    {', close - 1);
+  while (start !== -1) {
+    let text = suffix.slice(start + 1, end).trim();
+    if (text.endsWith(',')) text = text.slice(0, -1);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      // benign: 窗口切断 / 形状不认 ⇒ 退回整份 parse（fail-safe，见函数注释）。
+      return undefined;
+    }
+    const m = raw as Message;
+    if (typeof raw !== 'object' || raw === null || typeof m.role !== 'string' || typeof m.content !== 'string') {
+      return undefined;
+    }
+    window.unshift(m);
+    const derived = deriveLastMessage(window);
+    if (derived !== undefined) return derived;
+    end = start;
+    start = suffix.lastIndexOf('\n    {', start - 1);
+  }
+  return undefined;
 }
 
 function optionalNumber(value: unknown): number | undefined {
