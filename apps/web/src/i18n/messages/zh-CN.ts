@@ -1420,6 +1420,8 @@ export const messages = {
   'palette.hint.settings': '设置项',
   'palette.hint.help': '帮助',
   'palette.hint.session': '会话',
+  // session-card-title S5 P2：命令面板会话 label 加 agent 名括注（对象视图仍显会话名）。
+  'palette.entity.sessionWithAgent': '{title}（{agent}）',
   'palette.hint.run': '运行',
   'palette.hint.confirm': '需确认',
   'palette.hint.cancel': '取消',
@@ -1481,6 +1483,10 @@ export const messages = {
   'chat.sessionInfo.branch': '分支',
   'chat.sessionInfo.lastRun': '最近运行',
   'chat.sessionInfo.lastError': '最近错误',
+  // session-card-title S5：信息页「标题来源」行（title_source 缺失 ⇒ 不画该行）。
+  'chat.sessionInfo.titleSource': '标题来源',
+  'chat.sessionInfo.titleSource.manual': '手动命名（自动命名不会覆盖）',
+  'chat.sessionInfo.titleSource.generated': 'AI 命名',
   'chat.sessionInfo.loading': '读取中…',
   'chat.sessionInfo.loadFailed': '读取失败',
   'chat.sessionInfo.unavailable': '不可用',
