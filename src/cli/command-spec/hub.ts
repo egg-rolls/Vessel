@@ -19,7 +19,7 @@ export const HUB_SCHEMA: readonly CommandSpec[] = [
     summary: 'help.group.hub',
     positional: '<sub>',
     positionalErrors: {
-      missing: 'Missing hub subcommand (start|directory|watch|join-code|join|node|ps)',
+      missing: 'Missing hub subcommand (start|restart|directory|watch|join-code|join|node|ps)',
       extra: (token) => `Unknown hub subcommand: ${token}`,
     },
     validate: (p) =>
@@ -62,6 +62,33 @@ export const HUB_SCHEMA: readonly CommandSpec[] = [
               ...(f['--tls-cert'] !== undefined ? { tlsCert: f['--tls-cert'] } : {}),
               ...(f['--tls-key'] !== undefined ? { tlsKey: f['--tls-key'] } : {}),
               ...(f['--daemon'] === true ? { daemon: true } : {}),
+            },
+            { ...(ctx.config !== undefined ? { config: ctx.config } : {}) },
+          );
+        },
+      };
+    },
+  }),
+  defineCommand({
+    path: ['hub', 'restart'],
+    surface: 'one-shot',
+    flags: ['--force', '--data-dir', '--timeout'],
+    flagOverrides: {
+      '--data-dir': { local: true },
+      '--timeout': { invalidError: (raw) => `Invalid --timeout: ${raw} (expected e.g. 10s)` },
+    },
+    positionalErrors: { extra: (token) => `Unknown argument for hub restart: ${token}` },
+    load: async () => {
+      const { runHubCommand } = await import('../commands/hub-command');
+      return {
+        run: async (parsed, ctx) => {
+          const f = parsed.flags;
+          return runHubCommand(
+            {
+              kind: 'restart',
+              ...(f['--data-dir'] !== undefined ? { dataDir: f['--data-dir'] } : {}),
+              ...(f['--force'] === true ? { force: true } : {}),
+              ...(f['--timeout'] !== undefined ? { timeoutMs: f['--timeout'] } : {}),
             },
             { ...(ctx.config !== undefined ? { config: ctx.config } : {}) },
           );
