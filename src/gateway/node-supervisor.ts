@@ -1949,6 +1949,14 @@ export class NodeSupervisor {
       data_dir: spec.dataDir,
       started_at: '',
     };
+    // 航司 S2a（K6 manifest 卫生）：respawn 重拉同 node 时先摘本进程旧条目——
+    // 镜像 watchdog restartStalledNode 径既有卫生（「旧条目（已死）先摘掉，避免
+    // manifest 里留一条指向死 pid 的记录」）。claim 单源判据（isLiveOwnedRecord）
+    // 已判旧进程非活 owned record 才走 spawn，新 spawn 即该 node 唯一被监督子进程；
+    // 不摘则 writeManifest 同 node 死旧+活新双条（manifest pid ↔ pid 记录单源一致
+    // 破，K6）。入口签名/语义不变（界面冻结）；塔台 respawn 径同受益，stop 三重
+    // 归属复核兜底不变。
+    this.spawned = this.spawned.filter((entry) => entry.node_id !== spec.nodeId);
     this.spawned.push(manifestEntry);
     // 运行期崩溃：只标 failed + 原因，不重启（G3 不自动重启）。
     void child.exited.then(() => {
