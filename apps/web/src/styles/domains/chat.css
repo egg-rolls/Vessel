@@ -2190,4 +2190,14 @@ button.tool-image-thumb:focus-visible {
     padding: 10px 12px;
     gap: 3px;
   }
+
+  /* ④A D3（q-session-card-preview）：mobile 列表隐藏 agent 身份两档——收窄到
+     两个修饰类（R-2：宽 `.session-agent` 会误杀默认会话行第二行），无修饰
+     `.session-agent` 保留。地址移会话详情；最小 agent 线索由标题行 cue 承载。
+     D4：隐藏后行内只剩标题——`.session-main` 既有 justify-content: center +
+     row min-height 70px ⇒ 不塌行、标题垂直居中（零新几何值）。 */
+  .mobile-page .session-agent-address,
+  .mobile-page .session-agent-primary {
+    display: none;
+  }
 }
