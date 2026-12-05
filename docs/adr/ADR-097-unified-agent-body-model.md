@@ -120,3 +120,15 @@ related: [40, 54, 81, 86, 88, 91, 92, 95, 96]
 
 - `body` 系列 → `BindingRecord`，`AgentRuntime` → `ExecutionUnit`。
 - 决策 4 中「`RunRecord` 不参与 run 口径」被 ADR-098 C1 取代：`RunRecord` 成为 run 的增量 checkpoint，live 视图仍来自 Scheduler。
+## Errata（C3 human 全可见）
+
+> 2026-12-05，只追加（宪 10.5 历史记录）。0.28 删 `single` 时一并删除了「人类管理面按
+> `ADMIN_VIEWER` 放行 private」特例（registry `canView` 不再给 `*` 旁路）。**C3
+> （q-c3-admin-full-visibility-no-private §7 S1′/S2′）推翻该口径**：`canView` 恢复
+> `viewer === ADMIN_VIEWER ⇒ true` 旁路——human principal（无 `agent_id` 且非 team-scoped，
+> admin 与非 admin）全可见含 private；agent viewer＝自身 id、team-scoped viewer＝undefined
+> 仍 fail-closed。`isHumanPrincipal` 独立 predicate（不复用 `isHumanAdmin`，后者误纳
+> team-scoped admin token，仅保留给 `canUseGlobal`／M4 引擎控制 admin-only）；并显式排除
+> 凭据模型裁④新增 `scope:'team'`（无 `agent_id`，落地即 fail-closed）。会话读授权
+> `adminPrivateVisibility` 缺省 `human-full`（`hide-private` admin 开关 config 键＋UI 另批）。
+> 存量 private 不迁移（对 human 可读、对 agent／team-scoped 仍 `not_found`）。
