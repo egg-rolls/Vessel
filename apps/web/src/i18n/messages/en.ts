@@ -1532,6 +1532,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.sessionList.named': 'Named: you set this title, so automatic naming leaves it alone',
   'chat.sessionList.actions': 'Actions for session {title}',
   'chat.sessionList.rename': 'Rename',
+  'chat.sessionList.reference': 'Reference this session',
   'chat.sessionList.viewRuns': 'View runs',
   'chat.sessionList.viewInfo': 'View info',
   'chat.sessionInfo.title': 'Session info',
