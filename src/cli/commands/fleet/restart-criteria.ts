@@ -203,3 +203,40 @@ export function judgeLifecycleComponent(
   }
   return { ...base, verdict: 'unknown', reason: 'indeterminate (pid/started_at evidence missing)' };
 }
+
+/** 停段复核：基线进程是否已死（归属复核由停止接缝自身负责；此处只观测 pid 存活）。 */
+export function checkStoppedComponents(
+  before: readonly LifecycleComponentState[],
+): { kind: LifecycleComponentState['kind']; name: string; stopped: boolean; pid?: number }[] {
+  return before.map((component) => ({
+    kind: component.kind,
+    name: component.name,
+    stopped: component.pid === undefined ? true : !isProcessAlive(component.pid),
+    ...(component.pid !== undefined ? { pid: component.pid } : {}),
+  }));
+}
+
+/** 结构化结果（additive JSON 单行；脚本可判）。 */
+export interface LifecycleResultReport {
+  command: string;
+  status: 'complete' | 'partial' | 'unknown' | 'skipped';
+  components: LifecycleComponentVerdict[];
+  skipped: { kind: string; name: string; reason: string }[];
+  failed_step?: string;
+}
+
+/** 汇总状态：显式失败步 ⇒ partial；有 unknown ⇒ unknown；有 verified ⇒ complete；全 skipped ⇒ skipped。 */
+export function overallLifecycleStatus(
+  verdicts: readonly LifecycleComponentVerdict[],
+  failedStep?: string,
+): LifecycleResultReport['status'] {
+  if (failedStep !== undefined) return 'partial';
+  if (verdicts.some((item) => item.verdict === 'unknown')) return 'unknown';
+  if (verdicts.some((item) => item.verdict === 'verified')) return 'complete';
+  return 'skipped';
+}
+
+/** 单行 JSON（additive；人类输出另行渲染，本行供脚本判定）。 */
+export function formatLifecycleResult(report: LifecycleResultReport): string {
+  return JSON.stringify({ event: 'lifecycle.result', ...report });
+}
