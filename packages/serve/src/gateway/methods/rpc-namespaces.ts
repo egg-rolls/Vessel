@@ -37,6 +37,7 @@ import { IMAGES_RPC_NAMESPACES } from './images.js';
 import { INTERACTIONS_RPC_NAMESPACES } from './interactions.js';
 import { JOBS_RPC_NAMESPACES } from './jobs.js';
 import { KANBAN_RPC_NAMESPACES } from './kanban.js';
+import { LIFECYCLE_RPC_NAMESPACES } from './lifecycle.js';
 import { MCP_RPC_NAMESPACES } from './mcp.js';
 import { OBSERVABILITY_RPC_NAMESPACES } from './observability.js';
 import { PERMISSIONS_RPC_NAMESPACES } from './permissions.js';
@@ -72,6 +73,7 @@ export const NODE_RPC_NAMESPACES: ReadonlySet<string> = new Set<string>([
   ...INTERACTIONS_RPC_NAMESPACES,
   ...JOBS_RPC_NAMESPACES,
   ...KANBAN_RPC_NAMESPACES,
+  ...LIFECYCLE_RPC_NAMESPACES,
   ...MCP_RPC_NAMESPACES,
   ...OBSERVABILITY_RPC_NAMESPACES,
   ...PERMISSIONS_RPC_NAMESPACES,

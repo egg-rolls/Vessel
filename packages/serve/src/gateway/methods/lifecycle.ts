@@ -112,6 +112,13 @@ function parseNodeTarget(params: Record<string, unknown>): NodeShutdownInput {
     ...(params.at === 'boundary' || params.at === 'run-end' ? { at: params.at } : {}),
   };
 }
+/**
+ * 本模块方法名的静态命名空间投影（q-rpc-namespace-single-source，L-075 structural）。
+ * 必须与 createLifecycleMethods 返回的方法名首段一致；gateway/node 已在 ADMIN 投影，
+ * 这里并集幂等——每模块自投影的纪律不破（新增命名空间只改方法模块这一处）。
+ */
+export const LIFECYCLE_RPC_NAMESPACES = ['gateway', 'node'] as const;
+
 export function createLifecycleMethods(deps: LifecycleMethodsDeps): RpcMethodDefinition[] {
   return [
     {
