@@ -18,9 +18,11 @@
  * machine 级仲裁留塔台（不可下放，约束①）：
  * - **port 分配**：down 子 node 再起飞所需 port 经 `TowerPortArbitration` seam
  *   向塔台请求（冻结契约：node→塔台〔node_id/instance〕→仲裁→返 port；塔台死
- *   ⇒ RPC fail ⇒ 该子 node fail-loud 不 spawn，**零本地新分配**。死窗复用旧
- *   port 的 D1 degraded branch 归 S4，本叶不实施）；活子 node 的 adopt 径复用
- *   活记录既往仲裁 port（复用≠重新仲裁）。契约方法名已冻结
+ *   ⇒ RPC reject ⇒ **航司 S4 D1 degraded respawn**：复用该子 node 塔台既往已仲裁之
+ *   disk port〔`readPriorArbitratedPort`→GatewayPidRecord.port〕再起飞，**复用≠重新
+ *   仲裁/零本地新分配**；无 disk 既往值 ⇒ fail-loud 不 spawn 候塔台。bind fail-loud
+ *   兜底冲突〔现 respawn 径 R-3 退避耗尽⇒abandonSpawned 死半态 loud〕）；活子 node
+ *   的 adopt 径复用活记录既往仲裁 port（复用≠重新仲裁）。契约方法名已冻结
  *   （platform.nodes.allocatePort，S2b 定名）；传输绑定（RPC 客户端+平台 token
  *   持有）归组合根集成序，本叶只消费契约形状。
  * - **pid 身份仲裁/跨 node 协调/fleet 活态派生层**留塔台；本叶持 SpawnedChildRecord
@@ -41,7 +43,7 @@ import { effectiveNodeToken } from '../node/token-derive';
 import { type NodeListenInfo, nodeListenFromConfig, preferLiveNodeListen } from './node-listen';
 import { loadNodeRegistry, type NodeRegistryEntry } from './node-registry';
 import { type LocalNodeSpec, NodeSupervisor, type NodeSupervisorOptions } from './node-supervisor';
-import { DEFAULT_GATEWAY_INSTANCE } from './pid';
+import { DEFAULT_GATEWAY_INSTANCE, readGatewayPidRecord } from './pid';
 import { gatewayBaseUrl } from './reload';
 
 /**
@@ -91,8 +93,10 @@ export interface TowerPortGrant {
 /**
  * 塔台 port 仲裁 seam（传输无关）：组合根注入具体 RPC 客户端调用
  * （platform.nodes.allocatePort，S2b 塔台面）。**塔台死 ⇒ reject**（RPC fail：
- * connection refused/timeout/not_found/port_conflict 等）⇒ 调用方该子 node
- * fail-loud 不 spawn；本叶绝不本地仲裁/新分配 port（约束①；D1 死窗降级归 S4）。
+ * connection refused/timeout/not_found/port_conflict 等）⇒ 调用方 **航司 S4 D1
+ * degraded respawn**：read 既往 disk port 复用再起飞（`readPriorArbitratedPort`，
+ * 复用≠重新仲裁）；无 disk 既往值 ⇒ fail-loud 不 spawn 候塔台。本叶绝不本地仲裁/
+ * 新分配 port（约束①；bind fail-loud 兜底冲突归现 respawn 径 R-3/abandonSpawned）。
  */
 export type TowerPortArbitration = (request: TowerPortRequest) => Promise<TowerPortGrant>;
 
@@ -191,29 +195,41 @@ async function resolveChildSpec(
   let listen: NodeListenInfo = live.listen;
   if (live.source !== 'record') {
     // down/缺席 → spawn 径：port 必须塔台仲裁（machine 级单源，零本地新分配）。
-    let grant: TowerPortGrant;
+    let port: number;
     try {
-      grant = await towerPort({ node_id: entry.node_id, instance: DEFAULT_GATEWAY_INSTANCE });
+      const grant = await towerPort({ node_id: entry.node_id, instance: DEFAULT_GATEWAY_INSTANCE });
+      if (!Number.isInteger(grant.port) || grant.port <= 0 || grant.port > 65535) {
+        return fail(
+          'tower_port_invalid',
+          `node "${entry.name}": tower granted invalid port ${String(grant.port)}`,
+        );
+      }
+      port = grant.port;
     } catch (error) {
-      return fail(
-        'tower_port_unavailable',
-        `node "${entry.name}": tower port arbitration failed (${
-          error instanceof Error ? error.message : String(error)
-        }); not spawning — machine-level port arbitration stays with the tower`,
-      );
-    }
-    if (!Number.isInteger(grant.port) || grant.port <= 0 || grant.port > 65535) {
-      return fail(
-        'tower_port_invalid',
-        `node "${entry.name}": tower granted invalid port ${String(grant.port)}`,
-      );
+      // 航司 S4 D1：塔台死窗 degraded respawn —— 塔台仲裁不可达（RPC reject）时复用该
+      // 子 node 塔台**既往已仲裁**之 port（disk 持久载体 GatewayPidRecord.port，pid.ts:13；
+      // read path 复用 recordOwnsPid:464 readGatewayPidRecord 先例，复用≠重新仲裁/非新分配，
+      // 设计§4 D1/约束⑧）。无 disk 记录/身份不符/port 非法 ⇒ 无既往仲裁可复用 ⇒ fail-loud
+      // 候塔台（零本地新分配）。复用 port 若被占 ⇒ 子 node bind EADDRINUSE ⇒ 现 respawn 径
+      // R-3 有界退避耗尽 ⇒ abandonSpawned 死半态 loud 候塔台复（isAddressInUse 单源，勿静默/
+      // 勿 node re-arbitrate；degraded 径不触 Bun.serve serveOptions，禁 reusePort:true 结构保）。
+      const prior = await readPriorArbitratedPort(entry.data_dir, entry.node_id);
+      if (prior === null) {
+        return fail(
+          'tower_port_unavailable',
+          `node "${entry.name}": tower port arbitration failed (${
+            error instanceof Error ? error.message : String(error)
+          }) and no prior arbitrated port on disk to reuse; not spawning — machine-level port arbitration stays with the tower`,
+        );
+      }
+      port = prior;
     }
     const host = configured.host;
     listen = {
       host,
-      port: grant.port,
+      port,
       url: gatewayBaseUrl(
-        { pid: 0, started_at: new Date(0).toISOString(), host, port: grant.port, version: '0' },
+        { pid: 0, started_at: new Date(0).toISOString(), host, port, version: '0' },
         nodeConfig.node?.tls !== undefined,
       ),
     };
@@ -231,7 +247,32 @@ async function resolveChildSpec(
       autoStart: entry.auto_start,
     },
   };
-} /**
+}
+
+/**
+ * 航司 S4 D1：读子 node **塔台既往已仲裁**之 port（disk 持久载体 GatewayPidRecord.port，
+ * pid.ts:13，子 dataDir/gateway.pid）。塔台死窗 degraded respawn 复用此值——**复用≠重新
+ * 仲裁**（read 既往 disk 值，非 re-run 组合根仲裁/非新分配，设计§4 D1/约束⑧）。
+ *
+ * 与 preferLiveNodeListen（活记录优先 adopt 径）区别：本叶读**可能已死**的记录之 port
+ * （down 子 node 进程已退出，gateway.pid 仍在盘＝既往仲裁值持久载体）；不判活（判活归
+ * claim/isLiveOwnedRecord 单源），只取既往 port。read path 复用 recordOwnsPid:464
+ * readGatewayPidRecord 先例（同函数单源，勿造第二套 disk 读）。
+ *
+ * 身份核（防复用他 node 既往 port）：record.node_id 存在且 ≠ 本 node ⇒ null（不采用，
+ * 与 preferLiveNodeListen 身份冲突回落同口径）。port 非法（非正整数/越界）⇒ null。
+ * 无记录/身份不符/非法 ⇒ null ⇒ 调用方 fail-loud 候塔台（零本地新分配，安全方向）。
+ */
+async function readPriorArbitratedPort(dataDir: string, nodeId: string): Promise<number | null> {
+  // benign: pid record 探针——读不出按无既往仲裁（null ⇒ 调用方 fail-loud 候塔台）。
+  const record = await readGatewayPidRecord(dataDir).catch(() => null);
+  if (record === null) return null;
+  if (record.node_id !== undefined && record.node_id !== nodeId) return null;
+  if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return null;
+  return record.port;
+}
+
+/**
  * 父 node 进程 env 里「塔台注入给本 node」的键：node-local 监督器 spawn 子 node
  * 时不得把父 node 自己的注入值漏给子进程（spawnOnly 会按子 node 重写
  * VESSEL_DATA_DIR/标记/token/origins；这里先把父值摘掉，防 spec.token 缺省时
@@ -276,8 +317,9 @@ export interface CreateNodeLocalSupervisorOptions {
  * 装配一个 node-local NodeSupervisor 实例（飞机自治监督子 node）。
  *
  * 返回的就是既有 NodeSupervisor——begin(specs)/settle()/respawn(specs)/stop()
- * 签名与语义原样（界面冻结：S3b 调现签名 read-only；S4 D1 degraded branch 候
- * 本序贯后在 respawn 路径实施）。调用方组合：
+ * 签名与语义原样（界面冻结：S3b 调现签名 read-only；**航司 S4 D1 degraded branch
+ * 在 resolveChildSpec 塔台死 catch 实施**〔read 既往 disk port 构造 degraded spec〕，
+ * 消费现 respawn 签名零入口改）。调用方组合：
  * `resolveNodeLocalChildSpecs(...)` → `supervisor.begin(specs)` → `settle()`；
  * down 子 node 重拉 = `respawn(specs)`（单飞+drain 候等既有机制）。
  *
