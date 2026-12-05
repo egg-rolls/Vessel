@@ -620,6 +620,12 @@ export function SessionList({
                                 <Tooltip label={titleTooltip}>
                                   <span className="session-title-text">{title}</span>
                                 </Tooltip>
+                                {/* ④A a11y follow-up：mobile 隐藏地址两档后（display:none
+                                    退出可及性树），把 agent 名并入卡片可及名——sr-only 既有
+                                    工具类（零新 token）；内容 = cueName，与地址档 / cue 同一
+                                    显示名派生（单源，不新增反查）。桌面地址行仍可见 ⇒ 不加
+                                    （桌面零 DOM 改动）。 */}
+                                {mobile && cueName && <span className="sr-only">{cueName}</span>}
                                 {/* 已命名（title_source='manual'）：只给图标 + tooltip，
                                 中性灰、无背景，和状态字形同级，不抢标题注意力。
                                 正式图标（图标库 edit 铅笔），不用 emoji 字形（用户裁定）。 */}
