@@ -20,6 +20,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { clearPendingBootstrapCode, pendingBootstrapCode } from '../gateway/connection-initial';
@@ -47,11 +48,21 @@ export type AuthPhase =
 export interface AuthContextValue {
   phase: AuthPhase;
   authEnabled: boolean;
+  /**
+   * 会话事实（`/auth/status.authenticated`，additive）：master key 会话在
+   * authEnabled=false 的 token 模式部署里 phase 仍是 disabled——signedIn 派生
+   * 必须用它而不是 phase（G-5 裁示② / reviewer-b B1）。
+   */
+  authenticated: boolean;
+  /** master key 可发现性（A2）：缺省 false ⇒ 前端不显示入口（不造死按钮）。 */
+  masterKeyAvailable: boolean;
   user: AuthUser | null;
   loginLabel: string;
   startPath: string;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
+  /** 登出失败的可见错误（G-9：不静默；文案不含任何凭据片段）。 */
+  logoutError: string | null;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -75,6 +86,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [phase, setPhase] = useState<AuthPhase>('loading');
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  /** 最近一次重探的会话事实（logout 失败判定用；与 status 同步写）。 */
+  const statusRef = useRef<AuthStatus | null>(null);
 
   /**
    * 先在**同一次初始化**里试着用掉 `#token=` 引导码，再探测会话。
@@ -104,10 +118,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (next.authEnabled && next.authenticated && next.csrfToken === null) {
         await fetchCsrfToken().catch(() => null); // benign: CSRF 预热尽力而为——失败后续请求重取。
       }
+      statusRef.current = next;
       setStatus(next);
       setPhase(phaseFor(next));
     } catch {
       // Never lock the UI on a failed probe: behave like a build without login.
+      statusRef.current = null;
       setStatus(null);
       setPhase('unknown');
     }
@@ -134,12 +150,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const logout = useCallback(async () => {
+    setLogoutError(null);
+    let ok = false;
     try {
-      await requestLogout();
+      ok = await requestLogout();
     } catch {
       // Even a failed request may have cleared the cookie; re-probe below.
+      ok = false;
     }
     await refresh();
+    // G-9（q-mine-login-entry §3.8）：登出失败须有可见错误、不静默。
+    // 以重探后的会话事实为准：请求失败但 cookie 已被清掉（会话已消失）不算失败。
+    if (!ok && statusRef.current?.authenticated === true) setLogoutError('auth.logoutError');
   }, [refresh]);
 
   const backend = status?.loginBackends[0];
@@ -147,13 +169,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       phase,
       authEnabled: status?.authEnabled === true,
+      authenticated: status?.authenticated === true,
+      masterKeyAvailable: status?.masterKey?.available === true,
       user: status?.user ?? null,
       loginLabel: backend?.label ?? FALLBACK_LOGIN_LABEL,
       startPath: backend?.startPath ?? '/auth/github/start',
       refresh,
       logout,
+      logoutError,
     }),
-    [phase, status, backend, refresh, logout],
+    [phase, status, backend, refresh, logout, logoutError],
   );
 
   if (phase === 'anonymous') {
