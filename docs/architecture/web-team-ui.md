@@ -12,6 +12,7 @@ paths: [apps/web/src/domains/agents/**, apps/web/src/domains/team/**]
 ## 1. Agents 域（跨节点 roster）
 
 - `AgentsView.tsx`：列表数据 = 每节点 `teams.list` + `teams.get`（经 `gateway/team-roster.ts:fetchNodeRoster`，store 在 `agentStore`）；CRUD 走 canonical `agents.create|update|close`（单条批量形状，`{results:[{ok:false}]}` 失败严格上报，不静默）。
+- **名册树形常显**（q-roster-depth2-visibility）：主体 = `ul[role=tree]` 树行（`AgentListRow`，行高 48 / 缩进 `min(depth,4)×--session-depth-step` / 中性导轨 `--faint`），替代旧卡网格。事实源 = roster 序（单源，不另排序）+ `RosterAgent.parentId`（join 本节点 `agents.list` 的 `parent_id`，`team-roster.ts`）；树结构 / 孤儿分组 / 折叠摘要 = `roster-tree.ts` 纯派生。孤儿（父 released / private 不在窗口）⇒ 父占位行「不可见成员（已退役或私有）」（非成员，子按原 depth 挂其下，零静默丢）。深度筛选 = toolbar 第二行「深度」（URL `depth` 参数，`2`=深度≥2）⇒ 平铺 + 行内 L 徽标；join 缺口（`rosterParentJoinComplete`=false）⇒ 按实际 depth 动态分组 fallback（段头无行内徽标）。空态 = 任何筛选结果为空（EmptyState + 清除筛选）。APG Tree 键盘（↑↓←→/Home/End/Enter/Space，roving tabindex，行序单源 `visibleRosterRows`）；折叠态存组件态（轮询刷新间保留）。样式 = `styles/domains/agents.css`（布局值局部 custom properties，不进 tokens）。
 - 深链 `#/agents/<nodeKey>/<agentId>[/edit]` 由本域直接识别（`agent-url.ts`，不进 `app/router.ts` 的 Route）；`?body=<sessionId>` = 该成员只读会话正文深链；查询串保留列表过滤。名称优先、缺失回退短 id；原始 `agent_id` 只在 Advanced details 出现。
 - `agent-form.ts`（纯函数）：创建判别 `kind: peer|contractor`（服务端映射 member / temporary）；**peer 必须绑 Team**（`peer_requires_team` 内联校验），contractor 可 unbound；创建始终发 `kind`、空字段省略；编辑只发真正变化的字段，零变化返回 `no_change` 由 UI 提示，不发空请求。
 - `AgentDetailView.tsx`：Team 成员复用 `MemberDetail` 嵌入模式（**唯一一份成员面板**）；无 Team 归属退回键值信息；数据复用列表已加载 roster。Close 走警告确认。
