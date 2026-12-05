@@ -194,6 +194,10 @@ export const MISC_HEAD_SCHEMA: readonly CommandSpec[] = [
     path: ['session', 'status'],
     surface: 'one-shot',
     flags: ['--id', '--json', '--data-dir', '--connect', '--connect-token', '--ca', '--node'],
+    // CLI②：--id help 点名缺省身份链（env VESSEL_SESSION_ID > operator main）。
+    flagOverrides: {
+      '--id': { help: 'flag.sessionId' },
+    },
     positionalErrors: { extra: (token) => `Unknown argument for session status: ${token}` },
     validate: (p) => {
       const g = p.globals;
@@ -252,7 +256,10 @@ export const MISC_HEAD_SCHEMA: readonly CommandSpec[] = [
         invalidError: (raw) =>
           /^\d+$/.test(raw) ? `Invalid --limit: ${raw} (1-100)` : `Invalid --limit: ${raw}`,
       },
-      '--id': { value: { kind: 'string', placeholder: '<session_id>' } },
+      '--id': {
+        value: { kind: 'string', placeholder: '<session_id>' },
+        help: 'flag.sessionId',
+      },
     },
     positionalErrors: { extra: (token) => `Unknown argument for session composition: ${token}` },
     validate: (p) => {
