@@ -21,7 +21,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -307,7 +307,8 @@ function collectCoreChecks(
     name: 'process-alive',
     blocking: true,
     pass: dead.length === 0,
-    detail: dead.length === 0 ? `all ${current.length} alive` : `not-alive/missing=[${dead.join(',')}]`,
+    detail:
+      dead.length === 0 ? `all ${current.length} alive` : `not-alive/missing=[${dead.join(',')}]`,
   });
   const shaPass =
     before.config.sha256 !== null &&
@@ -370,11 +371,18 @@ function collectAuxChecks(
       name: 'health-200x2',
       blocking: true,
       pass: healthResults.length === 2 && bad.length === 0,
-      detail: healthResults.map((entry) => `127.0.0.1:${entry.port}=${String(entry.status)}`).join(' '),
+      detail: healthResults
+        .map((entry) => `127.0.0.1:${entry.port}=${String(entry.status)}`)
+        .join(' '),
     });
   }
   if (scriptExit !== null) {
-    checks.push({ name: 'script-exit', blocking: true, pass: scriptExit === 0, detail: `exit=${scriptExit}` });
+    checks.push({
+      name: 'script-exit',
+      blocking: true,
+      pass: scriptExit === 0,
+      detail: `exit=${scriptExit}`,
+    });
   }
   return checks;
 }
@@ -445,7 +453,9 @@ async function runVerify(opts: VerifyOptions): Promise<number> {
   ];
   for (const check of checks) {
     const tag = check.blocking ? 'blocking' : 'info';
-    process.stdout.write(`${check.pass ? 'PASS' : 'FAIL'} [${tag}] ${check.name}: ${check.detail}\n`);
+    process.stdout.write(
+      `${check.pass ? 'PASS' : 'FAIL'} [${tag}] ${check.name}: ${check.detail}\n`,
+    );
   }
   const failed = checks.filter((check) => check.blocking && !check.pass);
   process.stdout.write(
