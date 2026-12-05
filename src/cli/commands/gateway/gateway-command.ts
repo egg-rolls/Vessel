@@ -35,6 +35,7 @@ import { sweepOrphanAtomicWriteTmps } from '../../../../packages/core/src/sessio
 import {
   formatEventLine,
   platformListenGuard,
+  type PlatformPortAllocationResult,
   runShutdownStep,
   type ShutdownStepEmit,
   startPlatformGateway,
@@ -3304,6 +3305,124 @@ async function assertNoLiveSameNameNode(
 }
 
 /**
+ * airline S2b：machine 级 node port 仲裁单源（组合根 resolveLocalNodes 与塔台
+ * platform.nodes.allocatePort RPC 共用同一份判据，勿造第二套）。固定正整数 +
+ * 平台端口 / hub 默认端口 / 舰队他 node 端口冲突一律 fail-loud（node_port_conflict），
+ * 不静默改派。otherPorts = 已仲裁的他 node 端口→名映射（不含本 node）。
+ */
+function arbitrateNodePort(input: {
+  name: string;
+  port: number;
+  platformPort: number;
+  otherPorts: ReadonlyMap<number, string>;
+}): void {
+  const { name, port, platformPort, otherPorts } = input;
+  if (!Number.isInteger(port) || port <= 0) {
+    throw new LocalNodeStartError(
+      'node_port_conflict',
+      `node "${name}": node.port must be a fixed non-zero port`,
+    );
+  }
+  if (platformPort !== 0 && port === platformPort) {
+    throw new LocalNodeStartError(
+      'node_port_conflict',
+      `node "${name}": port ${port} conflicts with the platform gateway port`,
+    );
+  }
+  if (port === HUB_DEFAULT_PORT) {
+    throw new LocalNodeStartError(
+      'node_port_conflict',
+      `node "${name}": port ${port} conflicts with the Hub default port`,
+    );
+  }
+  const otherName = otherPorts.get(port);
+  if (otherName !== undefined) {
+    throw new LocalNodeStartError(
+      'node_port_conflict',
+      `node "${name}": port ${port} conflicts with node "${otherName}"`,
+    );
+  }
+}
+
+/**
+ * airline S2b：塔台 port 仲裁 RPC 的读时派生（platform.nodes.allocatePort 组合根闭包消费）。
+ * 复用组合根同款推导叶（nodeListenFromConfig + preferLiveNodeListen）+ 仲裁单源
+ * （arbitrateNodePort）——machine 级仲裁留塔台，node 侧只消费返回值（设计 §9 约束①/K6
+ * 单源，勿第二真相源）。nodes = 塔台启动期 resolveLocalNodes 已仲裁的舰队快照（与 respawn
+ * 闭包捕获 specs 同理）；对目标 node 重跑 preferLiveNodeListen 取活进程记录优先的当前端口
+ * （source 标注来源）。内部 LocalNodeStartError 投影成平台面判别结果（RPC 层不 import CLI
+ * 错误类型）。塔台死 ⇒ 本闭包不可达 ⇒ 消费侧 S4 D1 disk 降级（本面不实现降级分支）。
+ */
+async function allocateNodePort(
+  nodes: ResolvedLocalNode[],
+  platformPort: number,
+  instance: string,
+  input: { node_id?: string; instance?: string },
+): Promise<PlatformPortAllocationResult> {
+  try {
+    if (input.instance !== undefined && input.instance !== instance) {
+      throw new LocalNodeStartError(
+        'invalid_params',
+        `instance "${input.instance}" does not match this platform gateway instance "${instance}"`,
+      );
+    }
+    let target: ResolvedLocalNode | undefined;
+    if (input.node_id !== undefined) {
+      target = nodes.find((node) => node.entry.node_id === input.node_id);
+    } else if (nodes.length === 1) {
+      target = nodes[0];
+    } else {
+      throw new LocalNodeStartError(
+        'invalid_params',
+        'node_id is required when more than one node is registered',
+      );
+    }
+    if (target === undefined) {
+      throw new LocalNodeStartError('node_not_found', 'Node not found');
+    }
+    const fallback = nodeListenFromConfig(target.config);
+    const live = await preferLiveNodeListen(target.entry.data_dir, fallback, {
+      nodeId: target.entry.node_id,
+      tls: target.config.node?.tls !== undefined,
+    });
+    const otherPorts = new Map<number, string>();
+    for (const node of nodes) {
+      if (node.entry.node_id !== target.entry.node_id) {
+        otherPorts.set(node.listen.port, node.entry.name);
+      }
+    }
+    arbitrateNodePort({
+      name: target.entry.name,
+      port: live.listen.port,
+      platformPort,
+      otherPorts,
+    });
+    return {
+      ok: true,
+      allocation: {
+        node_id: target.entry.node_id,
+        name: target.entry.name,
+        port: live.listen.port,
+        host: live.listen.host,
+        url: live.listen.url,
+        source: live.source,
+      },
+    };
+  } catch (error) {
+    if (error instanceof LocalNodeStartError) {
+      const code: 'invalid_params' | 'node_not_found' | 'port_conflict' =
+        error.code === 'node_not_found'
+          ? 'node_not_found'
+          : error.code === 'node_port_conflict'
+            ? 'port_conflict'
+            : 'invalid_params';
+      return { ok: false, code, message: error.message };
+    }
+    throw error;
+  }
+}
+
+/**
  * 解析 registry 中全部本地 node：每节点独立 config / data_dir / identity / port /
  * token。隐式单节点不触发平台 token 冲突（CONTRACT §3 / §9）；端口冲突、身份
  * 不一致、config 不可读一律 fail-fast。
@@ -3436,31 +3555,12 @@ async function resolveLocalNodes(options: {
     listen = live.listen;
 
     const nodePort = listen.port;
-    if (!Number.isInteger(nodePort) || nodePort <= 0) {
-      throw new LocalNodeStartError(
-        'node_port_conflict',
-        `node "${entry.name}": node.port must be a fixed non-zero port`,
-      );
-    }
-    if (options.platformPort !== 0 && nodePort === options.platformPort) {
-      throw new LocalNodeStartError(
-        'node_port_conflict',
-        `node "${entry.name}": port ${nodePort} conflicts with the platform gateway port`,
-      );
-    }
-    if (nodePort === HUB_DEFAULT_PORT) {
-      throw new LocalNodeStartError(
-        'node_port_conflict',
-        `node "${entry.name}": port ${nodePort} conflicts with the Hub default port`,
-      );
-    }
-    const otherName = seenPorts.get(nodePort);
-    if (otherName !== undefined) {
-      throw new LocalNodeStartError(
-        'node_port_conflict',
-        `node "${entry.name}": port ${nodePort} conflicts with node "${otherName}"`,
-      );
-    }
+    arbitrateNodePort({
+      name: entry.name,
+      port: nodePort,
+      platformPort: options.platformPort,
+      otherPorts: seenPorts,
+    });
     seenPorts.set(nodePort, entry.name);
 
     resolved.push({
@@ -4233,6 +4333,15 @@ export async function runPlatformGatewayForeground(
             };
           },
           remoteAllowed: config.gateway?.remoteRespawn === true,
+        },
+        // airline S2b：platform.nodes.allocatePort 塔台 port 仲裁注入 —— handle 闭包捕获
+        // 塔台已仲裁的 resolved nodes + platformPort + instance（与 respawn 捕获 specs 同理），
+        // 读时派生复用组合根同源推导叶 + arbitrateNodePort 仲裁单源（machine 级仲裁留塔台，
+        // node 侧只消费返回值，设计 §9 约束①/K6）。同步等 allocation（非 defer）；投影成
+        // 平台面契约。塔台死 ⇒ 本方法不可达 ⇒ 消费侧 S4 D1 disk 降级（本面不实现降级分支）。
+        allocatePort: {
+          handle: async (input) => allocateNodePort(nodes, platformPort, instance, input),
+          remoteAllowed: config.gateway?.remotePortAllocation === true,
         },
         version,
         auth: {
