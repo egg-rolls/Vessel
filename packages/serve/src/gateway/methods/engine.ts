@@ -51,3 +51,46 @@ const ERROR_SUMMARY_MAX = 200;
 function errorSummary(code: string, message: string): { code: string; message: string } {
   return { code, message: message.slice(0, ERROR_SUMMARY_MAX) };
 }
+/**
+ * phase 服务端语义（显式定义；仅由 health.get 快照推出，无新状态源）：
+ * - ready：node.status ∈ {idle,busy} 且 capabilities.source ≠ 'stale'；
+ * - degraded：capabilities.source === 'stale'（config 读失败，q-error-e3 既有降级信号）
+ *   或 node.status === 'draining'；
+ * - unknown：快照缺失 / 形状不可解析（fail-closed，**不得伪造 ready**）。
+ * 平台可达性不入 P1 phase：node 装配无平台地址源（诚实界①；勿即席造新状态源）。
+ */
+export function projectEngineStatus(health: unknown, version?: string): EngineStatusProjection {
+  const base: EngineStatusProjection = {
+    phase: 'unknown',
+    ...(version !== undefined ? { version } : {}),
+  };
+  const unavailable = (detail: string): EngineStatusProjection => ({
+    ...base,
+    error: errorSummary('health_snapshot_unavailable', detail),
+  });
+  if (typeof health !== 'object' || health === null) {
+    return unavailable('health.get snapshot unavailable');
+  }
+  const node = (health as Record<string, unknown>).node;
+  if (typeof node !== 'object' || node === null) {
+    return unavailable('health.get node snapshot unavailable');
+  }
+  const status = (node as Record<string, unknown>).status;
+  const capabilities = (node as Record<string, unknown>).capabilities;
+  const source =
+    typeof capabilities === 'object' && capabilities !== null
+      ? (capabilities as Record<string, unknown>).source
+      : undefined;
+  if (source === 'stale') {
+    return {
+      ...base,
+      phase: 'degraded',
+      error: errorSummary('config_capabilities_stale', 'config layer read failed; capabilities stale'),
+    };
+  }
+  if (status === 'draining') {
+    return { ...base, phase: 'degraded', error: errorSummary('node_draining', 'node is draining') };
+  }
+  if (status === 'idle' || status === 'busy') return { ...base, phase: 'ready' };
+  return unavailable('health.get node status unrecognized');
+}
