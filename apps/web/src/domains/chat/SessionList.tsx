@@ -563,8 +563,39 @@ export function SessionList({
                     const preview =
                       snippet ??
                       (session.preview && session.preview !== session.title ? session.preview : '');
-                    // preview 只进 title tooltip，不再占一行布局。
-                    const titleTooltip = preview ? `${title} — ${preview}` : title;
+                    // session-card-title S5 指示 1：卡标题 = agent 名＋@team（会话名转非展示）。
+                    // 名复用 cueName（四级派生单源，不新增反查）；无 agent ⇒ 兜底 sessionTitle
+                    // （无 @ 段、无 cue，与现态逐字一致）。退役名灰档（is-retired）。
+                    const cardName = cueName ?? title;
+                    const cardRetired = cueMonogram !== null && !cueLive;
+                    // @team：地址档取 `name@node:team` 的 team；session.agent 档按 id 查地址
+                    // （team 缺 ⇒ @primary 复用既有键；节点未知 ⇒ 不画 @）；roster `名字@primary`
+                    // 档（含退役）取 primary。全部复用上方既有派生，零新反查。
+                    const cardTeam = agentAddress
+                      ? agentAddress.split('@')[1]?.split(':').pop()
+                      : ownAgentName !== undefined
+                        ? ownAgentAddress === undefined
+                          ? undefined
+                          : (ownAgentAddress.team ?? t('team.member.primaryBadge'))
+                        : (agentLabel ?? agentRetiredLabel)?.split('@')[1];
+                    // 指示 2 案 2：状态环 class（退役不叠环）＋状态文本通道（cue aria-label，
+                    // 不丢原 StatusGlyph 可及语义）。
+                    const ringClass = cueLive
+                      ? SESSION_RING_CLASS[normalizeStatus(session.status)]
+                      : '';
+                    // S5 搜索命中提示：query 命中会话名而卡面显 agent 名 ⇒ 副行临时改显
+                    // 会话名＋mark（清 query 恢复 last_message）；搜索逻辑本身零改。
+                    const trimmedQuery = query.trim();
+                    const titleHitIndex = trimmedQuery
+                      ? title.toLowerCase().indexOf(trimmedQuery.toLowerCase())
+                      : -1;
+                    // preview 只进 title tooltip，不再占一行布局。manual 时尾部追加既有
+                    // named 文案（零新键）——「已命名」ICON 退出卡面后的线索承载之一。
+                    const titleTooltipBase = preview ? `${title} — ${preview}` : title;
+                    const titleTooltip =
+                      session.title_source === 'manual'
+                        ? `${titleTooltipBase}｜${t('chat.sessionList.named')}`
+                        : titleTooltipBase;
                     return (
                       // biome-ignore lint/a11y/noStaticElementInteractions: 拖拽会话卡到输入框是鼠标便捷入口（点击选中仍在内部 button 上，键盘流不变）
                       <div
