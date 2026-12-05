@@ -54,6 +54,7 @@ import { effectiveNodeTokenAuto } from '../../../node/token-derive';
 import { createHttpRpcClient } from '../../../rpc/http-client';
 import { RpcClientError } from '../../../rpc/types';
 import type { GatewaySelector } from '../../args';
+import { COMMAND_SCHEMA } from '../../command-spec';
 import { ui } from '../../output';
 import {
   type GatewayCommandDeps,
@@ -380,7 +381,7 @@ async function restartInstances(input: {
         : { all: true };
     const stopCode = await stopGateway({
       ...deps,
-      keepNodes: false,
+      keepNodes: FLEET_RESTART_KEEP_NODES,
       // q-lifecycle-restart：顶层目标集含常驻主（豁免已删）⇒ 携旗标过闸7 真停。
       stopResidentServer: true,
       selector,
@@ -697,6 +698,14 @@ interface RestartOrchestrateInput {
 }
 
 const ORCHESTRATE_POLL_MS = 2_000;
+
+/**
+ * catalog C-b（行为等价搬移）：fleet restart 的 keepNodes 缺省＝spec lifecycle 声明
+ * （原 impl 硬编 false 迁 spec 单源；CLI 表生成器只读 spec，K3 门消费）。
+ */
+const FLEET_RESTART_KEEP_NODES =
+  COMMAND_SCHEMA.find((spec) => spec.path.join(' ') === 'restart')?.lifecycle?.keepNodesDefault ??
+  false;
 
 /**
  * R-3（q-restart-tool）→ q-lifecycle-restart：start 返回后的完成判据复核预算。
