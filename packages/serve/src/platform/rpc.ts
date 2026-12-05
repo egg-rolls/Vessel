@@ -11,7 +11,11 @@ import { logEvent } from '../log-event.js';
 import { RPC_VERSION, type RpcRequest } from '../rpc.js';
 import type { PlatformAuthResult } from './auth.js';
 import { PlatformNodeNotFoundError, type PlatformRegistry } from './registry.js';
-import type { PlatformNodeCredential, PlatformPortAllocationResult, PlatformRespawnReport } from './types.js';
+import type {
+  PlatformNodeCredential,
+  PlatformPortAllocationResult,
+  PlatformRespawnReport,
+} from './types.js';
 
 /** 平台方法 allowlist（契约 §2.3 冻结；Q4-C 表尾 additive `gateway.shutdown`；
  * q-start-semantics 表尾 additive `gateway.nodes.respawn`，写操作同归 gateway.* 族；
@@ -599,7 +603,13 @@ export async function handlePlatformRpc(
         // handler 抛错（如 registry 不可读）：fail loud，不假成功。
         const message = error instanceof Error ? error.message : String(error);
         logEvent('warn', 'platform.allocatePort.failed', { source, message });
-        return failure(id, 'internal', `platform.nodes.allocatePort failed: ${message}`, 500, extra);
+        return failure(
+          id,
+          'internal',
+          `platform.nodes.allocatePort failed: ${message}`,
+          500,
+          extra,
+        );
       }
       if (result.ok) {
         return success(id, result.allocation, extra);

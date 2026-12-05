@@ -34,8 +34,8 @@ import { createStderrLogger } from '../../../../packages/core/src/logging';
 import { sweepOrphanAtomicWriteTmps } from '../../../../packages/core/src/session/atomic-write';
 import {
   formatEventLine,
-  platformListenGuard,
   type PlatformPortAllocationResult,
+  platformListenGuard,
   runShutdownStep,
   type ShutdownStepEmit,
   startPlatformGateway,
