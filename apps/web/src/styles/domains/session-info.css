@@ -77,7 +77,7 @@
 .si-basic {
   grid-area: left;
 }
-.si-comp {
+.si-comp-sec {
   grid-area: right;
 }
 @media (max-width: 1179px) {
