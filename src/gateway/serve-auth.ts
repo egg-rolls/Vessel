@@ -18,8 +18,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import {
   isLoopbackHostname,
+  matchAgentCredential,
   type Principal,
   type PrincipalRole,
+  resolveAgentCredentialTokens,
   type VesselConfig,
 } from '../../packages/config/src/index';
 
@@ -61,6 +63,15 @@ export interface ResolveGatewayAuthOptions {
   derivedToken?: string;
   /** 派生值的来源说明（只进诊断，不含值）。 */
   derivedDetail?: string;
+  /**
+   * agent/team-scoped 凭据的 dataDir（独立 agent root secret ＋ 签发登记面所在）。
+   *
+   * 设置后，authenticate() 在**静态候选全部未命中**时 live 读登记面派生期望 token 并
+   * 常量时间比对（跨进程：CLI 吊销写盘 → 下一拍即失效，**不需重启**）。命中 ⇒
+   * `{role:'read', scope:'team', team_id, agent_id?}`。**静态/human 候选路径逐字节不变**
+   * （agent/team 只是追加候选，且密码学独立于舰队 token，无碰撞）。缺省＝不启用该面。
+   */
+  agentCredentialsDataDir?: string;
 }
 
 /** 解析结果 */
@@ -174,6 +185,15 @@ export function resolveGatewayAuth(
       for (const candidate of candidates) {
         if (safeTokenEqual(token, candidate.token)) {
           return candidate.principal;
+        }
+      }
+      // agent/team-scoped 凭据（追加面）：静态候选未命中后 live 读独立登记面派生比对。
+      // deny-list 已在解析期排除吊销条目 ⇒ 吊销即失效（不重启）。静态/human 路径不变。
+      const agentDataDir = options.agentCredentialsDataDir;
+      if (agentDataDir !== undefined) {
+        const matched = matchAgentCredential(token, resolveAgentCredentialTokens(agentDataDir));
+        if (matched !== null) {
+          return matched;
         }
       }
       return null;

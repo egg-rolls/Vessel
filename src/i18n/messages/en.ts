@@ -101,6 +101,18 @@ export const en: Record<MessageKey, string> = {
     'rotate the master key: the old key and its sessions stop working',
   'help.cmd.authMasterKeyRevoke': 'revoke the master key: hash removed, its sessions stop working',
   'help.cmd.authMasterKeyReset': 'lost-key recovery: clear the master key so you can set a new one',
+  'help.cmd.credential':
+    'manage agent/team-scoped credentials (independent secret; issue|show|rotate|revoke|list)',
+  'help.cmd.credentialIssue':
+    'issue an agent/team credential (shown once; derived from the independent agent root secret)',
+  'help.cmd.credentialRotate':
+    'rotate the independent agent root secret: every agent/team credential changes (fleet tokens unaffected)',
+  'help.cmd.credentialRevoke':
+    'revoke an agent/team credential: invalid immediately, no restart (deny-list)',
+  'help.cmd.credentialList':
+    'list agent/team credentials with fingerprints only (never prints values)',
+  'help.cmd.credentialShow':
+    'print one credential value (interactive terminal only; retrieve new value after rotate)',
   'help.cmd.nodeToken': 'show where this node token comes from; --print prints the value',
   'help.cmd.gatewayNodesList': 'list local nodes from nodes.json with health (never prints tokens)',
   'help.cmd.gatewayNodesAdd':

@@ -94,6 +94,15 @@ export {
   toRunSummary,
 } from './durable.js';
 export {
+  createEngineAudit,
+  type EngineAudit,
+  type EngineAuditOptions,
+  type EngineAuditRecord,
+  type EngineAuditResult,
+  hashPrincipalKey,
+  principalAuditKey,
+} from './engine-audit.js';
+export {
   type EvalCaseAssertion,
   type EvalCaseResult,
   type EvalReport,

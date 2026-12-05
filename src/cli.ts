@@ -1005,6 +1005,9 @@ async function runWithConfig(result: BootstrapResult) {
     const authResult = resolveGatewayAuth(config, {
       hostname: resolved.options.hostname,
       allowRemote: resolved.options.allowRemote,
+      // agent/team-scoped 凭据面（追加候选；独立 agent secret＋登记面 live 读，吊销不重启）。
+      // 静态/human 候选路径逐字节不变；未签发凭据时登记面为空 ⇒ 零行为影响。
+      agentCredentialsDataDir: resolveDataDir(config),
       // F1/SD-2 链B：injected（平台 spawn 注入的 VESSEL_NODE_TOKEN）与 derived 一样
       // 注册为**追加**鉴权候选。注入值就是 gateway 代算的该 node 生效 token，停止方
       // （gateway stop / node stop）发的正是它；只认 derived 时 spawned node 只认匿名，

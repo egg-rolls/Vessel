@@ -26,6 +26,7 @@ import { readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { VesselConfig } from '../../packages/config/src/index';
 import {
+  agentRootSecretPath,
   derivePurposeToken,
   ensureRootSecret,
   parseRootSecretMaterial,
@@ -310,6 +311,79 @@ export function effectiveProxySecret(
   }
   if (ctx.includeCandidate !== true) return { ok: true, value: { source: 'none' } };
   return derivedToken(ctx, { kind: 'proxy', id: ctx.instanceId }, `vessel:proxy:${ctx.instanceId}`);
+}
+
+/**
+ * 读取（必要时生成）**独立** agent 根密钥（`<dataDir>/agent-root-secret`）。
+ *
+ * 与 loadRootSecret 同形状，但**绝不触舰队 root-secret**（设计 §9③ 解耦）：agent/team
+ * 凭据派生自这份独立 secret ⇒ 轮换它不牵动 platform/node/hub/proxy，反之亦然。
+ * 无 env 覆盖（agent secret 只落盘 0600；专用 CLI 管理）。`create:false`＝只读探测。
+ */
+export function loadAgentRootSecret(ctx: TokenContext): RootSecretLoad {
+  const path = agentRootSecretPath(ctx.dataDir);
+  if (ctx.create === false) {
+    const existing = readRootSecret(path, ctx.platform);
+    if (!existing.ok)
+      return { ok: false, code: existing.error.code, message: existing.error.message };
+    return {
+      ok: true,
+      state: {
+        secret: existing.value.secret,
+        path,
+        source: 'file',
+        created: false,
+        fingerprint: tokenFingerprint(existing.value.secret.toString('base64')),
+      },
+    };
+  }
+  const read = ensureRootSecret(path, ctx.platform);
+  if (!read.ok) return { ok: false, code: read.error.code, message: read.error.message };
+  return {
+    ok: true,
+    state: {
+      secret: read.value.secret,
+      path,
+      source: read.value.created ? 'generated' : 'file',
+      created: read.value.created,
+      fingerprint: tokenFingerprint(read.value.secret.toString('base64')),
+    },
+  };
+}
+
+/** agent/team purpose 的派生（独立 agent secret；同 derivedToken 形状，换 secret 源）。 */
+function agentDerivedToken(
+  ctx: TokenContext,
+  purpose: TokenPurpose,
+  detailSuffix: string,
+): TokenResolution {
+  const loaded = loadAgentRootSecret(ctx);
+  if (!loaded.ok) return loaded;
+  return {
+    ok: true,
+    value: {
+      token: derivePurposeToken(loaded.state.secret, purpose),
+      source: 'derived',
+      detail: `${loaded.state.path} (HKDF ${detailSuffix})`,
+    },
+  };
+}
+
+/**
+ * agent-scoped 凭据 token（派生 `vessel:agent:<agent_id>`，独立 agent secret）。
+ *
+ * 只用于专用 `vessel credential` CLI 的 show／签发对账；**不经舰队 token CLI**
+ * （那会用错 secret）。无显式配置源（agent 凭据只由独立 secret 派生）。
+ */
+export function effectiveAgentToken(ctx: TokenContext & { agentId: string }): TokenResolution {
+  return agentDerivedToken(ctx, { kind: 'agent', id: ctx.agentId }, `vessel:agent:${ctx.agentId}`);
+}
+
+/**
+ * 纯 team-scoped 凭据 token（派生 `vessel:team:<team_id>`，独立 agent secret，无 agent_id）。
+ */
+export function effectiveTeamToken(ctx: TokenContext & { teamId: string }): TokenResolution {
+  return agentDerivedToken(ctx, { kind: 'team', id: ctx.teamId }, `vessel:team:${ctx.teamId}`);
 }
 
 /** `vessel token rotate` 的结果（不含任何 token 值）。 */

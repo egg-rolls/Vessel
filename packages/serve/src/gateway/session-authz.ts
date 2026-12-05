@@ -10,7 +10,7 @@
  */
 import type { PrincipalScope } from '@vessel-agent/config';
 import type { AgentControlLike } from '../agent-control.js';
-import { isTeamScopedPrincipal, RpcError } from '../rpc.js';
+import { isTeamScopedPrincipal, isTeamScopedReadPrincipal, RpcError } from '../rpc.js';
 import { ADMIN_VIEWER, isHumanPrincipal } from './methods/agents.js';
 export interface SessionAuthzPrincipal {
   role: 'read' | 'write' | 'admin';
@@ -65,13 +65,19 @@ function viewerOf(
   return adminPrivate === 'human-full' ? ADMIN_VIEWER : undefined;
 }
 /** 共享 decide（canReadSession ≡ filterVisible 唯一判定）：binding 在场（agent.list 已按
- * viewer 过滤＝镜像 registry canView）＋team-scoped 同 team（isTeamScopedPrincipal 单源）。 */
+ * viewer 过滤＝镜像 registry canView）＋team-scoped 同 team。team 过滤对**两类** team-scoped
+ * principal 生效：control 控制面（isTeamScopedPrincipal，逐字不变）＋读可见性域
+ * （isTeamScopedReadPrincipal，scope:'team'，AW-1 新增并列谓词）。human/role-only 与 control
+ * 路径行为恒等（两谓词互斥：scope 不可能同时 'control' 与 'team'）；scope:'team' 缺 team_id
+ * 的畸形 principal 两谓词皆不成立 ⇒ 沿用旧放行，由签发强制 team_id（条件 4）兜底拒签。 */
 function decide(
   p: SessionAuthzPrincipal,
   binding: { id: string; team_id?: string } | undefined,
 ): boolean {
   if (binding === undefined) return false;
-  return !isTeamScopedPrincipal(p) || binding.team_id === p.team_id;
+  return (
+    (!isTeamScopedPrincipal(p) && !isTeamScopedReadPrincipal(p)) || binding.team_id === p.team_id
+  );
 }
 export function createSessionAuthz(deps: SessionAuthzDeps): SessionAuthz {
   const { enabled } = deps;

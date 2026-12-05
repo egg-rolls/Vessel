@@ -260,6 +260,32 @@ const CONTROL_SCOPE_METHODS: ReadonlySet<string> = new Set([
   'notify.ack',
 ]);
 
+/**
+ * agent/team-scoped 凭据（scope:'team'，读可见性域）的方法白名单（AW-1 安全硬项）。
+ *
+ * **必须显式收口**：scopeAllowlist 对未知 scope 返回 null（沿用 rank）⇒ 若不增 'team'
+ * case，role:'read' 的 team-scoped 凭据会按 rank 全量放行 read 方法（无 team 白名单）。
+ *
+ * 成员只取**经 canonical P0 谓词**（canReadSession／filterVisible ⇒ decide，已接入
+ * isTeamScopedReadPrincipal 做同 team 过滤）的直接 id 读方法 ＋ 无会话数据的基础面：
+ * - sessions.get／events／composition 经 canReadSession；sessions.search 经 filterVisible；
+ * - auth.whoami／health.get／capabilities.list 不暴露会话内容。
+ *
+ * **故意排除 sessions.list**：它走 bindingViewerOf＋listSessions（**非 decide 路径**），
+ * 批1 未对其做 scope:'team' 的 team 过滤 ⇒ 纳入会有跨 team 泄漏风险。其 team 过滤归
+ * 批2（工具面）；本批 fail-closed 不放行。allow_global／types-only 由 canUseGlobal=false
+ * 拒绝（agent_id 在场／非 human），变更类方法不在白名单且 rank>read 双重拒绝。
+ */
+const TEAM_SCOPE_METHODS: ReadonlySet<string> = new Set([
+  'health.get',
+  'capabilities.list',
+  'auth.whoami',
+  'sessions.get',
+  'sessions.events',
+  'sessions.composition',
+  'sessions.search',
+]);
+
 /** scope 的方法白名单；返回 null 表示沿用 rank 检查（admin / 缺省）。 */
 function scopeAllowlist(scope: PrincipalScope | undefined): ReadonlySet<string> | null {
   switch (scope) {
@@ -269,6 +295,8 @@ function scopeAllowlist(scope: PrincipalScope | undefined): ReadonlySet<string> 
       return VIEW_SCOPE_METHODS;
     case 'control':
       return CONTROL_SCOPE_METHODS;
+    case 'team':
+      return TEAM_SCOPE_METHODS;
     default:
       return null;
   }
@@ -284,6 +312,27 @@ export function isTeamScopedPrincipal(
 ): boolean {
   return (
     principal.scope === 'control' &&
+    typeof principal.team_id === 'string' &&
+    principal.team_id.length > 0
+  );
+}
+
+/**
+ * agent/team-scoped 凭据是否为按 team 收窄的**读可见性** principal（AW-1／设计 §8.1）。
+ *
+ * 只有 `scope === 'team'` 且带非空 `team_id` 时成立；调用方（decide）据此做同 team
+ * 过滤，映射不可用时 fail-closed。**与 isTeamScopedPrincipal（control 控制面）并列、
+ * 互不复用**：control 谓词逐字不变（control 路径零回归）；本谓词镜像其形状
+ * （typeof string && length>0，严格 fail-closed），仅 scope 判据换为 'team'。
+ *
+ * 签发强制 team_id（条件 4）⇒ 合法 team-scoped 凭据恒有非空 team_id；缺 team_id 的
+ * 畸形 principal 不成立本谓词（与 control 同口径），由签发侧拒签兜底。
+ */
+export function isTeamScopedReadPrincipal(
+  principal: Pick<RpcMethodContext['principal'], 'scope' | 'team_id'>,
+): boolean {
+  return (
+    principal.scope === 'team' &&
     typeof principal.team_id === 'string' &&
     principal.team_id.length > 0
   );

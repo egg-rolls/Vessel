@@ -54,6 +54,16 @@ import * as nodePath from 'node:path';
 /** 根密钥文件名（`<dataDir>/root-secret`）。 */
 export const ROOT_SECRET_FILE_NAME = 'root-secret';
 
+/**
+ * agent／team-scoped 凭据的**独立**根密钥文件名（`<dataDir>/agent-root-secret`）。
+ *
+ * 与舰队 `root-secret` 完全解耦（设计 §9③）：独立存储（0600）、独立派生 purpose 域
+ * （agent:<id>／team:<id>）、独立轮换 CLI、各自年龄告警。复用同一套根密钥文件原语
+ * （ensureRootSecret／readRootSecret／rotateRootSecret 均接受 file 参数），但**绝不**
+ * 读写舰队 root-secret 文件 ⇒ 不动舰队派生面。
+ */
+export const AGENT_ROOT_SECRET_FILE_NAME = 'agent-root-secret';
+
 /** 根密钥字节数（32 字节 = 256 位熵，HKDF 的 ikm 上限远超实际需要）。 */
 export const ROOT_SECRET_BYTES = 32;
 
@@ -79,7 +89,22 @@ export type TokenPurpose =
    */
   | { kind: 'config-backup' }
   | { kind: 'node'; id: string }
-  | { kind: 'proxy'; id: string };
+  | { kind: 'proxy'; id: string }
+  /**
+   * agent／team-scoped 凭据派生用途（q-agent-team-scoped-credential-model §8.1，
+   * additive 扩员：冻结派生规则不变，既有 purpose 的派生值零影响）。
+   *
+   * **独立 root secret 域**：这两类 purpose 的 ikm 是 `<dataDir>/agent-root-secret`
+   * （见 agentRootSecretPath），**不是**舰队 `root-secret` ⇒ 与 platform/node/hub/proxy
+   * 密码学解耦（轮换 agent secret 不牵动舰队 token，反之亦然）。
+   *
+   * **进程内／专用 CLI 用途**（同 credentials／config-backup 精神）：不经
+   * parseTokenPurpose 暴露给 `vessel token` CLI 面——舰队 token CLI 恒用舰队
+   * root-secret 派生，若在此暴露 agent/team 会用错 secret。签发／轮换／吊销走
+   * 专用 `vessel credential` CLI（直接构造 purpose + 读 agent secret）。
+   */
+  | { kind: 'agent'; id: string }
+  | { kind: 'team'; id: string };
 
 /** 根密钥 / 派生相关的稳定错误码（进日志与 CLI 文案，不含任何密钥值）。 */
 export type RootSecretErrorCode =
@@ -220,6 +245,11 @@ export function tokenEquals(left: string, right: string): boolean {
 /** 根密钥文件路径。 */
 export function rootSecretPath(dataDir: string): string {
   return nodePath.join(dataDir, ROOT_SECRET_FILE_NAME);
+}
+
+/** 独立 agent 根密钥文件路径（`<dataDir>/agent-root-secret`；与舰队 root-secret 解耦）。 */
+export function agentRootSecretPath(dataDir: string): string {
+  return nodePath.join(dataDir, AGENT_ROOT_SECRET_FILE_NAME);
 }
 
 /**

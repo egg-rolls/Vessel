@@ -61,11 +61,20 @@ export interface EngineAudit {
     result: EngineAuditResult;
     reason: string;
   }): void;
+  /**
+   * 等待所有在途落盘写完成（additive）。**长运行 gateway 无需调用**（record 仍
+   * fire-and-forget，行为逐字不变）；**短命 CLI 进程退出前必须 await**，否则异步
+   * appendFile 未及 flush 即退出 ⇒ 审计丢失（q-agent-team-scoped-credential 批1）。
+   * 无落盘文件（仅总线）时立即 resolve。
+   */
+  flush(): Promise<void>;
 }
 
 export function createEngineAudit(options: EngineAuditOptions = {}): EngineAudit {
   const now = options.now ?? (() => Date.now());
   let dirReady: Promise<void> | undefined;
+  /** 在途落盘写集合（flush 用；record  fire-and-forget 语义不变）。 */
+  const pending = new Set<Promise<void>>();
   return {
     record(input): void {
       const record: EngineAuditRecord = {
@@ -83,7 +92,7 @@ export function createEngineAudit(options: EngineAuditOptions = {}): EngineAudit
       const file = options.file;
       if (file === undefined) return;
       dirReady ??= mkdir(dirname(file), { recursive: true }).then(() => undefined);
-      void dirReady
+      const write = dirReady
         .then(() => appendFile(file, `${JSON.stringify(record)}\n`, { mode: 0o600 }))
         .catch(() => {
           // B degradation.used：审计写失败不劫持主调用，但必须留痕（warn 一行，
@@ -93,6 +102,11 @@ export function createEngineAudit(options: EngineAuditOptions = {}): EngineAudit
             result: record.result,
           });
         });
+      pending.add(write);
+      void write.finally(() => pending.delete(write));
+    },
+    flush(): Promise<void> {
+      return Promise.all([...pending]).then(() => undefined);
     },
   };
 }

@@ -88,6 +88,15 @@ export const zhCN = {
   'help.cmd.authMasterKeyRotate': '轮换 master key：旧 key 与它签发的 session 全部失效',
   'help.cmd.authMasterKeyRevoke': '撤销 master key：密文删除，旧 session 全部失效',
   'help.cmd.authMasterKeyReset': '丢失恢复：清掉 master key，随后可重新 set',
+  'help.cmd.credential':
+    '管理 agent/team-scoped 凭据（独立 secret；issue|show|rotate|revoke|list）',
+  'help.cmd.credentialIssue':
+    '签发 agent/team 凭据（明文只回显一次；由独立 agent root secret 派生）',
+  'help.cmd.credentialRotate':
+    '轮换独立 agent root secret：所有 agent/team 凭据一起换（舰队 token 不受影响）',
+  'help.cmd.credentialRevoke': '吊销 agent/team 凭据：立即失效、无需重启（deny-list）',
+  'help.cmd.credentialList': '列出 agent/team 凭据（只给指纹，永不打印值）',
+  'help.cmd.credentialShow': '打印某个凭据的值（只交互式终端；轮换后取回新值供分发）',
   'help.cmd.nodeToken': '查看本机 node token 的来源；--print 才打印值',
   'help.cmd.gatewayNodesList': '列出 nodes.json 中的本地节点与健康状态（不含 token）',
   'help.cmd.gatewayNodesAdd':

@@ -16,6 +16,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import {
+  agentRootSecretPath,
   getUserConfigPath,
   loadConfig,
   ModelRefError,
@@ -217,6 +218,58 @@ function collectTokenCheck(input: {
   };
 }
 
+/** 90 天复核提醒阈值（设计 §9①：warn-only，不自动轮换、不阻断）。 */
+const SECRET_AGE_WARN_DAYS = 90;
+
+/** secret 年龄（天）＝距上次落盘（创建/轮换）的时长；文件不存在/非普通文件 ⇒ undefined。 */
+function secretAgeDays(file: string): number | undefined {
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) return undefined;
+    return (Date.now() - stat.mtimeMs) / 86_400_000;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 两个 root secret 各自年龄 ＋ 超 90 天 warn-only（设计 §9①，reuse-first doctor）。
+ *
+ * 舰队 `root-secret`（platform/node/hub/proxy）与独立 `agent-root-secret`（agent/team）
+ * **各自**报告年龄；任一超阈值 ⇒ warn（不阻断、不自动轮换）。手动轮换：
+ * `vessel token rotate`（舰队）／`vessel credential rotate --yes`（agent，解耦）。
+ */
+function collectSecretAgeCheck(input: { dataDir: string }): Check {
+  const fleet = secretAgeDays(rootSecretPath(input.dataDir));
+  const agent = secretAgeDays(agentRootSecretPath(input.dataDir));
+  const parts: string[] = [];
+  let warn = false;
+  if (fleet !== undefined) {
+    parts.push(`fleet root-secret ${Math.floor(fleet)}d`);
+    if (fleet > SECRET_AGE_WARN_DAYS) warn = true;
+  }
+  if (agent !== undefined) {
+    parts.push(`agent-root-secret ${Math.floor(agent)}d`);
+    if (agent > SECRET_AGE_WARN_DAYS) warn = true;
+  }
+  if (parts.length === 0) {
+    return {
+      name: 'secret-age',
+      status: 'info',
+      message: 'no root secret on disk yet (created on first start / first credential issue)',
+    };
+  }
+  return {
+    name: 'secret-age',
+    status: warn ? 'warn' : 'ok',
+    message: `${parts.join(' · ')}${
+      warn
+        ? ` — older than ${SECRET_AGE_WARN_DAYS}d; consider manual rotation (warn-only, not blocking): "vessel token rotate" (fleet) / "vessel credential rotate --yes" (agent)`
+        : ''
+    }`,
+  };
+}
+
 /** 执行 doctor */
 export async function doctorCommand(options: DoctorOptions): Promise<DoctorCommandResult> {
   const checks: Check[] = [];
@@ -405,6 +458,7 @@ export async function doctorCommand(options: DoctorOptions): Promise<DoctorComma
   // 派生不算「配置」——这一点直接决定回环匿名是否保留（迁移安全）。
   const tokensCheck = collectTokenCheck({ config, env, dataDir });
   checks.push(tokensCheck);
+  checks.push(collectSecretAgeCheck({ dataDir }));
 
   const exposure: string[] = [];
   const serveHost = config.node?.hostname ?? '127.0.0.1';

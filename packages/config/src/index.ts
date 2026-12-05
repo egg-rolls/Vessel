@@ -7,6 +7,26 @@
  */
 
 export {
+  AGENT_CREDENTIALS_FILE_NAME,
+  type AgentCredentialCandidate,
+  type AgentCredentialEntry,
+  type AgentCredentialError,
+  type AgentCredentialErrorCode,
+  type AgentCredentialKind,
+  type AgentCredentialRegistry,
+  type AgentCredentialResult,
+  agentCredentialsPath,
+  credentialLabel,
+  issueAgentCredential,
+  matchAgentCredential,
+  parseAgentCredentialPurpose,
+  readAgentCredentialRegistry,
+  resolveAgentCredentialTokens,
+  revokeAgentCredential,
+  rotateAgentRootSecret,
+  writeAgentCredentialRegistry,
+} from './agent-credentials.js';
+export {
   MASTER_KEY_FILE,
   type ResolvedAuthBackend,
   type ResolvedAuthSession,
@@ -235,6 +255,8 @@ export {
   validateNodeRegistration,
 } from './node-registration.js';
 export {
+  AGENT_ROOT_SECRET_FILE_NAME,
+  agentRootSecretPath,
   DERIVE_INFO_PREFIX,
   DERIVED_TOKEN_PREFIX,
   derivePurposeToken,
