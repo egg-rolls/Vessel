@@ -50,7 +50,7 @@ paths: [packages/serve/src/gateway.ts, packages/serve/src/gateway/auth.ts, src/g
 1. **「刷新没用，还是 401」**：先确认页面拿到的是**当前产物** —— `/build.json` 的 `builtAt` / `commit` 与仓库当前提交对不上，就说明标签页还是升级前的旧产物。旧产物里可能**没有**平台代理（`/nodes/` 前缀）这个能力，于是它永远直连 node 端口。这种情况**换新标签页/重新打开**即可自愈：入口会自动变成 `/nodes/<id>/…`。
 2. **「刷新后仍直连 node 端口」**：说明平台代理被关掉了（`gateway.proxy_nodes: false`）。关掉代理是支持的老形态，但代价是浏览器拿不到 node token（`platform.nodes.credentials` 只发给持平台 token 的客户端），只能在连接设置里手工粘平台 token。**这种组合 `config validate` 会给一条告警**。
 3. **「127.0.0.1 应该免登录」**：启用登录后，回环地址**不再**自动免登录（这是有意的收紧：同机反代下「回环」无法证明「本机用户」）。单机开发若确实要免登录，需要显式开启回环匿名开关（`auth.allow_loopback_anonymous`，缺省关闭）；多人使用或公网暴露的机器不要开。
-4. **「`/auth/status` 返回 `authEnabled: true` 是故障」**：那是配置意图（启用了登录），不是故障。它同时也是**公开**端点，未登录可读。（M1 起该端点另带 additive `masterKey:{available}`，恒 `false`，与 401 分流无关——本叶其余内容确认无需改。）
+4. **「`/auth/status` 返回 `authEnabled: true` 是故障」**：那是配置意图（启用了登录），不是故障。它同时也是**公开**端点，未登录可读。（该端点另带 additive `masterKey:{available}`：M2 起由 provisioning 派生 —— 配过 `vessel auth master-key set` 才是 `true`，与 401 分流无关；本叶其余内容无需改。）
 5. **「把 `401` 当成服务端鉴权坏了」**：先看 URL 属于 §1 哪一行。服务端鉴权坏掉的表现通常是**所有**请求（含 `/auth/status`）都异常，而不是只有数据面。
 
 ## 6. 相关文档
