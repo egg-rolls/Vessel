@@ -65,7 +65,8 @@ session_id」的静默丢事件。
 **canonical 谓词** `createSessionAuthz`（`gateway/session-authz.ts`，单源，勿各方法各写一套）：
 `canReadSession(principal, sessionId)` 解析 session→归属 agent（`agent.list` 派生投影，现役＋
 `body_history`），可见性镜像 `bindingViewerOf`＋registry `canView`（non-private 全员可见；private
-仅 owner；`ADMIN_VIEWER` 0.28 起不旁路 private）＋team-scoped `inTeamScope`（`binding.team_id ===
+仅 owner＋human 管理面 `ADMIN_VIEWER='*'` 旁路〔C3 §7 S1′，推翻 0.28「不旁路」〕；agent／
+team-scoped 仍 fail-closed）＋team-scoped `inTeamScope`（`binding.team_id ===
 principal.team_id`）。**不可判定 ⇒ `not_found` fail-closed**（不泄漏 id 是否存在；无绑定同此）。
 **授权基础设施失败 ≠ 不可判定（闸1 C2，不得静默）**：agent 端口缺失 ⇒ `not_supported`、`agent.list`
 失败 ⇒ `internal`（均冻结码）；装配期 `auth.enabled && !agentControl` ⇒ 启动失败（`gateway-wiring.ts`
@@ -91,10 +92,13 @@ true`；`localOnly`（`createLocalRpcDispatcher`）恒豁免。**未启用 ⇒ �
 不变**（所有新逻辑在 enabled guard 后，disabled 跳过或 no-op return）。错误码：per-session 拒绝
 `not_found`；admin-only 收敛拒绝 `forbidden`（brief「not_authorized」＝冻结码 `forbidden`，不新增码）。
 
-**两项待裁（阻塞项·待用户裁＋闸2，默认口径仅作可配置／明确留白，勿代裁）**：
-①admin 对 private 会话可见性＝装配缝开关 `adminPrivateVisibility`，缺省 `aligned-0.28`（admin 不
-旁路 private）；`legacy-full`＝维持现状全可见。②非 admin 控制台 global 页（agents/pending）降级＝
-服务端 admin-only fail-closed，前端降级方案留白（P1 服务端按 member/team 过滤的全局流另立项）。
+**待裁项**：
+①admin 对 private 会话可见性＝**C3 已裁**（q-c3-admin-full-visibility-no-private §7 S2′）：装配缝
+`adminPrivateVisibility` 缺省 `human-full`（human＝无 `agent_id` 且非 team-scoped，admin 与非 admin
+全可见含 private）；`hide-private`＝admin 开关（humans 退回 0.28 口径，private 不可见）。开关 config
+键＋装配取值＋UI＝另批（frontend-ux 原型先行）；本批只立语义与缺省。②非 admin 控制台 global 页
+（agents/pending）降级＝服务端 admin-only fail-closed（`canUseGlobal` 仍 `isHumanAdmin`），前端降级
+方案留白（P1 服务端按 member/team 过滤的全局流另立项）。
 
 ## 事件不是 message：`sessions.get.system_context`（additive）
 
