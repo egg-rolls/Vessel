@@ -9,8 +9,12 @@
  * - 同源纪律（K1a）：identity/principal 全部派生自 `ctx.principal`（gateway 鉴权层
  *   token→principal 的唯一真相），不另造第二角色表、不虚构会话 subject。node 侧不认
  *   cookie（平台代理剥 cookie、Authorization 覆写为 node token），平台会话的用户名/id
- *   跨进程不可达 ⇒ 人类调用者按单用户语义报部署 admin 身份（与 HTTP whoami
- *   identity.role:'admin' 同一语义）；agent 调用者（owner 传输带 agent_id）报 agent 身份。
+ *   跨进程不可达 ⇒ 人类调用者 id/name **单源复用** M4 P1 审计 who 的 `principalAuditKey`
+ *   （engine-audit.ts：token_id 非空优先 → role[@team] → role，零硬编码哨兵、零第二派生）；
+ *   agent 调用者（owner 传输带 agent_id）报 agent 身份。**派生同源、呈现不同**：审计 who
+ *   经 `hashPrincipalKey` 哈希落盘，本方法 id/name 明文（UI 账号浮层需可读；main 终裁 ACCEPT）。
+ *   id/name 与 HTTP whoami subject 的严格一致＝诚实界＋follow-up（平台→node 身份转发设计，
+ *   触发＝需要严格一致时）。
  * - principal 块沿用 `principalOf` 语义（A4）：roles=[本次凭据授予的角色]、
  *   permissions 恒 []（明示预留、零求值）、credential_id 仅 master-key 有（node token ⇒ null）。
  * - node 事实由 gateway 注入（nodeInfo 同源）；team/登录后端不归 node 宿主 ⇒ null/[]（不猜不编）。
@@ -23,6 +27,7 @@
  */
 
 import type { AuthWhoami } from '../../auth/routes.js';
+import { principalAuditKey } from '../../engine-audit.js';
 import type { RpcMethodContext, RpcMethodDefinition } from '../../rpc.js';
 
 /**
@@ -40,11 +45,33 @@ export interface AuthMethodsDeps {
   node?: () => { id: string; name: string; state: string } | null;
 }
 
-/** caller principal → identity（单源 ctx.principal，无第二身份表）。 */
+/**
+ * caller principal → identity（单源 ctx.principal，无第二身份表）。
+ *
+ * id/name 派生（零硬编码哨兵字面量、零第二派生函数）：
+ * - agent 调用者（owner 传输带 agent_id）⇒ id = agent_id；
+ * - 无 agent_id 者 ⇒ **import 复用** `principalAuditKey`（engine-audit.ts，M4 P1 审计 who
+ *   同口径：token_id 非空优先 → role[@team]（team_id 非空）→ role），避免「role=read 却
+ *   id=部署哨兵」的误导。**派生同源、呈现不同**：审计 who＝hashPrincipalKey(派生值)（哈希，
+ *   审计/日志/事件禁明文）；本方法 id/name＝派生值明文（UI 需可读，勿再哈希；main 终裁 ACCEPT）。
+ * - name 与 id 同源（name = id）；role 恒 principal.role（判据主项，单源不改）。
+ * - 人类判定口径对齐 C3 `isHumanPrincipal`（agent_id 缺省 ∧ scope 非 control/team；该谓词属
+ *   在途 C3 批，本模块不 import，避免跨批耦合）。派生式构造性保证 team-scoped/control 凭据
+ *   不被呈现为人类部署主人身份：动态凭据带 token_id ⇒ id=token_id；team-scoped ⇒ team_id
+ *   非空 ⇒ id=role@team（带 team 后缀，非裸 role）。
+ *
+ * 诚实界＋follow-up：
+ * - id/name 与 HTTP whoami subject 的严格一致未保证——平台会话用户名/id 跨进程不可达
+ *   （代理剥 cookie、覆写 Authorization），需平台→node 身份转发设计；触发＝需要严格一致时。
+ * - role 与 HTTP whoami **不同源**：HTTP identity.role 恒部署主人语义（routes.ts whoamiResponse）、
+ *   principalOf roles 取值域＝owner／部署主人两值；本方法 role=凭据授予角色，取值域
+ *   read/write/部署主人三档 ⇒ 仅部署主人 token 子集重合（read/write token 场景两面读数不同，见毕报探针）。
+ * - agent 分支今日不可达（未来态）：owner 传输（agent-owner-server ownerPrincipal）虽带
+ *   agent_id，但其方法表不含 auth.*；今日无可达 auth.whoami 的传输携带 agent_id，
+ *   本分支仅 handler 级合成 ctx 可验。
+ */
 function identityOf(principal: RpcMethodContext['principal']): NonNullable<AuthWhoami['identity']> {
-  // agent 身份（owner 传输）：id 即 agent 自身；人类调用者：node token 不携带用户名，
-  // 单用户语义 ⇒ 部署 admin（不虚构平台会话 subject）。
-  const id = principal.agent_id ?? 'admin';
+  const id = principal.agent_id ?? principalAuditKey(principal);
   return { id, name: id, role: principal.role, avatarUrl: null };
 }
 
@@ -62,7 +89,7 @@ export function createAuthMethods(deps: AuthMethodsDeps): RpcMethodDefinition[] 
           // team / 登录后端不归 node 宿主：不猜、不编（前端据此降级）。
           team: null,
           backends: [],
-          // RPC 面恒 token 语义（回环匿名也是派生 admin principal，不是 cookie 会话）。
+          // RPC 面恒 token 语义（回环匿名也是 token 派生 principal，role 随凭据，不是 cookie 会话）。
           auth_mode: 'bearer',
           // principalOf 语义（A4）：roles=[本次凭据授予的角色]；permissions 预留恒空；credential_id 仅 master-key（node token ⇒ null）。
           principal: {
