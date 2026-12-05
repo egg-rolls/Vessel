@@ -749,9 +749,113 @@ export const metricsSnapshotSchema = {
         total: { type: 'number' },
         max: { type: 'number' },
         avg: { type: 'number' },
+        // O3 延迟分位（additive，不进 required）：缺省 = 没有时长样本。
+        p50: { type: 'number', minimum: 0 },
+        p95: { type: 'number', minimum: 0 },
+        p99: { type: 'number', minimum: 0 },
       },
     },
     updated_at: { type: 'integer' },
+    // O3 错误循环率（additive，不进 required）：只导率 + 分子分母，不导 per-run_id。
+    error_loop: {
+      type: 'object',
+      required: ['failures', 'consecutive', 'rate'],
+      properties: {
+        failures: { type: 'integer', minimum: 0 },
+        consecutive: { type: 'integer', minimum: 0 },
+        rate: { type: 'number', minimum: 0 },
+      },
+    },
+    // O3 live 维度（additive，不进 required）：缺省 = 该维度未装配 / 读失败。
+    engine: {
+      type: 'object',
+      required: ['restarts', 'disabled', 'transport_active'],
+      properties: {
+        restarts: { type: 'integer', minimum: 0 },
+        disabled: { type: 'boolean' },
+        transport_active: { type: 'boolean' },
+        unavailable_rejections: { type: 'integer', minimum: 0 },
+      },
+    },
+    engine_pool: {
+      type: 'object',
+      required: [
+        'size',
+        'members_total',
+        'restarts_total',
+        'disabled',
+        'status_counts',
+        'members',
+        'truncated',
+      ],
+      properties: {
+        size: { type: 'integer', minimum: 0 },
+        members_total: { type: 'integer', minimum: 0 },
+        restarts_total: { type: 'integer', minimum: 0 },
+        disabled: { type: 'boolean' },
+        status_counts: { type: 'object' },
+        members: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['slot', 'status', 'restarts', 'owned'],
+            properties: {
+              slot: { type: 'integer', minimum: 0 },
+              status: {
+                type: 'string',
+                enum: ['starting', 'ready', 'draining', 'disabled', 'adopted', 'external'],
+              },
+              restarts: { type: 'integer', minimum: 0 },
+              owned: { type: 'boolean' },
+            },
+          },
+        },
+        truncated: { type: 'boolean' },
+      },
+    },
+    runs_live: {
+      type: 'object',
+      required: ['queued', 'running'],
+      properties: {
+        queued: { type: 'integer', minimum: 0 },
+        running: { type: 'integer', minimum: 0 },
+      },
+    },
+    node_health: {
+      type: 'object',
+      required: ['probes_total', 'probes_up', 'up_rate', 'latency_ms'],
+      properties: {
+        probes_total: { type: 'integer', minimum: 0 },
+        probes_up: { type: 'integer', minimum: 0 },
+        up_rate: { type: 'number', minimum: 0 },
+        latency_ms: {
+          type: 'object',
+          required: ['count', 'max'],
+          properties: {
+            count: { type: 'integer', minimum: 0 },
+            p50: { type: 'number', minimum: 0 },
+            p95: { type: 'number', minimum: 0 },
+            p99: { type: 'number', minimum: 0 },
+            max: { type: 'number', minimum: 0 },
+          },
+        },
+      },
+    },
+    degradation: {
+      type: 'object',
+      required: ['timeline_range_read'],
+      properties: {
+        timeline_range_read: {
+          type: 'object',
+          required: ['hits', 'degraded', 'rate'],
+          properties: {
+            hits: { type: 'integer', minimum: 0 },
+            degraded: { type: 'integer', minimum: 0 },
+            rate: { type: 'number', minimum: 0 },
+          },
+        },
+      },
+    },
     // q-error-e3（§3.10）：additive，**不进 required**；缺省 = 无错误/降级事件。
     errors: {
       type: 'array',
