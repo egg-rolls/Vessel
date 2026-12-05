@@ -104,6 +104,55 @@ export function buildRosterTree(agents: readonly RosterAgent[]): RosterTree {
   return { shards };
 }
 
+/** 可见行（键盘导航 / roving tabindex 单源）：与渲染同序——根 → 孤儿组，折叠剪子。 */
+export interface RosterVisibleRow {
+  key: string;
+  kind: 'member' | 'placeholder';
+  depth: number;
+  parentKey: string | null;
+  hasChildren: boolean;
+  collapsed: boolean;
+  agent?: RosterAgent;
+}
+
+export function visibleRosterRows(
+  tree: RosterTree,
+  collapsed: ReadonlySet<string>,
+  rowKeyOf: (agent: RosterAgent) => string,
+): RosterVisibleRow[] {
+  const rows: RosterVisibleRow[] = [];
+  const walk = (node: RosterTreeNode, parentKey: string | null) => {
+    const key = rowKeyOf(node.agent);
+    const isCollapsed = collapsed.has(key);
+    rows.push({
+      key,
+      kind: 'member',
+      depth: node.depth,
+      parentKey,
+      hasChildren: node.children.length > 0,
+      collapsed: isCollapsed,
+      agent: node.agent,
+    });
+    if (!isCollapsed) for (const child of node.children) walk(child, key);
+  };
+  for (const shard of tree.shards) {
+    for (const node of shard.roots) walk(node, null);
+    for (const group of shard.orphanGroups) {
+      const key = `ph:${shard.nodeKey}:${group.parentId}`;
+      rows.push({
+        key,
+        kind: 'placeholder',
+        depth: group.depth,
+        parentKey: null,
+        hasChildren: false,
+        collapsed: false,
+      });
+      for (const child of group.children) walk(child, key);
+    }
+  }
+  return rows;
+}
+
 /**
  * fallback（join 缺口 / 旧 gateway）：按**实际 depth** 动态分组，深者置顶（N4：
  * 勿写死 L2 / min(depth,2)——未来 L3 须有自己的段头）。段头已表达 depth ⇒
