@@ -288,6 +288,20 @@ export async function loginWithTotp(
   return toLoginResult(status, body);
 }
 
+/**
+ * POST /auth/master-key/login（q-master-key-auth A3）：master key 登录。
+ *
+ * 安全口径：key **只走 POST body**（`{ master_key }`），绝不进 URL / 日志 / 错误文案；
+ * 调用方只持有内存态。返回沿用 LoginResult 形状（错误码 invalid_key / rate_limited /
+ * locked 通道 / master_key_disabled）；网络失败 / 8s 超时由 withTimeout 抛出，
+ * 调用方映射为 `network`。成功 ⇒ 新会话 cookie，旧 CSRF 立刻作废（refresh 取新的）。
+ */
+export async function loginWithMasterKey(masterKey: string, baseUrl = ''): Promise<LoginResult> {
+  const { status, body } = await postJson('/auth/master-key/login', { master_key: masterKey }, baseUrl);
+  if (status === 200) setCsrfToken(null);
+  return toLoginResult(status, body);
+}
+
 /** POST /auth/bootstrap：一次性引导码 → 引导会话（只能设口令 / 绑 TOTP）。 */
 export async function bootstrapSession(code: string, baseUrl = ''): Promise<BootstrapResult> {
   const { status, body } = await postJson('/auth/bootstrap', { code }, baseUrl);
