@@ -26,7 +26,7 @@ import {
   loadConfig,
   type VesselConfig,
 } from '../../../../packages/config/src/index';
-import { resolveDataDir } from '../../../data/data-paths';
+import { expandHome, resolveDataDir } from '../../../data/data-paths';
 import { cleanupChainOrphansWindows, spawnDetachedClean } from '../../../gateway/clean-spawn';
 import { isHumanTerminal } from '../../../gateway/gateway-banner';
 import { loadNodeRegistry } from '../../../gateway/node-registry';
@@ -64,6 +64,15 @@ import {
 } from '../gateway/gateway-command';
 import { nodeRestartCommand } from '../node-command';
 import { renderDataDirProvenance } from './data-dir-provenance';
+import {
+  captureLifecycleState,
+  checkStoppedComponents,
+  findLifecycleComponent,
+  formatLifecycleResult,
+  judgeLifecycleComponent,
+  type LifecycleComponentVerdict,
+  overallLifecycleStatus,
+} from './restart-criteria';
 import { startFleetCommand } from './start-command';
 
 /** 冻结签名；接线方 = src/cli/registry.ts。 */
@@ -669,12 +678,26 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
   }
 
   // ── stop：优雅（drain-to-quiesce）；触发者已终态，不在 drain 等待集。──
+  // q-lifecycle-restart（brief §2）：目标集全覆盖 platform＋node＋hub——停前基线观测
+  // （pid＋started_at 主判据）；stop 段复用 stopGateway 共享接缝（keepNodes:false ⇒
+  // node→hub→platform 执行序；stopResidentServer ⇒ 常驻主不再豁免，闸2 裁点①）。
   const snapshot = await collectGatewayState(dataDir, {
     kind: 'platform',
     ...(nodeToken !== '' ? { token: nodeToken } : {}),
   });
   const wanted = new Set(handoff.targets.map((target) => target.instance));
   const entries = snapshot.entries.filter((entry) => wanted.has(entry.instance));
+  const hubDataDir =
+    config.hub?.dataDir !== undefined
+      ? path.resolve(expandHome(config.hub.dataDir))
+      : path.join(dataDir, 'hub');
+  const captureOptions = {
+    dataDir,
+    instances: [...wanted],
+    hubDataDir,
+    extraNodes: [{ name: 'triggering-node', dataDir: handoff.node.data_dir }],
+  };
+  const before = await captureLifecycleState(captureOptions);
   if (entries.length > 0) {
     const selector: GatewaySelector =
       entries.length === 1 && entries[0] !== undefined
@@ -686,10 +709,30 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
       // gateway-lifecycle-notice（P2，设计 §2.2/§4.3）：编排者 stop 段意图 = restart
       // ⇒ 各 target node 受理点发 gateway.restart{phase:'draining'}（覆盖 scheduled 摘要）。
       intent: 'restart',
+      stopResidentServer: true,
       selector,
       entries,
     });
     if (stopCode !== 0) {
+      // partial additive 回报（脚本可判）：stop 未全成 ⇒ 不 start（D11），如实报失败点。
+      const stopVerdicts: LifecycleComponentVerdict[] = checkStoppedComponents(before).map(
+        (item) => ({
+          kind: item.kind,
+          name: item.name,
+          verdict: item.stopped ? 'verified' : 'unknown',
+          reason: item.stopped ? 'stopped' : 'still alive after stop',
+          ...(item.pid !== undefined ? { pid_before: item.pid } : {}),
+        }),
+      );
+      print(
+        formatLifecycleResult({
+          command: 'restart --self',
+          status: 'partial',
+          components: stopVerdicts,
+          skipped: [],
+          failed_step: 'stop',
+        }),
+      );
       await clearSelfRestartHandoff(handoffDir);
       printErr(ui.err('self-restart orchestrator: stop failed; NOT starting (no double-run)'));
       return stopCode;
