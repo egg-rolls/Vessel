@@ -137,6 +137,8 @@ function readLog(path: string): LogReading | null {
     const buffer = readFileSync(path);
     let lines = 0;
     for (const byte of buffer) if (byte === 0x0a) lines += 1;
+    // 与 code-size countLines 同口径：末尾无换行的最后一行也计一行。
+    if (buffer.length > 0 && buffer[buffer.length - 1] !== 0x0a) lines += 1;
     return { path, lines, bytes };
   } catch {
     return null; // benign: 日志缺失是合法读数，verify 信息性项据此判
@@ -451,3 +453,77 @@ async function runVerify(opts: VerifyOptions): Promise<number> {
   );
   return failed.length === 0 ? 0 : 1;
 }
+/** 参数解析：--key value／--health 旗标；未知形态 ⇒ null（fail loud，不静默吞）。 */
+function parseArgs(argv: string[]): Map<string, string> | null {
+  const args = new Map<string, string>();
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? '';
+    if (!arg.startsWith('--')) return null;
+    const key = arg.slice(2);
+    if (key === 'health') {
+      args.set(key, 'true');
+      continue;
+    }
+    const value = argv[i + 1];
+    if (value === undefined || value.startsWith('--')) return null;
+    args.set(key, value);
+    i += 1;
+  }
+  return args;
+}
+async function main(): Promise<number> {
+  const argv = process.argv.slice(2);
+  const command = argv[0];
+  if (command !== 'snapshot' && command !== 'verify') {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  const args = parseArgs(argv.slice(1));
+  if (args === null) {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  const allowed =
+    command === 'snapshot'
+      ? ['label', 'data-dir', 'config', 'out']
+      : ['before', 'after', 'scope', 'script-exit', 'health'];
+  for (const key of args.keys()) {
+    if (!allowed.includes(key)) {
+      process.stderr.write(`未知参数: --${key}\n${USAGE}`);
+      return 2;
+    }
+  }
+  const dataDir = args.get('data-dir') ?? join(homedir(), '.vessel', 'data');
+  const configPath = args.get('config') ?? join(homedir(), '.vessel', 'config.yaml');
+  if (command === 'snapshot') {
+    return runSnapshot(dataDir, configPath, args.get('label') ?? 'restart-verify', args.get('out'));
+  }
+  const before = args.get('before');
+  if (before === undefined) {
+    process.stderr.write(`verify 需要 --before <snapshot.json>\n${USAGE}`);
+    return 2;
+  }
+  const scope = args.get('scope') ?? 'any';
+  if (scope !== 'any' && scope !== 'platform' && scope !== 'node') {
+    process.stderr.write(`--scope 只认 any|platform|node: ${scope}\n`);
+    return 2;
+  }
+  let scriptExit: number | null = null;
+  if (args.has('script-exit')) {
+    scriptExit = Number(args.get('script-exit'));
+    if (!Number.isInteger(scriptExit)) {
+      process.stderr.write(`--script-exit 需要整数: ${args.get('script-exit')}\n`);
+      return 2;
+    }
+  }
+  return runVerify({
+    before,
+    after: args.get('after') ?? null,
+    dataDir,
+    configPath,
+    scope,
+    scriptExit,
+    health: args.has('health'),
+  });
+}
+process.exit(await main());
