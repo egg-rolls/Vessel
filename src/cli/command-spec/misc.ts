@@ -705,13 +705,13 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['stop'],
     surface: 'one-shot',
-    // 现态诚实声明：vessel stop 仍豁免常驻主（M1 早退）；裁点①「stop=全部」的扩面
-    // 候 main 裁（本批实施点只列 restart；毕报待裁项）。
+    // main 裁 G1=(a)（用户裁点①明文）：vessel stop＝全部含常驻主，无豁免、无 skipped
+    // 缺口（M1/M2b 早退已删；stopResidentServer/server_stop 过闸7；additive JSON 回报）。
     lifecycle: {
       targetScope: 'top-all',
       keepNodesDefault: false,
-      exemptsResidentServer: true,
-      reportsSkipped: false,
+      exemptsResidentServer: false,
+      reportsSkipped: true,
     },
     flags: [
       '--yes',

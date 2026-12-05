@@ -270,8 +270,29 @@ async function stopLocalFleet(input: {
   }
 
   if (targets.entries.length === 0 && children.length === 0) {
+    // 无平台/manifest：hub 仍活（独立启动）⇒ stopHubStep 单源停（无 skipped 缺口）。
+    const edgeVerdicts: LifecycleComponentVerdict[] = [];
+    let hubFailed = false;
+    for (const component of before) {
+      if (component.kind === 'hub' && component.pid !== undefined && isProcessAlive(component.pid)) {
+        const hubStop = await stopHubStep(hubDir, { ...(input.force === true ? { force: true } : {}) });
+        hubFailed = hubStop.status === 'failed';
+        edgeVerdicts.push({
+          kind: 'hub',
+          name: 'hub',
+          verdict: hubStop.status === 'stopped' ? 'verified' : 'unknown',
+          reason: hubStop.status === 'stopped' ? 'stopped' : (hubStop.reason ?? 'stop failed'),
+          pid_before: component.pid,
+        });
+      } else {
+        edgeVerdicts.push(skippedLifecycleVerdict(component.kind, component.name, 'not-running'));
+      }
+    }
     print(ui.info(t('stop.nothingRunning')));
-    return 0;
+    print(
+      formatLifecycleResult(buildLifecycleResult('stop', edgeVerdicts, hubFailed ? 'stop' : undefined)),
+    );
+    return hubFailed ? 1 : 0;
   }
   print(ui.warn(t('stop.warning.activeSessions')));
 
@@ -397,15 +418,9 @@ async function stopRemoteFleet(input: {
       );
       return 1;
     }
-    // M2b（A 径①远程豁免，lead 裁 A）：目标是常驻主平台 server ⇒ 早退指路，同本地
-    // M1 绝对豁免语义（不清点渲染、不确认、不停任何进程，exit 0）。判据 = health.get
-    // additive resident 位（服务端 isResidentServerTarget 单源注入）；老 build 无此键
-    // （undefined）⇒ 旧行为零回归；per-fleet（false）照常停。服务端闸 7（D 案）兜底：
-    // 即便绕过本早退直发 shutdown，常驻目标亦拒（resident_server_exempt）。
-    if (health.resident === true) {
-      print(ui.info(t('server.exemptFromFleetStop')));
-      return 0;
-    }
+    // q-lifecycle-restart（main 裁 G1=(a)）：远程常驻主亦不再豁免（裁点①覆盖 stop；
+    // 原 M2b A 径早退已删）——server_stop:true 过服务端闸7；老 build 无闸7 亦兼容
+    // （additive 参数被忽略）；per-fleet（false）照常停。
     print(ui.info(t('stop.remote.title', { url: baseUrl })));
     print(
       t('stop.remote.health', {
@@ -448,6 +463,8 @@ async function stopRemoteFleet(input: {
       token,
       tls: url.protocol === 'https:',
       rpcPath: '/platform/rpc',
+      // G1=(a)：远程目标含常驻主 ⇒ 携旗标过闸7（additive；老 build 忽略）。
+      server_stop: true,
       // q-restart-p2b：safepoint drain-oracle 可能阻塞至硬预算才返回卡点，给足等待上限。
       requestTimeoutMs: SAFEPOINT_BUDGET_MS + 15_000,
       ...(input.at === 'run-end' ? { drain_mode: 'run-end' as const } : {}),
