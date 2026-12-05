@@ -243,3 +243,11 @@ mark {
    iconButtonClass pointer-coarse:min-h/min-w-touch 承载；会话卡可见性由既有
    pointer-coarse:opacity-100 承载；长按保留为快捷方式（⋯ pointerdown 冒泡至行
    hook，与 tap 同一受控 open）；桌面 hover ⋯ 逐字不变。零新 CSS 值。 */
+
+/* M2 picker 移动底锚 sheet backdrop（unlayered 胜 utilities，同上 M5 注释手法）：
+   消 modal-pad 内衬（全幅底锚）；高度随视觉视口——键盘弹起时 --vvh
+   （useVisualViewport 既有机制）收缩，sheet 仍底锚可达。零新 token。 */
+.picker-sheet-backdrop {
+  padding: 0;
+  height: var(--vvh, 100dvh);
+}
