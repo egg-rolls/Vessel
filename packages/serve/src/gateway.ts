@@ -2733,6 +2733,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
   const observabilityMethodsDeps = {
     redactor,
     trace: opts.trace,
+    sessionAuthz,
+    resolveRunSession,
     // 0.54 C：`events.list` 的读源是时间线（`seq` = `timeline_seq`）。端口缺省 ⇒
     // `events.list` 返回 `not_supported`，**不**回落到旧 trace（那会让 seq 语义悄悄变回
     // per-run，正是本单要消灭的东西）。

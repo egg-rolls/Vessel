@@ -15,6 +15,7 @@ import {
 } from '../../metrics.js';
 import { RpcError, type RpcMethodDefinition } from '../../rpc.js';
 import { capToolEvent } from '../../tool-events.js';
+import type { SessionAuthz } from '../session-authz.js';
 import type { TimelineRunEventsPort, TimelineWireEvent } from '../timeline-protocol.js';
 import { metricsSnapshotSchema, runEventSchema } from './schemas.js';
 
@@ -32,6 +33,10 @@ export interface ObservabilityMethodsDeps {
    * 那条路的 `seq` 是 per-run 序号，静默回退就等于两条语义同名的 RPC。
    */
   timelineRunEvents?: TimelineRunEventsPort;
+  /** WS authz P0：events.list 同接谓词（缺省 / enabled:false ⇒ 全放行）。 */
+  sessionAuthz?: SessionAuthz;
+  /** run→session 解析（gateway LRU＋durable store）；不可解析 ⇒ not_found fail-closed。 */
+  resolveRunSession?: (runId: string) => Promise<string | undefined>;
   metricsControl?: {
     reset?(): void;
     rebuild?(): Promise<MetricsSnapshot>;
@@ -136,7 +141,7 @@ export function createEventsMethods(deps: ObservabilityMethodsDeps): RpcMethodDe
           events: { type: 'array', items: runEventSchema },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         if (timelineRunEvents === undefined) {
           // 端口没装配就是没这个能力（`vessel errors` 把 `not_supported` 与 `not_found`
           // 同等处理 ⇒ 行为不变）。**不**回落到旧 trace：见 `timelineRunEvents` 的注释。
@@ -146,6 +151,21 @@ export function createEventsMethods(deps: ObservabilityMethodsDeps): RpcMethodDe
           throw new RpcError('invalid_params', 'types and type_prefix are mutually exclusive');
         }
         const runId = typeof params.run_id === 'string' ? params.run_id : undefined;
+        // P0：events.list 同接谓词（设计稿 §2）；无 run_id＝全局读，同 allow_global 收敛。
+        if (deps.sessionAuthz?.enabled) {
+          if (runId !== undefined) {
+            const sid = await deps.resolveRunSession?.(runId);
+            if (sid === undefined) {
+              throw new RpcError('not_found', 'Session not found', { resource: 'run', id: runId });
+            }
+            await deps.sessionAuthz.canReadSession(ctx.principal, sid);
+          } else if (!deps.sessionAuthz.canUseGlobal(ctx.principal)) {
+            throw new RpcError(
+              'forbidden',
+              'events.list without run_id requires an admin principal',
+            );
+          }
+        }
         try {
           // 0.54 C（ADR-105 D5）：同一 RPC 名换源 —— 时间线的 run 索引，`seq` = `timeline_seq`。
           // CONTRACT-0.49 C5：读取端不按 tenant_id 过滤（旧事件含 legacy id 原样可见）。
