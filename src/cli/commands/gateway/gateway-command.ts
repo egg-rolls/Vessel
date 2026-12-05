@@ -4370,6 +4370,10 @@ export async function runPlatformGatewayForeground(
           ...(resolvedAuth.lockoutFile !== undefined
             ? { lockoutFile: resolvedAuth.lockoutFile }
             : {}),
+          // 0.57 master key：服务端只读不写；CLI `vessel auth master-key …` 落盘后即生效。
+          ...(resolvedAuth.masterKeyFile !== undefined
+            ? { masterKeyFile: resolvedAuth.masterKeyFile }
+            : {}),
           env,
         },
       });

@@ -7,6 +7,7 @@
  */
 
 export {
+  MASTER_KEY_FILE,
   type ResolvedAuthBackend,
   type ResolvedAuthSession,
   type ResolvedAuthSettings,

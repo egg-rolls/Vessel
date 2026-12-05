@@ -79,6 +79,11 @@ export interface ResolvedAuthSettings {
   credentialsFile?: string;
   /** 登录限速状态文件（重启不清锁）；undefined = 纯内存。 */
   lockoutFile?: string;
+  /**
+   * master key 密文文件（scrypt hash + credentialId；明文永不落盘）；undefined = 纯内存。
+   * 只由 CLI 写（`vessel auth master-key …`），服务端按需读 ⇒ 改完不重启即生效。
+   */
+  masterKeyFile?: string;
   /** Human-readable degradations; the composition root prints them.
    */
   warnings: string[];
@@ -86,6 +91,9 @@ export interface ResolvedAuthSettings {
 
 const DEFAULT_IDLE_MINUTES = 30;
 const DEFAULT_ABSOLUTE_HOURS = 12;
+
+/** `<dataDir>/auth/` 下 master key 密文文件名（唯一真相源；serve 侧不再另写一份）。 */
+export const MASTER_KEY_FILE = 'master-key.json';
 
 /**
  * 0.60：合并 `public_origin`（单来源，兼容）与 `public_origins`（并列白名单）。
@@ -300,6 +308,7 @@ export function resolveAuthSettings(input: {
     },
     ...(authDir !== undefined ? { credentialsFile: path.join(authDir, 'credentials.json') } : {}),
     ...(authDir !== undefined ? { lockoutFile: path.join(authDir, 'lockout.json') } : {}),
+    ...(authDir !== undefined ? { masterKeyFile: path.join(authDir, MASTER_KEY_FILE) } : {}),
     warnings,
   };
 }

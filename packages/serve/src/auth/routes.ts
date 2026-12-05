@@ -115,6 +115,11 @@ export interface AuthSettings {
   credentialsFile?: string | undefined;
   /** 登录限速状态文件；省略 = 纯内存（重启即清零）。 */
   lockoutFile?: string | undefined;
+  /**
+   * master key 密文文件（scrypt hash + credentialId）；省略 = 未接 CLI 落盘（不可用）。
+   * 服务端只读不写，且每次按需读盘 ⇒ `vessel auth master-key …` 改完不重启即生效。
+   */
+  masterKeyFile?: string | undefined;
   /** 一次性引导码租期（毫秒）；缺省 10 分钟。 */
   bootstrapTtlMs?: number | undefined;
 }

@@ -61,11 +61,17 @@ export {
   type AuthSubject,
   CSRF_HEADER,
   GITHUB_CALLBACK_PATH,
+  generateMasterKey,
+  hashMasterKey,
   isAuthPublicPath,
   LOGIN_PATH,
+  readMasterKeyRecord,
   type SessionSnapshot,
   SessionStore,
+  type StoredMasterKey,
+  serializeMasterKey,
   unlockCommand,
+  verifyMasterKey,
 } from './auth/index.js';
 export {
   type BackpressureThresholds,

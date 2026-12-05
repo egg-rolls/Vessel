@@ -28,6 +28,17 @@ export {
   type TotpRecord,
 } from './credentials.js';
 export {
+  generateMasterKey,
+  hashMasterKey,
+  isStoredMasterKey,
+  MASTER_KEY_FILE,
+  normalizeMasterKey,
+  readMasterKeyRecord,
+  type StoredMasterKey,
+  serializeMasterKey,
+  verifyMasterKey,
+} from './master-key.js';
+export {
   type AuthLogFn,
   buildAuthorizeUrl,
   buildRedirectUri,

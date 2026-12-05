@@ -29,8 +29,8 @@ export interface StoredMasterKey {
   createdAt: number;
 }
 
-/** `<dataDir>/auth/` 下的文件名。 */
-export const MASTER_KEY_FILE = 'master-key.json';
+/** `<dataDir>/auth/` 下的文件名（单一真相源在 `@vessel-agent/config`）。 */
+export { MASTER_KEY_FILE } from '@vessel-agent/config';
 
 /** 新 key 的随机字节数（256-bit）。 */
 const KEY_BYTES = 32;
