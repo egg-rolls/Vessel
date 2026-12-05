@@ -16,7 +16,6 @@ import {
   refIndexForId,
 } from './ComposerChrome';
 import { MemberModelSwitch, type MemberModelSwitchProps } from './MemberModelSwitch';
-import { SessionRefPicker, type SessionRefPickerProps } from './SessionRefPicker';
 import { ComposerQuoteBar } from './QuoteBlock';
 import {
   HOST_REFERENCE_SCHEMES,
@@ -28,6 +27,7 @@ import {
   sessionTokenOf,
   stripReferenceTokens,
 } from './reference-cards';
+import { SessionRefPicker, type SessionRefPickerProps } from './SessionRefPicker';
 import {
   parseSessionRefPayload,
   SESSION_REF_MIME,

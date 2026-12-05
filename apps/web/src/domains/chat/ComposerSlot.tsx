@@ -6,9 +6,9 @@ import type { ComposerQuote } from '../../stores/composerDraftStore';
 import { Composer } from './Composer';
 import type { ComposerContextUsage } from './ComposerChrome';
 import type { MemberModelSwitchProps } from './MemberModelSwitch';
-import type { SessionRefPickerProps } from './SessionRefPicker';
 import { AskPrompt, PermissionPrompt, type PromptQueueChip } from './PromptSlots';
 import type { PendingQueueItem } from './pending-permissions';
+import type { SessionRefPickerProps } from './SessionRefPicker';
 import type { SessionRefChip, SessionRefScope } from './session-ref';
 import type { ComposerListClient } from './useComposerEditorPort';
 

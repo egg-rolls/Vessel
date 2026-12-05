@@ -12,6 +12,7 @@
  * 文案「引用任意会话」≠ A「引用此会话」（picker 选任意，A 指此卡）。
  */
 import {
+  type KeyboardEvent,
   useCallback,
   useEffect,
   useId,
@@ -19,7 +20,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ModalShell } from '../../components/Modal';
@@ -30,7 +30,7 @@ import { t, useLocale } from '../../i18n';
 import { sessionTitle } from '../../state/sessions';
 import { MAX_COMPOSER_SESSION_REFS } from '../../stores/composerDraftStore';
 import { composerQuietIconTone } from './composer-controls';
-import { sessionRefPayloadOf, type SessionRefAddress, type SessionRefChip } from './session-ref';
+import { type SessionRefAddress, type SessionRefChip, sessionRefPayloadOf } from './session-ref';
 
 export interface SessionRefPickerProps {
   /** 既有 sessions 资源（useChatSessions.sessions 全量，非渲染窗）。 */
@@ -89,8 +89,7 @@ export function SessionRefPicker({
     [sessionRefs],
   );
   const atCap = sessionRefs.length >= MAX_COMPOSER_SESSION_REFS;
-  const activeIndex =
-    visible.length === 0 ? -1 : Math.min(Math.max(active, 0), visible.length - 1);
+  const activeIndex = visible.length === 0 ? -1 : Math.min(Math.max(active, 0), visible.length - 1);
 
   const close = useCallback((restoreFocus: boolean) => {
     setOpen(false);
