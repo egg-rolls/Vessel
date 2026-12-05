@@ -780,6 +780,7 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
       '--wait-runs',
       '--orchestrate',
       '--handoff',
+      '--keep-platform',
     ],
     flagOverrides: {
       '--port': gatewayPortOverride('restart'),
@@ -803,6 +804,14 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
       // 可选留话（P1 已落普通 inbox 投递），缺省纯 auto-resume，与 RPC 同口径。
       if (f['--self'] === true && name !== undefined) {
         return 'restart --self does not accept a name (targets the fleet of the resolved dataDir)';
+      }
+      // q-lifecycle-restart（闸2 裁点①）：--keep-platform 只作用整舰队径（自重启编排者
+      // 与 name 定向不支持；单组件操作已有 vessel gateway/node/hub 命令）。
+      if (f['--keep-platform'] === true && f['--self'] === true) {
+        return 'restart --keep-platform cannot be combined with --self';
+      }
+      if (f['--keep-platform'] === true && name !== undefined) {
+        return 'restart --keep-platform does not accept a name (restarts node+hub of the whole fleet)';
       }
       const hasSelector =
         f['--instance'] !== undefined || f['--port'] !== undefined || f['--all'] === true;
@@ -831,6 +840,7 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
             ...(f['--wait-runs'] === true ? { waitRuns: true } : {}),
             ...(f['--orchestrate'] === true ? { orchestrate: true } : {}),
             ...(f['--handoff'] !== undefined ? { handoff: f['--handoff'] } : {}),
+            ...(f['--keep-platform'] === true ? { keepPlatform: true } : {}),
           });
         },
       };

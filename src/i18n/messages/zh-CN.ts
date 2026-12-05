@@ -208,6 +208,7 @@ export const zhCN = {
   'flag.daemon': '分离到后台运行（日志见 --log）',
   'flag.foreground': '保留前台运行（调试用；缺省后台分离即退）',
   'flag.keepNodes': 'handoff：只停平台层，node/hub 保活（由下一次启动 adopt 接管）',
+  'flag.keepPlatform': '重启 node+hub 但保留平台运行（全舰队缺省行为的反向开关）',
   'flag.noKeepNodes': '冷重启：连 node/hub 一起停',
   'flag.force': '覆盖已有文件 / 强制安装',
   'flag.yes': '跳过确认（-y 同义）',

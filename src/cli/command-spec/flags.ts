@@ -186,6 +186,11 @@ export const FLAG_DEFS = {
   '--daemon': { flag: '--daemon', value: { kind: 'boolean' }, help: 'flag.daemon' },
   '--foreground': { flag: '--foreground', value: { kind: 'boolean' }, help: 'flag.foreground' },
   '--keep-nodes': { flag: '--keep-nodes', value: { kind: 'boolean' }, help: 'flag.keepNodes' },
+  '--keep-platform': {
+    flag: '--keep-platform',
+    value: { kind: 'boolean' },
+    help: 'flag.keepPlatform',
+  },
   '--no-keep-nodes': {
     flag: '--no-keep-nodes',
     value: { kind: 'boolean' },

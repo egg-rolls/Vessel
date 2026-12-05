@@ -233,6 +233,8 @@ export const en: Record<MessageKey, string> = {
   'flag.foreground': 'keep running in the foreground (debugging; default is detached)',
   'flag.keepNodes':
     'handoff: stop the platform layer but keep node/hub alive (adopted by the next start)',
+  'flag.keepPlatform':
+    'restart node+hub but keep the platform running (reverse switch for the full-fleet default)',
   'flag.noKeepNodes': 'cold restart: stop node/hub together with the platform layer',
   'flag.force': 'overwrite existing files / force install',
   'flag.yes': 'skip confirmation (-y alias)',
