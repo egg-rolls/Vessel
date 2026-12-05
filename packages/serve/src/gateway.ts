@@ -2747,6 +2747,7 @@ export function startGateway(opts: GatewayOptions): Gateway {
     // tenants → interactions → evals → feishu → gateway。
     ...createConfigMethods(configMethodsDeps),
     ...createSessionMethods({
+      sessionAuthz,
       sessionFor: () => session,
       sessionData: opts.sessionData,
       runStoreFor: () => opts.durable?.store,

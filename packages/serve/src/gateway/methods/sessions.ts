@@ -47,6 +47,7 @@ import {
   TOOL_EVENT_PAYLOAD_LIMIT,
 } from '../../tool-events.js';
 import { MethodError } from '../errors.js';
+import type { SessionAuthz } from '../session-authz.js';
 import {
   EMPTY_TIMELINE_HEADS,
   isLegacySessionUnsupported,
@@ -737,6 +738,8 @@ export interface SessionAgentBinding {
 }
 
 export interface SessionMethodsDeps {
+  /** WS authz P0：会话读授权谓词（缺省 / enabled:false ⇒ 全放行，逐字节不变）。 */
+  sessionAuthz?: SessionAuthz;
   sessionFor(): SessionStore | undefined;
   /** 最近 RunRecord 的读取面；缺省时 `sessions.get` 只用 `legacy_run` 投影。 */
   runStoreFor?(): SessionRunLookup | undefined;
@@ -1960,6 +1963,8 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
       handler: async (params, ctx) => {
         const backend = requireSession();
         const sessionId = stringParam(params, 'session_id');
+        // P0：直接 id 读同接 canonical 谓词（设计稿 §2；只修 WS 不够）。
+        await deps.sessionAuthz?.canReadSession(ctx.principal, sessionId);
         const state = await loadSessionForRead(backend, sessionId);
         if (!state) {
           throw new RpcError('not_found', 'Session not found', {
@@ -2119,9 +2124,11 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
           has_more: { type: 'boolean' },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const sessionId = stringParam(params, 'session_id');
         const backend = requireSession();
+        // P0：直接 id 读同接 canonical 谓词（设计稿 §2；sessions.events 同类缺口）。
+        await deps.sessionAuthz?.canReadSession(ctx.principal, sessionId);
         // 存在性 / 授权与 sessions.get 走同一条口径（不额外开一个越权读盘口子）。
         // 0.56：这条路径**不读壳**（时间线是唯一读源），存在性只值一次 stat。
         const exists = await sessionExists(backend, sessionId);
@@ -2226,9 +2233,11 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
           },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const sessionId = stringParam(params, 'session_id');
         const backend = requireSession();
+        // P0：直接 id 读同接 canonical 谓词（设计稿 §2）。
+        await deps.sessionAuthz?.canReadSession(ctx.principal, sessionId);
         // 存在性 / 授权与 sessions.get / sessions.events 同一条口径。
         const exists = await sessionExists(backend, sessionId);
         if (!exists) {
