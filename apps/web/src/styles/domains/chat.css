@@ -2149,10 +2149,4 @@ button.tool-image-thumb:focus-visible {
     padding: 10px 12px;
     gap: 3px;
   }
-
-  /* M5：移动 ⋯ 触发器隐藏（长按唯一上下文入口，D-U6 理想终态）；桌面 hover ⋯ 保留。
-     只隐藏触发按钮（aria-haspopup=menu），菜单面板（role=menu）不受影响。 */
-  .session-card-menu > button[aria-haspopup="menu"] {
-    display: none;
-  }
 }
