@@ -40,6 +40,11 @@ export interface AuthStatus {
   totpRequired?: boolean;
   /** 剩余可用恢复码数量。 */
   recoveryCodesLeft?: number;
+  /**
+   * master key 可发现性（q-master-key-auth A2，additive）：只回答「本部署配过
+   * master key 没有」，**与 authEnabled 无关**。缺省 / false ⇒ 前端不显示入口。
+   */
+  masterKey?: { available: boolean };
 }
 
 /** 登录类接口的统一返回（`error` 是稳定错误码，不含凭据）。 */
@@ -174,6 +179,7 @@ export async function fetchAuthStatus(baseUrl = ''): Promise<AuthStatus> {
     ...(typeof body.recoveryCodesLeft === 'number'
       ? { recoveryCodesLeft: body.recoveryCodesLeft }
       : {}),
+    masterKey: { available: body.masterKey?.available === true },
   };
   setCsrfToken(status.csrfToken);
   return status;
