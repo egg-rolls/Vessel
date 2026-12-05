@@ -52,3 +52,54 @@ export function schemaHash(input: CatalogInput): string {
   });
   return `sha256:${createHash('sha256').update(payload).digest('hex')}`;
 }
+
+/** 纯函数：目录产物形状。methods 逐字透出 manifest 字段（含未来 additive 字段）。 */
+export function buildCatalog(input: CatalogInput): RpcCatalog {
+  const implemented = input.manifest.methods.map((m) => m.name);
+  const implSet = new Set(implemented);
+  const declaredSet = new Set(input.declared);
+  const deniedSet = new Set(input.denied);
+  const ghostNames = [...new Set([...input.denied, ...input.declared])]
+    .filter((name) => !implSet.has(name))
+    .sort();
+  const ghosts = ghostNames.map((name) => ({
+    name,
+    sources: [
+      ...(deniedSet.has(name) ? ['denied'] : []),
+      ...(declaredSet.has(name) ? ['declared'] : []),
+    ],
+  }));
+  const unregistered = implemented.filter((name) => !declaredSet.has(name)).sort();
+  const methods = input.manifest.methods.map((m) => {
+    const extra = m as Record<string, unknown>;
+    return {
+      name: m.name,
+      permission: m.permission,
+      ...(m.params_schema !== undefined ? { params_schema: m.params_schema } : {}),
+      ...(m.result_schema !== undefined ? { result_schema: m.result_schema } : {}),
+      ...(extra.errors_schema !== undefined ? { errors_schema: extra.errors_schema } : {}),
+      ...(extra.policy !== undefined ? { policy: extra.policy } : {}),
+      declared: declaredSet.has(m.name),
+      denied: deniedSet.has(m.name),
+    };
+  });
+  return {
+    generator: 'scripts/gen-rpc-catalog.ts',
+    schema_hash: schemaHash(input),
+    manifest_version: input.manifest.version,
+    config_schema_version: input.manifest.config_schema_version,
+    counts: {
+      implemented: implemented.length,
+      declared: input.declared.length,
+      denied: input.denied.length,
+      ghosts: ghosts.length,
+      unregistered: unregistered.length,
+    },
+    implemented: [...implemented].sort(),
+    declared: [...input.declared].sort(),
+    denied: [...input.denied].sort(),
+    ghosts,
+    unregistered,
+    methods,
+  };
+}
