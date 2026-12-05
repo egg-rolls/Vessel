@@ -2,7 +2,7 @@
 title: gateway 事件订阅与出站口径
 kind: current
 triggers: [events.subscribe, allow_global, 全局流, 出站归属, session_id 补齐, wire 回放, replay-range, system_context, 模型上下文卡, acceptOwner, droppedForeign, 串会话]
-paths: [packages/serve/src/gateway.ts, packages/serve/src/gateway/methods/observability.ts, src/session/system-context.ts, apps/web/src/state/event-store.ts]
+paths: [packages/serve/src/gateway.ts, packages/serve/src/gateway/methods/observability.ts, packages/serve/src/gateway/session-authz.ts, src/session/system-context.ts, apps/web/src/state/event-store.ts]
 ---
 
 # gateway 事件订阅与出站口径
@@ -45,7 +45,7 @@ session_id」的静默丢事件。
 
 1. `run_id` / `types` 是显式作用域，原语义不变；
 2. 两者都没给 ⇒ 必须显式 opt-in（WS/RPC `allow_global: true`，SSE/连接级回放 `?allow_global=1`），否则零帧；
-3. 显式 opt-in 的连接按原语义全发（运维探针）。
+3. 显式 opt-in 的连接按原语义全发（运维探针）；**`auth.enabled` 启用后收敛为仅 admin**（见下「会话读授权」）。
 
 被拒**不静默**：服务端首次打一条 warn（只有 seq 与条数，无正文、无会话 id），`events.subscribe`
 的 `stream_url` 也把本次订阅的过滤条件（`session_id` / `run_id` / `types` / `allow_global`）原样
@@ -55,6 +55,36 @@ session_id」的静默丢事件。
 已知的归属与当前会话不符 ⇒ 丢弃并计数（`droppedForeign`，首次 warn，不打印正文），这条同时覆盖
 实时帧与时间线回填页；回填页显式带 `expectedSessionId`，所以页里那些不自报归属的增量仍然挂得回
 会话（不会因为校验变成「刷新后什么都不显示」）。
+
+## 会话读授权（`auth.enabled` 绑定，q-ws-event-authz-gap P0）
+
+**缺口**：枚举路径（`sessions.list`／绑定反查）fail-closed 按 principal，但直接 id 读
+（`sessions.get`／`composition`／`events`／`events.list`）与 `events.subscribe`（WS）／SSE 此前
+**无 per-session 授权**——客户端自报 `session_id`／`run_id` 直取，跨 team／跨 agent 正文泄漏。
+
+**canonical 谓词** `createSessionAuthz`（`gateway/session-authz.ts`，单源，勿各方法各写一套）：
+`canReadSession(principal, sessionId)` 解析 session→归属 agent（`agent.list` 派生投影，现役＋
+`body_history`），可见性镜像 `bindingViewerOf`＋registry `canView`（non-private 全员可见；private
+仅 owner；`ADMIN_VIEWER` 0.28 起不旁路 private）＋team-scoped `inTeamScope`（`binding.team_id ===
+principal.team_id`）。**不可判定 ⇒ `not_found` fail-closed**（不泄漏 id 是否存在；agent 端口缺失／
+`list` 失败／无绑定同此）。`canUseGlobal` 仅 human admin（loopback 运维探针经 node token／回环匿名
+解析为 admin，判据是服务端解析的 principal，**禁客户端自报 opt-in**）。
+
+**落点（写订阅前校验）**：`events.subscribe` handler（WS 与 SSE `stream_url` 同源）＋SSE
+`GET /v1/events`＋WS 连接级 `?allow_global=1`（auth 帧规范化，非 admin 剥除＋显式错误帧非静默）；
+`run_id` 路径经 `resolveRunSession`（全局 LRU＋durable store）解析后同校验，不可解析 ⇒ `not_found`
+（不得回落全量）。`sessions.get`／`composition`／`events`／`events.list` 同接谓词（只修 WS 不够）；
+`events.list` 无 `run_id`＝全局读、`types`-only 无 session 订阅，均同 `allow_global` 收敛仅 admin。
+
+**行为绑定 `auth.enabled`**：装配（`cli.ts`）注入 `sessionAuthz.enabled = config.auth?.enabled ===
+true`；`localOnly`（`createLocalRpcDispatcher`）恒豁免。**未启用 ⇒ 全放行，事件帧／RPC 结果逐字节
+不变**（所有新逻辑在 enabled guard 后，disabled 跳过或 no-op return）。错误码：per-session 拒绝
+`not_found`；admin-only 收敛拒绝 `forbidden`（brief「not_authorized」＝冻结码 `forbidden`，不新增码）。
+
+**两项待裁（阻塞项·待用户裁＋闸2，默认口径仅作可配置／明确留白，勿代裁）**：
+①admin 对 private 会话可见性＝装配缝开关 `adminPrivateVisibility`，缺省 `aligned-0.28`（admin 不
+旁路 private）；`legacy-full`＝维持现状全可见。②非 admin 控制台 global 页（agents/pending）降级＝
+服务端 admin-only fail-closed，前端降级方案留白（P1 服务端按 member/team 过滤的全局流另立项）。
 
 ## 事件不是 message：`sessions.get.system_context`（additive）
 
