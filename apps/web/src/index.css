@@ -235,3 +235,17 @@ mark {
     animation: none;
   }
 }
+
+/* M5 移动 ⋯ 触发器隐藏（D-U6 理想终态：长按唯一上下文入口；桌面 hover ⋯ 保留）。
+   根因（canary F3④ FAIL）：本文件 @layer 序 theme,base,legacy,plugin,utilities——
+   chat.css 走 layer(legacy)，legacy 层序低于 utilities，按钮 inline-flex utility
+   胜 display:none（cascade 层序优先于 specificity）。unlayered 规则胜所有 layer，
+   故 additive 置本文件尾部。只隐藏触发按钮（aria-haspopup=menu）：ActionMenu 菜单
+   面板（role=menu）系 span wrapper 子元素（无 portal），隐藏 span 会误伤长按开面板；
+   span pointer-coarse:opacity-100 对空 wrapper 无害，零改。 */
+@media (max-width: 680px) {
+  .session-card-menu > button[aria-haspopup="menu"],
+  .teams-card-menu > button[aria-haspopup="menu"] {
+    display: none;
+  }
+}
