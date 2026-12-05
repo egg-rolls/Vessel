@@ -59,15 +59,19 @@ import {
   type GatewayCommandDeps,
   probeHttpHealth,
   resolveGatewayTargets,
+  respawnFleetInstance,
   stopGateway,
 } from '../gateway/gateway-command';
+import { startHubStep } from '../hub-command';
 import { nodeRestartCommand } from '../node-command';
 import { renderDataDirProvenance } from './data-dir-provenance';
 import {
   buildLifecycleResult,
   captureLifecycleState,
   checkStoppedComponents,
+  findLifecycleComponent,
   formatLifecycleResult,
+  type LifecycleComponentState,
   type LifecycleComponentVerdict,
   verifyLifecycleRestart,
 } from './restart-criteria';
@@ -97,6 +101,8 @@ export interface RestartFleetOptions extends GatewayCommandDeps {
   orchestrate?: boolean;
   /** 内部：交接文件所在 dataDir。 */
   handoff?: string;
+  /** q-lifecycle-restart（闸2 裁点①）：--keep-platform＝重启 node+hub 保留平台（反向开关）。 */
+  keepPlatform?: boolean;
 }
 
 /**
@@ -104,7 +110,7 @@ export interface RestartFleetOptions extends GatewayCommandDeps {
  * 0 = 重启成功 / 本无运行且启动成功 / 用户取消；1 = 任一失败、非交互无 --yes 拒绝、stop 未全成。
  */
 export async function restartFleetCommand(options: RestartFleetOptions = {}): Promise<number> {
-  const { name, yes, force, timeoutMs, selector: selectorOption, ...deps } = options;
+  const { name, yes, force, timeoutMs, selector: selectorOption, keepPlatform, ...deps } = options;
   const env = deps.env ?? process.env;
   const print = deps.print ?? console.log;
   const printErr = deps.printErr ?? console.error;
@@ -189,6 +195,7 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
         yes,
         force,
         timeoutMs,
+        ...(keepPlatform === true ? { keepPlatform: true } : {}),
         print,
         printErr,
       });
@@ -223,9 +230,75 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
     yes,
     force,
     timeoutMs,
+    ...(keepPlatform === true ? { keepPlatform: true } : {}),
     print,
     printErr,
   });
+}
+
+/**
+ * --keep-platform（闸2 裁点①反向开关）：重启 node＋hub，保留 platform。
+ * 停＝node→hub（stopGateway keepPlatform 接缝）；启＝hub→node（startHubStep spawn＋
+ * 平台 supervisor respawn）。platform 组件 ⇒ skipped:keep-platform（additive 回报）。
+ */
+async function restartChildrenKeepPlatform(
+  input: {
+    deps: GatewayCommandDeps;
+    entries: GatewayStateEntry[];
+    config: VesselConfig;
+    force?: boolean;
+    timeoutMs?: number;
+    print: (line: string) => void;
+    printErr: (line: string) => void;
+  },
+  previous: readonly { instance: string }[],
+  captureOptions: { dataDir: string; instances: string[]; hubDataDir: string },
+  before: readonly LifecycleComponentState[],
+): Promise<number> {
+  const { deps, print, printErr } = input;
+  const selector: GatewaySelector =
+    input.entries.length === 1 && previous[0] !== undefined
+      ? { instance: previous[0].instance }
+      : { all: true };
+  const stopCode = await stopGateway({
+    ...deps,
+    keepNodes: false,
+    keepPlatform: true,
+    stopResidentServer: true,
+    selector,
+    entries: input.entries,
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+    ...(input.force === true ? { force: true } : {}),
+  });
+  if (stopCode !== 0) {
+    print(formatLifecycleResult(buildLifecycleResult('restart --keep-platform', [], 'stop')));
+    printErr(ui.err(t('restart.stopFailed')));
+    return stopCode;
+  }
+  // 启＝hub→node（反向）。hub 本未运行 ⇒ 不新 spawn（skipped:not-running 由判据回报）。
+  let failedStep: string | undefined;
+  if (findLifecycleComponent(before, 'hub', 'hub') !== undefined) {
+    const hubStart = await startHubStep({
+      hubDataDir: captureOptions.hubDataDir,
+      config: input.config,
+    });
+    if (hubStart.status === 'failed') failedStep = 'start';
+  }
+  if (failedStep === undefined) {
+    for (const target of previous) {
+      const code = await respawnFleetInstance({ deps, instance: target.instance, print, printErr });
+      if (code !== 0) {
+        failedStep = 'start';
+        break;
+      }
+    }
+  }
+  if (failedStep !== undefined) {
+    printErr(ui.err(t('restart.failed')));
+    return 1;
+  }
+  print(ui.ok(t('restart.done')));
+  return 0;
 }
 
 /** 重启一组实例：确认 → stop（优雅/force）→ 全成才 start → 判据复核 → 汇总。 */
@@ -238,6 +311,7 @@ async function restartInstances(input: {
   yes?: boolean;
   force?: boolean;
   timeoutMs?: number;
+  keepPlatform?: boolean;
   print: (line: string) => void;
   printErr: (line: string) => void;
 }): Promise<number> {
@@ -274,6 +348,10 @@ async function restartInstances(input: {
     hubDataDir,
   };
   const before = await captureLifecycleState(captureOptions);
+  // --keep-platform（反向开关）：重启 node+hub 保留平台（独立径，平台组件 skipped 回报）。
+  if (input.keepPlatform === true) {
+    return restartChildrenKeepPlatform(input, previous, captureOptions, before);
+  }
 
   // ── stop 段（D11：未全成不 start）。复用 stopGateway 共享接缝（优雅不限时 + 进度 / force）。──
   if (entries.length > 0) {
