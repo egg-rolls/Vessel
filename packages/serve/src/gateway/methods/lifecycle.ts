@@ -252,5 +252,50 @@ export function createLifecycleMethods(deps: LifecycleMethodsDeps): RpcMethodDef
         }
       },
     },
+    {
+      // 安装/注册 OS 服务（供应链面 ⇒ 永久 CLI-only＋审计；DENIED 保留）。与 CLI
+      // vessel server install-service 同语义：target 缺省＝当前平台、显式须匹配
+      // （resolveServiceTarget）；unit 名冻结（ADR-074 用户级），不接受任意 unit。
+      name: 'gateway.install-service',
+      permission: 'admin',
+      params_schema: {
+        type: 'object',
+        properties: {
+          target: { type: 'string', enum: ['systemd', 'launchd', 'schtasks'] },
+        },
+      },
+      result_schema: {
+        type: 'object',
+        required: ['accepted', 'unit', 'target'],
+        properties: {
+          accepted: { type: 'boolean' },
+          unit: { type: 'string' },
+          target: { type: 'string', enum: ['systemd', 'launchd', 'schtasks'] },
+        },
+      },
+      handler: async (params, ctx) => {
+        const target =
+          params.target === 'systemd' || params.target === 'launchd' || params.target === 'schtasks'
+            ? params.target
+            : undefined;
+        const applier = deps.installService;
+        const auditTarget = target ?? 'platform-default';
+        if (!applier) {
+          auditLifecycle(ctx, 'gateway.install-service', auditTarget, 'unsupported');
+          throw new RpcError(
+            'not_supported',
+            'gateway.install-service is not supported by this gateway',
+          );
+        }
+        try {
+          const result = await applier(target !== undefined ? { target } : {});
+          auditLifecycle(ctx, 'gateway.install-service', result.unit, 'accepted');
+          return result;
+        } catch (error) {
+          auditLifecycle(ctx, 'gateway.install-service', auditTarget, 'error', auditReason(error));
+          throw error;
+        }
+      },
+    },
   ];
 }
