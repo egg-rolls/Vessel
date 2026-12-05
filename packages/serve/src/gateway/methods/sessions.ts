@@ -56,7 +56,7 @@ import {
   type TimelineReadPort,
   type TimelineWireEvent,
 } from '../timeline-protocol.js';
-import { ADMIN_VIEWER, isHumanAdmin } from './agents.js';
+import { ADMIN_VIEWER, isHumanPrincipal } from './agents.js';
 import { runInProgressReason, stringParam } from './common.js';
 import {
   runStateSchema,
@@ -1901,11 +1901,11 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
   /**
    * 归属反查的 viewer（q-lifecycle-gaps G2，镜像 `visibleAgents` 口径）：
    * 合成 owner principal → 自身 agent_id（雇佣者看得到自己的 private contractor）；
-   * 人类管理面 → ADMIN_VIEWER（0.28 裁定：admin 也不旁路 private，WebUI 政策面零变化）；
-   * 其它（team-scoped token 等）→ undefined（fail-closed 现态）。
+   * human（admin 与非 admin）→ ADMIN_VIEWER（C3 §7 S1′：canView 旁路 private）；
+   * team-scoped（无 agent_id）／其它 → undefined（fail-closed，不得误判为 human）。
    */
   function bindingViewerOf(ctx: RpcMethodContext): string | undefined {
-    return ctx.principal.agent_id ?? (isHumanAdmin(ctx) ? ADMIN_VIEWER : undefined);
+    return ctx.principal.agent_id ?? (isHumanPrincipal(ctx.principal) ? ADMIN_VIEWER : undefined);
   }
 
   async function listSessions(viewer?: string): Promise<{ sessions: unknown[] }> {

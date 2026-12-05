@@ -19,6 +19,7 @@
  */
 
 import { RpcError, type RpcMethodDefinition } from '../../rpc.js';
+import { isHumanPrincipal } from './agents.js';
 import { stringParam } from './common.js';
 
 /** 好友边快照（wire 形状；store FriendEdge 同口径） */
@@ -547,8 +548,10 @@ export function createSubscriptionMethods(deps: SubscriptionMethodsDeps): RpcMet
       handler: async (_params, ctx) => {
         const port = requirePort();
         // viewer 口径与 agents.list 同（visibleAgents）：agent 身份按自身可见性，
-        // 人类管理面 '*'（private 不因管理面身份放开，0.28 语义）。
-        const viewer = ctx.principal.agent_id ?? '*';
+        // human（admin 与非 admin）'*'（C3 canView 旁路 private）；team-scoped（无
+        // agent_id）⇒ undefined fail-closed——不得把 '*' 给非 human 而放宽 private。
+        const viewer =
+          ctx.principal.agent_id ?? (isHumanPrincipal(ctx.principal) ? '*' : undefined);
         return await port.catalog(viewer);
       },
     },
