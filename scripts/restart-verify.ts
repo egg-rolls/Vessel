@@ -12,9 +12,18 @@
  *   auth.enabled 与窗前一致（阻断）／watchdog 态（信息性）／log marker 前进（信息性）／
  *   health 200x2（仅显式 --health，阻断，仅 127.0.0.1）／--script-exit（若提供，阻断）。
  *
+ * --scope 语义（防误用）：
+ * - all（缺省，顶层 vessel restart/stop/start 用）：platform＋node＋hub＋各 child 全部目标
+ *   均须 pid/started_at 变更（逐组件 AND）；任一缺失/未变更 ⇒ FAIL。
+ * - platform|node：显式单组件定向核（下层/局部重启场景）。
+ * - any（任一变更即 PASS）已移除：弱语义对顶层判据不足，传入 ⇒ exit 2。
+ * hub 覆盖：snapshot 显式读 <dataDir>/hub/hub.lock（adopt/spawn 两态均在位；adopt 的 hub
+ *   不进 platform-children.json，manifest 非 hub 单源）；verify 以 hub 为显式目标，
+ *   读数缺失 ⇒ fail loud（阻断 FAIL），不允许静默跳过。
+ *
  * 用法：
  *   bun run scripts/restart-verify.ts snapshot [--label L] [--data-dir D] [--config C] [--out FILE]
- *   bun run scripts/restart-verify.ts verify --before FILE [--after FILE] [--scope any|platform|node]
+ *   bun run scripts/restart-verify.ts verify --before FILE [--after FILE] [--scope all|platform|node]
  *     [--script-exit N] [--health]
  * 退出码：0＝阻断项全 PASS；1＝阻断项 FAIL；2＝参数/读取错误。
  */
