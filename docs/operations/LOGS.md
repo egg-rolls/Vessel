@@ -8,6 +8,7 @@ paths: [src/gateway/web-dist.ts, src/cli/commands/gateway/gateway-command.ts, sr
 # 运维日志口径：一件事只有一种说法
 
 > 本文是日志事实的**盘点表 + 权威来源**。改日志前先在这里找到那一行，只改权威来源，别在别处补一句「顺便说一下」。
+> 指标面（平台 `/metrics` 的 engine 池指标族、node metrics live 维度）不是日志行，见 [observability-metrics-export.md](../architecture/observability-metrics-export.md)。
 
 ## 1. 规则（唯一一条）
 

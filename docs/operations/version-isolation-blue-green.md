@@ -13,6 +13,7 @@ paths: [src/cli/args.ts, packages/config/src/loader.ts, src/cli/commands/gateway
 > 适用前提：B 行有 `--user-config` / `--data-dir` / `engine_pool.instance` 杠杆；A 行缺这些杠杆
 > （无 engine 子进程/池、无 write 工具与 write.lock）。
 > 两 checkout 各自 `bun install`（apps/web 另需 `bun install --cwd apps/web`），不得 junction 共享 node_modules。
+> `gateway-command.ts` 另向平台注入 engine 池 metrics 事实源（`PlatformGatewayOptions.enginePool`，只读 scrape 时求值，不改启动/隔离行为），见 [observability-metrics-export.md](../architecture/observability-metrics-export.md)。
 
 ## 1. 不对称配方：A 行留默认根，B 行整体搬出
 

@@ -8,6 +8,7 @@ paths: [packages/core/src/observability/**, packages/core/src/events/summarize-e
 # Trace 留存与隐私
 
 > 事件落盘、级别、留存、脱敏与重放的运维口径。架构事实见 [event-trace.md](../architecture/event-trace.md) 与 [ADR-047](../adr/ADR-047-trace-first-observability.md)。
+> metrics 快照的 O3 additive 域（延迟分位 / 错误循环率 / live 维度；trace 重建不含 live 域）见 [observability-metrics-export.md](../architecture/observability-metrics-export.md)。
 
 ## 1. 位置与格式
 

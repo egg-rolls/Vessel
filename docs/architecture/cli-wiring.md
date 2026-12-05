@@ -7,6 +7,7 @@ paths: [src/cli.ts, src/cli/args.ts, src/config/cli-overrides.ts, src/cli/help-s
 
 # CLI 入口与装配 wiring（`src/`）
 > 装配层唯一事实：CLI 入口分发 / 参数互斥 / headless 退出码 / REPL 职责边界 / bootstrap 装配序 / 工厂 wiring / update / 用户可见命令行为。域导航见 [assembly.md](assembly.md)，分层边界见 [layering.md](layering.md)。
+> O3：bootstrap 装配 `BootstrapResult.liveMetrics`（engine supervisor / scheduler / node 健康探测），三处 metrics provider（网络面 `buildGatewayControlPlane` / 本地面 `local-rpc-surface` / TUI `repl-context`）统一走 `createLiveMetricsProvider`；见 [observability-metrics-export.md](observability-metrics-export.md)。
 
 ## CLI 入口与参数
 

@@ -9,6 +9,8 @@ paths: [src/observability/trace-wiring.ts, src/observability/observability-wirin
 
 > 事件命名见 [event-catalog.md](event-catalog.md)；gateway 出站订阅与 wire 回放见
 > [event-subscribe.md](event-subscribe.md)；会话事件日志落盘口径见 [event-log-policy.md](event-log-policy.md)。
+> metrics 快照的 O3 additive 域（延迟分位 / 错误循环率 / live 维度）见
+> [observability-metrics-export.md](observability-metrics-export.md)。
 
 ## core 回放
 

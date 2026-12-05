@@ -7,6 +7,10 @@ paths: [packages/core/src/types/tool.ts, packages/core/src/runtime/tool-name.ts,
 
 # 工具与权限边界
 
+> engine 双路执行（child / pool）的健康事实导出（`EngineSupervisor` 的 restarts / disabled /
+> transport.active / `unavailableRejections`，池成员状态）见
+> [observability-metrics-export.md](observability-metrics-export.md)。
+
 <a id="tool-definition"></a>
 
 ### `ToolDefinition`（`types/tool.ts`）

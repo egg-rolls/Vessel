@@ -11,7 +11,9 @@ paths: [src/runtime/node-health-watch.ts, src/runtime/agent-activity-watch.ts, s
 > q-sub-statedir-fleet-collision）。插件侧订阅语义（subscribe 工具 / BeforeLlm hook /
 > script 源 / 信任边界）见 [subscription-scripts.md](subscription-scripts.md)，本页不复制；
 > 这里覆盖宿主知识（node 在哪里 / 联邦凭据 / 周期探测）与 **stateDir 单源解析 / fleet
-> 隔离 / 存量迁移**。
+> 隔离 / 存量迁移**。O3：watcher 另提供只读 `stats()`（up 率 + 探测延迟分位桶，
+> **分布非 per-target**），经 metrics live 面导出，见
+> [observability-metrics-export.md](observability-metrics-export.md)。
 
 ## 分工：插件拥有订阅语义，watcher 拥有宿主知识
 
