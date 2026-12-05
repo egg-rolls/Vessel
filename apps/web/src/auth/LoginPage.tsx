@@ -20,6 +20,8 @@
 
 import { type FormEvent, useState } from 'react';
 import { Button, Field, Icon, type IconName, Input } from '../components/ui';
+import { MasterKeyForm } from '../domains/auth/MasterKeyForm';
+import { useMasterKeyLogin } from '../domains/auth/useMasterKeyLogin';
 import { t } from '../i18n';
 import {
   type AuthBackendInfo,
@@ -118,12 +120,20 @@ export function LoginPage({
   onDone,
 }: LoginPageProps) {
   const passwordBackend = backends.find((backend) => backend.kind === 'password') ?? null;
-  const oauthBackends = backends.filter((backend) => backend.kind !== 'password');
+  // Q9：master key 是**并列** login backend（非 OAuth 跳转）——从品牌按钮列表排除，
+  // 走下方专属入口。loginBackends 含 'master-key' 才显（否则与现态完全一致）。
+  const masterKeyBackend = backends.some((backend) => backend.kind === 'master-key');
+  const oauthBackends = backends.filter(
+    (backend) => backend.kind !== 'password' && backend.kind !== 'master-key',
+  );
   const [name, setName] = useState(username);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [ticket, setTicket] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mkExpanded, setMkExpanded] = useState(false);
+  // 与移动登录面同一份字段与状态机（零第二套）；错误载体从 LoginPage 旧约定 = 错误框。
+  const mk = useMasterKeyLogin({ onSuccess: onDone, onDisabled: onDone });
   const [error, setError] = useState<AuthErrorDetail | null>(
     errorDetail(bootstrapError) ?? errorFromLocation(),
   );
@@ -223,6 +233,45 @@ export function LoginPage({
               {t('auth.login.submit')}
             </Button>
           </form>
+        )}
+        {/* Q9 并列入口（非互斥）：「或」分隔 + 全宽中性按钮；点击原地展开同一份
+            master key 表单（零新路由/页面）；附「返回口令登录」文字钮。 */}
+        {masterKeyBackend && ticket === null && (
+          <div className="mt-3 flex flex-col gap-3">
+            <div aria-hidden="true" className="flex items-center gap-2.5 text-xs text-faint">
+              <span className="h-px flex-1 bg-line" />
+              {t('auth.login.or')}
+              <span className="h-px flex-1 bg-line" />
+            </div>
+            {!mkExpanded ? (
+              <Button
+                type="button"
+                variant="plain"
+                className="w-full"
+                onClick={() => setMkExpanded(true)}
+              >
+                {t('auth.login.masterKeyEntry')}
+              </Button>
+            ) : (
+              <div className="flex flex-col gap-3">
+                <h2 className="text-lg font-semibold leading-snug text-ink">
+                  {t('auth.login.masterKeyEntry')}
+                </h2>
+                <MasterKeyForm view={mk} errStyle="box" />
+                <Button
+                  type="button"
+                  variant="plain"
+                  className="w-full"
+                  onClick={() => {
+                    setMkExpanded(false);
+                    mk.reset();
+                  }}
+                >
+                  {t('auth.login.masterKeyBack')}
+                </Button>
+              </div>
+            )}
+          </div>
         )}
         {totpRequired && ticket !== null && (
           <form onSubmit={(event) => void submitCode(event)} className="mt-5 flex flex-col gap-3">
