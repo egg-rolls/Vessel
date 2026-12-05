@@ -924,6 +924,17 @@ export async function stopSpawnedChildren(
     ];
     const remaining: SpawnedChildRecord[] = [];
     for (const child of ordered) {
+      // q-lifecycle-restart（brief §1/§10）：hub 归属证据＝hub.lock（权威活记录）。
+      // 独立 hub restart / handoff adopt 后 manifest 条目可能滞后（pid/started_at 旧）
+      // ⇒ 停前按 lock 对账（lock 活且属本舰队 hubDataDir ⇒ 即本舰队 hub；外部/手工
+      // hub 不在 manifest，天然不触）。对账值随 remaining 回写 manifest（自愈）。
+      if (child.kind === 'hub') {
+        const lock = await readHubLockFile(child.data_dir);
+        if (lock !== null && isProcessAlive(lock.pid) && !isBeforeBoot(lock.started_at)) {
+          child.pid = lock.pid;
+          child.started_at = String(lock.started_at);
+        }
+      }
       // 已确认死亡/不再属于该 node 的条目直接丢弃；活着的才尝试终止。
       if (!(await recordOwnsPid(child))) continue;
       if (options.keep === true) {
