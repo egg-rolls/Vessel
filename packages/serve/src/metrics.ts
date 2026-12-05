@@ -213,6 +213,8 @@ function toRunsLive(value: unknown): MetricsSnapshot['runs_live'] {
 
 function toNodeHealth(value: unknown): MetricsSnapshot['node_health'] {
   if (!isRecord(value)) return undefined;
+  // 零探测 = 没有数据（watcher 需求驱动：没有 health 订阅就不探测）⇒ 省略，不报「up 率 0%」。
+  if (toCount(value.probes_total) === 0) return undefined;
   const latency = isRecord(value.latency_ms) ? value.latency_ms : {};
   const p50 = toOptionalNumber(latency.p50);
   const p95 = toOptionalNumber(latency.p95);
