@@ -14,6 +14,9 @@
  */
 
 import { createHash } from 'node:crypto';
+import { appendFile, mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { logEvent } from './log-event.js';
 
 export type EngineAuditResult = 'ok' | 'denied' | 'limited';
 
@@ -41,4 +44,55 @@ export function principalAuditKey(principal: {
 /** 落盘前哈希（session.ts hashMeta 同形状：sha256 hex 前 32 位）。 */
 export function hashPrincipalKey(key: string): string {
   return createHash('sha256').update(key, 'utf8').digest('hex').slice(0, 32);
+}
+
+export interface EngineAuditOptions {
+  /** JSONL 落盘文件；省略 = 仅总线（本地/未注入装配）。 */
+  file?: string | undefined;
+  /** 总线广播（gateway publishDiagnostic 注入）；省略 = 仅落盘。 */
+  publish?: ((record: EngineAuditRecord) => void) | undefined;
+  now?: (() => number) | undefined;
+}
+
+export interface EngineAudit {
+  record(input: {
+    principalKey: string;
+    method: string;
+    result: EngineAuditResult;
+    reason: string;
+  }): void;
+}
+
+export function createEngineAudit(options: EngineAuditOptions = {}): EngineAudit {
+  const now = options.now ?? (() => Date.now());
+  let dirReady: Promise<void> | undefined;
+  return {
+    record(input): void {
+      const record: EngineAuditRecord = {
+        who: hashPrincipalKey(input.principalKey),
+        when: now(),
+        method: input.method,
+        result: input.result,
+        reason: input.reason,
+      };
+      try {
+        options.publish?.(record);
+      } catch {
+        // benign: 总线 best-effort（publishDiagnostic 同口径），不影响落盘与主调用。
+      }
+      const file = options.file;
+      if (file === undefined) return;
+      dirReady ??= mkdir(dirname(file), { recursive: true }).then(() => undefined);
+      void dirReady
+        .then(() => appendFile(file, `${JSON.stringify(record)}\n`, { mode: 0o600 }))
+        .catch(() => {
+          // B degradation.used：审计写失败不劫持主调用，但必须留痕（warn 一行，
+          // 不含 payload/路径/token）；denied 记录丢失风险由运维日志暴露。
+          logEvent('warn', 'engine.audit.write_failed', {
+            method: record.method,
+            result: record.result,
+          });
+        });
+    },
+  };
 }
