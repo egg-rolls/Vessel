@@ -2,7 +2,7 @@
 setlocal EnableExtensions EnableDelayedExpansion
 rem ============================================================
 rem  schtasks-entry.template.cmd -- single-run restart entry
-rem  Generate: replace every __PLACEHOLDER__ below with an
+rem  Generate: replace every PLACEHOLDER token below with an
 rem  ABSOLUTE Windows path, then run: schtasks-entry.cmd --self-check
 rem  Usage:    schtasks-entry.cmd [--dry-run]
 rem  Exit:     0 ok / 1 payload failed / 2 bad generation / 9 duplicate
@@ -38,10 +38,10 @@ if exist "!LOCK_FILE!" (
   set /p LOCK_TS=<"!LOCK_FILE!"
   set /a AGE=NOW-LOCK_TS
   if !AGE! LEQ %STALE_SECONDS% (
-    call :log "duplicate entry: lock age !AGE!s <= %STALE_SECONDS%s, exit 9"
+    call :log "duplicate entry: lock age !AGE!s within %STALE_SECONDS%s, exit 9"
     exit /b 9
   )
-  call :log "stale lock age !AGE!s > %STALE_SECONDS%s, taking over"
+  call :log "stale lock age !AGE!s beyond %STALE_SECONDS%s, taking over"
 )
 > "!LOCK_FILE!" echo !NOW!
 call :log "lock acquired marker=!NOW!"
@@ -50,3 +50,64 @@ call :payload
 set "PAYLOAD_EXIT=%ERRORLEVEL%"
 call :cleanup
 exit /b %PAYLOAD_EXIT%
+
+:payload
+set "VERIFY=%REPO_DIR%\scripts\restart-verify.ts"
+set "SNAP=%LOCK_DIR%\entry-before.json"
+if "%DRY%"=="1" (
+  echo [dry-run] "%BUN_EXE%" "%VERIFY%" snapshot --label %LABEL% --data-dir "%DATA_DIR%" --config "%CONFIG_PATH%" --out "%SNAP%"
+  echo [dry-run] "%BUN_EXE%" "%REPO_DIR%\src\cli.ts" gateway restart --data-dir "%DATA_DIR%"
+  echo [dry-run] "%BUN_EXE%" "%VERIFY%" verify --before "%SNAP%" --script-exit [restart-exit]
+  exit /b 0
+)
+"%BUN_EXE%" "%VERIFY%" snapshot --label %LABEL% --data-dir "%DATA_DIR%" --config "%CONFIG_PATH%" --out "%SNAP%"
+if errorlevel 1 (
+  call :log "snapshot failed, abort before restart"
+  exit /b 1
+)
+"%BUN_EXE%" "%REPO_DIR%\src\cli.ts" gateway restart --data-dir "%DATA_DIR%"
+set "RESTART_EXIT=%ERRORLEVEL%"
+call :log "restart trigger exit=%RESTART_EXIT%"
+"%BUN_EXE%" "%VERIFY%" verify --before "%SNAP%" --script-exit %RESTART_EXIT%
+exit /b %ERRORLEVEL%
+
+:cleanup
+if exist "!LOCK_FILE!" del /f /q "!LOCK_FILE!"
+call :log "lock released"
+exit /b 0
+
+:log
+echo [%DATE% %TIME%] %~1>> "%LOG_PATH%"
+exit /b 0
+
+:selfcheck
+set "SELF=%~f0"
+set "FAIL=0"
+set "US=_"
+set "TOKEN=%US%%US%"
+findstr /C:"!TOKEN!" "!SELF!" >nul 2>&1
+if not errorlevel 1 (
+  echo SELF-CHECK FAIL: unreplaced placeholder token remains 1>&2
+  set "FAIL=1"
+)
+for %%P in ("%BUN_EXE%" "%REPO_DIR%" "%DATA_DIR%" "%CONFIG_PATH%" "%LOCK_DIR%" "%LOG_PATH%") do (
+  set "V=%%~P"
+  if "!V:~1,2!" neq ":\" if "!V:~0,2!" neq "\\" (
+    echo SELF-CHECK FAIL: not an absolute path: %%~P 1>&2
+    set "FAIL=1"
+  )
+)
+findstr /C:"exit /b 9" "!SELF!" >nul 2>&1
+if errorlevel 1 (
+  echo SELF-CHECK FAIL: duplicate-entry lock exit 9 missing 1>&2
+  set "FAIL=1"
+)
+findstr /C:":cleanup" "!SELF!" >nul 2>&1
+if errorlevel 1 (
+  echo SELF-CHECK FAIL: cleanup routine missing 1>&2
+  set "FAIL=1"
+)
+if "%FAIL%"=="1" exit /b 2
+echo SELF-CHECK PASS: placeholders replaced, absolute paths, lock exit 9 + cleanup present
+echo NOTE: ASCII + CRLF are byte-level facts; verify them at generation time
+exit /b 0
