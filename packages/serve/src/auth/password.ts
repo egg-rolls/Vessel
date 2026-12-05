@@ -60,7 +60,8 @@ function bunPassword(): BunPasswordApi | null {
   return candidate === undefined ? null : candidate;
 }
 
-function scryptHash(password: string): Promise<string> {
+/** scrypt 密文（master key 与口令兜底共用；`scrypt$N=…,r=…,p=…$salt$derived`）。 */
+export function scryptHash(password: string): Promise<string> {
   const salt = randomBytes(16);
   return new Promise((resolve, reject) => {
     scrypt(
@@ -82,7 +83,8 @@ function scryptHash(password: string): Promise<string> {
   });
 }
 
-function scryptVerify(password: string, stored: string): Promise<boolean> {
+/** scrypt 恒定时间校验（`timingSafeEqual`）；串损坏 / 异常一律 false。 */
+export function scryptVerify(password: string, stored: string): Promise<boolean> {
   const parts = stored.slice(SCRYPT_PREFIX.length).split('$');
   if (parts.length !== 3) return Promise.resolve(false);
   const [paramText, saltText, hashText] = parts as [string, string, string];
