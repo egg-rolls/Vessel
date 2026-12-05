@@ -60,4 +60,118 @@ function ErrorRow({
       </span>
     </div>
   );
+}export interface MasterKeyFormProps {
+  view: MasterKeyLoginView;
+  /** 错误载体：LoginPage 沿用既有错误框约定；移动面 / 浮层 = 行内。 */
+  errStyle?: 'inline' | 'box';
+  /** 桌面浮层 D1：输入 12.5px（无 iOS 放大问题）、主钮 36px；移动 = 16px / 44px。 */
+  compact?: boolean;
+}
+
+export function MasterKeyForm({ view, errStyle = 'inline', compact = false }: MasterKeyFormProps) {
+  const locale = useLocale();
+  const inputId = useId();
+  const errId = `${inputId}-err`;
+  const { error, busy, retryAfter } = view;
+  const invalid = error !== null && error.code === 'invalid_key';
+  const waiting = retryAfter > 0;
+  const disabledCode = error !== null && error.code === 'master_key_disabled';
+
+  // 挂载即聚焦输入框（LoginPage 内联展开 / 浮层 D1；ModalShell 另走 data-autofocus）。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在挂载时聚焦一次（view 每渲染新对象）
+  useEffect(() => {
+    view.focusInput();
+  }, []);
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void view.submit();
+  };
+
+  return (
+    <form onSubmit={onSubmit} className="flex min-w-0 flex-col gap-3" noValidate>
+      <Field label={t('auth.masterKey.label')} htmlFor={inputId}>
+        <div
+          className={cn(
+            'relative flex items-center',
+            view.shown && 'mk-revealed',
+            view.shown && invalid && 'mk-revealed-invalid',
+          )}
+        >
+          <Input
+            ref={view.inputRef}
+            id={inputId}
+            name="masterKey"
+            type={view.shown ? 'text' : 'password'}
+            value={view.value}
+            onChange={(event) => view.setValue(event.target.value)}
+            placeholder={t('auth.masterKey.placeholder')}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            inputMode="text"
+            enterKeyHint="go"
+            maxLength={256}
+            data-autofocus
+            invalid={invalid}
+            aria-describedby={error !== null ? errId : undefined}
+            disabled={busy}
+            onAnimationEnd={view.clearShake}
+            className={cn(
+              'pr-15 font-mono text-lg',
+              compact && 'text-md',
+              view.shake && 'mk-shake',
+            )}
+          />
+          {/* 显示/隐藏：只切 type，不改 value 语义、不自动复制（安全约束 4）。 */}
+          <button
+            type="button"
+            className={cn(
+              'absolute top-1/2 right-0 h-touch min-w-13 -translate-y-1/2 rounded-xs px-2.5 text-sm tracking-wide transition-colors',
+              invalid ? 'bg-danger-soft' : 'bg-sunken',
+              'text-accent-ink hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45',
+            )}
+            aria-label={t(view.shown ? 'auth.masterKey.hideAria' : 'auth.masterKey.showAria')}
+            disabled={busy}
+            onClick={view.toggleShown}
+          >
+            {t(view.shown ? 'auth.masterKey.hide' : 'auth.masterKey.show')}
+          </button>
+        </div>
+      </Field>
+      {error !== null ? (
+        <ErrorRow error={error} errId={errId} box={errStyle === 'box'} />
+      ) : view.ready ? (
+        <span role="status" className="text-sm leading-normal text-muted">
+          {t('auth.masterKey.ready')}
+        </span>
+      ) : (
+        <Hint />
+      )}
+      {/* 秒数走视觉隐藏 aria-live=polite（30/10/0 里程碑原地更新，B5①）。 */}
+      {waiting && (
+        <span className="sr-only" aria-live="polite">
+          {view.liveText}
+        </span>
+      )}
+      <Button
+        type="submit"
+        variant="primary"
+        disabled={busy || waiting || view.value.trim() === '' || disabledCode}
+        className={cn(
+          'w-full text-base',
+          compact && 'min-h-9 text-sm',
+          // 等待态：sunken 底 + ink 字、不降透明度（亮档对比达标，B5②）；禁用属性保留。
+          waiting && 'bg-sunken text-ink disabled:opacity-100',
+        )}
+      >
+        {busy
+          ? t('auth.masterKey.verifying')
+          : waiting
+            ? t('auth.masterKey.wait', { duration: fmtDuration(retryAfter, locale) })
+            : t('auth.login.submit')}
+      </Button>
+    </form>
+  );
 }
