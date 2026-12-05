@@ -8,6 +8,7 @@ paths: [src/gateway/**, src/cli/commands/gateway/gateway-command.ts, src/cli/com
 # Gateway 运维：单点启动、节点独立运行与停止
 
 > 职责与边界（谁拥有什么、生命周期表）见 [architecture/gateway-lifecycle.md](../architecture/gateway-lifecycle.md)；本文只讲怎么做。**node/hub 不与 gateway 共命运**：`gateway stop` 缺省只停平台层。
+> 航司 framing 术语对照（航司/塔台/飞机 ↔ platform/node 字面术语，airline S5）见 [gateway-lifecycle](../architecture/gateway-lifecycle.md)「航司 framing 术语对照」节；运维命令与输出仍用字面术语。
 
 ## 0. server / gateway 命名分离与 stop 豁免（q-server-gateway-naming，scope A）
 
