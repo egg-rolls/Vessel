@@ -1850,6 +1850,9 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
    * `viewer === undefined` ⇒ 不传该键，旧 gateway / 无适配器行为逐字节不变。
    * 注意：这里只治**归属标注**的 viewer 口径；`sessions.list` 本体不做可见性过滤
    * （ADR-091 冻结噪声接受，lead D2 裁定维持）。
+   * ≡ session-authz.ts `bindings()`（同遍历/first-wins/viewer 口径；那表只投影
+   * {id,team_id} 且授权 fail-loud（闸1 C2），本表 enhance fail-soft——失败政策差
+   * 刻意设计；共享单源抽取列 P1，闸1 C4 互引）。
    */
   async function sessionAgentBindings(viewer?: string): Promise<Map<string, SessionAgentBinding>> {
     const bindings = new Map<string, SessionAgentBinding>();

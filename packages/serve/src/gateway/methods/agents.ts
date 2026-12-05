@@ -87,6 +87,8 @@ const CLAIM_MAX_IDS = 20;
  * 人类管理面 principal：静态 gateway token / admin token。合成 owner 传输带
  * `agent_id`，属于 agent 身份，不算人类管理面。
  * q-lifecycle-gaps G2：导出供 `sessions.ts` 归属反查复用（与 ADMIN_VIEWER 同批）。
+ * ≡ session-authz.ts `isHumanAdmin(principal)`（形状差＝ctx vs principal；共享单源
+ * 抽取列 P1，闸1 C4 互引）。
  */
 export function isHumanAdmin(ctx: RpcMethodContext): boolean {
   return ctx.principal.role === 'admin' && ctx.principal.agent_id === undefined;
