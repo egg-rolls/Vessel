@@ -61,6 +61,7 @@ export function useAccountView(open: boolean): AccountView {
     user,
     loginLabel,
     startPath,
+    loginKind,
     logout,
     logoutError,
   } = useAuth();
@@ -104,9 +105,11 @@ export function useAccountView(open: boolean): AccountView {
       list.filter((strategy) => strategy.kind !== 'master-key');
     if (data.status === 'ok') return withoutMasterKey(data.strategies);
     if (data.status === 'idle' || data.status === 'loading') return null;
-    const fallback = fallbackStrategy(loginLabel, startPath);
+    // 降级策略带真实 kind：首后端是 master-key 时同样被 withoutMasterKey 滤掉
+    // （入口统一走卡「登录」钮 sheet；合成 'unknown' 曾绕过过滤 ⇒ GET 跳 POST 死路）。
+    const fallback = fallbackStrategy(loginLabel, startPath, loginKind);
     return fallback === null ? [] : withoutMasterKey([fallback]);
-  }, [data.status, data.strategies, loginLabel, startPath]);
+  }, [data.status, data.strategies, loginLabel, startPath, loginKind]);
 
   const currentNode = useMemo<AccountNodeView | null>(() => {
     const live = nodes.find((node) => node.current) ?? null;
