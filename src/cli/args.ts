@@ -466,6 +466,8 @@ export type HubCommand =
       /** T2（cli-single-source）：--daemon 分离启动；缺省仍前台（兼容）。 */
       daemon?: boolean;
     }
+  /** q-lifecycle-restart（brief §5）：只重启本 hub（停＋spawn；判据 pid/started_at）。 */
+  | { kind: 'restart'; dataDir?: string; force?: boolean; timeoutMs?: number }
   | { kind: 'directory'; hubUrl?: string; tokenEnv?: string; json: boolean }
   | { kind: 'watch'; hubUrl?: string; tokenEnv?: string }
   | { kind: 'join-code'; dataDir?: string; ttl?: number; json: boolean }
