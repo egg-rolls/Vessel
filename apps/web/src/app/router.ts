@@ -31,7 +31,18 @@ export type Route =
   | { domain: 'teams'; nodeKey: string; teamId: string; agentId?: string; bodyId?: string }
   /** 任务看板查看器（q-kanban-view）：`#/kanban`，读 kanban.get / 验收 kanban.archive。 */
   | { domain: 'kanban' }
-  | { domain: 'agents'; nodeKey?: string; teamId?: string; state?: string; presence?: string }
+  /**
+   * 名册（Agents）：`depth` = 深度筛选（q-roster-depth2-visibility A5）。
+   * 缺省 / 空 = 全部；`2` = 深度≥2（口径 depth≥2，非 ==2）。与其它筛选同走 URL 唯一事实源。
+   */
+  | {
+      domain: 'agents';
+      nodeKey?: string;
+      teamId?: string;
+      state?: string;
+      presence?: string;
+      depth?: string;
+    }
   | { domain: 'capabilities' }
   /**
    * 设计实验室整页（q-design-lab-restore 恢复）：token + 组件预览 + 组件清单。
@@ -198,12 +209,14 @@ export function parseRoute(hash: string): Route {
       const teamId = queryText(query, 'team');
       const state = queryText(query, 'state');
       const presence = queryText(query, 'presence');
+      const depth = queryText(query, 'depth');
       return {
         domain: 'agents',
         ...(nodeKey ? { nodeKey } : {}),
         ...(teamId ? { teamId } : {}),
         ...(state ? { state } : {}),
         ...(presence ? { presence } : {}),
+        ...(depth ? { depth } : {}),
       };
     }
     case 'capabilities':
@@ -307,6 +320,7 @@ export function formatRoute(route: Route): string {
       if (route.teamId) query.set('team', route.teamId);
       if (route.state) query.set('state', route.state);
       if (route.presence) query.set('presence', route.presence);
+      if (route.depth) query.set('depth', route.depth);
       const suffix = query.toString();
       return suffix ? `#/agents?${suffix}` : '#/agents';
     }

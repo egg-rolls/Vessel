@@ -7,7 +7,16 @@
  * - 名称优先，缺失回退短 id；原始 agent_id 只在 Advanced details 出现。
  */
 import { PageScaffold, TableToolbar } from '@vessel-agent/plugin-ui';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { requestRefresh, useRefreshSignal } from '../../app/refresh';
 import { formatRoute, type Route } from '../../app/router';
 import { EmptyState, LoadingState, NotEnabledState } from '../../components/States';
@@ -21,6 +30,7 @@ import {
   flattenRoster,
   type NodeRoster,
   type RosterAgent,
+  rosterParentJoinComplete,
 } from '../../gateway/team-roster';
 import type { TeamSummary } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
@@ -39,7 +49,7 @@ import { BodyTranscript } from '../team/BodyTranscripts';
 import { AgentCreateDialog } from './AgentCreateDialog';
 import { AgentDetailView } from './AgentDetailView';
 import { AgentEditView } from './AgentEditView';
-import { AgentListRow } from './AgentListRow';
+import { AgentListRow, RosterPlaceholderRow } from './AgentListRow';
 import { agentDisplayName, filterAgentsByQuery } from './agent-search';
 import {
   type AgentHashTarget,
@@ -49,6 +59,14 @@ import {
   agentHashTarget,
   withQuery,
 } from './agent-url';
+import {
+  buildRosterTree,
+  groupRosterByDepth,
+  type RosterOrphanGroup,
+  type RosterTreeNode,
+  type RosterVisibleRow,
+  visibleRosterRows,
+} from './roster-tree';
 
 export interface AgentsViewProps {
   route: Extract<Route, { domain: 'agents' }>;
@@ -56,7 +74,7 @@ export interface AgentsViewProps {
 }
 
 type AgentRoute = Extract<Route, { domain: 'agents' }>;
-type FilterKey = 'nodeKey' | 'teamId' | 'state' | 'presence';
+type FilterKey = 'nodeKey' | 'teamId' | 'state' | 'presence' | 'depth';
 
 // 低频基线（q-sse-shared-pa ①）：本 node 新鲜度由 agent.* / run.* 事件触发承接；
 // 跨 node roster 无事件源（E9 缺口），基线照旧兜底远端节点。
@@ -71,6 +89,11 @@ function nodeErrorText(roster: NodeRoster): string {
   return roster.error ?? t('common.loadFailed');
 }
 
+/** 树行 key（折叠态 / roving tabindex 定位）：节点分片身份空间。 */
+function rowKeyOf(agent: RosterAgent): string {
+  return `${nodeKeyOf(agent.node)}:${agent.member.agent_id}`;
+}
+
 /** URL 是过滤的唯一事实源：空值 = 删除该键（“全部”）。 */
 function withFilter(route: AgentRoute, key: FilterKey, value: string): AgentRoute {
   const next: AgentRoute = {
@@ -79,6 +102,7 @@ function withFilter(route: AgentRoute, key: FilterKey, value: string): AgentRout
     ...(route.teamId ? { teamId: route.teamId } : {}),
     ...(route.state ? { state: route.state } : {}),
     ...(route.presence ? { presence: route.presence } : {}),
+    ...(route.depth ? { depth: route.depth } : {}),
   };
   if (value) next[key] = value;
   else delete next[key];
@@ -168,11 +192,39 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
     () => filterAgentsByQuery(filterRosterAgents(visibleAgents, route), query),
     [visibleAgents, route, query],
   );
+  // ── 树形派生（q-roster-depth2-visibility）：事实 = filtered（roster 序单源）；
+  // 树结构 / 占位行 / 摘要全是派生。折叠态 = 用户显式动作（缺省全展开 = 常显），
+  // 存组件态 ⇒ roster 轮询刷新间保留（E4）。
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  /** 深度≥2 筛选态 ⇒ 平铺 + L 徽标（层级此时无意义，不重复画树；A8）。 */
+  const depthFlat = route.depth === '2';
+  /** join 缺口 / 旧 gateway ⇒ 整屏 depth 分组 fallback（判据读整节点 roster，与筛选无关）。 */
+  const treeTrusted = useMemo(() => rosters.every(rosterParentJoinComplete), [rosters]);
+  const tree = useMemo(() => buildRosterTree(filtered), [filtered]);
+  // APG Tree 键盘态（hooks 必须在早退分支之前）：焦点行 + 可见行序（与渲染同序单源）。
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const treeHostRef = useRef<HTMLDivElement>(null);
+  const visibleRows = useMemo<RosterVisibleRow[]>(() => {
+    if (depthFlat || !treeTrusted) {
+      const ordered = depthFlat ? filtered : groupRosterByDepth(filtered).flatMap((g) => g.agents);
+      return ordered.map((agent) => ({
+        key: rowKeyOf(agent),
+        kind: 'member' as const,
+        depth: agent.member.depth ?? 0,
+        parentKey: null,
+        hasChildren: false,
+        collapsed: false,
+        agent,
+      }));
+    }
+    return visibleRosterRows(tree, collapsed, rowKeyOf);
+  }, [depthFlat, treeTrusted, filtered, tree, collapsed]);
+  const rowIndex = useMemo(() => new Map(visibleRows.map((row, i) => [row.key, i])), [visibleRows]);
   const failed = rosters.filter((roster) => !roster.ok);
   const allFailed = rosters.length > 0 && failed.length === rosters.length;
   const partialErrors = rosters.reduce((sum, roster) => sum + roster.partialErrors, 0);
   const hasFilters = Boolean(
-    route.nodeKey || route.teamId || route.state || route.presence || query.trim(),
+    route.nodeKey || route.teamId || route.state || route.presence || route.depth || query.trim(),
   );
 
   // 归档 Team 只读，不能再绑定新 Agent。
@@ -310,6 +362,167 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
     );
   }
 
+  // ── 树渲染（AgentsView 局部布局，零新共享组件）─────────────
+  const toggleCollapse = (key: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  // ── APG Tree 键盘（S11）：roving tabindex + ↑↓←→/Home/End/Enter/Space。
+  // 行序单源 = visibleRows（与渲染同序）；focus ≠ selection（E2），只管焦点落点。
+  // roster 刷新后旧焦点行消失 ⇒ 回落首行（roving tabindex 恒有一个 0）。
+  const activeKey =
+    focusedKey !== null && rowIndex.has(focusedKey) ? focusedKey : visibleRows[0]?.key;
+  const tabIndexFor = (key: string): number => (key === activeKey ? 0 : -1);
+  const focusRow = (key: string) => {
+    setFocusedKey(key);
+    treeHostRef.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`)?.focus();
+  };
+  const onTreeKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-row-key]');
+    const key = target?.dataset.rowKey;
+    if (!key) return;
+    const i = rowIndex.get(key);
+    if (i === undefined) return;
+    const row = visibleRows[i];
+    if (!row) return;
+    let next: RosterVisibleRow | undefined;
+    switch (event.key) {
+      case 'ArrowDown':
+        next = visibleRows[i + 1];
+        break;
+      case 'ArrowUp':
+        next = visibleRows[i - 1];
+        break;
+      case 'Home':
+        next = visibleRows[0];
+        break;
+      case 'End':
+        next = visibleRows[visibleRows.length - 1];
+        break;
+      case 'ArrowRight':
+        // APG：折叠枝 → 展开；展开枝 → 首子（可见序中紧随其后）；叶 → 不动。
+        if (row.hasChildren && row.collapsed) toggleCollapse(key);
+        else if (row.hasChildren) next = visibleRows[i + 1];
+        break;
+      case 'ArrowLeft':
+        // APG：展开枝 → 折叠；否则 → 父行（占位行也是合法父落点）。
+        if (row.hasChildren && !row.collapsed) toggleCollapse(key);
+        else if (row.parentKey) next = visibleRows[rowIndex.get(row.parentKey) ?? -1];
+        break;
+      case 'Enter':
+      case ' ':
+        // 整行点击同动作 = 打开成员；占位行非成员，无动作。
+        if (row.kind === 'member' && row.agent) {
+          openAgent(nodeKeyOf(row.agent.node), row.agent.member.agent_id);
+        }
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    if (next) focusRow(next.key);
+  };
+  const onTreeFocusCapture = (event: FocusEvent<HTMLElement>) => {
+    const key = (event.target as HTMLElement).closest<HTMLElement>('[data-row-key]')?.dataset
+      .rowKey;
+    if (key) setFocusedKey(key);
+  };
+  const renderNode = (
+    node: RosterTreeNode,
+    posinset: number,
+    setsize: number,
+    parentTeamId: string | null,
+  ): ReactNode => {
+    const agent = node.agent;
+    const key = rowKeyOf(agent);
+    const isCollapsed = collapsed.has(key);
+    const teamId = agent.team?.team_id ?? '';
+    // 「节点·团队」：全 team 视图的根行，或跨 team 子行（与原型 showWhere 同口径）。
+    const showWhere =
+      (!route.teamId && node.depth === 0) || (parentTeamId !== null && parentTeamId !== teamId);
+    return (
+      <AgentListRow
+        key={key}
+        agent={agent}
+        nodeName={nodeNames.get(nodeKeyOf(agent.node)) ?? '—'}
+        depth={node.depth}
+        rowKey={key}
+        tabIndex={tabIndexFor(key)}
+        hasChildren={node.children.length > 0}
+        collapsed={isCollapsed}
+        stats={node.stats}
+        showWhere={showWhere}
+        posinset={posinset}
+        setsize={setsize}
+        onOpen={() => openAgent(nodeKeyOf(agent.node), agent.member.agent_id)}
+        onToggle={() => toggleCollapse(key)}
+      >
+        {!isCollapsed && node.children.length > 0 && (
+          // biome-ignore lint/a11y/useSemanticElements: APG Tree 范式 = ul[role=group]（fieldset 语义不符）
+          <ul role="group">
+            {node.children.map((child, i) =>
+              renderNode(child, i + 1, node.children.length, teamId),
+            )}
+          </ul>
+        )}
+      </AgentListRow>
+    );
+  };
+
+  /** 平铺行（深度≥2 筛选 / fallback 共用）：无 caret / 导轨；行序 = 输入 roster 序。 */
+  const renderFlatRows = (agents: readonly RosterAgent[], lchip: boolean): ReactNode => (
+    <ul
+      // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: APG Tree 范式 = ul[role=tree]（li[role=treeitem] 子项）
+      role="tree"
+      aria-label={t('agents.title')}
+      className="roster-tree roster-flat"
+      onKeyDown={onTreeKeyDown}
+      onFocusCapture={onTreeFocusCapture}
+    >
+      {agents.map((agent, i) => (
+        <AgentListRow
+          key={rowKeyOf(agent)}
+          agent={agent}
+          nodeName={nodeNames.get(nodeKeyOf(agent.node)) ?? '—'}
+          depth={agent.member.depth ?? 0}
+          rowKey={rowKeyOf(agent)}
+          tabIndex={tabIndexFor(rowKeyOf(agent))}
+          flat
+          lchip={lchip}
+          showWhere
+          posinset={i + 1}
+          setsize={agents.length}
+          onOpen={() => openAgent(nodeKeyOf(agent.node), agent.member.agent_id)}
+        />
+      ))}
+    </ul>
+  );
+  /** 段头 + 平铺：段头已表达 depth ⇒ fallback 不加行内 L 徽标（lead 裁⑥）。 */
+  const renderGroup = (
+    label: string,
+    agents: readonly RosterAgent[],
+    lchip: boolean,
+  ): ReactNode => {
+    const active = agents.filter((agent) => agent.member.state === 'running').length;
+    return (
+      <div className="roster-group" key={label}>
+        <div className="roster-group-head">
+          <span>{t('agents.tree.groupCount', { label, count: agents.length })}</span>
+          {active > 0 && (
+            <span className="roster-group-active">
+              {t('agents.tree.groupActive', { count: active })}
+            </span>
+          )}
+        </div>
+        {renderFlatRows(agents, lchip)}
+      </div>
+    );
+  };
+
   let body: ReactNode;
   if (!loaded) {
     body = <LoadingState label={t('agents.loadingRosters')} rows={3} />;
@@ -334,23 +547,74 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
       />
     );
   } else if (filtered.length === 0) {
-    body = (
+    // N5：任何筛选结果为空 ⇒ EmptyState + 清除筛选；深度≥2 致空用专属文案（E-3）。
+    // 说明宽 72ch = 既有 EmptyState max-w-prose（--container-prose，N6）。
+    body = depthFlat ? (
+      <EmptyState
+        title={t('agents.emptyDepth2')}
+        description={t('agents.emptyDepth2Desc')}
+        action={<Button onClick={clearFilters}>{t('agents.filter.clear')}</Button>}
+      />
+    ) : (
       <EmptyState
         title={t('agents.empty')}
         action={<Button onClick={clearFilters}>{t('agents.filter.clear')}</Button>}
       />
     );
-  } else {
+  } else if (depthFlat) {
+    // 深度≥2 筛选态：平铺 + 行内 L 徽标（A8 保留；≥2 口径区分实际 depth）。
+    body = renderGroup(t('agents.filter.depthGe2'), filtered, true);
+  } else if (!treeTrusted) {
+    // fallback（join 缺口 / 旧 gateway）：按实际 depth 动态分段，深者置顶（N4 勿写死 L2）。
     body = (
-      <ul className="entity-card-grid">
-        {filtered.map((agent) => (
-          <AgentListRow
-            key={`${nodeKeyOf(agent.node)}:${agent.team?.team_id ?? '-'}:${agent.member.agent_id}`}
-            agent={agent}
-            nodeName={nodeNames.get(nodeKeyOf(agent.node)) ?? '—'}
-            onOpen={() => openAgent(nodeKeyOf(agent.node), agent.member.agent_id)}
-          />
-        ))}
+      <div>
+        {groupRosterByDepth(filtered).map((group) =>
+          renderGroup(`L${group.depth}`, group.agents, false),
+        )}
+      </div>
+    );
+  } else {
+    // 树形常显（用户裁 A）：根按 roster 序；孤儿组（父占位行）置根后，零静默丢。
+    type TopEntry =
+      | { kind: 'node'; node: RosterTreeNode }
+      | { kind: 'placeholder'; key: string; group: RosterOrphanGroup };
+    const top: TopEntry[] = [];
+    for (const shard of tree.shards) {
+      for (const node of shard.roots) top.push({ kind: 'node', node });
+      for (const group of shard.orphanGroups) {
+        top.push({ kind: 'placeholder', key: `ph:${shard.nodeKey}:${group.parentId}`, group });
+      }
+    }
+    body = (
+      <ul
+        // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: APG Tree 范式 = ul[role=tree]（li[role=treeitem] 子项）
+        role="tree"
+        aria-label={t('agents.title')}
+        className="roster-tree"
+        onKeyDown={onTreeKeyDown}
+        onFocusCapture={onTreeFocusCapture}
+      >
+        {top.map((entry, i) =>
+          entry.kind === 'node' ? (
+            renderNode(entry.node, i + 1, top.length, null)
+          ) : (
+            <RosterPlaceholderRow
+              key={entry.key}
+              depth={entry.group.depth}
+              rowKey={entry.key}
+              tabIndex={tabIndexFor(entry.key)}
+              posinset={i + 1}
+              setsize={top.length}
+            >
+              {/* biome-ignore lint/a11y/useSemanticElements: APG Tree 范式 = ul[role=group]（fieldset 语义不符） */}
+              <ul role="group">
+                {entry.group.children.map((child, ci) =>
+                  renderNode(child, ci + 1, entry.group.children.length, null),
+                )}
+              </ul>
+            </RosterPlaceholderRow>
+          ),
+        )}
       </ul>
     );
   }
@@ -418,6 +682,18 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
               </option>
             ))}
           </Select>
+          {/* A5（用户裁）：深度筛选入口 = toolbar 第二行「深度 全部 ▾」。
+              basis-full 空件强制换行（TableToolbar 是 flex-wrap，不改共享组件）。 */}
+          <div className="basis-full" aria-hidden="true" />
+          <Select
+            className="net-select w-auto min-w-32 h-control py-0"
+            value={route.depth ?? ''}
+            aria-label={t('agents.filter.depth')}
+            onChange={(event) => navigate(withFilter(route, 'depth', event.target.value))}
+          >
+            <option value="">{t('agents.filter.depthAll')}</option>
+            <option value="2">{t('agents.filter.depthGe2')}</option>
+          </Select>
           <div className="ml-auto flex items-center gap-2">
             <span className="text-sm tabular-nums text-muted">
               {t('agents.count', { shown: filtered.length, total: visibleAgents.length })}
@@ -469,7 +745,10 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
           </div>
         )}
 
-        {body}
+        {/* 树宿主：roving tabindex 焦点定位锚（键盘 handler 挂各 ul[role=tree]，事件委托）。 */}
+        <div ref={treeHostRef} className="min-w-0">
+          {body}
+        </div>
       </PageScaffold>
 
       {createOpen && (

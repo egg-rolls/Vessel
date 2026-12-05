@@ -145,6 +145,43 @@ export interface RosterAgent {
   /** Team 归属；来自 `agents.list` 且 roster 未覆盖时缺省。 */
   team?: TeamSummary;
   member: TeamMember;
+  /**
+   * 父 agent id（q-roster-depth2-visibility）：join canonical `agents.list` 的
+   * `publicMember.parent_id` —— `teams.get` roster 条目只有 `depth` 没有 `parent_id`。
+   *
+   * 身份空间按节点分片（父链是节点内事实），join 只在本节点的 `agents.list` 内做。
+   * 缺省 = 本节点 `agents.list` 未覆盖该成员 / 旧 gateway 无该字段 ⇒ 派生层不猜父子，
+   * 改走 depth 分组 fallback（见 `rosterParentJoinComplete`）。
+   */
+  parentId?: string;
+}
+
+/** 本节点 `agents.list` 的 agent_id → parent_id（只收有父的条目）。 */
+function parentIdsOf(roster: NodeRoster): Map<string, string> {
+  const parents = new Map<string, string>();
+  for (const entry of roster.agents ?? []) {
+    const agentId = entry.id ?? entry.agent_id;
+    if (agentId && entry.parent_id) parents.set(agentId, entry.parent_id);
+  }
+  return parents;
+}
+
+/**
+ * 本节点 roster 的 parent_id join 是否完整（q-roster-depth2-visibility fallback 判据）。
+ *
+ * `depth > 0` 的成员必然有父（R-1 canary 只读核：parent_id 缺失全在 depth0 roots），
+ * 所以「depth>0 却 join 不到 parent_id」= join 缺口 / 旧 gateway ⇒ 树形不可信，
+ * 派生层必须按 depth 分组、不猜父子。判据读**整节点 roster**（与筛选无关），
+ * 避免筛选变化让整屏在树 / 分组之间跳。
+ */
+export function rosterParentJoinComplete(roster: NodeRoster): boolean {
+  const parents = parentIdsOf(roster);
+  for (const entry of roster.rosters) {
+    for (const member of entry.members) {
+      if ((member.depth ?? 0) > 0 && !parents.has(member.agent_id)) return false;
+    }
+  }
+  return true;
 }
 
 /** agents.list 条目 → TeamMember（Team roster 之外的补充行）。 */
@@ -173,10 +210,17 @@ export function flattenRoster(rosters: readonly NodeRoster[]): RosterAgent[] {
   const agents: RosterAgent[] = [];
   const seen = new Set<string>();
   for (const roster of rosters) {
+    const parents = parentIdsOf(roster);
     for (const entry of roster.rosters) {
       for (const member of entry.members) {
         seen.add(`${nodeKeyOf(roster.node)}:${member.agent_id}`);
-        agents.push({ node: roster.node, team: entry.team, member });
+        const parentId = parents.get(member.agent_id);
+        agents.push({
+          node: roster.node,
+          team: entry.team,
+          member,
+          ...(parentId ? { parentId } : {}),
+        });
       }
     }
   }
@@ -191,7 +235,12 @@ export function flattenRoster(rosters: readonly NodeRoster[]): RosterAgent[] {
       const key = `${nodeKey}:${member.agent_id}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      agents.push({ node: roster.node, member });
+      // 补充行直接来自 `agents.list`，parent_id 就地可取。
+      agents.push({
+        node: roster.node,
+        member,
+        ...(entry.parent_id ? { parentId: entry.parent_id } : {}),
+      });
     }
   }
   return agents;
@@ -204,6 +253,11 @@ export interface AgentFilter {
   state?: string;
   /** presence：live / gone。 */
   presence?: string;
+  /**
+   * 深度筛选（q-roster-depth2-visibility A5）：'2' = 深度≥2（口径 ≥，非 ==；
+   * 未来 L3 同入此筛）。缺省 = 全部。URL 唯一事实源（router depth 参数）。
+   */
+  depth?: string;
 }
 
 /**
@@ -224,6 +278,11 @@ export function matchesAgentFilter(agent: RosterAgent, filter: AgentFilter): boo
   if (filter.teamId && agent.team?.team_id !== filter.teamId) return false;
   if (filter.state && agent.member.state !== filter.state) return false;
   if (filter.presence && agent.member.presence !== filter.presence) return false;
+  // 深度≥N（'2' = 深度≥2）；非法值不筛（fail-open 到全部，URL 手改不致空屏误读）。
+  if (filter.depth) {
+    const min = Number(filter.depth);
+    if (Number.isFinite(min) && (agent.member.depth ?? 0) < min) return false;
+  }
   return true;
 }
 
