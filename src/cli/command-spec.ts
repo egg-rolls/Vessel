@@ -191,6 +191,27 @@ export interface CommandSpecBase {
   readonly hidden?: boolean;
   /** 已删除命令 fail-closed（hub pair/token/data-token/node add 先例）：路径命中即报错 */
   readonly removed?: string;
+  /**
+   * q-lifecycle-restart（catalog C-b 设计 §3/§8）：生命周期语义声明（additive）。
+   * 把 keepNodes/完成判据/skipped 回报/常驻豁免/目标 RPC 从 impl 硬编提升为 spec 声明
+   * （行为等价搬移；CLI 表生成器只读 spec，K3 架构门消费）。未标注＝非生命周期命令。
+   */
+  readonly lifecycle?: {
+    /** 作用域：顶层全舰队 / gateway 平台族 / node 组件 / hub 组件。 */
+    readonly targetScope?: 'top-all' | 'gateway' | 'node' | 'hub';
+    /** 停平台层时 node/hub 缺省保活与否（stop 缺省 true／顶层 restart false）。 */
+    readonly keepNodesDefault?: boolean;
+    /** 完成判据：pid+started_at=verified／health-only=untrusted（历史标注）／none=unknown。 */
+    readonly completionCriteria?: 'pid+started_at' | 'health-only' | 'none';
+    /** skipped/partial additive 显式回报能力（exit 0＋JSON＋原因）。 */
+    readonly reportsSkipped?: boolean;
+    /** 目标 RPC（幽灵检测交叉面；无实现 ⇒ ghost_target）。 */
+    readonly targetRpc?: string;
+    /** 是否豁免常驻主平台（顶层 false＝闸2 裁点①；server 族 true）。 */
+    readonly exemptsResidentServer?: boolean;
+    /** 弃用旗标（解析保留＋warning；gateway restart --stop-nodes 先例）。 */
+    readonly deprecatedFlags?: readonly string[];
+  };
 }
 
 /** 完整 CommandSpec（含懒实现引用；投射消费的基础形状）。 */

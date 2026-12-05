@@ -655,6 +655,7 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['start'],
     surface: 'one-shot',
+    lifecycle: { targetScope: 'top-all', exemptsResidentServer: false },
     flags: ['--yes', '--instance', '--port', '--all', '--timeout', '--data-dir'],
     flagOverrides: {
       '--timeout': { invalidError: (raw) => `Invalid --timeout: ${raw} (expected e.g. 10s)` },
@@ -704,6 +705,14 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['stop'],
     surface: 'one-shot',
+    // 现态诚实声明：vessel stop 仍豁免常驻主（M1 早退）；裁点①「stop=全部」的扩面
+    // 候 main 裁（本批实施点只列 restart；毕报待裁项）。
+    lifecycle: {
+      targetScope: 'top-all',
+      keepNodesDefault: false,
+      exemptsResidentServer: true,
+      reportsSkipped: false,
+    },
     flags: [
       '--yes',
       '--force',
@@ -764,6 +773,13 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['restart'],
     surface: 'one-shot',
+    lifecycle: {
+      targetScope: 'top-all',
+      keepNodesDefault: false,
+      completionCriteria: 'pid+started_at',
+      reportsSkipped: true,
+      exemptsResidentServer: false,
+    },
     flags: [
       '--yes',
       '--force',
