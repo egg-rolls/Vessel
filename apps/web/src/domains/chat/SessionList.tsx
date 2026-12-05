@@ -738,8 +738,21 @@ export function SessionList({
                                   cross-platform-parity B②（A 案）：去 mobile 门，桌面第二行
                                   由 agent 地址替换为 last_message（地址两档 CSS 隐藏，完整
                                   地址在既有「查看信息」页承载）；draft / 默认会话行不变。 */}
-                              {session.last_message && (
-                                <span className="session-preview">{session.last_message.text}</span>
+                              {/* S5 搜索命中提示：query 命中会话名而卡面显 agent 名 ⇒ 副行
+                                  临时改显会话名＋mark（复用 .session-preview mark 既有样式，
+                                  零新组件/零新键）；清 query 恢复 last_message。 */}
+                              {titleHitIndex >= 0 ? (
+                                <span className="session-preview" data-hit="title">
+                                  {title.slice(0, titleHitIndex)}
+                                  <mark>
+                                    {title.slice(titleHitIndex, titleHitIndex + trimmedQuery.length)}
+                                  </mark>
+                                  {title.slice(titleHitIndex + trimmedQuery.length)}
+                                </span>
+                              ) : (
+                                session.last_message && (
+                                  <span className="session-preview">{session.last_message.text}</span>
+                                )
                               )}
                               {agentAddress && (
                                 <span
