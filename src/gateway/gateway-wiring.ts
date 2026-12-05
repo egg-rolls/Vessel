@@ -77,6 +77,14 @@ export async function buildGatewayControlPlane(
 
   // 0.19 S3：只透传 canonical `teams.*` 的 TeamControlLike。
   if (options.teams) controlPlane.teams = options.teams;
+  // 闸1 C2a：auth 启用而 agent 端口缺失 ⇒ 会话授权对全部会话不可判定，读/订阅会
+  // 整体静默 not_found（形如「全会话不存在」）⇒ 启动期即失败。仅 enabled 时断言；
+  // auth 未启用时本段 no-op（逐字节不变）。运行期 list 失败的可区分错误见 session-authz。
+  if (options.config.auth?.enabled === true && !options.agentControl) {
+    throw new Error(
+      'auth.enabled requires the agent control port: session authorization would deny every session (ws-authz C2)',
+    );
+  }
   // 0.25：canonical `agents.create|update|close`（生产装配始终存在，除 agent 关闭）。
   if (options.agentControl) controlPlane.agent = options.agentControl;
 
