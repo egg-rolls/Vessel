@@ -49,6 +49,12 @@ import { resolveNodeId } from '../../node/node-identity';
 import { readPackageVersion } from '../../shared/version';
 import type { HubCommand } from '../args';
 import { ui } from '../output';
+import {
+  buildLifecycleResult,
+  formatLifecycleResult,
+  judgeLifecycleComponent,
+  skippedLifecycleVerdict,
+} from './fleet/restart-criteria';
 
 const DEFAULT_HUB_PORT = 8643;
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -605,6 +611,65 @@ export async function startHubStep(options: {
   return code === 0 ? { status: 'started' } : { status: 'failed', reason: `hub start exit ${code}` };
 }
 
+/**
+ * `vessel hub restart`（q-lifecycle-restart brief §5 / 闸2 裁点④）：只重启本 hub。
+ * 复用 hub 步骤函数（stopHubStep/startHubStep 单源，与顶层 --keep-platform 同消费）；
+ * 判据＝hub pid/started_at 变更；未运行 ⇒ skipped:not-running（additive JSON，exit 0）。
+ * platform/node 不碰（下层组件语义）；restart 场景 spawn 非 adopt（旧 hub 已停）。
+ */
+async function hubRestartCommand(
+  command: Extract<HubCommand, { kind: 'restart' }>,
+  deps: HubCommandDeps,
+  config: VesselConfig,
+): Promise<number> {
+  const configured = command.dataDir ?? config.hub?.dataDir;
+  const hubDataDir =
+    configured === undefined ? defaultHubDataDir(config) : path.resolve(expandHome(configured));
+  const hubState = (lock: { pid: number; started_at: number } | null | undefined) =>
+    lock != null
+      ? { kind: 'hub' as const, name: 'hub', owned: true, pid: lock.pid, started_at: String(lock.started_at) }
+      : undefined;
+  const before = await readHubLockFile(hubDataDir);
+  const stop = await stopHubStep(hubDataDir, {
+    ...(command.force === true ? { force: true } : {}),
+    ...(command.timeoutMs !== undefined ? { timeoutMs: command.timeoutMs } : {}),
+    ...(deps.sleep !== undefined ? { sleep: deps.sleep } : {}),
+  });
+  if (stop.status === 'failed') {
+    outputErr(deps, ui.err(t('hub.restart.stopFailed')));
+    return 1;
+  }
+  if (stop.status === 'skipped') {
+    output(deps, ui.info(t('hub.restart.notRunning')));
+    output(
+      deps,
+      formatLifecycleResult(
+        buildLifecycleResult('hub restart', [skippedLifecycleVerdict('hub', 'hub', 'not-running')]),
+      ),
+    );
+    return 0;
+  }
+  const start = await startHubStep({ hubDataDir, config, deps });
+  const after = start.status === 'started' ? await readHubLockFile(hubDataDir) : null;
+  const verdict = judgeLifecycleComponent(hubState(before), hubState(after));
+  const result = buildLifecycleResult(
+    'hub restart',
+    [verdict],
+    start.status === 'failed' ? 'start' : undefined,
+  );
+  output(deps, formatLifecycleResult(result));
+  if (start.status === 'failed') {
+    outputErr(deps, ui.err(t('hub.restart.startFailed')));
+    return 1;
+  }
+  if (verdict.verdict !== 'verified') {
+    outputErr(deps, ui.err(t('hub.restart.criterionFailed')));
+    return 1;
+  }
+  output(deps, ui.ok(t('hub.restart.done')));
+  return 0;
+}
+
 async function directoryCommand(
   hubUrl: string | undefined,
   tokenEnv: string | undefined,
@@ -1059,6 +1124,8 @@ export async function runHubCommand(
     switch (command.kind) {
       case 'start':
         return await startCommand(command, deps, config);
+      case 'restart':
+        return await hubRestartCommand(command, deps, config);
       case 'directory':
         return await directoryCommand(command.hubUrl, command.tokenEnv, command.json, deps, config);
       case 'watch':
