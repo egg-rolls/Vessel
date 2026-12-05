@@ -1127,6 +1127,12 @@ export async function stopGateway(
      * 目标集含常驻主平台）。缺省不传 = 旧停止方（vessel stop / gateway stop）行为零变化。
      */
     stopResidentServer?: boolean;
+    /**
+     * q-lifecycle-restart（闸2 裁点①反向开关 --keep-platform）：true ⇒ 只停 node/hub
+     * （children 接缝同上），**保留 platform**（不停平台监听/不发 shutdown）。缺省不传＝
+     * 旧停止方行为零变化。调用方负责后续 node/hub 的启动（hub start＋平台 respawn）。
+     */
+    keepPlatform?: boolean;
   } = {},
 ): Promise<number> {
   const context = await resolveContext(options);
@@ -1270,6 +1276,11 @@ export async function stopGateway(
         }
       }
     }
+  }
+
+  // q-lifecycle-restart --keep-platform：children 停毕即返回，platform 保留（反向开关）。
+  if (options.keepPlatform === true) {
+    return failed ? 1 : 0;
   }
 
   if (keepForHandoff) {
@@ -2840,6 +2851,35 @@ async function respawnDownNodes(options: {
   // spawned===0 && failed===0：respawn 时 node 已全 up（并发 start 先拉起等）⇒ start 意图已满足。
   print(ui.info(t('gateway.respawnAllUp', { pid: platformPid })));
   return 0;
+}
+
+/**
+ * q-lifecycle-restart（--keep-platform）：经活平台 supervisor 重拉 down node（复用
+ * respawnDownNodes 单源；platform pid 不变）。平台不在 ⇒ fail-loud；无 down/老 build
+ * 未注入 respawn ⇒ 返回 0 由调用方判据复核裁定（不假成功）。
+ */
+export async function respawnFleetInstance(options: {
+  deps: GatewayCommandDeps;
+  instance: string;
+  print: (line: string) => void;
+  printErr: (line: string) => void;
+}): Promise<number> {
+  const context = await resolveContext(options.deps);
+  const snapshot = await collectStateFor(context, options.deps);
+  const entry = findStateEntry(snapshot.entries, options.instance);
+  if (entry?.record === undefined || !isLiveOwnedRecord(entry.record)) {
+    options.printErr(ui.err(t('gateway.notRunning')));
+    return 1;
+  }
+  const code = await respawnDownNodes({
+    context,
+    instance: options.instance,
+    snapshot,
+    runningPid: entry.record.pid,
+    print: options.print,
+    printErr: options.printErr,
+  });
+  return code ?? 0;
 }
 
 export async function startDaemonCommand(
