@@ -114,7 +114,13 @@ function readProcess(path: string, name?: string): ProcessReading {
  */
 function readHubLock(path: string): ProcessReading {
   const raw = readJsonOrNull(path);
-  const base: ProcessReading = { pid: null, started_at: null, port: null, alive: null, name: 'hub' };
+  const base: ProcessReading = {
+    pid: null,
+    started_at: null,
+    port: null,
+    alive: null,
+    name: 'hub',
+  };
   if (!isRecord(raw)) return base;
   base.pid =
     typeof raw.pid === 'number' && Number.isInteger(raw.pid) && raw.pid > 0 ? raw.pid : null;
@@ -304,7 +310,7 @@ function hubReading(s: Snapshot): ProcessReading {
   const explicit = s.processes.hub;
   if (explicit !== undefined && explicit.pid !== null) return explicit;
   return (
-    s.children.find((c) => c.name === 'hub') ??
+    s.processes.children.find((c) => c.name === 'hub') ??
     explicit ?? { pid: null, started_at: null, port: null, alive: null }
   );
 }
