@@ -392,6 +392,7 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
     const i = rowIndex.get(key);
     if (i === undefined) return;
     const row = visibleRows[i];
+    if (!row) return;
     let next: RosterVisibleRow | undefined;
     switch (event.key) {
       case 'ArrowDown':
