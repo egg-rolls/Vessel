@@ -55,3 +55,75 @@ export interface CaptureLifecycleOptions {
   /** 额外 node 记录（自重启触发者 node；manifest 之外的显式目标）。 */
   extraNodes?: readonly { name: string; dataDir: string }[];
 }
+
+/**
+ * 目标集全覆盖观测（brief §2：platform＋node＋hub，不止 kind:'platform'）。
+ * platform＝platform.pid 族；node＝manifest 子进程＋显式 extraNodes 的 gateway.pid；
+ * hub＝manifest hub 条目优先，否则 hub.lock（不在 manifest ⇒ owned:false＝外部）。
+ */
+export async function captureLifecycleState(
+  options: CaptureLifecycleOptions,
+): Promise<LifecycleComponentState[]> {
+  const { dataDir } = options;
+  const out: LifecycleComponentState[] = [];
+  const snapshot = await collectGatewayState(dataDir, { kind: 'platform' });
+  for (const entry of snapshot.entries) {
+    if (options.instances !== undefined && !options.instances.includes(entry.instance)) continue;
+    out.push({
+      kind: 'platform',
+      name: entry.instance,
+      owned: true,
+      ...(entry.record?.pid !== undefined ? { pid: entry.record.pid } : {}),
+      ...(entry.record?.started_at !== undefined ? { started_at: entry.record.started_at } : {}),
+    });
+  }
+  const instances =
+    options.instances ?? snapshot.entries.map((entry) => entry.instance);
+  const manifestNodes = new Set<string>();
+  let hubOwned = false;
+  for (const instance of instances) {
+    const children = await readSpawnedChildren(
+      dataDir,
+      instance === 'default' ? undefined : instance,
+    );
+    for (const child of children) {
+      if (child.kind === 'hub') {
+        hubOwned = true;
+        continue;
+      }
+      manifestNodes.add(child.node_id);
+      out.push({
+        kind: 'node',
+        name: child.name,
+        owned: true,
+        pid: child.pid,
+        ...(child.started_at !== '' ? { started_at: child.started_at } : {}),
+      });
+    }
+  }
+  for (const extra of options.extraNodes ?? []) {
+    const record = await readGatewayPidRecord(extra.dataDir);
+    if (record === null) continue;
+    // 隐式拓扑触发者 node 已在 manifest（同 pid）⇒ 去重，不重复回报。
+    if (out.some((item) => item.kind === 'node' && item.pid === record.pid)) continue;
+    out.push({
+      kind: 'node',
+      name: extra.name,
+      owned: true,
+      pid: record.pid,
+      started_at: record.started_at,
+    });
+  }
+  const hubDir = options.hubDataDir ?? path.join(dataDir, 'hub');
+  const hubLock = await readHubLockFile(hubDir);
+  if (hubLock !== null) {
+    out.push({
+      kind: 'hub',
+      name: 'hub',
+      owned: hubOwned,
+      pid: hubLock.pid,
+      started_at: String(hubLock.started_at),
+    });
+  }
+  return out;
+}
