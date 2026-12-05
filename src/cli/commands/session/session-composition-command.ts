@@ -56,3 +56,65 @@ function pickNumber(record: Record<string, unknown> | undefined, key: string): n
 function formatShare(share: number | undefined): string {
   return share === undefined ? '—' : `${(share * 100).toFixed(1)}%`;
 }
+
+/**
+ * 成分表：固定 11 键缺键显示 `—`；未知键 additive 容忍（一并渲染不崩）。
+ * 排序按 tokens 降序（缺值排尾）；share 渲染为百分比。
+ */
+function componentRows(components: Record<string, unknown>): string[] {
+  const entries = new Map<string, Record<string, unknown> | undefined>();
+  for (const key of COMPOSITION_COMPONENT_KEYS) entries.set(key, undefined);
+  for (const [key, value] of Object.entries(components)) {
+    entries.set(key, isRecord(value) ? value : undefined);
+  }
+  const rows = [...entries.entries()].map(([key, value]) => ({
+    key,
+    tokens: pickNumber(value, 'tokens'),
+    count: pickNumber(value, 'count'),
+    share: pickNumber(value, 'share'),
+  }));
+  rows.sort((a, b) => (b.tokens ?? -1) - (a.tokens ?? -1));
+  const lines = [
+    `  ${t('sessionComposition.component').padEnd(20)}${t('sessionComposition.tokens').padStart(8)}${t('sessionComposition.count').padStart(7)}${t('sessionComposition.share').padStart(8)}`,
+  ];
+  for (const row of rows) {
+    const tokens = row.tokens === undefined ? '—' : String(row.tokens);
+    const count = row.count === undefined ? '—' : String(row.count);
+    lines.push(
+      `  ${row.key.padEnd(20)}${tokens.padStart(8)}${count.padStart(7)}${formatShare(row.share).padStart(8)}`,
+    );
+  }
+  return lines;
+}
+
+/** 单条快照一屏块：at/model/total/corrected/context_max/message_count + 成分表。 */
+function renderSnapshot(snapshot: Record<string, unknown>, index: number): string[] {
+  const lines: string[] = [];
+  const at = pickNumber(snapshot, 'at');
+  const header = `${t('sessionComposition.snapshot')} #${index + 1}`;
+  lines.push(
+    ui.section(at !== undefined ? `${header} · ${new Date(at).toISOString()}` : header),
+  );
+  lines.push(ui.kv(t('sessionComposition.model'), pickString(snapshot, 'model') ?? '—', 12));
+  lines.push(
+    ui.kv(t('sessionComposition.total'), String(pickNumber(snapshot, 'total_tokens') ?? '—'), 12),
+  );
+  const corrected = pickNumber(snapshot, 'corrected_tokens');
+  if (corrected !== undefined) {
+    lines.push(ui.kv(t('sessionComposition.corrected'), String(corrected), 12));
+  }
+  const contextMax = pickNumber(snapshot, 'context_max');
+  if (contextMax !== undefined) {
+    lines.push(ui.kv(t('sessionComposition.contextMax'), String(contextMax), 12));
+  }
+  lines.push(
+    ui.kv(
+      t('sessionComposition.messages'),
+      String(pickNumber(snapshot, 'message_count') ?? '—'),
+      12,
+    ),
+  );
+  const components = isRecord(snapshot.components) ? snapshot.components : {};
+  lines.push(...componentRows(components));
+  return lines;
+}
