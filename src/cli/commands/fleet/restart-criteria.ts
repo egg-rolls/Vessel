@@ -127,3 +127,79 @@ export async function captureLifecycleState(
   }
   return out;
 }
+
+/** 观测集里找同组件（kind＋name 唯一）。 */
+export function findLifecycleComponent(
+  states: readonly LifecycleComponentState[],
+  kind: LifecycleComponentState['kind'],
+  name: string,
+): LifecycleComponentState | undefined {
+  return states.find((item) => item.kind === kind && item.name === name);
+}
+
+/** 显式 skipped 判定（非目标组件 / 保留组件 / 未运行；additive 回报，exit 0 口径）。 */
+export function skippedLifecycleVerdict(
+  kind: LifecycleComponentState['kind'],
+  name: string,
+  reason: string,
+): LifecycleComponentVerdict {
+  return { kind, name, verdict: 'skipped', reason };
+}
+
+/**
+ * 单组件完成判定（主判据＝pid＋started_at 变更；health 仅附加）：
+ * - 外部组件（owned:false，不在本舰队 stop 所有权面）⇒ skipped:external；
+ * - 前后皆无 ⇒ skipped:not-running；前无后有 ⇒ verified（新起）；
+ * - 前有后无 ⇒ unknown（停了没起）；
+ * - pid 或 started_at 变更 ⇒ verified；**两者皆未变 ⇒ unknown（health 绿也不得 complete）**；
+ * - 证据缺失不可判定 ⇒ unknown。
+ */
+export function judgeLifecycleComponent(
+  before: LifecycleComponentState | undefined,
+  after: LifecycleComponentState | undefined,
+  health: 'up' | 'down' | 'unchecked' = 'unchecked',
+): LifecycleComponentVerdict {
+  const base = {
+    kind: (before ?? after)?.kind ?? 'platform',
+    name: (before ?? after)?.name ?? 'unknown',
+    ...(before?.pid !== undefined ? { pid_before: before.pid } : {}),
+    ...(after?.pid !== undefined ? { pid_after: after.pid } : {}),
+    ...(before?.started_at !== undefined ? { started_at_before: before.started_at } : {}),
+    ...(after?.started_at !== undefined ? { started_at_after: after.started_at } : {}),
+    health,
+  };
+  if (before !== undefined && before.owned === false) {
+    return { ...base, verdict: 'skipped', reason: 'external (not owned by this fleet stop seam)' };
+  }
+  if (before === undefined && after === undefined) {
+    return { ...base, verdict: 'skipped', reason: 'not-running' };
+  }
+  if (before === undefined) {
+    return { ...base, verdict: 'verified', reason: 'started (was not running)' };
+  }
+  if (after === undefined) {
+    return { ...base, verdict: 'unknown', reason: 'stopped but not started (no record after start)' };
+  }
+  const pidChanged =
+    before.pid !== undefined && after.pid !== undefined && before.pid !== after.pid;
+  const startedChanged =
+    before.started_at !== undefined &&
+    before.started_at !== '' &&
+    after.started_at !== undefined &&
+    after.started_at !== '' &&
+    before.started_at !== after.started_at;
+  if (pidChanged || startedChanged) {
+    return { ...base, verdict: 'verified' };
+  }
+  if (before.pid !== undefined && before.pid === after.pid) {
+    return {
+      ...base,
+      verdict: 'unknown',
+      reason:
+        health === 'up'
+          ? 'pid+started_at unchanged (health green is not completion evidence)'
+          : 'pid+started_at unchanged',
+    };
+  }
+  return { ...base, verdict: 'unknown', reason: 'indeterminate (pid/started_at evidence missing)' };
+}
