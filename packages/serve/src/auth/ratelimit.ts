@@ -247,3 +247,55 @@ export class LoginLimiter {
 export function retryAfterSeconds(retryAfterMs: number): number {
   return Math.max(1, Math.ceil(retryAfterMs / 1000));
 }
+
+/** M4 P1：固定窗口长度（federation.consumeRateLimit 先例同值）。 */
+const METHOD_RATE_WINDOW_MS = 60_000;
+
+/** M4 P1 限速键：principal 哈希＋method（brief §4：非 IP-only）。 */
+export function principalMethodKey(principalHash: string, method: string): string {
+  return `pm:${principalHash}:${method}`;
+}
+
+/** 一次配额判定；retryAfterMs 复用本模块 retryAfterSeconds 给客户端。 */
+export interface MethodRateGate {
+  ok: boolean;
+  retryAfterMs: number;
+}
+
+/**
+ * M4 P1：按 key 的固定 60s 请求频率窗口（engine.status 缺省 30 次/分钟，可配）。
+ * **复用本模块形状**（key helper＋gate＋retryAfterSeconds），不另立第二套限流系统；
+ * 与 LoginLimiter 的分工：那是失败锁定（gate/fail/reset＋递增延迟），这是请求频率
+ * （成功也计数）。纯内存：窗口至多 60s，重启清零不构成安全降级，无需落盘。
+ * key 空间＝principal 哈希×method，有界（token 数量有限），不做淘汰。
+ */
+export class MethodRateLimiter {
+  private windows = new Map<string, { windowStart: number; count: number }>();
+  private readonly now: () => number;
+
+  constructor(options: { now?: (() => number) | undefined } = {}) {
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  /** 消耗一次配额；超限 ok:false＋剩余等待。非法 limit fail-closed（0 不表示不限制）。 */
+  consume(key: string, limit: number): MethodRateGate {
+    if (!Number.isInteger(limit) || limit < 1) {
+      return { ok: false, retryAfterMs: METHOD_RATE_WINDOW_MS };
+    }
+    const now = this.now();
+    const window = this.windows.get(key);
+    if (window === undefined || now - window.windowStart >= METHOD_RATE_WINDOW_MS) {
+      this.windows.set(key, { windowStart: now, count: 1 });
+      return { ok: true, retryAfterMs: 0 };
+    }
+    if (window.count >= limit) {
+      return { ok: false, retryAfterMs: window.windowStart + METHOD_RATE_WINDOW_MS - now };
+    }
+    window.count += 1;
+    return { ok: true, retryAfterMs: 0 };
+  }
+
+  size(): number {
+    return this.windows.size;
+  }
+}
