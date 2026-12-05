@@ -20,8 +20,9 @@
  *   向塔台请求（冻结契约：node→塔台〔node_id/instance〕→仲裁→返 port；塔台死
  *   ⇒ RPC fail ⇒ 该子 node fail-loud 不 spawn，**零本地新分配**。死窗复用旧
  *   port 的 D1 degraded branch 归 S4，本叶不实施）；活子 node 的 adopt 径复用
- *   活记录既往仲裁 port（复用≠重新仲裁）。seam 的传输绑定（具体 RPC 方法名）
- *   归组合根集成序（S2b 塔台面），本叶只消费契约形状。
+ *   活记录既往仲裁 port（复用≠重新仲裁）。契约方法名已冻结
+ *   （platform.nodes.allocatePort，S2b 定名）；传输绑定（RPC 客户端+平台 token
+ *   持有）归组合根集成序，本叶只消费契约形状。
  * - **pid 身份仲裁/跨 node 协调/fleet 活态派生层**留塔台；本叶持 SpawnedChildRecord
  *   局部监督态（manifest 落父 node 自己 dataDir 的 node-local 实例命名空间）。
  *
@@ -77,23 +78,33 @@ export function nodeLocalSupervisorInstance(parentNodeId: string): string {
 }
 
 /**
- * 塔台 port 仲裁请求（S2a/S2b 冻结契约形状）：node→塔台〔node_id/instance〕。
- * instance = 子 node 的 gateway 实例名（缺省 default）。
+ * 塔台 port 仲裁请求（S2a/S2b 冻结契约形状，方法名 **platform.nodes.allocatePort**
+ * ——S2b 定名 8b544e49，platform RPC 表尾 additive，ADR-103 现契约不动）：
+ * node→塔台〔node_id/instance〕。instance = 子 node 所属舰队的塔台 gateway
+ * 实例名（缺省 default；S2b 侧校验 ≡ 塔台自身 instance，mismatch fail-closed）。
+ * 鉴权 = Bearer 平台 token（恒要求，回环亦要求）——token 持有/注入归组合根
+ * 集成接线（塔台 spawn 注入或机器配置根派生），本 seam 传输无关只定形状。
  */
 export interface TowerPortRequest {
   node_id: string;
   instance: string;
 }
 
-/** 塔台仲裁结果：返 port（machine 级单源仲裁，node 侧零新分配）。 */
+/**
+ * 塔台仲裁结果：返 port（machine 级单源仲裁，node 侧零新分配）。
+ * S2b 响应超集 {node_id,name,port,host,url,source}——本叶只消费 .port
+ * （勿自仲裁勿第二真相源）；source='record' 活记录优先与我侧 adopt 径
+ * preferLiveNodeListen 同口径（复用≠重新仲裁）。
+ */
 export interface TowerPortGrant {
   port: number;
 }
 
 /**
- * 塔台 port 仲裁 seam（传输无关）：组合根注入具体 RPC 客户端调用（S2b 塔台面
- * additive 方法）。**塔台死 ⇒ reject**（RPC fail）⇒ 调用方该子 node fail-loud
- * 不 spawn；本叶绝不本地仲裁/新分配 port（约束①；D1 死窗降级归 S4）。
+ * 塔台 port 仲裁 seam（传输无关）：组合根注入具体 RPC 客户端调用
+ * （platform.nodes.allocatePort，S2b 塔台面）。**塔台死 ⇒ reject**（RPC fail：
+ * connection refused/timeout/not_found/port_conflict 等）⇒ 调用方该子 node
+ * fail-loud 不 spawn；本叶绝不本地仲裁/新分配 port（约束①；D1 死窗降级归 S4）。
  */
 export type TowerPortArbitration = (request: TowerPortRequest) => Promise<TowerPortGrant>;
 
