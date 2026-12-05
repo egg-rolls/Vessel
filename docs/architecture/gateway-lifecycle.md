@@ -114,7 +114,7 @@ hub）⇒ 无本地碰撞面放行（fail-soft 同 `readHubDerivedOrigins`）。
 | 机队（舰队） | fleet（per-fleet 舰队网关树 + 机器根舰队索引 `fleets.json`；各叶统一用「舰队」） | 本叶机器根舰队索引节 |
 | 舱单（manifest） | spawn 监督记录（`platform-children*.json` / `SpawnedChildRecord`；局部监督态，**不是** fleet 活态派生层输入） | 本叶 S2a 节 + [gateway-rpc](gateway-rpc.md) K6 调和不变量条 |
 | 监护（看门狗） | 父进程侧存活看门狗（`gateway.supervise`；塔台 oversight 仲裁拉起，非集中执行） | 本叶外部存活看门狗节 + [config-gateway](../operations/config-gateway.md) |
-| port 仲裁 | machine 级 port 分配单源（`arbitrateNodePort`；塔台活＝RPC `platform.nodes.allocatePort`，塔台死＝D1 degraded 复用既往 disk 仲裁值，复用≠重新仲裁） | [gateway-rpc](gateway-rpc.md) 平台 allowlist 条 |
+| port 仲裁 | machine 级 port 分配单源（`arbitrateNodePort`；塔台活＝RPC `platform.nodes.allocatePort`；塔台死＝D1 degraded 复用既往 disk 仲裁值，复用≠重新仲裁〔S4 候 merge，见下切片索引〕） | [gateway-rpc](gateway-rpc.md) 平台 allowlist 条 |
 
 **切片落地索引（S1-S4 code settled）**：S1 managementOnly 装配边界→[plugins](plugins.md)；S2a node-local 监督装配→本叶 S2a 节；S2b port 仲裁 RPC 塔台面→[gateway-rpc](gateway-rpc.md) / [gateway-capabilities](gateway-capabilities.md)；S3a K6 读时派生→本叶机器根舰队索引节 + [gateway-rpc](gateway-rpc.md) K6 条；S3b respawn 调度维护面→本叶 S3b 节；S4 D1 degraded respawn→**已实施、闸链 PASS、候 merge**（`fix/airline-s4-degraded-respawn`；merge 前各叶「S4 候序」子句为基线现态，merge 吸收后由 S4 同切片 docs commit 更新为 D1 专节）。
 
