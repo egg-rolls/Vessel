@@ -189,6 +189,8 @@ export function buildLocalRpcSurface(input: LocalRpcSurfaceInput): LocalRpcDispa
     context,
     pluginHost: finalPluginHost,
     ...(localAuth.ok ? { auth: localAuth.auth } : {}),
+    // auth.whoami 读面：与网络面同一 auth.enabled 闸（两面同表；node 事实由 gateway 注入）。
+    authWhoami: { enabled: config.auth?.enabled === true },
     version: readPackageVersion(),
     nodeId,
     nodeName,

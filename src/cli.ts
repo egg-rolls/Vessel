@@ -2050,6 +2050,8 @@ async function runWithConfig(result: BootstrapResult) {
             ),
           }
         : {}),
+      // auth.whoami 读面（forge auth-whoami-rpc）：与 sessionAuthz 同一 auth.enabled 闸（未启用零注册）。
+      authWhoami: { enabled: config.auth?.enabled === true },
       // 0.56：显式配置优先，未配置则是派生值（稳定、可 `vessel token show` 读出）。
       token: nodeToken.token ?? resolveGatewayToken(config),
       // 0.55 P0：反代共享密钥（opt-in）。未配置 = 不传 = 旧行为逐字不变。
