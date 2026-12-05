@@ -70,7 +70,9 @@ export function scryptHash(password: string): Promise<string> {
       SCRYPT_PARAMS.keyLen,
       { N: SCRYPT_PARAMS.N, r: SCRYPT_PARAMS.r, p: SCRYPT_PARAMS.p },
       (error, derived) => {
-        if (error !== null) {
+        // Bun 的成功回调传 `undefined`（Node 传 `null`）；两者都算成功，否则本函数在
+        // Bun 下恒 reject（master key 的 scrypt 主路径正是跑在 Bun 上）。
+        if (error !== null && error !== undefined) {
           reject(error);
           return;
         }
@@ -104,7 +106,8 @@ export function scryptVerify(password: string, stored: string): Promise<boolean>
       expected.length,
       { N: params.N ?? 16_384, r: params.r ?? 8, p: params.p ?? 1 },
       (error, derived) => {
-        if (error !== null) {
+        // 同 scryptHash：Bun 成功回调传 `undefined`，不能当错误（否则恒 false）。
+        if (error !== null && error !== undefined) {
           resolve(false);
           return;
         }

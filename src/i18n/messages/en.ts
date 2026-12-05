@@ -95,6 +95,12 @@ export const en: Record<MessageKey, string> = {
   'help.cmd.tokenList': 'list token purposes with fingerprints only (never prints values)',
   'help.cmd.tokenShow': 'print one token value (loopback + interactive terminal only)',
   'help.cmd.tokenRotate': 'rotate the root secret: every derived token changes',
+  'help.cmd.authMasterKeySet':
+    'provision the master key (shown once; only the scrypt hash is stored)',
+  'help.cmd.authMasterKeyRotate':
+    'rotate the master key: the old key and its sessions stop working',
+  'help.cmd.authMasterKeyRevoke': 'revoke the master key: hash removed, its sessions stop working',
+  'help.cmd.authMasterKeyReset': 'lost-key recovery: clear the master key so you can set a new one',
   'help.cmd.nodeToken': 'show where this node token comes from; --print prints the value',
   'help.cmd.gatewayNodesList': 'list local nodes from nodes.json with health (never prints tokens)',
   'help.cmd.gatewayNodesAdd':
@@ -199,6 +205,8 @@ export const en: Record<MessageKey, string> = {
   'help.search.hint':
     'vessel <command> --help for usage; vessel rpc list for the full RPC manifest.',
   'help.group.agent': 'member lifecycle and message delivery',
+  'help.group.auth': 'deployer emergency login credential (master key)',
+  'help.group.authMasterKey': 'set / rotate / revoke / reset the master key',
   'help.group.config': 'read / write user configuration',
   'help.group.dev': 'development-only maintenance commands',
   'help.group.federation': 'cross-node team delivery and directory queries',

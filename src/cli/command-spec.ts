@@ -20,6 +20,7 @@
 
 import type { MessageKey } from '../i18n';
 import { AGENT_SCHEMA } from './command-spec/agent';
+import { AUTH_SCHEMA } from './command-spec/auth';
 import { CONFIG_SCHEMA } from './command-spec/config';
 import { FEDERATION_SCHEMA } from './command-spec/federation';
 import type { FLAG_DEFS, FlagSpec, FlagValueKind } from './command-spec/flags';
@@ -218,6 +219,8 @@ export interface CommandSpec extends CommandSpecBase {
  */
 export const PURE_GROUP_SUMMARIES: Readonly<Record<string, MessageKey>> = {
   agent: 'help.group.agent',
+  auth: 'help.group.auth',
+  'auth master-key': 'help.group.authMasterKey',
   config: 'help.group.config',
   dev: 'help.group.dev',
   federation: 'help.group.federation',
@@ -254,6 +257,7 @@ export const PURE_GROUP_ERRORS: Readonly<Record<string, (token: string) => strin
  */
 export const COMMAND_SCHEMA: readonly CommandSpec[] = [
   ...MISC_HEAD_SCHEMA,
+  ...AUTH_SCHEMA,
   ...CONFIG_SCHEMA,
   ...MISC_MIGRATE_EVAL_SCHEMA,
   ...TOKEN_SCHEMA,
