@@ -253,6 +253,11 @@ export interface AgentFilter {
   state?: string;
   /** presence：live / gone。 */
   presence?: string;
+  /**
+   * 深度筛选（q-roster-depth2-visibility A5）：'2' = 深度≥2（口径 ≥，非 ==；
+   * 未来 L3 同入此筛）。缺省 = 全部。URL 唯一事实源（router depth 参数）。
+   */
+  depth?: string;
 }
 
 /**
@@ -273,6 +278,11 @@ export function matchesAgentFilter(agent: RosterAgent, filter: AgentFilter): boo
   if (filter.teamId && agent.team?.team_id !== filter.teamId) return false;
   if (filter.state && agent.member.state !== filter.state) return false;
   if (filter.presence && agent.member.presence !== filter.presence) return false;
+  // 深度≥N（'2' = 深度≥2）；非法值不筛（fail-open 到全部，URL 手改不致空屏误读）。
+  if (filter.depth) {
+    const min = Number(filter.depth);
+    if (Number.isFinite(min) && (agent.member.depth ?? 0) < min) return false;
+  }
   return true;
 }
 
