@@ -331,11 +331,11 @@ async function resolveStopCredentialForTarget(context: ResolvedNodeContext): Pro
  * 已知限制：显式 registry 节点的 dataDir 与 gatewayDataDir 不同，`node stop`
  * 看不到 manifest；这类节点同样用 `vessel gateway stop` 停止，不新增 marker 文件。
  */
-async function isManagedByPlatform(
+async function findManagingPlatform(
   dataDir: string,
   record: GatewayPidRecord,
   token: string | undefined,
-): Promise<boolean> {
+): Promise<GatewayStateEntry | undefined> {
   const snapshot = await collectGatewayState(dataDir, {
     kind: 'platform',
     ...(token !== undefined ? { token } : {}),
@@ -347,16 +347,33 @@ async function isManagedByPlatform(
     const children = await readSpawnedChildren(dataDir, entry.instance);
     for (const child of children) {
       // node_id / pid / data_dir 任一匹配即认定由该平台实例监督。
-      if (record.node_id !== undefined && child.node_id === record.node_id) return true;
-      if (child.pid === record.pid) return true;
-      if (sameDataDir(child.data_dir, dataDir)) return true;
+      if (record.node_id !== undefined && child.node_id === record.node_id) return entry;
+      if (child.pid === record.pid) return entry;
+      if (sameDataDir(child.data_dir, dataDir)) return entry;
     }
   }
-  return false;
+  return undefined;
+}
+
+async function isManagedByPlatform(
+  dataDir: string,
+  record: GatewayPidRecord,
+  token: string | undefined,
+): Promise<boolean> {
+  return (await findManagingPlatform(dataDir, record, token)) !== undefined;
 }
 
 /** `node stop`：gateway 托管 → 稳定非 0 并提示 `gateway stop`，不杀进程。 */
-async function nodeStopCommand(deps: NodeCommandDeps, force = false): Promise<number> {
+async function nodeStopCommand(
+  deps: NodeCommandDeps,
+  force = false,
+  /**
+   * q-lifecycle-restart（闸2 裁点②）：additive 内部选项。allowManaged = 托管 node 经
+   * supervisor 重启径复用本停止接缝（跳过托管拒绝；安全机制＝归属复核/审计保留）；
+   * intent = restart ⇒ node 受理点发 gateway.restart（缺省不传＝旧停止方零变化）。
+   */
+  opts: { allowManaged?: boolean; intent?: 'stop' | 'restart' } = {},
+): Promise<number> {
   const context = await resolveNodeContext(deps);
   const print = deps.print ?? console.log;
   const printErr = deps.printErr ?? console.error;
@@ -383,12 +400,12 @@ async function nodeStopCommand(deps: NodeCommandDeps, force = false): Promise<nu
 
   // 确定性判定 1（G1 legacy）：记录指向 platform 监听 → 该进程由 gateway 托管。
   const health = await probeHttpHealth(record);
-  if (health?.role === 'platform') {
+  if (health?.role === 'platform' && opts.allowManaged !== true) {
     printErr(ui.err(t('node.managedByGateway')));
     return 1;
   }
   // 确定性判定 2（G3b）：平台进程的 children manifest 含该 node → 由 gateway 托管。
-  if (await isManagedByPlatform(context.dataDir, record, token)) {
+  if (opts.allowManaged !== true && (await isManagedByPlatform(context.dataDir, record, token))) {
     printErr(ui.err(t('node.managedByGateway')));
     return 1;
   }
@@ -443,6 +460,7 @@ async function nodeStopCommand(deps: NodeCommandDeps, force = false): Promise<nu
     token: token ?? '',
     tls: context.config.node?.tls !== undefined,
     requestTimeoutMs: 3_000,
+    ...(opts.intent !== undefined ? { intent: opts.intent } : {}),
   });
   // F1/SD-2：凭据错配（401）回退强杀前先试一次匿名优雅（零配置 node 回环匿名可能仍开着）。
   let samplerToken = token ?? '';
@@ -454,6 +472,7 @@ async function nodeStopCommand(deps: NodeCommandDeps, force = false): Promise<nu
       token: '',
       tls: context.config.node?.tls !== undefined,
       requestTimeoutMs: 3_000,
+      ...(opts.intent !== undefined ? { intent: opts.intent } : {}),
     });
     if (anonymous.ok) {
       graceful = anonymous;
