@@ -976,7 +976,8 @@ export const en: Record<MessageKey, string> = {
   'help.cmd.sessionComposition':
     'request composition snapshots (tokens broken down by component; default = caller itself, latest 1)',
   'sessionComposition.title': 'Request composition snapshots',
-  'sessionComposition.empty': 'no composition snapshots (no context.composition events for this session yet)',
+  'sessionComposition.empty':
+    'no composition snapshots (no context.composition events for this session yet)',
   'sessionComposition.notAvailable':
     'sessions.composition is not available on this gateway (requires a newer serve assembly; not empty data)',
   'sessionComposition.snapshot': 'snapshot',

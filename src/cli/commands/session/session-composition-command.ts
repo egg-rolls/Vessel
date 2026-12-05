@@ -75,9 +75,13 @@ function componentRows(components: Record<string, unknown>): string[] {
     share: pickNumber(value, 'share'),
   }));
   rows.sort((a, b) => (b.tokens ?? -1) - (a.tokens ?? -1));
-  const lines = [
-    `  ${t('sessionComposition.component').padEnd(20)}${t('sessionComposition.tokens').padStart(8)}${t('sessionComposition.count').padStart(7)}${t('sessionComposition.share').padStart(8)}`,
-  ];
+  const header = [
+    t('sessionComposition.component').padEnd(20),
+    t('sessionComposition.tokens').padStart(8),
+    t('sessionComposition.count').padStart(7),
+    t('sessionComposition.share').padStart(8),
+  ].join('');
+  const lines = [`  ${header}`];
   for (const row of rows) {
     const tokens = row.tokens === undefined ? '—' : String(row.tokens);
     const count = row.count === undefined ? '—' : String(row.count);
@@ -93,9 +97,7 @@ function renderSnapshot(snapshot: Record<string, unknown>, index: number): strin
   const lines: string[] = [];
   const at = pickNumber(snapshot, 'at');
   const header = `${t('sessionComposition.snapshot')} #${index + 1}`;
-  lines.push(
-    ui.section(at !== undefined ? `${header} · ${new Date(at).toISOString()}` : header),
-  );
+  lines.push(ui.section(at !== undefined ? `${header} · ${new Date(at).toISOString()}` : header));
   lines.push(ui.kv(t('sessionComposition.model'), pickString(snapshot, 'model') ?? '—', 12));
   lines.push(
     ui.kv(t('sessionComposition.total'), String(pickNumber(snapshot, 'total_tokens') ?? '—'), 12),
@@ -162,4 +164,68 @@ async function requestComposition(
     };
   }
   return { ok: true, snapshots: record.snapshots };
+}
+
+/**
+ * `vessel session composition`：人类输出走海洋绿样式，`--json` 原样透传
+ * `{snapshots}`（机器可消费，无 ANSI）。空数组 ⇒ exit 0 非错误。
+ */
+export async function sessionCompositionCommand(
+  options: SessionCompositionCommandOptions = {},
+): Promise<CommandResult> {
+  const json = options.json === true;
+  const resolved = await resolveControlPlaneTarget(options);
+  if (!resolved.ok) {
+    return { exitCode: 1, stdout: '', stderr: resolved.error };
+  }
+  const target = resolved.target;
+  try {
+    // ── 1. 会话 id：显式 --id，或缺省复用 resolveCallerSessionId（main primary body）──
+    let sessionId = options.id?.trim() || undefined;
+    if (sessionId === undefined) {
+      let agentsResult: unknown;
+      try {
+        agentsResult = await target.request('agents.list', {});
+      } catch (error) {
+        return {
+          exitCode: 1,
+          stdout: '',
+          stderr: error instanceof Error ? error.message : String(error),
+        };
+      }
+      sessionId = resolveCallerSessionId(agentsResult);
+      if (sessionId === undefined) {
+        return { exitCode: 1, stdout: '', stderr: t('sessionStatus.noMain') };
+      }
+    }
+    // ── 2. RPC（limit 缺省不传 = RPC 缺省 1；越界已在 spec 闸报错不静默截断）──
+    const fetched = await requestComposition(target, sessionId, options.limit);
+    if (!fetched.ok) return fetched.error;
+    const snapshots = fetched.snapshots;
+    if (json) {
+      return { exitCode: 0, stdout: JSON.stringify({ snapshots }, null, 2), stderr: '' };
+    }
+    // ── 3. 人类输出：无快照如实渲染 exit 0；有则最近 N 次逐块（新 → 旧）──
+    const lines: string[] = [];
+    lines.push(ui.title(t('sessionComposition.title')));
+    lines.push(ui.rule(48));
+    lines.push(ui.kv(t('sessionStatus.session'), sessionId, 12));
+    if (snapshots.length === 0) {
+      lines.push(t('sessionComposition.empty'));
+    } else {
+      snapshots.forEach((snapshot, index) => {
+        if (isRecord(snapshot)) lines.push(...renderSnapshot(snapshot, index));
+      });
+    }
+    lines.push(
+      ui.kv(
+        t('sessionComposition.source'),
+        `${target.baseUrl}${target.instance !== undefined ? ` (${target.instance})` : ''}`,
+        12,
+      ),
+    );
+    return { exitCode: 0, stdout: lines.join('\n'), stderr: '' };
+  } finally {
+    await target.close().catch(() => undefined); // benign: 探针客户端关闭，失败不掩盖结果。
+  }
 }
