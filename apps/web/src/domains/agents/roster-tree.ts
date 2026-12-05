@@ -1,0 +1,125 @@
+/**
+ * 名册树形派生（q-roster-depth2-visibility，纯函数、零副作用）。
+ *
+ * 事实源 = roster 数据（`teams.get` 顺序）+ `agents.list` join 的 `parentId`
+ * （gateway/team-roster.ts）；本文件只做派生：parent_id → children、孤儿分组、
+ * 占位行规格、折叠摘要计数。**行序单源**：输入顺序即服务端 roster 序
+ * （live → last_seen desc → name），这里不另排序（B2）。
+ *
+ * 身份空间按节点分片（父链是节点内事实）⇒ 树按 node 分片构建。
+ * 孤儿 = parentId 有值但父不在可见窗口（released / private fail-closed / 截断）
+ * ⇒ 父占位行兜底，零静默丢（B1）；孤儿 ≠ join 缺口（缺口走 fallback，见
+ * `rosterParentJoinComplete`）。
+ */
+import { nodeKeyOf } from '../../gateway/nodes';
+import type { RosterAgent } from '../../gateway/team-roster';
+
+export interface RosterTreeNode {
+  agent: RosterAgent;
+  /** 服务端真值 depth（旧 gateway 缺省 0，不缩进）。 */
+  depth: number;
+  children: RosterTreeNode[];
+  /** 折叠摘要：全部后代数 / 其中 running 数（G4，计数 muted 由样式表达）。 */
+  stats: { total: number; active: number };
+}
+
+/** 孤儿组：同一不可见父的可见子共享一个占位行；组序 = 首子 roster 序，置根后。 */
+export interface RosterOrphanGroup {
+  parentId: string;
+  /** 占位行深度 = min(子深度) − 1；子按原 depth 挂其下，子树结构不变。 */
+  depth: number;
+  children: RosterTreeNode[];
+}
+
+export interface RosterTree {
+  /** 节点分片，按输入中节点首次出现序。 */
+  shards: { nodeKey: string; roots: RosterTreeNode[]; orphanGroups: RosterOrphanGroup[] }[];
+}
+
+function depthOf(agent: RosterAgent): number {
+  return agent.member.depth ?? 0;
+}
+
+function statsOf(children: RosterTreeNode[]): { total: number; active: number } {
+  let total = 0;
+  let active = 0;
+  for (const child of children) {
+    total += 1 + child.stats.total;
+    active += (child.agent.member.state === 'running' ? 1 : 0) + child.stats.active;
+  }
+  return { total, active };
+}
+
+/** 单节点内构树：输入序 = roster 序（单源，不重排）。 */
+function buildShard(agents: readonly RosterAgent[]): {
+  roots: RosterTreeNode[];
+  orphanGroups: RosterOrphanGroup[];
+} {
+  const byId = new Map(agents.map((agent) => [agent.member.agent_id, agent]));
+  const kids = new Map<string, RosterAgent[]>();
+  const roots: RosterAgent[] = [];
+  const orphans: RosterAgent[] = [];
+  for (const agent of agents) {
+    const parentId = agent.parentId;
+    if (parentId && byId.has(parentId)) {
+      const list = kids.get(parentId);
+      if (list) list.push(agent);
+      else kids.set(parentId, [agent]);
+    } else if (parentId) {
+      orphans.push(agent);
+    } else {
+      roots.push(agent);
+    }
+  }
+  const toNode = (agent: RosterAgent): RosterTreeNode => {
+    const children = (kids.get(agent.member.agent_id) ?? []).map(toNode);
+    return { agent, depth: depthOf(agent), children, stats: statsOf(children) };
+  };
+  // 孤儿分组：按缺失父 id 聚合；组序 = 首子出现序（orphans 本身即 roster 序）。
+  const groups = new Map<string, RosterOrphanGroup>();
+  for (const agent of orphans) {
+    const parentId = agent.parentId as string;
+    const node = toNode(agent);
+    const group = groups.get(parentId);
+    if (group) {
+      group.children.push(node);
+      group.depth = Math.min(group.depth, node.depth - 1);
+    } else {
+      groups.set(parentId, { parentId, depth: node.depth - 1, children: [node] });
+    }
+  }
+  return { roots: roots.map(toNode), orphanGroups: [...groups.values()] };
+}
+
+/** 跨节点 roster → 树（按 node 分片；每片内 roots + 孤儿组，孤儿组置根后）。 */
+export function buildRosterTree(agents: readonly RosterAgent[]): RosterTree {
+  const byNode = new Map<string, RosterAgent[]>();
+  for (const agent of agents) {
+    const key = nodeKeyOf(agent.node);
+    const list = byNode.get(key);
+    if (list) list.push(agent);
+    else byNode.set(key, [agent]);
+  }
+  const shards = [...byNode].map(([nodeKey, list]) => ({ nodeKey, ...buildShard(list) }));
+  return { shards };
+}
+
+/**
+ * fallback（join 缺口 / 旧 gateway）：按**实际 depth** 动态分组，深者置顶（N4：
+ * 勿写死 L2 / min(depth,2)——未来 L3 须有自己的段头）。段头已表达 depth ⇒
+ * 行内不再加 L 徽标（A8 三重重复，lead 裁⑥）。组内保持 roster 序（单源）。
+ */
+export function groupRosterByDepth(
+  agents: readonly RosterAgent[],
+): { depth: number; agents: RosterAgent[] }[] {
+  const groups = new Map<number, RosterAgent[]>();
+  for (const agent of agents) {
+    const depth = depthOf(agent);
+    const list = groups.get(depth);
+    if (list) list.push(agent);
+    else groups.set(depth, [agent]);
+  }
+  return [...groups]
+    .map(([depth, list]) => ({ depth, agents: list }))
+    .sort((a, b) => b.depth - a.depth);
+}
