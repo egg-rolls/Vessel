@@ -2027,6 +2027,24 @@ async function runWithConfig(result: BootstrapResult) {
       // WS authz P0：绑定 auth.enabled（未启用⇒全放行逐字节不变）。待裁① admin-private
       // 开关缺省 aligned-0.28（ask 81349604；最终取值待用户答＋闸2，于此装配缝翻转）。
       sessionAuthz: { enabled: config.auth?.enabled === true },
+      // M4 P1：引擎控制 web 面装配缝——engine_web_control.enabled **绑定 auth.enabled**：
+      // auth 未启用 ⇒ 不注入 ⇒ engine.status 零暴露；开关缺省 false（false ⇒ 方法拒绝）。
+      // 启动期读取，翻转须重启（tools_engine 池开关先例）。审计文件按实例隔离（interactions 同口径）。
+      ...(config.auth?.enabled === true
+        ? {
+            engineWebControl: {
+              enabled: config.engineWebControl?.enabled === true,
+              ...(config.engineWebControl?.statusRatePerMinute !== undefined
+                ? { statusRatePerMinute: config.engineWebControl.statusRatePerMinute }
+                : {}),
+            },
+            engineAuditFile: path.join(
+              resolveInteractionsDir(dataDir, foregroundGatewayInstance),
+              'audit',
+              'engine-control.jsonl',
+            ),
+          }
+        : {}),
       // 0.56：显式配置优先，未配置则是派生值（稳定、可 `vessel token show` 读出）。
       token: nodeToken.token ?? resolveGatewayToken(config),
       // 0.55 P0：反代共享密钥（opt-in）。未配置 = 不传 = 旧行为逐字不变。
