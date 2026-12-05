@@ -118,6 +118,8 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
     // 0.63：本机直连免登录（缺省 false）。
     'allowLoopbackAnonymous',
   ],
+  // M4 P1：引擎控制 web 面开关（值域护栏在 validateEngineWebControlSettings）。
+  engineWebControl: ['enabled', 'statusRatePerMinute'],
   connect: ['token', 'tokenEnv', 'caFile'],
   // 0.61：`http.allowed_origins`（访问控制；缺省回落 auth.public_origins）。
   http: ['allowedOrigins'],
@@ -444,6 +446,8 @@ export const KNOWN_CONFIG_KEYS = [
   'gateway',
   'toolsEngine',
   'auth',
+  // M4 P1：引擎控制 web 面独立开关（YAML engine_web_control；缺省 false）。
+  'engineWebControl',
   // 0.61：访问控制（浏览器能不能发 RPC），与 `auth.public_origins` 的 redirect_uri 来源分开。
   'http',
   'hub',

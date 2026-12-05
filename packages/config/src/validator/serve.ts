@@ -517,6 +517,42 @@ export function validateToolsEngineSettings(
 }
 
 /**
+ * M4 P1：校验 `engine_web_control` 块（引擎控制 web 面独立开关）。
+ * enabled 布尔（缺省 false）；statusRatePerMinute 整数 1..600（federation.rateLimitPerMinute
+ * 同口径：非法值 fail-closed，0 不表示不限制）。未知键由 KNOWN_BLOCK_KEYS 收口。
+ */
+export function validateEngineWebControlSettings(
+  engineWebControl: unknown,
+  errors: ConfigValidationError[] = [],
+): ConfigValidationError[] {
+  if (engineWebControl === undefined) return errors;
+  if (!isPlainObject(engineWebControl)) {
+    errors.push({ path: 'engineWebControl', message: 'engineWebControl must be an object' });
+    return errors;
+  }
+  const enabled = engineWebControl.enabled;
+  if (enabled !== undefined && typeof enabled !== 'boolean') {
+    errors.push({
+      path: 'engineWebControl.enabled',
+      message: 'engineWebControl.enabled must be a boolean (default false)',
+      value: enabled,
+    });
+  }
+  const rate = engineWebControl.statusRatePerMinute;
+  if (
+    rate !== undefined &&
+    (typeof rate !== 'number' || !Number.isInteger(rate) || rate < 1 || rate > 600)
+  ) {
+    errors.push({
+      path: 'engineWebControl.statusRatePerMinute',
+      message: 'engineWebControl.statusRatePerMinute must be an integer between 1 and 600',
+      value: rate,
+    });
+  }
+  return errors;
+}
+
+/**
  * tools-engine P1 加固：双开关一致性交叉校验（fail-loud，不静默）。
  *
  * 双开关：`gateway.engine_pool.size>0`（gateway 建池）+ `tools_engine.mode=pool`（node 直连池）。

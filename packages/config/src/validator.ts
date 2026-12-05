@@ -34,6 +34,7 @@ import {
   validateUi,
 } from './validator/models.js';
 import {
+  validateEngineWebControlSettings,
   validateGatewaySettings,
   validateHttpSettings,
   validateProxyNodesAgainstAuth,
@@ -1054,6 +1055,9 @@ export function validateConfig(config: VesselConfig): ConfigValidationResult {
   // 非法组合启动 fail-loud（error），单侧缺省的分离部署形态给 warning，不静默。
   validateToolsEngineSettings(config.toolsEngine, errors);
   validateToolsEnginePoolConsistency(config, errors, warnings);
+
+  // M4 P1：engine_web_control 块值域（开关布尔 / 限速 1..600；未知键由 KNOWN_BLOCK_KEYS 收口）。
+  validateEngineWebControlSettings(config.engineWebControl, errors);
 
   // 校验 auth（0.56；WebUI 登录：多 provider，见 auth-strategies）
   if (config.auth !== undefined) {

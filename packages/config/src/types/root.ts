@@ -165,6 +165,13 @@ export interface VesselConfig {
   federation?: FederationConfig;
   /** 0.56：WebUI 登录（GitHub OAuth，单用户） */
   auth?: AuthConfig;
+  /**
+   * M4 P1：引擎控制 web 面独立开关（YAML `engine_web_control`；缺省全关）。
+   * `enabled` 默认 false；装配缝绑定 `auth.enabled`（auth 未启用 ⇒ 方法零暴露）。
+   * `statusRatePerMinute`：engine.status 每 principal 每分钟上限（缺省 30，1..600）。
+   * 启动期读取；翻转须重启（tools_engine 池开关先例）。P1 只读 status，无变更方法。
+   */
+  engineWebControl?: { enabled?: boolean; statusRatePerMinute?: number };
 }
 
 /**
