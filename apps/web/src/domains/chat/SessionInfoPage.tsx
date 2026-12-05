@@ -160,6 +160,14 @@ export function SessionInfoPage({
                   </button>
                 </span>
               </dd>
+              {/* session-card-title S5：「标题来源」行（title_source 缺失 ⇒ 不画，缺省≠0
+                  既有口径）。会话名 h1 不变；卡面「已命名」ICON 退出后的第一承载。 */}
+              {session.title_source !== undefined && (
+                <>
+                  <dt>{t('chat.sessionInfo.titleSource')}</dt>
+                  <dd>{t(`chat.sessionInfo.titleSource.${session.title_source}`)}</dd>
+                </>
+              )}
               {!getPending && model !== undefined && (
                 <>
                   <dt>{t('chat.sessionInfo.model')}</dt>

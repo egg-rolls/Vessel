@@ -1,13 +1,12 @@
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from 'react';
 import { ActionMenu } from '../../components/ActionMenu';
 import { EmptyState, ErrorState, LoadingState, StaleNotice } from '../../components/States';
-import { StatusGlyph } from '../../components/StatusChip';
+import { normalizeStatus, statusLabel } from '../../components/StatusChip';
 import { useToast } from '../../components/ToastProvider';
 import { IconButton, Tooltip } from '../../components/Tooltip';
 import {
   Button,
   CountBadge,
-  Icon,
   Input,
   PullToRefreshIndicator,
   SearchInput,
@@ -17,7 +16,7 @@ import {
   usePullToRefresh,
 } from '../../components/ui';
 import type { NodeRoster } from '../../gateway/team-roster';
-import type { SessionInfo } from '../../gateway/types';
+import type { SessionInfo, StatusKind } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
 import { closedAgentSessionIds } from '../../state/archive-visibility';
 import { useDepthColor } from '../../state/depth-color';
@@ -34,6 +33,33 @@ import {
 // 会话列表的「已停用 · 待移除」徽标集合：实现在零依赖模块里（门禁探针也要用），
 // 这里只做转发，保持原有 import 路径对消费方不变。
 export { closedAgentSessionIds };
+
+/**
+ * session-card-title S5 指示 2 案 2：状态 → cue 环 class（环色＋环样式微差）。
+ * 事实源 = session.status（normalizeStatus 归一，与 StatusGlyph 同一口径）；
+ * 环只是派生展示。running 实线＋闪烁 / queued 虚线 / waiting 双环 / completed 细灰环
+ * （降噪裁示不用绿）/ failed 实红 / cancelled 虚灰 / pending 族无环（静息）。
+ * 退役不叠环（JSX 侧 cueLive 门＋CSS retired 护栏双保险）；闪烁仅 running 消费，
+ * reduced-motion 护栏在 chat.css。状态文本通道 = cue aria-label（不丢原 StatusGlyph 语义）。
+ */
+const SESSION_RING_CLASS: Record<StatusKind, string> = {
+  running: 'ring-amber ring-15 ring-pulse',
+  queued: 'ring-amber ring-dashed',
+  waiting: 'ring-amber ring-double',
+  cancelling: 'ring-amber ring-15',
+  resuming: 'ring-amber ring-15',
+  interrupted: 'ring-amber ring-15',
+  completed: 'ring-muted ring-1',
+  connected: 'ring-ok ring-15',
+  failed: 'ring-danger ring-15',
+  disconnected: 'ring-danger ring-15',
+  unreachable: 'ring-danger ring-dashed',
+  cancelled: 'ring-muted ring-dashed',
+  skipped: '',
+  pending: '',
+  disabled: '',
+  unavailable: '',
+};
 
 /**
  * 会话 → agent 地址 `name@node:team`。
@@ -536,8 +562,39 @@ export function SessionList({
                     const preview =
                       snippet ??
                       (session.preview && session.preview !== session.title ? session.preview : '');
-                    // preview 只进 title tooltip，不再占一行布局。
-                    const titleTooltip = preview ? `${title} — ${preview}` : title;
+                    // session-card-title S5 指示 1：卡标题 = agent 名＋@team（会话名转非展示）。
+                    // 名复用 cueName（四级派生单源，不新增反查）；无 agent ⇒ 兜底 sessionTitle
+                    // （无 @ 段、无 cue，与现态逐字一致）。退役名灰档（is-retired）。
+                    const cardName = cueName ?? title;
+                    const cardRetired = cueMonogram !== null && !cueLive;
+                    // @team：地址档取 `name@node:team` 的 team；session.agent 档按 id 查地址
+                    // （team 缺 ⇒ @primary 复用既有键；节点未知 ⇒ 不画 @）；roster `名字@primary`
+                    // 档（含退役）取 primary。全部复用上方既有派生，零新反查。
+                    const cardTeam = agentAddress
+                      ? agentAddress.split('@')[1]?.split(':').pop()
+                      : ownAgentName !== undefined
+                        ? ownAgentAddress === undefined
+                          ? undefined
+                          : (ownAgentAddress.team ?? t('team.member.primaryBadge'))
+                        : (agentLabel ?? agentRetiredLabel)?.split('@')[1];
+                    // 指示 2 案 2：状态环 class（退役不叠环）＋状态文本通道（cue aria-label，
+                    // 不丢原 StatusGlyph 可及语义）。
+                    const ringClass = cueLive
+                      ? SESSION_RING_CLASS[normalizeStatus(session.status)]
+                      : '';
+                    // S5 搜索命中提示：query 命中会话名而卡面显 agent 名 ⇒ 副行临时改显
+                    // 会话名＋mark（清 query 恢复 last_message）；搜索逻辑本身零改。
+                    const trimmedQuery = query.trim();
+                    const titleHitIndex = trimmedQuery
+                      ? title.toLowerCase().indexOf(trimmedQuery.toLowerCase())
+                      : -1;
+                    // preview 只进 title tooltip，不再占一行布局。manual 时尾部追加既有
+                    // named 文案（零新键）——「已命名」ICON 退出卡面后的线索承载之一。
+                    const titleTooltipBase = preview ? `${title} — ${preview}` : title;
+                    const titleTooltip =
+                      session.title_source === 'manual'
+                        ? `${titleTooltipBase}｜${t('chat.sessionList.named')}`
+                        : titleTooltipBase;
                     return (
                       // biome-ignore lint/a11y/noStaticElementInteractions: 拖拽会话卡到输入框是鼠标便捷入口（点击选中仍在内部 button 上，键盘流不变）
                       <div
@@ -610,45 +667,52 @@ export function SessionList({
                               onClick={() => onSelect(session.session_id)}
                             >
                               <span className="session-title">
-                                <StatusGlyph status={session.status} />
-                                {/* 最小 agent cue：StatusGlyph 之后、标题文本之前（gap 6 既有）。
-                                    cross-platform-parity B：去掉 mobile 门，桌面/rail 同显
-                                    （规格同移动 FINAL）。装饰性 ⇒ aria-hidden（agent 名由下方
-                                    sr-only 并入卡片可及名）。退役不消费 depth / role（状态语义
-                                    优先，与第二行灰档同口径）。 */}
+                                {/* 最小 agent cue＋状态环（session-card-title S5 指示 2 案 2）：
+                                    StatusGlyph 退出卡标题行（双圆噪声消解），状态由环表达
+                                    （环色＋环样式微差，非仅颜色，WCAG 1.4.1）。cue 改
+                                    role=img aria-label=状态文案（agent 名）——原 StatusGlyph
+                                    可及语义不丢；退役空心不叠环（aria-hidden，状态留 tooltip）。
+                                    depth 色相 / temporary .6 三通道保留（hueOf 单源）。 */}
                                 {cueMonogram !== null && (
                                   <span
                                     className={
-                                      cueLive ? 'session-agent-cue' : 'session-agent-cue retired'
+                                      cueLive
+                                        ? `session-agent-cue ${ringClass}`.trim()
+                                        : 'session-agent-cue retired'
                                     }
-                                    aria-hidden="true"
-                                    {...(cueLive ? { ...depthProps, ...roleProps } : {})}
+                                    {...(cueLive
+                                      ? {
+                                          role: 'img',
+                                          'aria-label': `${statusLabel(session.status)}（${cueName}）`,
+                                          ...depthProps,
+                                          ...roleProps,
+                                        }
+                                      : { 'aria-hidden': true })}
                                   >
                                     {cueMonogram}
                                   </span>
                                 )}
+                                {/* 卡标题 = agent 名（--ink）＋@team（--muted 更小，4ch 地板）。
+                                    会话名转非展示：tooltip（会话名—preview＋manual named 文案）
+                                    ＋「查看信息」页 h1＋标题来源行承载。无 agent 兜底 = 会话名。 */}
                                 <Tooltip label={titleTooltip}>
-                                  <span className="session-title-text">{title}</span>
+                                  <span
+                                    className={cardRetired ? 'sct-name is-retired' : 'sct-name'}
+                                  >
+                                    {cardName}
+                                  </span>
                                 </Tooltip>
-                                {/* a11y：地址两档三端隐藏后（display:none 退出可及性树），
-                                    把 agent 名并入卡片可及名——sr-only 既有工具类（零新
-                                    token）；内容 = cueName，与地址档 / cue 同一显示名派生
-                                    （单源，不新增反查）。cross-platform-parity B④：桌面同享。 */}
-                                {cueName && <span className="sr-only">{cueName}</span>}
-                                {/* 已命名（title_source='manual'）：只给图标 + tooltip，
-                                中性灰、无背景，和状态字形同级，不抢标题注意力。
-                                正式图标（图标库 edit 铅笔），不用 emoji 字形（用户裁定）。 */}
-                                {session.title_source === 'manual' && (
-                                  <Tooltip label={t('chat.sessionList.named')}>
-                                    <span
-                                      className="flex-none text-muted"
-                                      role="img"
-                                      aria-label={t('chat.sessionList.named')}
-                                    >
-                                      <Icon name="edit" size={12} />
-                                    </span>
-                                  </Tooltip>
+                                {cardTeam !== undefined && cardTeam !== '' && (
+                                  <span className="sct-team">
+                                    <span className="sct-at">@</span>
+                                    <span className="sct-team-text">{cardTeam}</span>
+                                  </span>
                                 )}
+                                {/* a11y：agent 名并入卡片可及名（sr-only 既有工具类，零新 token；
+                                    与 cue / 地址档同一显示名派生，单源）。 */}
+                                {cueName && <span className="sr-only">{cueName}</span>}
+                                {/* S5：「已命名」ICON 退出卡面（title_source=manual 线索迁移至
+                                    tooltip 尾部 named 文案＋信息页「标题来源」行）。 */}
                                 {/* 0.55.1：删掉「运行中」文字徽标（用户判定为多余设计）。
                                 位置本身已经表达这件事（开始时顶到最前），而 run 结束后卡片留在原位、
                                 徽标消失反而会让人以为「刚结束的那个还在跑」。要信息就去看会话里的运行态。 */}
@@ -675,8 +739,26 @@ export function SessionList({
                                   cross-platform-parity B②（A 案）：去 mobile 门，桌面第二行
                                   由 agent 地址替换为 last_message（地址两档 CSS 隐藏，完整
                                   地址在既有「查看信息」页承载）；draft / 默认会话行不变。 */}
-                              {session.last_message && (
-                                <span className="session-preview">{session.last_message.text}</span>
+                              {/* S5 搜索命中提示：query 命中会话名而卡面显 agent 名 ⇒ 副行
+                                  临时改显会话名＋mark（复用 .session-preview mark 既有样式，
+                                  零新组件/零新键）；清 query 恢复 last_message。 */}
+                              {titleHitIndex >= 0 ? (
+                                <span className="session-preview" data-hit="title">
+                                  {title.slice(0, titleHitIndex)}
+                                  <mark>
+                                    {title.slice(
+                                      titleHitIndex,
+                                      titleHitIndex + trimmedQuery.length,
+                                    )}
+                                  </mark>
+                                  {title.slice(titleHitIndex + trimmedQuery.length)}
+                                </span>
+                              ) : (
+                                session.last_message && (
+                                  <span className="session-preview">
+                                    {session.last_message.text}
+                                  </span>
+                                )
                               )}
                               {agentAddress && (
                                 <span

@@ -1486,6 +1486,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'palette.hint.settings': 'Setting',
   'palette.hint.help': 'Help',
   'palette.hint.session': 'Session',
+  // session-card-title S5 P2: command-palette session label with agent-name parenthetical.
+  'palette.entity.sessionWithAgent': '{title} ({agent})',
   'palette.hint.run': 'Run',
   'palette.hint.confirm': 'Confirm',
   'palette.hint.cancel': 'Cancel',
@@ -1548,6 +1550,10 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.sessionInfo.branch': 'Branch',
   'chat.sessionInfo.lastRun': 'Last run',
   'chat.sessionInfo.lastError': 'Last error',
+  // session-card-title S5: info-page "Title source" row (missing title_source ⇒ row not drawn).
+  'chat.sessionInfo.titleSource': 'Title source',
+  'chat.sessionInfo.titleSource.manual': 'Manual (automatic naming leaves it alone)',
+  'chat.sessionInfo.titleSource.generated': 'AI-generated',
   'chat.sessionInfo.loading': 'Loading…',
   'chat.sessionInfo.loadFailed': 'Failed to load',
   'chat.sessionInfo.unavailable': 'Unavailable',
