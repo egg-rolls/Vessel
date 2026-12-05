@@ -1,7 +1,7 @@
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from 'react';
 import { ActionMenu } from '../../components/ActionMenu';
 import { EmptyState, ErrorState, LoadingState, StaleNotice } from '../../components/States';
-import { StatusGlyph } from '../../components/StatusChip';
+import { normalizeStatus, statusLabel } from '../../components/StatusChip';
 import { useToast } from '../../components/ToastProvider';
 import { IconButton, Tooltip } from '../../components/Tooltip';
 import {
@@ -17,7 +17,7 @@ import {
   usePullToRefresh,
 } from '../../components/ui';
 import type { NodeRoster } from '../../gateway/team-roster';
-import type { SessionInfo } from '../../gateway/types';
+import type { SessionInfo, StatusKind } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
 import { closedAgentSessionIds } from '../../state/archive-visibility';
 import { useDepthColor } from '../../state/depth-color';
@@ -34,6 +34,33 @@ import {
 // 会话列表的「已停用 · 待移除」徽标集合：实现在零依赖模块里（门禁探针也要用），
 // 这里只做转发，保持原有 import 路径对消费方不变。
 export { closedAgentSessionIds };
+
+/**
+ * session-card-title S5 指示 2 案 2：状态 → cue 环 class（环色＋环样式微差）。
+ * 事实源 = session.status（normalizeStatus 归一，与 StatusGlyph 同一口径）；
+ * 环只是派生展示。running 实线＋闪烁 / queued 虚线 / waiting 双环 / completed 细灰环
+ * （降噪裁示不用绿）/ failed 实红 / cancelled 虚灰 / pending 族无环（静息）。
+ * 退役不叠环（JSX 侧 cueLive 门＋CSS retired 护栏双保险）；闪烁仅 running 消费，
+ * reduced-motion 护栏在 chat.css。状态文本通道 = cue aria-label（不丢原 StatusGlyph 语义）。
+ */
+const SESSION_RING_CLASS: Record<StatusKind, string> = {
+  running: 'ring-amber ring-15 ring-pulse',
+  queued: 'ring-amber ring-dashed',
+  waiting: 'ring-amber ring-double',
+  cancelling: 'ring-amber ring-15',
+  resuming: 'ring-amber ring-15',
+  interrupted: 'ring-amber ring-15',
+  completed: 'ring-muted ring-1',
+  connected: 'ring-ok ring-15',
+  failed: 'ring-danger ring-15',
+  disconnected: 'ring-danger ring-15',
+  unreachable: 'ring-danger ring-dashed',
+  cancelled: 'ring-muted ring-dashed',
+  skipped: '',
+  pending: '',
+  disabled: '',
+  unavailable: '',
+};
 
 /**
  * 会话 → agent 地址 `name@node:team`。
