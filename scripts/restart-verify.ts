@@ -59,7 +59,13 @@ interface Snapshot {
     supervise_enabled: boolean | null;
   };
   watchdog: { enabled: boolean | null; updated_at: string | null };
-  processes: { platform: ProcessReading; node: ProcessReading; children: ProcessReading[] };
+  processes: {
+    platform: ProcessReading;
+    node: ProcessReading;
+    /** 显式 hub 读数（hub.lock）；旧 v1 快照可缺省，verify 侧回退 manifest，双缺 ⇒ fail loud。 */
+    hub?: ProcessReading;
+    children: ProcessReading[];
+  };
   logs: LogReading[];
 }
 interface Check {
@@ -89,6 +95,26 @@ function readProcess(path: string, name?: string): ProcessReading {
     typeof raw.pid === 'number' && Number.isInteger(raw.pid) && raw.pid > 0 ? raw.pid : null;
   base.started_at = typeof raw.started_at === 'string' ? raw.started_at : null;
   base.port = typeof raw.port === 'number' ? raw.port : null;
+  base.alive = base.pid === null ? null : probeAlive(base.pid);
+  return base;
+}
+/**
+ * hub 显式读数：<dataDir>/hub/hub.lock 由 hub 自身写（adopt/spawn 两态均在位；
+ * adopt 的 hub 不进 platform-children.json，故 manifest 非 hub 单源）。
+ * started_at 兼容 string|number（epoch ms）归一 string；缺失/损坏 ⇒ 全 null（verify 侧 fail loud）。
+ */
+function readHubLock(path: string): ProcessReading {
+  const raw = readJsonOrNull(path);
+  const base: ProcessReading = { pid: null, started_at: null, port: null, alive: null, name: 'hub' };
+  if (!isRecord(raw)) return base;
+  base.pid =
+    typeof raw.pid === 'number' && Number.isInteger(raw.pid) && raw.pid > 0 ? raw.pid : null;
+  base.started_at =
+    typeof raw.started_at === 'string'
+      ? raw.started_at
+      : typeof raw.started_at === 'number' && Number.isFinite(raw.started_at)
+        ? String(raw.started_at)
+        : null;
   base.alive = base.pid === null ? null : probeAlive(base.pid);
   return base;
 }
@@ -215,6 +241,7 @@ function collectSnapshot(dataDir: string, configPath: string): Snapshot {
     processes: {
       platform: readProcess(join(dataDir, 'platform.pid')),
       node: readProcess(join(dataDir, 'gateway.pid')),
+      hub: readHubLock(join(dataDir, 'hub', 'hub.lock')),
       children,
     },
     logs,
@@ -232,6 +259,7 @@ function humanSummary(s: Snapshot): string {
   const named: [string, ProcessReading][] = [
     ['platform', s.processes.platform],
     ['node', s.processes.node],
+    ['hub', s.processes.hub ?? { pid: null, started_at: null, port: null, alive: null }],
     ...s.processes.children.map((c): [string, ProcessReading] => [`child:${c.name ?? '?'}`, c]),
   ];
   for (const [role, p] of named) {
@@ -396,6 +424,7 @@ function isSnapshot(value: unknown): value is Snapshot {
     isRecord(value.processes) &&
     isRecord(value.processes.platform) &&
     isRecord(value.processes.node) &&
+    (value.processes.hub === undefined || isRecord(value.processes.hub)) &&
     Array.isArray(value.processes.children) &&
     Array.isArray(value.logs)
   );
