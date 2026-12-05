@@ -162,6 +162,7 @@ export const messages = {
   'mobile.appBar.back': '返回',
   'mobile.bottomNav.selected': '已选 tab',
   'mobile.bottomNav.pinned': '常驻',
+  'mobile.bottomNav.pinnedToNav': '已固定到底导',
   'mobile.bottomNav.moveUp': '上移 {name}',
   'mobile.bottomNav.moveDown': '下移 {name}',
   'mobile.bottomNav.remove': '移除 {name}',

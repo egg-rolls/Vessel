@@ -162,6 +162,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'mobile.appBar.back': 'Back',
   'mobile.bottomNav.selected': 'Selected tabs',
   'mobile.bottomNav.pinned': 'Pinned',
+  'mobile.bottomNav.pinnedToNav': 'Pinned to bottom nav',
   'mobile.bottomNav.moveUp': 'Move {name} up',
   'mobile.bottomNav.moveDown': 'Move {name} down',
   'mobile.bottomNav.remove': 'Remove {name}',

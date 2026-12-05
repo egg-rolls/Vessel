@@ -26,6 +26,12 @@ export interface NavGridBlockProps {
   ariaLabel?: string;
   /** 禁用（picker 可添加集：已选/达 cap 时不可点）。 */
   disabled?: boolean;
+  /**
+   * 已固定到底导（q-mine-pin-indicator）：显右上 12px thumbtack 角标（恒 --faint，
+   * 装饰性 aria-hidden）+ aria-label 追加「已固定到底导」。缺省不渲染 ⇒ picker grid 零改。
+   * 判定不在本组件：调用方按底导 tabs 单源派生后传入（MinePage）。
+   */
+  pinned?: boolean;
 }
 
 export function NavGridBlock({
@@ -37,9 +43,11 @@ export function NavGridBlock({
   onClick,
   ariaLabel,
   disabled = false,
+  pinned = false,
 }: NavGridBlockProps) {
   const countText = count !== undefined && count > 0 ? t('nav.count', { count }) : undefined;
-  const accessibleName = [ariaLabel ?? label, countText].filter(Boolean).join(' · ');
+  const pinnedText = pinned ? t('mobile.bottomNav.pinnedToNav') : undefined;
+  const accessibleName = [ariaLabel ?? label, pinnedText, countText].filter(Boolean).join(' · ');
   return (
     <button
       type="button"
@@ -60,13 +68,35 @@ export function NavGridBlock({
       </span>
       <span className="line-clamp-2 text-sm leading-tight break-all">{label}</span>
       {status}
-      {count !== undefined && count > 0 && (
-        <CountBadge
-          className="absolute top-1 right-1"
-          count={count}
-          label={countText ?? label}
-          tone={active ? 'accent' : 'muted'}
-        />
+      {/* 角标行槽（top/right 4、gap 4、槽高 20 = CountBadge h-5）：pin 在左、计数保持最右；
+          无 pin 时行槽只含 CountBadge 且右对齐 ⇒ 与原「自身 absolute top-1 right-1」像素等价。 */}
+      {(pinned || (count !== undefined && count > 0)) && (
+        <span className="absolute top-1 right-1 flex min-h-5 items-center gap-1">
+          {pinned && (
+            <span className="inline-flex h-5 flex-none items-center text-faint" aria-hidden="true">
+              <svg
+                viewBox="3 2 10 12"
+                className="size-3"
+                fill="none"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="M4 2h8v2h-1.5v3.6L12.5 10H8.75v4h-1.5v-4H3.5l2-2.4V4H4z"
+                  fill="currentColor"
+                  stroke="none"
+                />
+              </svg>
+            </span>
+          )}
+          {count !== undefined && count > 0 && (
+            <CountBadge
+              count={count}
+              label={countText ?? label}
+              tone={active ? 'accent' : 'muted'}
+            />
+          )}
+        </span>
       )}
     </button>
   );
