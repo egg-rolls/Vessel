@@ -59,6 +59,11 @@ import type { NodeCommand } from '../args';
 import type { ControlPlaneTarget } from '../control-plane-target';
 import { ui } from '../output';
 import {
+  buildLifecycleResult,
+  formatLifecycleResult,
+  judgeLifecycleComponent,
+} from './fleet/restart-criteria';
+import {
   formatDrainProgressLine,
   formatForcedAuditEvent,
   formatForcedAuditLine,
@@ -676,6 +681,7 @@ async function restartManagedNode(
     intent: 'restart',
   });
   if (stopCode !== 0) {
+    print(formatLifecycleResult(buildLifecycleResult('node restart', [], 'stop')));
     return stopCode;
   }
   const resolution = effectivePlatformToken({
@@ -700,12 +706,21 @@ async function restartManagedNode(
         }),
       ),
     );
+    print(formatLifecycleResult(buildLifecycleResult('node restart', [], 'start')));
     return 1;
   } finally {
     await client.close().catch(() => undefined); // benign: 客户端关闭失败不掩盖 respawn 结果。
   }
   const after = await readGatewayPidRecord(context.dataDir);
-  if (after === null || after.pid === record.pid) {
+  const name = record.node_id ?? 'node';
+  const verdict = judgeLifecycleComponent(
+    { kind: 'node', name, owned: true, pid: record.pid, started_at: record.started_at },
+    after !== null
+      ? { kind: 'node', name, owned: true, pid: after.pid, started_at: after.started_at }
+      : undefined,
+  );
+  print(formatLifecycleResult(buildLifecycleResult('node restart', [verdict])));
+  if (verdict.verdict !== 'verified' || after === null) {
     printErr(ui.err(t('node.restartCriterionFailed')));
     return 1;
   }
@@ -718,8 +733,8 @@ async function restartManagedNode(
  *
  * 复用 nodeStopCommand（优雅不限时 + 进度 / --force）做 stop 段，startNodeDaemonCommand
  * 做 start 段。stop 未成 → 不 start（D11）。本无运行 → 直接 start（幂等）。
- * 托管节点（platform 监督）→ 不独立重启（提示 vessel restart / gateway restart），
- * 避免与平台 supervisor 的 respawn 打架（§6.2 的 stop-intent 机制属 P1，本轮未做）。
+ * 托管节点（platform 监督）→ 经平台 supervisor 重启（闸2 裁点②：停复用 nodeStopCommand
+ * allowManaged 接缝，启经 gateway.nodes.respawn；claim 单源防与 respawn 打架）。
  */
 export async function nodeRestartCommand(
   deps: NodeCommandDeps,
