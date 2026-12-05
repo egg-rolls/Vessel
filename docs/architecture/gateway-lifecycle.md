@@ -1,7 +1,7 @@
 ---
 title: Gateway 单点启动与进程生命周期（职责与边界）
 kind: current
-triggers: [gateway, lifecycle, 生命周期, 单点启动, adopt, 接管, 分段启动, readiness, 错误域, 隔离, node, hub, 重启, 停机, stop, detached, 孤儿, engine 池, engine_pool, drain, quiesce, 排水, 优雅停止, force, 舰队, vessel stop, vessel restart, 自重启, 看门狗, supervise, supervisor, respawn, supervisor 常驻, fleets.json, 舰队索引, fleet index]
+triggers: [gateway, lifecycle, 生命周期, 单点启动, adopt, 接管, 分段启动, readiness, 错误域, 隔离, node, hub, 重启, 停机, stop, detached, 孤儿, engine 池, engine_pool, drain, quiesce, 排水, 优雅停止, force, 舰队, vessel stop, vessel restart, 自重启, 看门狗, supervise, supervisor, respawn, supervisor 常驻, fleets.json, 舰队索引, fleet index, 航司, airline, 塔台, 飞机, 再起飞, degraded, node-local 监督, K6 调和, RespawnScheduler, port 仲裁]
 paths: [src/gateway/**, src/cli/commands/gateway/gateway-command.ts, src/cli/commands/fleet/stop-command.ts, src/cli/commands/fleet/restart-command.ts, src/cli/commands/node-command.ts, src/node/node-drain.ts, src/data/data-paths.ts, packages/serve/src/platform/rpc.ts, packages/serve/src/platform/types.ts]
 ---
 
@@ -84,7 +84,7 @@ hub）⇒ 无本地碰撞面放行（fail-soft 同 `readHubDerivedOrigins`）。
 
 **Q1 反证（L-093）核毕**：「supervisor 已随主 server 常驻」现态**成立**——M1 豁免 + M2b 深径豁免 + 既有 respawn 注入三者已结构性满足 A 径③，M2c **零代码变更**，缩为实证 + 文档（报 backend-arch 裁，勿自缩）。隔离沙箱红绿实证（双 override + USERPROFILE/HOME 移判据根 + ENV-PROOF 自证 + 中性 cwd，零生产触）：`resident:true` 主 server，`vessel stop` 豁免 exit 0 后 health 活 + 主锁 sha256 全等 + pid 不变；down node 后 respawn（token）`spawned:1`→ready→`nodes.list` up；无 token respawn 401 拒 + 非白名单 `not_found`；respawn 后主锁 sha256/pid 全等（详见 M2c 就绪包）。
 
-> 注：全停态监控数据源（索引保留 down a+b 裁④）归 M4/M6 后续批；M2c 不动 exit hook unregister 语义（正常 stop 后 fleets.json 现状诚实注记，监控面候 M4/M6）。allowlist 6 方法冻结零扩面（`nodes.respawn` 既有够 node 拉起；platform gateway 面拉起若需新方法走 ADR 闸归 M6，M2c 不增）。
+> 注：全停态监控数据源（索引保留 down a+b 裁④）归 M4/M6 后续批；M2c 不动 exit hook unregister 语义（正常 stop 后 fleets.json 现状诚实注记，监控面候 M4/M6）。allowlist 冻结零扩面（M2c 不增新方法，`nodes.respawn` 既有够 node 拉起；platform gateway 面拉起若需新方法走 ADR 闸归 M6；现态方法集 9 个见 [gateway-rpc](gateway-rpc.md) 平台 allowlist 条，S2b 起含 `platform.nodes.allocatePort`）。
 
 ### 航司 S3b 塔台 respawn 调度维护面（machine 级仲裁单源，调现 respawn 签名）
 
@@ -92,11 +92,33 @@ hub）⇒ 无本地碰撞面放行（fail-soft 同 `readHubDerivedOrigins`）。
 
 **仲裁策略**：① 单 in-flight 合并（并发维护触发 await 同一次 respawn，与 respawn B1 同形 + 触发源记账）；② 关停窗闸**委托 respawn 本体** stopping/noRestart 抛错（不另立停止旗标，勿第二真相源），拒因 surfaced 成调度事件；③ 有界维护重试（一次 respawn 留有 failed node ⇒ 指数退避窗有界 + 每小时上限，窗内/上限再触发 fail-loud 拒候窗清/候人工，复用 watchdog backoff/maxPerHour 哲学；首次显式触发恒执行，happy path ≡ 现态）。仲裁事件 `respawn.schedule.{coalesced,executed,rejected,failed}` 经 `printRespawnScheduleEvent` 走 `formatEventLine` 同通道。
 
-**边界（三冻结保）**：**G3 不自动补员**（restart-native-semantics.md:201 裁定）——调度层绝不因运行期崩溃自动触发，仅由**显式维护触发**（现 `gateway.nodes.respawn` RPC）驱动，与 restartStalledNode 族「显式触发不违背 G3」同口径；**allowlist 6 方法冻结零新 RPC**；**port/pid 冲突仲裁留塔台组合根 + claim `isLiveOwnedRecord` 单源**（调度层不重仲裁，「哪些 node 该 spawn」仍由 claim 判定，全停态/死 node 覆盖不变）。与 S2a hierarchical 改动的真进程全链集成测试候 S2a 毕闸链验。
+**边界（三冻结保）**：**G3 不自动补员**（restart-native-semantics.md:201 裁定）——调度层绝不因运行期崩溃自动触发，仅由**显式维护触发**（现 `gateway.nodes.respawn` RPC）驱动，与 restartStalledNode 族「显式触发不违背 G3」同口径；**allowlist 冻结零新 RPC**（S3b 不增新方法；现态方法集见 [gateway-rpc](gateway-rpc.md) 平台 allowlist 条）；**port/pid 冲突仲裁留塔台组合根 + claim `isLiveOwnedRecord` 单源**（调度层不重仲裁，「哪些 node 该 spawn」仍由 claim 判定，全停态/死 node 覆盖不变）。与 S2a hierarchical 改动的真进程全链集成测试候 S2a 毕闸链验。
 
 **航司 S2a node-local 监督装配（additive，真 inert 候集成）**：`src/gateway/node-local-supervisor.ts` 新装配叶——node 本身运行 `NodeSupervisor` 实例监督子 node（自 spawn〔塔台分配 port 后〕/自 adopt/自 drain/自 respawn/自 settle/自 watchdog；机制全复用既有入口，**零核心语义改动**；界面冻结：spawn/respawn 入口机制面归 S2a，S3b `RespawnScheduler` read-only 依赖现 respawn:1511 签名）。实例命名空间 `nl-<parentNodeId>`（`nodeLocalSupervisorInstance`，超 64 截断+sha8 防碰撞）：manifest/watchdog 快照落**父 node 自己 dataDir**（`platform-children-nl-*.json`/`platform-watchdog-nl-*.json`），与塔台 manifest（平台 dataDir）及父自身 gateway.pid 族（kind=node）隔离；env 卫生摘父注入键（VESSEL_NODE_TOKEN/VESSEL_PLATFORM_ORIGINS/VESSEL_DATA_DIR/CLI 标记）防子进程继承父身份，隔离 seam（VESSEL_USER_CONFIG/VESSEL_FLEETS_INDEX）保留继承。子 node 归属 = registry `supervisor_node_id` additive 可选标记（`node-registry.ts`，machine 级单源不变；缺省 = 塔台集中监督现态不变，**塔台读径 resolveLocalNodes 零消费**；委托过滤 + node bootstrap 接线 = 集成候序，本切片真 inert：新叶零生产调用方）。port 仲裁留塔台（约束①）：down 子 node spawn 经 `TowerPortArbitration` seam 请求塔台（冻结契约 **platform.nodes.allocatePort**，S2b 定名：{node_id, instance}→{port,…}，instance=舰队塔台实例缺省 default，Bearer 平台 token 恒要求归集成接线）；塔台死⇒reject⇒**航司 S4 D1 degraded respawn**（复用既往 disk port，见下节；无 disk 既往值⇒fail-loud 不 spawn **零本地新分配**）；活子 node adopt 径复用活记录既往仲裁 port（`preferLiveNodeListen`→`isLiveOwnedRecord` 单源，复用≠重新仲裁，不经 RPC）。K6 调和（S3a 共享闸同绑）：manifest pid ≡ 子 gateway.pid ≡ 索引条目 pid ≡ fleetInventory 派生活态（读时派生 pid 记录权威，索引漂移不误导；跨进程注册竞态丢条/漂移 = 成文 fail-soft，下次启动补写收敛）。
 
 **航司 S4 D1 塔台死窗 degraded respawn（复用既往 disk port，bind fail-loud 兜底）**：塔台死窗内 down 子 node 再起飞需 port 仲裁（塔台职能）不可得——`TowerPortArbitration` seam reject（RPC fail：connection refused/timeout/not_found 等）。**D1（用户裁✓，设计§4）＝复用该子 node 塔台既往已仲裁之 port**，非新分配/非 re-arbitrate（保 machine 级 port 仲裁单源，约束⑧）。**载体＝`GatewayPidRecord.port` disk 持久**（`pid.ts:13`，子 `dataDir/gateway.pid`；进程退出后记录仍在盘＝既往仲裁值持久载体）；`node-local-supervisor.ts:readPriorArbitratedPort` 经 `readGatewayPidRecord`（`pid.ts:221`，复用 `recordOwnsPid:464` read path 先例同函数单源）读既往值——**与 `preferLiveNodeListen`（活记录优先 adopt 径）区别：本叶读可能已死记录之 port，不判活**（判活归 claim/`isLiveOwnedRecord` 单源）。`resolveChildSpec` 塔台死 catch 内：read disk port→构造 degraded spec→消费现 `respawn:1511` 签名（read-only **入口零改**，界面冻结）。**身份核**（`record.node_id` 存在且≠本 node⇒不采用，防复用他 node 既往 port）+**port 校验**（正整数≤65535）；无记录/身份不符/非法⇒`readPriorArbitratedPort` 返 null⇒fail-loud `tower_port_unavailable` 候塔台（**零本地新分配**，安全方向）。**bind fail-loud 兜底冲突**（硬前置构造证 PASS，探针 04e8515f）：复用 port 若被外部进程占⇒子 node `Bun.serve` bind EADDRINUSE⇒现 respawn 径 R-3 有界退避（`NODE_BIND_RETRIES=3`/`NODE_BIND_RETRY_DELAY_MS=1500`）耗尽⇒`abandonSpawned` 死半态 **loud** 候塔台复（`isAddressInUse` cause 链单源识别，`nodeExitedOnPortInUse` segment-scan-from-offset 证据判据；**勿静默兜底/勿 node 自治 re-arbitrate**）。**★禁 reusePort:true**（探针 T2f：Windows Bun 1.3.9 该选项移除 EADDRINUSE 守卫致静默双占）——degraded 径不触 `serveOptions`（`packages/serve/src/gateway.ts:4239` 默认无 reusePort），子 node 走现 bind 径结构保。**transient 端口释放竞态 carried**（探针 T4 scratch 未复现，时序/负载依赖；安全方向不消解⇒耗尽 loud failed；canary 真实负载补证）。**真 inert 候集成**：D1 径在 node-local 自治装配叶（塔台组合根 `gateway-command.ts` 塔台死时不运行⇒零触）；委托过滤+node bootstrap 接线归后续片（新叶零生产调用方）。
+
+## 航司 framing 术语对照（airline S5，设计稿 §1/§8 S5）
+
+> 权威源＝外层仓 `docs/dev/design/backend-arch-airline-implementation-design.md`（lead=backend-arch-lead，用户裁纳入）。
+> 航司 framing 是**职责隐喻层，非新机制**：代码与 RPC 契约仍用字面术语（platform/gateway/node/spawn/respawn/manifest/watchdog）；
+> 各叶机制描述以字面术语为准，隐喻词只用于职责 framing 与对照，不替换既有机制用词。
+
+| 隐喻词 | 字面术语 / 职责 | 权威叶 |
+|---|---|---|
+| 航司 | 管理层融合实体＝platform+gateway 管理面（已同进程零迁移；常驻主 server，A 径 live default） | 本叶「server / gateway 命名分离」节 |
+| 塔台 | 航司的行政仲裁职能：machine 级 port 分配 / pid 身份仲裁 / 跨 node 协调 / fleet 活态派生单源 / 维护更新 / 再起飞调度（不可下放 node） | 本叶 S3b 节 + [gateway-capabilities](gateway-capabilities.md) A 组 port 仲裁行 |
+| 装配职能 | 航司的另一职能：node bootstrap + gateway 装配运行 node + 插件组装传递 descriptors 给 node（装进飞机） | [plugins](plugins.md) 航司装配边界节 |
+| 飞机 | node（执行实体；detached 起飞后自治，执行活态 node-local 单源不上移） | 本叶 S2a 节 |
+| 起飞 / 再起飞 | spawn / respawn（down node 再起飞经塔台仲裁；显式触发，G3 不自动补员） | 本叶生命周期表 + S3b 节 |
+| 机队（舰队） | fleet（per-fleet 舰队网关树 + 机器根舰队索引 `fleets.json`；各叶统一用「舰队」） | 本叶机器根舰队索引节 |
+| 舱单（manifest） | spawn 监督记录（`platform-children*.json` / `SpawnedChildRecord`；局部监督态，**不是** fleet 活态派生层输入） | 本叶 S2a 节 + [gateway-rpc](gateway-rpc.md) K6 调和不变量条 |
+| 监护（看门狗） | 父进程侧存活看门狗（`gateway.supervise`；塔台 oversight 仲裁拉起，非集中执行） | 本叶外部存活看门狗节 + [config-gateway](../operations/config-gateway.md) |
+| port 仲裁 | machine 级 port 分配单源（`arbitrateNodePort`；塔台活＝RPC `platform.nodes.allocatePort`，塔台死＝D1 degraded 复用既往 disk 仲裁值，复用≠重新仲裁） | [gateway-rpc](gateway-rpc.md) 平台 allowlist 条 |
+
+**切片落地索引（S1-S4 code settled）**：S1 managementOnly 装配边界→[plugins](plugins.md)；S2a node-local 监督装配→本叶 S2a 节；S2b port 仲裁 RPC 塔台面→[gateway-rpc](gateway-rpc.md) / [gateway-capabilities](gateway-capabilities.md)；S3a K6 读时派生→本叶机器根舰队索引节 + [gateway-rpc](gateway-rpc.md) K6 条；S3b respawn 调度维护面→本叶 S3b 节；S4 D1 degraded respawn→**已实施、闸链 PASS、候 merge**（`fix/airline-s4-degraded-respawn`；merge 前各叶「S4 候序」子句为基线现态，merge 吸收后由 S4 同切片 docs commit 更新为 D1 专节）。
+
+**诚实边界（设计稿 §7/§9）**：进程数≈现态（1 航司 + 1 hub〔不合保独立，ADR-093 单 owner〕+ N node），无数量级进程收敛；收益重心＝职责清晰 + 装配显式 + 塔台轻量 oversight + node 自治 hierarchical。S2a/S4 node-local 监督装配现态**真 inert 候集成**（零生产调用方；委托过滤 + node bootstrap 接线归集成候序）；塔台 live RPC 全链与真进程集成验归集成/canary 闸。
 
 ## Node 停止 / restart 与 drain-to-quiesce
 
