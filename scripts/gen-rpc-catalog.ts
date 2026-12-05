@@ -5,6 +5,7 @@
  * 陈旧/缺失 ⇒ exit 1 显式报（勿静默用旧产物）。核心变换全在 rpc-catalog/ 纯函数面。
  * 产物：docs/architecture/rpc-catalog.json ＋ rpc-catalog.openrpc.json。
  */
+import { spawnSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildCapabilityManifest } from '../packages/serve/src/rpc';
@@ -16,6 +17,17 @@ import { extractDeclared, extractDenied } from './rpc-catalog/source-scan';
 const repoRoot = path.resolve(import.meta.dir, '..');
 const CATALOG_PATH = 'docs/architecture/rpc-catalog.json';
 const OPENRPC_PATH = 'docs/architecture/rpc-catalog.openrpc.json';
+
+/** 产物经 biome format（stdin）定形——格式化单源＝门禁同一把尺，幂等可比对。 */
+function formatJson(content: string, filePath: string): string {
+  const run = spawnSync('bun', ['x', '@biomejs/biome', 'format', '--stdin-file-path', filePath], {
+    input: content,
+    encoding: 'utf8',
+    cwd: repoRoot,
+  });
+  if (run.status !== 0) throw new Error(`biome format failed for ${filePath}: ${run.stderr}`);
+  return run.stdout;
+}
 
 async function generate(): Promise<{ catalog: string; openrpc: string; summary: string }> {
   const table = await collectMethodTable(repoRoot);
@@ -34,8 +46,8 @@ async function generate(): Promise<{ catalog: string; openrpc: string; summary: 
   const catalog = buildCatalog({ manifest, denied, declared });
   const openrpc = buildOpenRpc(manifest, catalog);
   return {
-    catalog: `${JSON.stringify(catalog, null, 2)}\n`,
-    openrpc: `${JSON.stringify(openrpc, null, 2)}\n`,
+    catalog: formatJson(`${JSON.stringify(catalog, null, 2)}\n`, CATALOG_PATH),
+    openrpc: formatJson(`${JSON.stringify(openrpc, null, 2)}\n`, OPENRPC_PATH),
     summary:
       `implemented=${catalog.counts.implemented} declared=${catalog.counts.declared} ` +
       `denied=${catalog.counts.denied} ghosts=${catalog.counts.ghosts} ` +
