@@ -184,6 +184,8 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
         deps,
         env,
         entries: [instanceMatch],
+        config,
+        dataDir,
         yes,
         force,
         timeoutMs,
@@ -216,6 +218,8 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
     deps,
     env,
     entries: targets.entries,
+    config,
+    dataDir,
     yes,
     force,
     timeoutMs,
@@ -224,11 +228,13 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
   });
 }
 
-/** 重启一组实例：确认 → stop（优雅/force）→ 全成才 start → 汇总。 */
+/** 重启一组实例：确认 → stop（优雅/force）→ 全成才 start → 判据复核 → 汇总。 */
 async function restartInstances(input: {
   deps: GatewayCommandDeps;
   env: Record<string, string | undefined>;
   entries: GatewayStateEntry[];
+  config: VesselConfig;
+  dataDir: string;
   yes?: boolean;
   force?: boolean;
   timeoutMs?: number;
@@ -257,6 +263,18 @@ async function restartInstances(input: {
     if (decision === 'cancelled') return 0;
   }
 
+  // ── q-lifecycle-restart：目标集全覆盖基线（platform＋node＋hub；pid＋started_at 主判据）。──
+  const hubDataDir =
+    input.config.hub?.dataDir !== undefined
+      ? path.resolve(expandHome(input.config.hub.dataDir))
+      : path.join(input.dataDir, 'hub');
+  const captureOptions = {
+    dataDir: input.dataDir,
+    instances: previous.map((target) => target.instance),
+    hubDataDir,
+  };
+  const before = await captureLifecycleState(captureOptions);
+
   // ── stop 段（D11：未全成不 start）。复用 stopGateway 共享接缝（优雅不限时 + 进度 / force）。──
   if (entries.length > 0) {
     const selector: GatewaySelector =
@@ -274,6 +292,17 @@ async function restartInstances(input: {
       ...(input.force === true ? { force: true } : {}),
     });
     if (stopCode !== 0) {
+      // partial additive 回报（脚本可判）：stop 未全成 ⇒ 不 start，如实报失败点。
+      const stopVerdicts: LifecycleComponentVerdict[] = checkStoppedComponents(before).map(
+        (item) => ({
+          kind: item.kind,
+          name: item.name,
+          verdict: item.stopped ? 'verified' : 'unknown',
+          reason: item.stopped ? 'stopped' : 'still alive after stop',
+          ...(item.pid !== undefined ? { pid_before: item.pid } : {}),
+        }),
+      );
+      print(formatLifecycleResult(buildLifecycleResult('restart', stopVerdicts, 'stop')));
       printErr(ui.err(t('restart.stopFailed')));
       return stopCode;
     }
@@ -289,6 +318,33 @@ async function restartInstances(input: {
     ...(previous.length > 0 ? { targets: previous } : { selector: { all: true } }),
   });
   if (startCode !== 0) {
+    print(formatLifecycleResult(buildLifecycleResult('restart', [], 'start')));
+    printErr(ui.err(t('restart.failed')));
+    return 1;
+  }
+  // ── 完成判据复核（pid＋started_at 变更＝verified；health 仅附加；禁 health-only）。──
+  const verdicts = await verifyLifecycleRestart({
+    before,
+    capture: () => captureLifecycleState(captureOptions),
+    sleep: deps.sleep,
+    budgetMs: ORCHESTRATE_HEALTH_WAIT_MS,
+    pollMs: ORCHESTRATE_POLL_MS,
+    probeHealth: async () => {
+      const map = new Map<string, 'up' | 'down'>();
+      for (const target of previous) {
+        const record = await readGatewayPidRecord(input.dataDir, target.instance, 'platform');
+        const health =
+          record !== null && isLiveOwnedRecord(record)
+            ? await probeHttpHealth(record, 800, false)
+            : undefined;
+        map.set(`platform:${target.instance}`, health?.role === 'platform' ? 'up' : 'down');
+      }
+      return map;
+    },
+  });
+  const result = buildLifecycleResult('restart', verdicts);
+  print(formatLifecycleResult(result));
+  if (result.status !== 'complete' && result.status !== 'skipped') {
     printErr(ui.err(t('restart.failed')));
     return 1;
   }
