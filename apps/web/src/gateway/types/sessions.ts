@@ -16,6 +16,23 @@ export interface SessionInfo {
    */
   title_source?: 'manual' | 'generated';
   /**
+   * Additive (q-session-last-message)：全轮次最新一条对话消息（读时派生，
+   * 最新 user/assistant、跳纯 tool_result；**非首轮**——与 `preview`（首轮末条
+   * user）并存不改其语义）。**整字段缺省 = 没有可用数据**，不写 null。
+   * 镜像 core `SessionLastMessage`（packages/core/src/types/session.ts）与
+   * serve wire `sessionLastMessageSchema`；后端批（5db14d4d）零 apps/web，
+   * web wire 副本由本批同步。
+   */
+  last_message?: {
+    role: 'user' | 'assistant';
+    /** 空白折叠后按**码点**截断（上限 200，UTF-16 安全，emoji 不裂）。 */
+    text: string;
+    /** 是否被截断（原文码点数 > 200）。 */
+    truncated: boolean;
+    /** 消息写入时刻（Unix ms）；旧数据无 timestamp ⇒ 缺省，不猜。 */
+    at?: number;
+  };
+  /**
    * Additive (0.52)：会话归属。老 gateway 不返回 ⇒ 前端回落到 roster 反查
    * （`sessionAgentLabels` / `sessionAgentRetiredLabels`）。
    * `primary: false` 表示这是已退役 body 的会话（rotate 之前那具身体）。
