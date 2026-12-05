@@ -336,3 +336,76 @@ function webExemptionEvidence(base: string, head: string, worktree: boolean, cs:
     `  结论: apps/web 改动数 = 0 ⇒ 豁免成立，跳过 apps/web typecheck（非静默跳过，证据在案）`,
   ];
 }
+function resolveOut(out: string, label: string): string {
+  if (out !== '') return out;
+  const outerDev = join(ROOT, '..', 'docs', 'dev');
+  const baseDir = existsSync(outerDev) ? join(outerDev, 'tmp') : join(ROOT, 'docs', 'dev', 'tmp');
+  return join(baseDir, label, 'gates.log');
+}
+
+function errorSummary(g: GateResult, log: string[]): void {
+  const byFile = new Map<string, FileError[]>();
+  for (const er of g.errors) {
+    const list = byFile.get(er.file) ?? [];
+    list.push(er);
+    byFile.set(er.file, list);
+  }
+  for (const [file, errs] of byFile) {
+    const first = errs[0];
+    log.push(
+      `  [归属] ${file}: ${errs.length} errors [${first?.note ?? ''}] 首错: ${first?.code ?? ''} ${first?.message ?? ''}`,
+    );
+  }
+}
+
+/** 三门禁 + 零测试断言 + apps/web 豁免/加跑 + 正控；返回阻断码（0/1）。 */
+function verifyGates(cs: ChangeSet, args: ReturnType<typeof parseArgs>, say: (s: string) => void, log: string[]): number {
+  let code = 0;
+  const changed = new Set(cs.files.map((f) => f.path));
+  const testFiles = cs.files.filter((f) => f.isTest);
+  const webFiles = cs.files.filter((f) => f.isWeb);
+  say(`[gate] zero-test（宪法04）EXIT ${testFiles.length === 0 ? 0 : 1}（test/spec 文件=${testFiles.length}）`);
+  if (testFiles.length > 0) {
+    code = 1;
+    for (const f of testFiles) log.push(`  违反宪法04: ${f.path}`);
+  }
+  const gates: GateResult[] = [
+    runGate('root tsc --noEmit', ['x', 'tsc', '--noEmit'], changed, parseTscErrors),
+    runGate('examples tsc -p examples --noEmit', ['x', 'tsc', '-p', 'examples', '--noEmit'], changed, parseTscErrors),
+  ];
+  const codeFiles = cs.files
+    .filter((f) => f.kind === 'code' && existsSync(join(ROOT, f.path)))
+    .map((f) => f.path);
+  gates.push(
+    codeFiles.length === 0
+      ? {
+          name: 'biome check <改动 code 文件>',
+          command: 'bun x @biomejs/biome check（空集）',
+          exit: 0,
+          output: '',
+          errors: [],
+          skipped: '改动 code 文件集为空 ⇒ 跳过，空集通过显式记录',
+        }
+      : runGate('biome check <改动 code 文件>', ['x', '@biomejs/biome', 'check', ...codeFiles], changed, parseBiomeErrors),
+  );
+  if (webFiles.length === 0) {
+    for (const l of webExemptionEvidence(args.base, args.head, args.worktree, cs)) say(l);
+  } else {
+    say(`[apps/web] 改动=${webFiles.length} ⇒ 不豁免：加跑 apps/web typecheck；build:web 需另窗（merge 串行独立窗，本脚本不执行 build:web）`);
+    gates.push(runGate('apps/web typecheck', ['run', '--cwd', 'apps/web', 'typecheck'], changed, parseTscErrors));
+  }
+  for (const g of gates) {
+    say(`[gate] ${g.name} EXIT ${g.exit}${g.skipped === '' ? '' : `（${g.skipped}）`} | $ ${g.command}`);
+    if (g.exit !== 0) code = 1;
+    errorSummary(g, log);
+    log.push(`[output ${g.name}]\n${g.output}`);
+  }
+  const ctl = positiveControl();
+  say(
+    `[正控] ${ctl.pass ? 'PASS' : 'FAIL'} | tsc EXIT ${ctl.exit} | error TS 条数=${ctl.errorTsCount} | 归属注入文件=${ctl.controlErrors} | dirty ${ctl.dirtyBefore}→${ctl.dirtyAfter} restored=${ctl.dirtyRestored}`,
+  );
+  say(`[正控] 首错: ${ctl.firstError}`);
+  if (!ctl.pass) code = 1;
+  log.push(`[正控 output]\n${ctl.output}`);
+  return code;
+}
