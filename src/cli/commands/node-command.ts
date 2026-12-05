@@ -25,7 +25,11 @@ import { formatEventLine } from '../../../packages/serve/src/index';
 import { expandHome, resolveDataDir } from '../../data/data-paths';
 import { gatewayLogPath, startGatewayDaemon } from '../../gateway/daemon';
 import { loadNodeRegistry } from '../../gateway/node-registry';
-import { readSpawnedChildren, resolveNodeStopCredential } from '../../gateway/node-supervisor';
+import {
+  DEFAULT_READINESS_TIMEOUT_MS,
+  readSpawnedChildren,
+  resolveNodeStopCredential,
+} from '../../gateway/node-supervisor';
 import {
   cleanupGatewayStateEntry,
   collectGatewayState,
@@ -49,7 +53,7 @@ import {
   waitForProcessExit,
 } from '../../gateway/stop-drain';
 import { t } from '../../i18n';
-import { effectiveNodeTokenAuto, readKnownNodeId } from '../../node/token-derive';
+import { effectiveNodeTokenAuto, effectivePlatformToken, readKnownNodeId } from '../../node/token-derive';
 import { createHttpRpcClient } from '../../rpc/http-client';
 import type { NodeCommand } from '../args';
 import type { ControlPlaneTarget } from '../control-plane-target';
@@ -648,6 +652,68 @@ async function confirmNodeStopped(
 }
 
 /**
+ * q-lifecycle-restart（闸2 裁点②）：托管 node 经平台 supervisor 重启——stop 复用
+ * nodeStopCommand 接缝（allowManaged；优雅 drain intent=restart / force 审计保留），
+ * start 经平台 gateway.nodes.respawn（supervisor claim 单源 spawn down node，防双跑）；
+ * 判据＝node pid/started_at 变更。平台不可达/respawn 失败 ⇒ fail-loud（不假成功）。
+ */
+async function restartManagedNode(
+  context: ResolvedNodeContext,
+  record: GatewayPidRecord,
+  token: string | undefined,
+  deps: NodeCommandDeps,
+  force: boolean,
+): Promise<number> {
+  const print = deps.print ?? console.log;
+  const printErr = deps.printErr ?? console.error;
+  const platform = await findManagingPlatform(context.dataDir, record, token);
+  if (platform?.record === undefined) {
+    printErr(ui.err(t('node.restartManagedNoPlatform')));
+    return 1;
+  }
+  const stopCode = await nodeStopCommand({ ...deps, dataDir: context.dataDir }, force, {
+    allowManaged: true,
+    intent: 'restart',
+  });
+  if (stopCode !== 0) {
+    return stopCode;
+  }
+  const resolution = effectivePlatformToken({
+    config: context.config,
+    dataDir: context.dataDir,
+    env: context.env,
+  });
+  const client = createHttpRpcClient({
+    baseUrl: gatewayBaseUrl(platform.record, false),
+    token: resolution.ok ? (resolution.value.token ?? '') : '',
+    subscribe: false,
+    requestTimeoutMs: DEFAULT_READINESS_TIMEOUT_MS + 35_000,
+    rpcPath: '/platform/rpc',
+  });
+  try {
+    await client.request('gateway.nodes.respawn', {});
+  } catch (error) {
+    printErr(
+      ui.err(
+        t('node.restartRespawnFailed', {
+          detail: error instanceof Error ? error.message : String(error),
+        }),
+      ),
+    );
+    return 1;
+  } finally {
+    await client.close().catch(() => undefined); // benign: 客户端关闭失败不掩盖 respawn 结果。
+  }
+  const after = await readGatewayPidRecord(context.dataDir);
+  if (after === null || after.pid === record.pid) {
+    printErr(ui.err(t('node.restartCriterionFailed')));
+    return 1;
+  }
+  print(ui.ok(t('node.started', { pid: after.pid, url: gatewayBaseUrl(after, false) })));
+  return 0;
+}
+
+/**
  * `node restart [name]`：docker 式 stop → start（用户裁定 #6，只重启本 node）。
  *
  * 复用 nodeStopCommand（优雅不限时 + 进度 / --force）做 stop 段，startNodeDaemonCommand
@@ -689,13 +755,15 @@ export async function nodeRestartCommand(
   const running = record !== undefined && isLiveOwnedRecord(record);
 
   if (running && record !== undefined) {
-    // 托管判定（镜像 nodeStopCommand）：托管节点不独立重启，指路舰队/平台 restart。
+    // q-lifecycle-restart（闸2 裁点②）：托管态经平台 supervisor 重启（拒绝语义去除，
+    // 安全机制保留）；记录指向 platform 自身（legacy G1）非托管 node ⇒ 指路顶层。
     const health = await probeHttpHealth(record);
-    const managed =
-      health?.role === 'platform' || (await isManagedByPlatform(context.dataDir, record, token));
-    if (managed) {
+    if (health?.role === 'platform') {
       printErr(ui.err(t('node.restartManaged')));
       return 1;
+    }
+    if (await isManagedByPlatform(context.dataDir, record, token)) {
+      return restartManagedNode(context, record, token, deps, force);
     }
     const stopCode = await nodeStopCommand(deps, force);
     if (stopCode !== 0) {
