@@ -124,6 +124,17 @@ import { createFleetMethods, type FleetMethodsDeps } from './gateway/methods/fle
 import { createInteractionMethods } from './gateway/methods/interactions.js';
 import { createJobMethods, type JobsPort } from './gateway/methods/jobs.js';
 import { createKanbanMethods, type KanbanMethodsDeps } from './gateway/methods/kanban.js';
+import {
+  createLifecycleMethods,
+  type InstallServiceInput,
+  type InstallServiceResult,
+  type NodeRestartInput,
+  type NodeRestartResult,
+  type NodeShutdownInput,
+  type NodeShutdownResult,
+  type NodeUpdateInput,
+  type NodeUpdateResult,
+} from './gateway/methods/lifecycle.js';
 import { createMcpMethods } from './gateway/methods/mcp.js';
 import {
   createEventsMethods,
@@ -479,6 +490,15 @@ export interface GatewayOptions {
    * 缺省 = 方法仍进 manifest，但 handler 返回 `not_supported`。
    */
   restart?: (input: GatewayRestartInput) => Promise<GatewayRestartResult>;
+  /**
+   * 批C 幽灵方法实化（brief §4/§11③）：node.shutdown/node.restart/node.update/
+   * gateway.install-service 的 applier 注入缝。缺省＝方法仍进 manifest，handler 回
+   * not_supported（老装配零行为变化）；CLI-only 由 admin＋代理 DENIED＋桥 deny 保证。
+   */
+  nodeShutdown?: (input: NodeShutdownInput) => Promise<NodeShutdownResult>;
+  nodeRestart?: (input: NodeRestartInput) => Promise<NodeRestartResult>;
+  nodeUpdate?: (input: NodeUpdateInput) => Promise<NodeUpdateResult>;
+  installService?: (input: InstallServiceInput) => Promise<InstallServiceResult>;
   /**
    * CONTRACT-hot-apply §7：`permissions.setToolPolicy` 的写盘面（asm 注入）。
    * 缺省 = 方法仍进 manifest，但 handler 返回 `not_supported`。
@@ -3062,6 +3082,13 @@ export function startGateway(opts: GatewayOptions): Gateway {
     // （同一个 sessionFor），归属不命中 fail-closed（见 methods/images.ts）。
     // 闸1 C1：images.blob 同接 canonical 谓词（拒绝 ⇒ not_found，不泄漏存在性）。
     ...createImageMethods({ sessionFor: () => session, sessionAuthz }),
+    // 批C 幽灵方法实化（additive，表尾；DECISION-023 §2.3）：未注入 applier ⇒ not_supported。
+    ...createLifecycleMethods({
+      ...(opts.nodeShutdown !== undefined ? { nodeShutdown: opts.nodeShutdown } : {}),
+      ...(opts.nodeRestart !== undefined ? { nodeRestart: opts.nodeRestart } : {}),
+      ...(opts.nodeUpdate !== undefined ? { nodeUpdate: opts.nodeUpdate } : {}),
+      ...(opts.installService !== undefined ? { installService: opts.installService } : {}),
+    }),
   ];
 
   methodTable = defineMethods(rpcMethods);
