@@ -153,5 +153,44 @@ export function createLifecycleMethods(deps: LifecycleMethodsDeps): RpcMethodDef
         }
       },
     },
+    {
+      // 停＋启该 node（异步预约＋pid 判据）；托管态经平台 supervisor、孤儿态直启
+      // （brief §11②，applier 定）；回滚＝本方法或顶层 start。与 node.shutdown 同形。
+      name: 'node.restart',
+      permission: 'admin',
+      params_schema: {
+        type: 'object',
+        properties: {
+          node_id: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9._-]+$' },
+          at: { type: 'string', enum: ['boundary', 'run-end'] },
+        },
+      },
+      result_schema: {
+        type: 'object',
+        required: ['accepted', 'node_id', 'pid_before'],
+        properties: {
+          accepted: { type: 'boolean' },
+          node_id: { type: 'string' },
+          pid_before: { type: 'integer' },
+        },
+      },
+      handler: async (params, ctx) => {
+        const input = parseNodeTarget(params);
+        const target = input.node_id ?? 'self';
+        const applier = deps.nodeRestart;
+        if (!applier) {
+          auditLifecycle(ctx, 'node.restart', target, 'unsupported');
+          throw new RpcError('not_supported', 'node.restart is not supported by this gateway');
+        }
+        try {
+          const result = await applier(input);
+          auditLifecycle(ctx, 'node.restart', result.node_id, 'accepted');
+          return result;
+        } catch (error) {
+          auditLifecycle(ctx, 'node.restart', target, 'error', auditReason(error));
+          throw error;
+        }
+      },
+    },
   ];
 }
