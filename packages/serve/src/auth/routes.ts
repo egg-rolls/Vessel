@@ -28,6 +28,7 @@ import { isLoopbackAddress, type RequestEdge } from '../gateway/auth.js';
 import { AvatarService, type AvatarServiceOptions } from './avatar.js';
 import { BootstrapCodes, PendingLogins } from './bootstrap.js';
 import { CredentialStore, normalizeRecoveryCode } from './credentials.js';
+import { readMasterKeyRecord, type StoredMasterKey, verifyMasterKey } from './master-key.js';
 import {
   buildAuthorizeUrl,
   buildRedirectUri,
@@ -198,6 +199,20 @@ export interface AuthWhoami {
   team: { id: string; name: string } | null;
   backends: WhoamiBackend[];
   auth_mode: 'cookie' | 'bearer' | 'none';
+  /**
+   * 0.57：多用户身份结构（additive；`identity` 等既有字段逐字不变）。
+   *
+   * `permissions` 是**明示预留**：恒 `[]`，没有任何求值方 —— 不在这里长出一套 RBAC 引擎。
+   * `roles[0]` 是本次登录授予的角色：master key ⇒ `owner`（A4），其余后端沿用 `admin`
+   * （与 `identity.role` 同源）。`credential_id` 只有 master key 有（= 落盘的 credentialId）。
+   */
+  principal: {
+    user_id: string;
+    roles: string[];
+    permissions: string[];
+    auth_backend: string;
+    credential_id: string | null;
+  } | null;
 }
 
 /**
@@ -271,16 +286,18 @@ export function isAuthPublicPath(pathname: string): boolean {
 }
 
 /**
- * `GET /auth/status` 的 `masterKey.available`：**M1 恒 false**（常量，不是配置派生）。
+ * master key：与既有后端**并列**的登录后端（`vessel auth master-key set` 落盘）。
  *
- * master key 是与既有后端并列的登录后端；`available` 只回答「本部署配过 master key 没有」，
- * **与 `authEnabled` 无关** —— 缺省部署照旧回环匿名，前端不显示登录入口。
+ * `masterKey.available` 只回答「本部署配过 master key 没有」，**与 `authEnabled` 无关** ——
+ * 缺省部署照旧回环匿名，前端不显示登录入口。刻意**不**让 provisioning 打开鉴权闸：
+ * 登录页的 master key 入口归前端批（Q9），闸先开就会造出「配了 key 却进不去」的锁门窗口。
  *
- * 为什么先写死 false：provisioning（`vessel auth master-key set/rotate/revoke/reset`）与
- * login 端点都归 M2。M1 若先读配置，就会开出一个「key 已配、但登录端点还不存在」的死按钮
- * 窗口（coherence B⑤ 窗口期裁）；M2 就绪后由 provisioning 派生替换本常量。
+ * 服务端对这个文件**只读不写、按需读盘** ⇒ CLI 的 set / rotate / revoke / reset 不重启即生效。
  */
-const MASTER_KEY_AVAILABLE = false;
+export const MASTER_KEY_LOGIN_PATH = '/auth/master-key/login';
+/** master key 在 `loginBackends` / `whoami.backends` 里的 id。 */
+const MASTER_KEY_BACKEND_ID = 'master-key';
+const MASTER_KEY_LABEL = 'Sign in with the master key';
 
 /**
  * 登录面 + 会话闸。
@@ -485,6 +502,31 @@ export class AuthService {
     return this.settings.backends.length > 0;
   }
 
+  /**
+   * 当前落盘的 master key 记录（每次真读盘；服务端不缓存）。
+   *
+   * 缺文件 = 未配置；损坏 = null + 告警（fail-closed：登录返 `master_key_disabled`，
+   * 旧代 session 失效）。运维用 `vessel auth master-key reset` 恢复。
+   */
+  private masterKeyRecord(): StoredMasterKey | null {
+    return readMasterKeyRecord(this.settings.masterKeyFile, (reason) => {
+      this.log(`master key: ${reason}`);
+    });
+  }
+
+  /**
+   * 这个 session 是不是「已被 rotate / revoke / reset 作废的那一代」master key 签发的。
+   *
+   * session 的 subject.id 形如 `master-key:<credentialId>`；与当前落盘的 credentialId
+   * 对不上（或根本没配）即作废。这样 CLI 换 key / 撤 key 不用碰服务端内存状态，
+   * 也不用重启，旧 session 立刻 401（等价于 revoke 全量 session）。
+   */
+  private masterKeySessionStale(subject: AuthSubject): boolean {
+    if (subject.backend !== MASTER_KEY_BACKEND_ID) return false;
+    const record = this.masterKeyRecord();
+    return record === null || subject.id !== `${MASTER_KEY_BACKEND_ID}:${record.credentialId}`;
+  }
+
   /** 当前页面协议下生效的 cookie 策略。 */
   cookiePolicy(secure: boolean): SessionCookiePolicy {
     return {
@@ -505,6 +547,12 @@ export class AuthService {
     if (sid === null) return null;
     const snapshot = this.sessions.get(sid);
     if (snapshot === null) return null;
+    if (this.masterKeySessionStale(snapshot.subject)) {
+      // 旧代 master key 的 session：当场作废并当作「没带会话」，后续流程（登出 / status）
+      // 因此不会卡在 CSRF 上把人锁在门外。
+      this.sessions.revoke(sid);
+      return null;
+    }
     return { sid, snapshot };
   }
 
@@ -601,7 +649,7 @@ export class AuthService {
       authenticated: session !== null,
       user: user === null ? null : { id: user.id, backend: user.backend, username: user.username },
       csrfToken: session === null ? null : session.snapshot.csrfToken,
-      loginBackends: this.enabled ? this.describeBackends() : [],
+      loginBackends: this.loginBackendList(),
       // Ops hint for the login page: the exact redirect_uri to register on GitHub.
       // 0.60：多来源时给出**本次请求**会用的那个（选不出来 = null，登录页就不显示这一行），
       // 单来源时与今天逐字相同；来源清单本身不在这里回显（端点匿名可达）。
@@ -619,8 +667,8 @@ export class AuthService {
           }
         : {}),
       // additive（不改现契约）：只增 `masterKey`，上面既有字段逐字不变。
-      // M1 恒 `available:false`（见 MASTER_KEY_AVAILABLE）；provisioning 归 M2。
-      masterKey: { available: MASTER_KEY_AVAILABLE },
+      // M2：available 由 provisioning 派生（每次读盘）；未配 = false（零副作用）。
+      masterKey: { available: this.masterKeyRecord() !== null },
     });
   }
 
@@ -655,8 +703,9 @@ export class AuthService {
             },
       node: runtime.node ?? null,
       team: runtime.team ?? null,
-      backends: this.enabled ? this.whoamiBackends() : [],
+      backends: this.whoamiBackends(),
       auth_mode: this.authModeOf(req, session),
+      principal: subject === null ? null : this.principalOf(subject),
     };
     return jsonResponse(body);
   }
@@ -754,6 +803,30 @@ export class AuthService {
   }
 
   /**
+   * `loginBackends`：配置里的后端 + 已落盘的 master key。
+   *
+   * master key 与 `authEnabled` 无关（配了 key 不等于开闸），所以它不走
+   * `this.enabled ? … : []` 那条短路 —— 登录页要能看见「还有这把应急钥匙」。
+   */
+  private loginBackendList(): {
+    id: string;
+    kind: string;
+    label: string;
+    startPath: string;
+  }[] {
+    const list = this.enabled ? this.describeBackends() : [];
+    if (this.masterKeyRecord() !== null) {
+      list.push({
+        id: MASTER_KEY_BACKEND_ID,
+        kind: MASTER_KEY_BACKEND_ID,
+        label: MASTER_KEY_LABEL,
+        startPath: MASTER_KEY_LOGIN_PATH,
+      });
+    }
+    return list;
+  }
+
+  /**
    * 后端的公开描述（不含密钥、不含白名单）。
    *
    * 顺序 = 配置顺序；provider 差异（id / 文案 / 起步路径）全部来自策略注册表，
@@ -824,7 +897,33 @@ export class AuthService {
       }
       list.push(entry);
     }
+    // master key 与既有策略并列；配了就列出来（登录页据此渲染应急入口 —— Q9 的后端一半）。
+    if (this.masterKeyRecord() !== null) {
+      list.push({
+        id: MASTER_KEY_BACKEND_ID,
+        kind: MASTER_KEY_BACKEND_ID,
+        label: MASTER_KEY_LABEL,
+      });
+    }
     return list;
+  }
+
+  /**
+   * `/auth/whoami` 的 `principal`（A4）。
+   *
+   * master key 的 `credential_id` 直接从 subject.id（`master-key:<credentialId>`）取 ——
+   * `readSession` 已经核过它等于当前落盘那一代，所以这里不必再读一次盘。
+   */
+  private principalOf(subject: AuthSubject): NonNullable<AuthWhoami['principal']> {
+    const isMasterKey = subject.backend === MASTER_KEY_BACKEND_ID;
+    return {
+      user_id: subject.id,
+      roles: [isMasterKey ? 'owner' : 'admin'],
+      // 预留字段：恒空数组，**零求值**（防滑成 RBAC 引擎）。
+      permissions: [],
+      auth_backend: subject.backend,
+      credential_id: isMasterKey ? (subject.id.split(':')[1] ?? null) : null,
+    };
   }
 
   /** 后端现在发起不了的原因；能发起返回 null。 */
@@ -845,6 +944,54 @@ export class AuthService {
       if (backend.kind === kind) return backend as OAuthBackendConfig;
     }
     return null;
+  }
+
+  /**
+   * POST /auth/master-key/login：部署者紧急登录（与口令 / OAuth 并列的后端）。
+   *
+   * 约定（A3）：
+   * - key 只走 **POST body**（`{ "master_key": "…" }`），永不进 URL / 日志 / 错误文案；
+   * - 校验走 scrypt + `timingSafeEqual`（常量时间），错与对不可用时间区分；
+   * - 未配置（缺文件 / 损坏）只有一个码：`master_key_disabled`（404，与
+   *   `backend_not_configured` 同形）—— 不区分「没配」与「文件坏了」，免得给爆破者递信息；
+   * - 限流与口令登录共用同一张表，但用**独立维度** `mk:master-key`：别人的失败计数锁不住
+   *   这把应急钥匙（反过来也一样）。
+   */
+  private async masterKeyLogin(req: Request, ctx: AuthRequestContext): Promise<Response> {
+    const record = this.masterKeyRecord();
+    if (record === null) return jsonResponse({ error: 'master_key_disabled' }, 404);
+    const parsed = await this.readLoginBody(req, ctx);
+    if (!parsed.ok) return parsed.response;
+    const dimensions = [ipKey(ctx.address), `mk:${MASTER_KEY_BACKEND_ID}`];
+    const gate = this.limiter.gate(dimensions);
+    if (!gate.ok) return this.rateLimitedResponse(gate, ctx);
+    const ok = await verifyMasterKey(parsed.body.master_key, record);
+    if (!ok) {
+      const failure = this.limiter.fail(dimensions);
+      this.log(
+        `master key: login failed from ${ctx.address ?? 'unknown'}` +
+          (failure.locked ? ' (locked)' : ''),
+      );
+      if (failure.locked) {
+        return this.rateLimitedResponse(
+          { retryAfterMs: failure.retryAfterMs, scope: 'both', locked: true },
+          ctx,
+        );
+      }
+      return jsonResponse({ error: 'invalid_key' }, 401);
+    }
+    this.limiter.reset(dimensions);
+    const subject: AuthSubject = {
+      id: `${MASTER_KEY_BACKEND_ID}:${record.credentialId}`,
+      backend: MASTER_KEY_BACKEND_ID,
+      username: null,
+    };
+    const existing = this.readSession(req, ctx);
+    const issued = this.issueSession(subject, req, ctx, existing === null ? null : existing.sid);
+    this.log(`master key: login ok for ${subject.id}`);
+    return jsonResponse({ ok: true }, 200, {
+      'set-cookie': buildSessionCookie(this.cookiePolicy(this.isSecureContext(ctx)), issued.sid),
+    });
   }
 
   /** GET /auth/csrf：内存丢了旧令牌时轮换并返回一个新的。 */
@@ -1606,6 +1753,10 @@ export class AuthService {
     if (path === '/auth/login') {
       if (method !== 'POST') return methodNotAllowed('POST');
       return await this.passwordLogin(req, ctx);
+    }
+    if (path === MASTER_KEY_LOGIN_PATH) {
+      if (method !== 'POST') return methodNotAllowed('POST');
+      return await this.masterKeyLogin(req, ctx);
     }
     if (path === '/auth/login/totp') {
       if (method !== 'POST') return methodNotAllowed('POST');
