@@ -80,11 +80,19 @@ hub）⇒ 无本地碰撞面放行（fail-soft 同 `readHubDerivedOrigins`）。
 
 **node-supervisor 生命周期随常驻主 server（现态已成立）**：`NodeSupervisor` 在常驻主 server 前台入口 `runPlatformGatewayForeground`（gateway-command.ts 组合根）内创建；其停止**唯一**经退出单实现 `performPlatformShutdown`（`supervisor.stop()` / `stop({keep:true})`），而 `performPlatformShutdown` 只由 SIGTERM/SIGINT 与 `gateway.shutdown` RPC handle 触发。舰队 stop（`vessel stop` / `vessel gateway stop`）对常驻目标经 M1 早退 + M2b 深径豁免（闸 7）**根本不达** `performPlatformShutdown` ⇒ supervisor 的 `stopping`/`noRestart` 旗标恒 false ⇒ **supervisor 不随 fleet stop 终止，随主 server 常驻**（非随 fleet stop 终止）。
 
-**respawn 注入 seam 闭包捕获活 supervisor**：`opts.respawnNodes`（server.ts 注入缝 → rpc.ts `gateway.nodes.respawn`）的 handle 闭包捕获 supervisor + specs（与 performPlatformShutdown 捕获同理）；`NodeSupervisor.respawn(specs)` 薄包装 = marker 闸 + 重置 settle + `begin`+`settle`（claim 单源 `isLiveOwnedRecord`：活 adopt、down spawn）。**只 spawn down node，不触主 server 锁/pid**（rpc.ts 既有语义不动）。主 server 留 ⇒ 全停态（node down）`gateway.nodes.respawn` 仍可达，拉起 down node；鉴权六闸复用 `gateway.shutdown` 形状（token 恒要求，无 token 拒 `respawn_token_required`；非白名单 `not_found`）。
+**respawn 注入 seam 闭包捕获活 supervisor**：`opts.respawnNodes`（server.ts 注入缝 → rpc.ts `gateway.nodes.respawn`）的 handle 闭包捕获 supervisor + specs（与 performPlatformShutdown 捕获同理；**航司 S3b 起 handle 经塔台调度维护面 `RespawnScheduler` 仲裁后调现 respawn 签名，见下节**）；`NodeSupervisor.respawn(specs)` 薄包装 = marker 闸 + 重置 settle + `begin`+`settle`（claim 单源 `isLiveOwnedRecord`：活 adopt、down spawn）。**只 spawn down node，不触主 server 锁/pid**（rpc.ts 既有语义不动）。主 server 留 ⇒ 全停态（node down）`gateway.nodes.respawn` 仍可达，拉起 down node；鉴权六闸复用 `gateway.shutdown` 形状（token 恒要求，无 token 拒 `respawn_token_required`；非白名单 `not_found`）。
 
 **Q1 反证（L-093）核毕**：「supervisor 已随主 server 常驻」现态**成立**——M1 豁免 + M2b 深径豁免 + 既有 respawn 注入三者已结构性满足 A 径③，M2c **零代码变更**，缩为实证 + 文档（报 backend-arch 裁，勿自缩）。隔离沙箱红绿实证（双 override + USERPROFILE/HOME 移判据根 + ENV-PROOF 自证 + 中性 cwd，零生产触）：`resident:true` 主 server，`vessel stop` 豁免 exit 0 后 health 活 + 主锁 sha256 全等 + pid 不变；down node 后 respawn（token）`spawned:1`→ready→`nodes.list` up；无 token respawn 401 拒 + 非白名单 `not_found`；respawn 后主锁 sha256/pid 全等（详见 M2c 就绪包）。
 
 > 注：全停态监控数据源（索引保留 down a+b 裁④）归 M4/M6 后续批；M2c 不动 exit hook unregister 语义（正常 stop 后 fleets.json 现状诚实注记，监控面候 M4/M6）。allowlist 6 方法冻结零扩面（`nodes.respawn` 既有够 node 拉起；platform gateway 面拉起若需新方法走 ADR 闸归 M6，M2c 不增）。
+
+### 航司 S3b 塔台 respawn 调度维护面（machine 级仲裁单源，调现 respawn 签名）
+
+**调度层 `src/gateway/respawn-scheduler.ts`（`RespawnScheduler`）**：塔台「再起飞（down node respawn 调度）」的**调度/仲裁层**——决定「何时拉起」并做跨触发源协调，**消费现 `NodeSupervisor.respawn(specs)` 机制签名**（node-supervisor.ts:1511，read-only 依赖，**零入口核心语义改**；界面冻结：spawn/respawn 入口机制面归 S2a）。组合根 `respawnNodes.handle` 经 `respawnScheduler.request(specs, 'rpc')` 仲裁后调现 respawn 签名（投影契约逐字不变）；一个平台实例一个调度器 ⇒ **machine 级仲裁单源**。
+
+**仲裁策略**：① 单 in-flight 合并（并发维护触发 await 同一次 respawn，与 respawn B1 同形 + 触发源记账）；② 关停窗闸**委托 respawn 本体** stopping/noRestart 抛错（不另立停止旗标，勿第二真相源），拒因 surfaced 成调度事件；③ 有界维护重试（一次 respawn 留有 failed node ⇒ 指数退避窗有界 + 每小时上限，窗内/上限再触发 fail-loud 拒候窗清/候人工，复用 watchdog backoff/maxPerHour 哲学；首次显式触发恒执行，happy path ≡ 现态）。仲裁事件 `respawn.schedule.{coalesced,executed,rejected,failed}` 经 `printRespawnScheduleEvent` 走 `formatEventLine` 同通道。
+
+**边界（三冻结保）**：**G3 不自动补员**（restart-native-semantics.md:201 裁定）——调度层绝不因运行期崩溃自动触发，仅由**显式维护触发**（现 `gateway.nodes.respawn` RPC）驱动，与 restartStalledNode 族「显式触发不违背 G3」同口径；**allowlist 6 方法冻结零新 RPC**；**port/pid 冲突仲裁留塔台组合根 + claim `isLiveOwnedRecord` 单源**（调度层不重仲裁，「哪些 node 该 spawn」仍由 claim 判定，全停态/死 node 覆盖不变）。与 S2a hierarchical 改动的真进程全链集成测试候 S2a 毕闸链验。
 
 ## Node 停止 / restart 与 drain-to-quiesce
 
