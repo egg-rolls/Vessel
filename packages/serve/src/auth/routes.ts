@@ -25,7 +25,8 @@ import {
   redirectAuthStrategies,
 } from '@vessel-agent/config';
 import { isLoopbackAddress, type RequestEdge } from '../gateway/auth.js';
-import { AvatarService, type AvatarServiceOptions } from './avatar.js';
+import { logEvent } from '../log-event.js';
+import { type AvatarFailure, AvatarService, type AvatarServiceOptions } from './avatar.js';
 import { BootstrapCodes, PendingLogins } from './bootstrap.js';
 import { CredentialStore, normalizeRecoveryCode } from './credentials.js';
 import { readMasterKeyRecord, type StoredMasterKey, verifyMasterKey } from './master-key.js';
@@ -287,8 +288,18 @@ function avatarMiss(reason: string): Response {
  * 字段的身份）混同于「资源不存在」。204 = 请求成立、无内容可给：所有已登录身份
  * 同码（单源，不按身份分支，不另造头像表）；`<img>` 对 204 空体照旧 onError →
  * 首字母兜底，UI 三层候选约定不变。未登录仍 404（`no_session` 不是身份）。
+ *
+ * OD-1：`reason` 只进**服务端**事件日志（复用 {@link logEvent} → core 日志中枢，
+ * 与 gateway.* 事件同一通道），响应体/响应头绝不含 reason。SSRF 闸拒绝
+ * （unsafe_url）与代取失败（fetch_failed）记 warn ⇒ 探测行为与上游故障可观测；
+ * no_avatar 等常态记 debug（缺省不输出，不刷日志）。
  */
-function avatarDefault(): Response {
+function avatarDefault(reason: AvatarFailure): Response {
+  logEvent(
+    reason === 'unsafe_url' || reason === 'fetch_failed' ? 'warn' : 'debug',
+    'auth.avatar.default',
+    { reason },
+  );
   return new Response(null, {
     status: 204,
     headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
@@ -783,7 +794,8 @@ export class AuthService {
     if (subject === null) return avatarMiss('no_session');
     const result = await this.avatars.get(subject.id, subject.avatar ?? null);
     // O-D1：已登录但无图（无 avatar 字段 / 代取失败）⇒ 204 显式缺省，不再 404。
-    if (!result.ok) return avatarDefault();
+    // OD-1：reason 随缺省响应进服务端事件日志（绝不进客户端响应）。
+    if (!result.ok) return avatarDefault(result.reason);
     const body = new Uint8Array(result.bytes);
     return new Response(body, {
       status: 200,
