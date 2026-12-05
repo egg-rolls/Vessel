@@ -209,3 +209,160 @@ export function SessionRefPicker({
     if (!open || activeIndex < 0) return;
     optionRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
   }, [open, activeIndex]);
+
+  // 内容层（sheet / popover 共用，原型 pickerPanel 逐字映射）：搜索头 + cap 提示 +
+  // listbox（选项 min-h-8 / coarse 44）+ footer（键盘提示 + 计数 live）。
+  const panelContent = (
+    <>
+      <div className="flex-none border-b border-line bg-raised p-1.5">
+        <input
+          ref={inputRef}
+          className="h-control w-full rounded-sm border border-line bg-sunken px-2.5 text-sm text-ink placeholder:text-faint"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
+          aria-label={t('chat.sessionRef.picker.searchLabel')}
+          placeholder={t('chat.sessionRef.picker.search')}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActive(0);
+          }}
+          onKeyDown={handleKeyDown}
+          spellCheck={false}
+          autoComplete="off"
+        />
+      </div>
+      {atCap && (
+        <div className="flex-none px-2.5 py-1.5 text-2xs text-warn">
+          {t('chat.sessionRef.reject.tooMany', { max: MAX_COMPOSER_SESSION_REFS })}
+        </div>
+      )}
+      <div
+        id={listId}
+        role="listbox"
+        aria-label={t('chat.sessionRef.picker.resultsLabel')}
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto overscroll-contain p-1',
+          mobile && 'max-h-[46dvh]',
+        )}
+      >
+        {visible.map((session, index) => {
+          const isRef = referenced.has(session.session_id);
+          const agentName = session.agent?.name?.trim();
+          return (
+            // biome-ignore lint/a11y/useFocusableInteractive: aria-activedescendant 模式下选项不接收焦点
+            // biome-ignore lint/a11y/useKeyWithClickEvents: 键盘交互在搜索框 / 面板上（listbox 模式）
+            <div
+              key={session.session_id}
+              ref={(node) => {
+                optionRefs.current[index] = node;
+              }}
+              id={optionId(index)}
+              role="option"
+              aria-selected={index === activeIndex}
+              className={cn(
+                'flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm text-ink transition-colors pointer-coarse:min-h-touch',
+                index === activeIndex && 'bg-hover',
+                isRef && 'bg-accent-soft text-accent-ink',
+              )}
+              onMouseDown={(event) => event.preventDefault()}
+              onPointerEnter={() => setActive(index)}
+              onClick={() => pick(session)}
+            >
+              <span className="min-w-0 flex-1 truncate">{sessionTitle(session)}</span>
+              {agentName && (
+                <span
+                  className={cn(
+                    'flex-none font-mono text-2xs',
+                    isRef ? 'text-accent-ink' : 'text-faint',
+                  )}
+                >
+                  {agentName}
+                </span>
+              )}
+              {isRef && (
+                <span className="flex-none text-2xs text-accent-ink">
+                  ✓ {t('chat.sessionRef.picker.referenced')}
+                </span>
+              )}
+            </div>
+          );
+        })}
+        {visible.length === 0 && (
+          <p className="px-3 py-4 text-center text-sm text-faint">
+            {query.trim()
+              ? t('chat.sessionRef.picker.noMatch', { query: query.trim() })
+              : t('chat.sessionRef.picker.empty')}
+          </p>
+        )}
+      </div>
+      <div className="flex flex-none items-center justify-between gap-2 border-t border-line px-2.5 py-1.5 text-2xs text-faint">
+        <span>{t('chat.sessionRef.picker.footer')}</span>
+        <span aria-live="polite">{t('chat.sessionRef.picker.count', { n: visible.length })}</span>
+      </div>
+    </>
+  );
+
+  return (
+    <>
+      <Tooltip label={t('chat.sessionRef.picker.title')}>
+        <Button
+          ref={triggerRef}
+          variant="plain"
+          className={pickerPillClass}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => {
+            if (open) close(true);
+            else setOpen(true);
+          }}
+        >
+          <span aria-hidden="true">＋</span>
+          <span className="truncate">{t('chat.sessionRef.picker.entry')}</span>
+        </Button>
+      </Tooltip>
+      <span aria-live="polite" className="sr-only">
+        {announce}
+      </span>
+      {open && mobile && (
+        <ModalShell
+          label={t('chat.sessionRef.picker.title')}
+          onClose={() => close(true)}
+          closeLabel={t('common.close')}
+          align="end"
+          overlayClassName="picker-sheet-backdrop"
+          className="max-h-full max-w-none gap-0 rounded-b-none p-0 sheet-bottom-pad"
+          bodyClassName="gap-0 overflow-hidden p-0 m-0"
+        >
+          {panelContent}
+        </ModalShell>
+      )}
+      {open &&
+        !mobile &&
+        position !== null &&
+        createPortal(
+          <div
+            ref={panelRef}
+            role="dialog"
+            aria-label={t('chat.sessionRef.picker.title')}
+            className="fixed z-tooltip flex flex-col overflow-hidden rounded-md bg-raised shadow-elev-3 forced-colors:border"
+            style={{
+              left: position.left,
+              top: position.top,
+              bottom: position.bottom,
+              width: position.maxWidth,
+              maxWidth: position.maxWidth,
+              maxHeight: position.maxHeight,
+            }}
+            onKeyDown={handleKeyDown}
+          >
+            {panelContent}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
