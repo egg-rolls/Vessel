@@ -3106,6 +3106,17 @@ export function startGateway(opts: GatewayOptions): Gateway {
       ws.data.principal = principal;
       if (ws.data.authTimer) clearTimeout(ws.data.authTimer);
       if (typeof frame.since === 'number' && frame.since > 0) ws.data.since = frame.since;
+      // P0：连接级 ?allow_global=1 仅 admin（upgrade 时 principal 未知，此处规范化；非静默空流）。
+      if (sessionAuthz.enabled && ws.data.allowGlobal && !sessionAuthz.canUseGlobal(principal)) {
+        ws.data.allowGlobal = false;
+        sendResult(
+          ws,
+          '',
+          false,
+          undefined,
+          protocolError('forbidden', 'allow_global requires an admin principal'),
+        );
+      }
       replayTo(ws);
       return;
     }
@@ -4600,6 +4611,27 @@ export function startGateway(opts: GatewayOptions): Gateway {
         const sseTypes = typeList.length > 0 ? typeList : undefined;
         // 0.60：进程级全局流必须显式 opt-in（同 WS 侧 allow_global）。
         const sseAllowGlobal = readAllowGlobal(url.searchParams.get('allow_global'));
+        // P0：SSE 写订阅前同 WS 口径校验（设计稿 §3.1②；run_id 同校验，不可解析⇒not_found）。
+        if (sessionAuthz.enabled) {
+          const deny = (code: 'forbidden' | 'not_found', message: string) =>
+            errorJson(code, message, code === 'forbidden' ? 403 : 404, extra);
+          if (sseAllowGlobal && !sessionAuthz.canUseGlobal(principal)) {
+            return deny('forbidden', 'allow_global requires an admin principal');
+          }
+          if (sseSessionId !== undefined || sseRunId !== undefined) {
+            const target =
+              sseSessionId ??
+              (sseRunId !== undefined ? await resolveRunSession(sseRunId) : undefined);
+            if (target === undefined) return deny('not_found', 'Session not found');
+            try {
+              await sessionAuthz.canReadSession(principal, target);
+            } catch {
+              return deny('not_found', 'Session not found'); // benign: fail-closed
+            }
+          } else if (sseTypes !== undefined && !sessionAuthz.canUseGlobal(principal)) {
+            return deny('forbidden', 'types-only subscription requires an admin principal');
+          }
+        }
         // 回放期局部归属（在 start 里按 seq 顺序重建）；实时事件回落到全局 LRU。
         let sseReplaySessions: ReadonlyMap<string, string> = new Map();
         const accepts = (event: RunEvent): boolean => {
