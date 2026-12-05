@@ -103,6 +103,9 @@ export function ModalShell({
   size = 'md',
   className = '',
   bodyClassName = '',
+  align = 'center',
+  overlayClassName = '',
+  closeDisabled = false,
   children,
 }: {
   /** 弹层的 DOM id：给触发按钮的 `aria-controls` 用（不传则没有 id）。 */
@@ -118,6 +121,15 @@ export function ModalShell({
   className?: string;
   /** 追加到滚动主体容器的类；只在需要改滚动结构时传（如命令面板）。 */
   bodyClassName?: string;
+  /**
+   * backdrop 纵向对齐（additive，q-mine-login-entry Q14 裁①）：`end` = 底置
+   * （items-end，移动登录面）；缺省 `center` 现行为不变。零新容器组件。
+   */
+  align?: 'center' | 'end';
+  /** 追加到 backdrop 的类（additive）：如键盘 inset 落 padding-bottom（Q15）。 */
+  overlayClassName?: string;
+  /** 关闭钮可见禁用态（additive）：降透明度 + aria-disabled，点击拦截（验证中防半态）。 */
+  closeDisabled?: boolean;
   children: ReactNode;
 }) {
   const dialogRef = useModalA11y(onClose);
@@ -126,7 +138,11 @@ export function ModalShell({
   const dialog = (
     // biome-ignore lint/a11y/noStaticElementInteractions: backdrop mousedown closes the modal
     <div
-      className="modal-fade fixed inset-0 z-modal flex h-dvh w-screen items-center justify-center overflow-y-auto overscroll-contain bg-scrim modal-pad"
+      className={cn(
+        'modal-fade fixed inset-0 z-modal flex h-dvh w-screen justify-center overflow-y-auto overscroll-contain bg-scrim modal-pad',
+        align === 'end' ? 'items-end' : 'items-center',
+        overlayClassName,
+      )}
       onMouseDown={(event) => {
         if (closeOnBackdrop && event.target === event.currentTarget) onClose();
       }}
@@ -154,7 +170,14 @@ export function ModalShell({
           {children}
         </div>
         {closeLabel ? (
-          <IconButton className="absolute right-2 top-2" label={closeLabel} onClick={onClose}>
+          <IconButton
+            className={cn('absolute right-2 top-2', closeDisabled && 'cursor-not-allowed opacity-45')}
+            label={closeLabel}
+            aria-disabled={closeDisabled || undefined}
+            onClick={() => {
+              if (!closeDisabled) onClose();
+            }}
+          >
             ×
           </IconButton>
         ) : null}
