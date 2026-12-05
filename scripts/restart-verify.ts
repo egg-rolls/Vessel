@@ -255,3 +255,77 @@ function runSnapshot(dataDir: string, configPath: string, label: string, out?: s
   process.stdout.write(`${humanSummary(snapshot)}\nsnapshot: ${target}\n`);
   return 0;
 }
+/** pid 或 started_at 变更判定：两侧都须有 pid 读数（缺失 ⇒ 不算变更，fail loud）。 */
+function processChanged(before: ProcessReading, after: ProcessReading): boolean {
+  if (before.pid === null || after.pid === null) return false;
+  return before.pid !== after.pid || before.started_at !== after.started_at;
+}
+/** 阻断性核心四项：pid/started_at 变更、进程存活、config sha 未变、auth.enabled 一致。 */
+function collectCoreChecks(
+  before: Snapshot,
+  after: Snapshot,
+  scope: 'any' | 'platform' | 'node',
+): Check[] {
+  const b = before.processes;
+  const a = after.processes;
+  const pairs: [string, ProcessReading, ProcessReading][] = [
+    ['platform', b.platform, a.platform],
+    ['node', b.node, a.node],
+  ];
+  for (const child of b.children) {
+    const match = a.children.find((c) => c.name === child.name);
+    pairs.push([
+      `child:${child.name ?? '?'}`,
+      child,
+      match ?? { pid: null, started_at: null, port: null, alive: null },
+    ]);
+  }
+  const changed = pairs
+    .filter(([name, x, y]) => (scope === 'any' || name === scope) && processChanged(x, y))
+    .map(([name]) => name);
+  const missing = pairs
+    .filter(([, x, y]) => x.pid === null || y.pid === null)
+    .map(([name]) => name);
+  const pass = scope === 'any' ? changed.length > 0 : changed.length === 1;
+  const checks: Check[] = [
+    {
+      name: 'pid-or-started-changed',
+      blocking: true,
+      pass,
+      detail: `scope=${scope} changed=[${changed.join(',')}] missing=[${missing.join(',')}]`,
+    },
+  ];
+  const current: [string, ProcessReading][] = [
+    ['platform', a.platform],
+    ['node', a.node],
+    ...a.children.map((c): [string, ProcessReading] => [`child:${c.name ?? '?'}`, c]),
+  ];
+  const dead = current.filter(([, p]) => p.alive !== true).map(([name]) => name);
+  checks.push({
+    name: 'process-alive',
+    blocking: true,
+    pass: dead.length === 0,
+    detail: dead.length === 0 ? `all ${current.length} alive` : `not-alive/missing=[${dead.join(',')}]`,
+  });
+  const shaPass =
+    before.config.sha256 !== null &&
+    after.config.sha256 !== null &&
+    before.config.sha256 === after.config.sha256;
+  checks.push({
+    name: 'config-sha-unchanged',
+    blocking: true,
+    pass: shaPass,
+    detail: `before=${before.config.sha256 ?? 'MISSING'} after=${after.config.sha256 ?? 'MISSING'}`,
+  });
+  const authPass =
+    before.config.auth_enabled !== null &&
+    after.config.auth_enabled !== null &&
+    before.config.auth_enabled === after.config.auth_enabled;
+  checks.push({
+    name: 'auth-enabled-unchanged',
+    blocking: true,
+    pass: authPass,
+    detail: `before=${String(before.config.auth_enabled)} after=${String(after.config.auth_enabled)}`,
+  });
+  return checks;
+}
