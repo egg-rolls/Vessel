@@ -1538,10 +1538,12 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.sessionInfo.unavailable': 'Unavailable',
   'chat.sessionInfo.noData': 'No data yet',
   'chat.sessionInfo.empty': 'This session has no request records yet',
-  'chat.sessionInfo.emptyHint': 'After you send the first message, the context composition of each request will appear here.',
+  'chat.sessionInfo.emptyHint':
+    'After you send the first message, the context composition of each request will appear here.',
   'chat.sessionInfo.unsupported': 'This node does not support context composition statistics',
   'chat.sessionInfo.unsupportedHint': 'Basic info is still available.',
-  'chat.sessionInfo.degradedUsage': 'Session-level usage (degraded reading, not per-request composition)',
+  'chat.sessionInfo.degradedUsage':
+    'Session-level usage (degraded reading, not per-request composition)',
   'chat.sessionInfo.limitUnknown': 'limit unknown',
   'chat.sessionInfo.latest': 'Latest request',
   'chat.sessionInfo.requestN': 'Request {n}',
@@ -1562,7 +1564,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.sessionInfo.nextRequest': 'Next request',
   'chat.sessionInfo.compListLabel': 'Component details',
   'chat.sessionInfo.zeroRest': '{count} more items are 0',
-  'chat.sessionInfo.tailNote': '{count} requests (API cap 100 · event-log tail window) · as of {at}',
+  'chat.sessionInfo.tailNote':
+    '{count} requests (API cap 100 · event-log tail window) · as of {at}',
   'chat.sessionInfo.tailNoteNoAt': '{count} requests (API cap 100 · event-log tail window)',
   'chat.sessionInfo.hundredNote': 'Earlier requests not included (no continuation path)',
   'chat.sessionInfo.clearedSaved': 'Cleared tool results saved about {value} tokens',

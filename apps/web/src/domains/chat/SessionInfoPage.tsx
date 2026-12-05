@@ -69,16 +69,14 @@ export function SessionInfoPage({
   const getPending = detailState === 'pending';
   // ②模型：最近一次有 model 的快照（RPC 序新→旧）→ system_context.model → 不显示该行。
   const model =
-    data.snapshots.find((snap) => snap.model !== undefined)?.model ??
-    detail?.system_context?.model;
+    data.snapshots.find((snap) => snap.model !== undefined)?.model ?? detail?.system_context?.model;
   const messageCount = detail?.messages_total ?? session.message_count;
 
   // 四级第二行（与 SessionList 同源口径）：节点地址 → 会话自带归属 → roster 反查 → 退役标签。
   const ownAgent = session.agent;
   const ownAgentName = ownAgent?.name?.trim();
   const agentAddress = agentAddresses?.get(session.session_id);
-  const ownAgentAddress =
-    ownAgent === undefined ? undefined : agentAddressesById?.get(ownAgent.id);
+  const ownAgentAddress = ownAgent === undefined ? undefined : agentAddressesById?.get(ownAgent.id);
   const ownAgentScope =
     ownAgentAddress === undefined
       ? t('team.member.primaryBadge')
