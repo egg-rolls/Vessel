@@ -107,6 +107,16 @@
   color: var(--muted);
 }
 
+/* cross-platform-parity B③（A 案）：agent 身份两档三端隐藏（原 ≤680 .mobile-page
+   档提升为 base，桌面第二行由 last_message 副行替换；完整地址在既有「查看信息」
+   页承载）。R-2 收窄纪律：只杀两个修饰类——无修饰 `.session-agent`（默认会话行
+   第二行）与 draft 行保留。隐藏后行内只剩标题时 `.session-main` 既有
+   justify-content: center + row min-height（桌面 44 / 移动 70）⇒ 不塌行、标题居中。 */
+.session-agent-address,
+.session-agent-primary {
+  display: none;
+}
+
 /* ── 最小 agent cue（q-session-card-preview S5 · 用户裁 Q4/Q6-Q10）──────
    标题行 StatusGlyph 之后、标题文本之前（gap 6px 既有，零新间距值）。
    cross-platform-parity B①：解除 .mobile-page 作用域为三端共享（值零改，
@@ -2195,13 +2205,6 @@ button.tool-image-thumb:focus-visible {
     gap: 3px;
   }
 
-  /* ④A D3（q-session-card-preview）：mobile 列表隐藏 agent 身份两档——收窄到
-     两个修饰类（R-2：宽 `.session-agent` 会误杀默认会话行第二行），无修饰
-     `.session-agent` 保留。地址移会话详情；最小 agent 线索由标题行 cue 承载。
-     D4：隐藏后行内只剩标题——`.session-main` 既有 justify-content: center +
-     row min-height 70px ⇒ 不塌行、标题垂直居中（零新几何值）。 */
-  .mobile-page .session-agent-address,
-  .mobile-page .session-agent-primary {
-    display: none;
-  }
+  /* agent 身份两档隐藏已提升为 base 规则（cross-platform-parity B③，三端同隐），
+     此处不再重复；不塌行几何（justify-content: center + min-height 70px）不变。 */
 }
