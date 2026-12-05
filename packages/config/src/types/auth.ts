@@ -113,15 +113,6 @@ export interface AuthConfig {
    * 那三道闸的次序与严格性不变。
    */
   allowLoopbackAnonymous?: boolean;
-  /**
-   * C3（q-c3-admin-full-visibility-no-private §7 S2′）：human 对 private 会话/成员的可见性。
-   * - `human-full`（缺省）：human principal（无 `agent_id` 且非 team-scoped，admin 与非 admin）
-   *   全可见含 private；agent／team-scoped 仍 fail-closed。
-   * - `hide-private`：admin 隐藏开关——humans 退回 0.28 口径（private 不可见）。
-   * 缺省不写键＝`human-full`。admin UI 开关形态由 frontend-ux 另批；本键＝服务端取值面。
-   * YAML：`auth.admin_private_visibility`。
-   */
-  adminPrivateVisibility?: 'human-full' | 'hide-private';
 }
 
 /** 0.56：会话基座的可配置项。 */
