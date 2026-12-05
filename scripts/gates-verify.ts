@@ -232,3 +232,52 @@ function runGate(
   const { exit, output } = runTool(args);
   return { name, command: `bun ${args.join(' ')}`, exit, output, errors: parse(output, changed), skipped: '' };
 }
+interface ControlReading {
+  pass: boolean;
+  exit: number;
+  errorTsCount: number;
+  controlErrors: number;
+  firstError: string;
+  dirtyBefore: number;
+  dirtyAfter: number;
+  dirtyRestored: boolean;
+  output: string;
+}
+
+/** 正控：注入类型错误 ⇒ root tsc 必须真失败且 error 归属注入文件；finally 必删 + dirty 回基线。 */
+function positiveControl(): ControlReading {
+  const controlAbs = join(ROOT, CONTROL_REL);
+  if (existsSync(controlAbs)) throw new EnvError(`正控路径已存在，拒绝覆盖: ${CONTROL_REL}`);
+  const before = git('status', '--porcelain');
+  let exit = -1;
+  let output = '';
+  let errorTsCount = 0;
+  let controlErrors = 0;
+  let firstError = '';
+  try {
+    writeFileSync(controlAbs, CONTROL_BODY, 'utf8');
+    const r = runTool(['x', 'tsc', '--noEmit']);
+    exit = r.exit;
+    output = r.output;
+    const errLines = output.split('\n').filter((l) => l.includes('error TS'));
+    errorTsCount = (output.match(/error TS\d+/g) ?? []).length;
+    controlErrors = errLines.filter((l) => normPath(l).includes(CONTROL_REL)).length;
+    firstError = errLines[0] ?? '';
+  } finally {
+    if (existsSync(controlAbs)) unlinkSync(controlAbs);
+  }
+  const after = git('status', '--porcelain');
+  const dirtyRestored = after === before;
+  const pass = exit !== 0 && errorTsCount >= 1 && controlErrors >= 1 && dirtyRestored;
+  return {
+    pass,
+    exit,
+    errorTsCount,
+    controlErrors,
+    firstError,
+    dirtyBefore: before === '' ? 0 : before.split('\n').length,
+    dirtyAfter: after === '' ? 0 : after.split('\n').length,
+    dirtyRestored,
+    output,
+  };
+}
