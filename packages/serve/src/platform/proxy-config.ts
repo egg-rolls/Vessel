@@ -93,6 +93,13 @@ const ALLOWED_RPC_NAMESPACES: ReadonlySet<string> = NODE_RPC_NAMESPACES;
  * 保持「进程生死方法无论命名空间命中都拒」不变量。drain.abort / gateway.reload 等
  * admin 方法不改变进程生死，沿用 gateway.reload 先例：命名空间放行 + node 侧 admin
  * rank 闸对浏览器会话拒绝（permission 闸仍执行）。
+ *
+ * 批C 幽灵方法实化（q-lifecycle-restart-implementation-brief §4/§11③）：node.shutdown /
+ * node.restart / node.update / gateway.install-service 已是 node 侧真方法（gateway/methods/
+ * lifecycle.ts，admin）；本表条目不变——浏览器硬 deny 保留，CLI-only 由 admin rank 闸＋
+ * 本表＋vessel 桥 admin→deny 三重保证。gateway.install.service（点形）核史从未是真方法
+ * （a0c6794e 预留条目），收敛清理不注册别名，条目保留作预留闸门；nodes.respawn 核无本表
+ * 登记（真方法 gateway.nodes.respawn 属平台冻结 allowlist，非本表范围），无需清理。
  */
 const DENIED_RPC_METHODS: ReadonlySet<string> = new Set([
   'gateway.install-service',
