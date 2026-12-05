@@ -29,11 +29,12 @@ import {
 } from './types.js';
 
 /**
- * 管理面 viewer（tenant admin / human principal）。
+ * 管理面 viewer（human principal：无 agent_id 且非 team-scoped）。
  *
- * 0.28：`single` 取消后**不再有任何记录**因管理面身份而对 private 可见；
- * 保留常量是因为 `agents.list` 仍用它表达「管理面口径」，但 `canView` 不再
- * 给它旁路（private 一律只看 owner）。`*` 与 wildcard admin principal 同值。
+ * C3（q-c3-admin-full-visibility-no-private §7 S1′，推翻 0.28「admin 不旁路
+ * private」）：`canView` 恢复 `*` 旁路——human（admin 与非 admin）全可见含
+ * private。agent viewer＝agent_id、team-scoped viewer＝undefined ⇒ 仍 fail-closed。
+ * `*` 与 wildcard admin principal 同值。
  */
 export const ADMIN_VIEWER = '*';
 
@@ -710,15 +711,17 @@ export class MemberRegistry {
   }
 
   /**
-   * private 仅 owner（member = self，temporary = 雇佣者）；缺失查看者不可见（fail-closed）；
-   * team / tenant 对同 tenant 的任何查看者可见。
+   * private 仅 owner（member = self，temporary = 雇佣者）＋ human 管理面 viewer（`*`）；
+   * 缺失查看者不可见（fail-closed）；team / tenant 对同 tenant 的任何查看者可见。
    *
-   * 0.28 起没有 role 旁路：`single` 删除后，管理面 viewer（`*`）也不再额外看到
-   * private 记录 —— 要看 private 成员就以它的 owner 身份看。
+   * C3（§7 S1′）：`*` 旁路恢复——human principal（无 agent_id 且非 team-scoped，
+   * admin 与非 admin）全可见含 private。agent viewer＝自身 id、team-scoped＝undefined
+   * ⇒ 仍 fail-closed（旁路只认 `*`，不认 role）。推翻 0.28「管理面不旁路 private」。
    */
   canView(record: MemberRecord, viewer?: string): boolean {
     if (record.visibility !== 'private') return true;
     if (viewer === undefined) return false;
+    if (viewer === ADMIN_VIEWER) return true;
     return viewer === record.owner;
   }
 
