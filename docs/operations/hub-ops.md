@@ -18,6 +18,7 @@ paths: [src/cli/commands/hub-command.ts, src/hub/node-state.ts, src/hub/server.t
 ```bash
 # hub 侧（独立 dataDir，必须与节点 dataDir 不同）
 vessel hub start --data-dir /srv/vessel-hub --host 127.0.0.1 --port 8643
+vessel hub restart --data-dir /srv/vessel-hub   # 只重启本 hub（停释放 8643 bind＋hub.lock，启 spawn 非 adopt；判据 pid/started_at；未运行 ⇒ skipped exit 0）
 vessel hub join-code --data-dir /srv/vessel-hub --ttl 300 --json
 vessel hub directory --hub-url https://hub.example:8643 --json
 vessel hub node list --hub-url https://hub.example:8643 --json
