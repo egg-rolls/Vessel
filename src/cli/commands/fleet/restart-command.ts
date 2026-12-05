@@ -57,7 +57,6 @@ import type { GatewaySelector } from '../../args';
 import { ui } from '../../output';
 import {
   type GatewayCommandDeps,
-  isResidentServerTarget,
   probeHttpHealth,
   resolveGatewayTargets,
   stopGateway,
@@ -153,10 +152,9 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
     });
   }
   const kind = deps.stateKind ?? (env.VESSEL_LEGACY_SERVE === '1' ? 'node' : 'platform');
-  // q-server-gateway-naming（M1，裁批③绝对豁免）：vessel restart 舰队编排绝不重启常驻
-  // 主平台 server（不停不启）。平台族 + 数据根在机器配置根 ~/.vessel 树内 ⇒ 豁免，指路
-  // vessel server restart。name 定向 node 走 node restart（下方委托），不经此豁免。
-  const exemptResidentServer = kind === 'platform' && isResidentServerTarget(dataDir, env);
+  // q-lifecycle-restart（brief §1 / 闸2 裁点①）：顶层 vessel restart 目标集＝platform
+  // （含常驻主）＋全部 node＋hub，**无 fleet 豁免**（原 M1 豁免与静默 return 0 已删）。
+  // 反向开关 --keep-platform＝重启 node+hub 保留平台（breaking 的显式旧行为保留径）。
   const collect = deps.collectState ?? collectGatewayState;
   const snapshot = await collect(dataDir, {
     ...(token !== undefined ? { token } : {}),
@@ -190,7 +188,6 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
         yes,
         force,
         timeoutMs,
-        exemptResidentServer,
         print,
         printErr,
       });
@@ -223,7 +220,6 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
     yes,
     force,
     timeoutMs,
-    exemptResidentServer,
     print,
     printErr,
   });
@@ -237,17 +233,10 @@ async function restartInstances(input: {
   yes?: boolean;
   force?: boolean;
   timeoutMs?: number;
-  /** q-server-gateway-naming：目标命中常驻主 server ⇒ 绝对豁免（不停不启）。 */
-  exemptResidentServer?: boolean;
   print: (line: string) => void;
   printErr: (line: string) => void;
 }): Promise<number> {
   const { deps, entries, print, printErr } = input;
-  // 绝对豁免（裁批③）：常驻主 server 不由舰队 restart 重启——早退指路，不进停/启段。
-  if (input.exemptResidentServer === true) {
-    print(ui.info(t('server.exemptFromFleetStop')));
-    return 0;
-  }
   // 停前快照：保留每个实例的 instance/port/host（start 段原样恢复）。
   const previous = entries.map((entry) => ({
     instance: entry.instance,
@@ -278,6 +267,8 @@ async function restartInstances(input: {
     const stopCode = await stopGateway({
       ...deps,
       keepNodes: false,
+      // q-lifecycle-restart：顶层目标集含常驻主（豁免已删）⇒ 携旗标过闸7 真停。
+      stopResidentServer: true,
       selector,
       entries,
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
@@ -556,9 +547,10 @@ interface RestartOrchestrateInput {
 const ORCHESTRATE_POLL_MS = 2_000;
 
 /**
- * R-3（q-restart-tool）：start 返回后的健康确认预算。startDaemonCommand 返回只表示
- * daemon spawn 受理，不保证 node bind 成功（Windows 端口释放竞态可留平台活/node 死
- * 半态）；platform + 触发者 node 的 /health 都可达才算 restart complete。
+ * R-3（q-restart-tool）→ q-lifecycle-restart：start 返回后的完成判据复核预算。
+ * startDaemonCommand 返回只表示 daemon spawn 受理，不保证 node bind 成功（Windows
+ * 端口释放竞态可留平台活/node 死半态）；预算内等 pid 记录可观测，判据＝pid＋started_at
+ * 变更（health 仅附加；禁 health-only）。
  */
 const ORCHESTRATE_HEALTH_WAIT_MS = 60_000;
 
