@@ -22,11 +22,14 @@ import { logEvent } from '../../log-event.js';
 import { RpcError, type RpcMethodDefinition } from '../../rpc.js';
 import type { LiveRunSnapshotLike, RunControlLike } from '../../run-control.js';
 import { mapTenantError } from '../../tenant.js';
+import type { SessionAuthz, SessionAuthzPrincipal } from '../session-authz.js';
 import { stringParam } from './common.js';
 import { messageRefSchema, readRefsParam, runStatusSchema } from './schemas.js';
 
 export interface RunMethodsDeps {
   defaultTenantId: string;
+  /** 闸1 C1：run→session 读授权（缺省 = 未装配，行为逐字节不变）。 */
+  sessionAuthz?: SessionAuthz;
   /** 单执行面的 run 控制面（缺失不回退）。 */
   runControl(): RunControlLike | undefined;
   /** 同 `runControl`，但缺失时按 `requireRuntime` 语义抛错。 */
@@ -103,7 +106,24 @@ function recencyOf(run: Record<string, unknown>): number {
 export const RUNS_RPC_NAMESPACES = ['runs'] as const;
 
 export function createRunMethods(deps: RunMethodsDeps): RpcMethodDefinition[] {
-  const { runControl, requireRunControl, durable, reserveResume, releaseResume } = deps;
+  const { runControl, requireRunControl, durable, reserveResume, releaseResume, sessionAuthz } =
+    deps;
+
+  /**
+   * 闸1 C1：run→session 读授权（runs.get）。session_id 缺失 ⇒ fail-closed not_found
+   * （不泄漏 run 存在性）；在场 ⇒ canonical 谓词（不可见 ⇒ not_found）。
+   */
+  async function assertRunReadable(
+    principal: SessionAuthzPrincipal,
+    sessionId: unknown,
+    runId: string,
+  ): Promise<void> {
+    if (sessionAuthz?.enabled !== true) return;
+    if (typeof sessionId !== 'string' || sessionId === '') {
+      throw new RpcError('not_found', `Run not found: ${runId}`, { resource: 'run', id: runId });
+    }
+    await sessionAuthz.canReadSession(principal, sessionId);
+  }
 
   /** live 命中（snapshot 里同 id 的 queued / running）。 */
   function findLive(runId: string): LiveRunSnapshotLike | undefined {
@@ -172,12 +192,26 @@ export function createRunMethods(deps: RunMethodsDeps): RpcMethodDefinition[] {
           runs: { type: 'array', items: runStatusSchema },
         },
       },
-      handler: (params) =>
-        listRuns({
+      handler: async (params, ctx) => {
+        const runs = await listRuns({
           ...(typeof params.session_id === 'string' ? { sessionId: params.session_id } : {}),
           ...(typeof params.status === 'string' ? { status: params.status } : {}),
           ...(typeof params.agent_id === 'string' ? { agentId: params.agent_id } : {}),
-        }).then((runs) => ({ runs })),
+        });
+        // 闸1 C1：per-item 过滤（authz 启用时）；session_id 缺失 ⇒ fail-closed 丢弃。
+        if (sessionAuthz?.enabled && runs.length > 0) {
+          const visible = await sessionAuthz.filterVisible(
+            ctx.principal,
+            runs.flatMap((run) => (typeof run.session_id === 'string' ? [run.session_id] : [])),
+          );
+          return {
+            runs: runs.filter(
+              (run) => typeof run.session_id === 'string' && visible.has(run.session_id),
+            ),
+          };
+        }
+        return { runs };
+      },
     },
     {
       name: 'runs.get',
@@ -192,10 +226,13 @@ export function createRunMethods(deps: RunMethodsDeps): RpcMethodDefinition[] {
         required: ['run'],
         properties: { run: runStatusSchema },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const runId = stringParam(params, 'run_id');
         const live = findLive(runId);
-        if (live !== undefined) return { run: liveRunStatus(live) };
+        if (live !== undefined) {
+          await assertRunReadable(ctx.principal, live.session_id, runId);
+          return { run: liveRunStatus(live) };
+        }
         const durableStore = durable();
         if (!durableStore) {
           throw new RpcError('not_found', `Run not found: ${runId}`, {
@@ -210,6 +247,7 @@ export function createRunMethods(deps: RunMethodsDeps): RpcMethodDefinition[] {
             id: runId,
           });
         }
+        await assertRunReadable(ctx.principal, checkpoint.session_id, runId);
         return { run: normalizeDurableRun(checkpoint as unknown as Record<string, unknown>) };
       },
     },

@@ -2782,6 +2782,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
     }),
     ...createRunMethods({
       defaultTenantId,
+      // 闸1 C1：runs.list per-item / runs.get 同接 canonical 谓词。
+      sessionAuthz,
       runControl: () => opts.runControl,
       requireRunControl: () => requireRunControl(),
       durable: () => opts.durable,
@@ -3024,7 +3026,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
     // q-media-image-card：内容寻址图片 blob 只读出口（GUI 缩略图 / 放大预览）。
     // 只有 sha256 + session_id 入参，没有路径面；会话可见性闸与 sessions.get 同源
     // （同一个 sessionFor），归属不命中 fail-closed（见 methods/images.ts）。
-    ...createImageMethods({ sessionFor: () => session }),
+    // 闸1 C1：images.blob 同接 canonical 谓词（拒绝 ⇒ not_found，不泄漏存在性）。
+    ...createImageMethods({ sessionFor: () => session, sessionAuthz }),
   ];
 
   methodTable = defineMethods(rpcMethods);

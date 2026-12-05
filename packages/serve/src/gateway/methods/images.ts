@@ -43,6 +43,7 @@
 
 import { isSha256, readImageBlob, type SessionStore } from '@vessel-agent/core';
 import { RpcError, type RpcMethodDefinition } from '../../rpc.js';
+import type { SessionAuthz } from '../session-authz.js';
 
 /** 单图响应上限（与 `IMAGE_INGEST_MAX_BYTES` 同档；base64 后 ≈ 10.7 MB）。 */
 export const IMAGE_BLOB_MAX_BYTES = 8 * 1024 * 1024;
@@ -72,6 +73,8 @@ export interface ImageMethodsDeps {
    * 缺省 = 没有可校验归属的会话 ⇒ fail-closed（`found: false`），不猜。
    */
   sessionFor?: () => SessionStore | undefined;
+  /** 闸1 C1：会话读授权 canonical 谓词（缺省 = 未装配，行为逐字节不变）。 */
+  sessionAuthz?: SessionAuthz;
 }
 
 /**
@@ -150,7 +153,7 @@ export function createImageMethods(deps: ImageMethodsDeps = {}): RpcMethodDefini
           reason: { type: 'string', enum: ['blob_missing', 'too_large'] },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const sha256 = params.sha256;
         if (!isSha256(sha256)) {
           throw new RpcError('invalid_params', 'sha256 must be a 64-char lowercase hex digest');
@@ -159,6 +162,11 @@ export function createImageMethods(deps: ImageMethodsDeps = {}): RpcMethodDefini
         if (typeof sessionId !== 'string' || sessionId.length === 0) {
           throw new RpcError('invalid_params', 'session_id is required');
         }
+        // 闸1 C1：会话读授权 canonical 谓词（与 sessions.get 同源）。拒绝 ⇒ not_found
+        // 错误帧（不泄漏存在性）。与下方 missing() 口径的关系：authz 拒绝走 not_found；
+        // missing() 仍折「读口缺失/加载失败/归属不命中/blob 缺失」为 found:false——
+        // 两口径各自均不区分「不存在」与「无权」（毕报声明）。
+        await deps.sessionAuthz?.canReadSession(ctx.principal, sessionId);
         // ── 会话可见性闸（fail-closed）──
         // 会话读口与 sessions.get 同源；归属反查只扫这一个会话的 refs。
         const backend = deps.sessionFor?.();
