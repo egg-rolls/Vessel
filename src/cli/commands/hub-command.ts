@@ -20,8 +20,8 @@ import {
 import { expandHome, resolveDataDir } from '../../data/data-paths';
 import { terminateChild } from '../../gateway/node-supervisor';
 import {
-  collectGatewayState,
   type CommandRunner,
+  collectGatewayState,
   createCommandRunner,
   isLiveOwnedRecord,
   isProcessAlive,
