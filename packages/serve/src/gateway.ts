@@ -147,6 +147,11 @@ import {
 } from './gateway/methods/subscription.js';
 import { createTeamMethods } from './gateway/methods/teams.js';
 import {
+  type AdminPrivateVisibility,
+  createSessionAuthz,
+  type SessionAuthz,
+} from './gateway/session-authz.js';
+import {
   pumpSseReplay,
   resetSseDropState,
   SSE_HIGH_WATER_FRAMES,
@@ -346,6 +351,12 @@ export interface GatewayOptions {
   // ── 0.5 RPC / 多租户（全部可选；0.4 调用方不传即旧行为） ──
   /** token → principal（asm `GatewayAuth`）；缺省 = 旧单 token */
   auth?: GatewayAuthLike;
+  /**
+   * WS authz P0：会话读授权注入（asm 从 config.auth.enabled 派生）。缺省 / enabled:false
+   * ⇒ 全放行（未启用逐字节不变）；localOnly 装配恒豁免（操作者本地面）。
+   * adminPrivateVisibility＝待裁①开关（缺省 aligned-0.28；最终值待用户答＋闸2）。
+   */
+  sessionAuthz?: { enabled?: boolean; adminPrivateVisibility?: AdminPrivateVisibility };
   /** Vessel 版本（capabilities.list） */
   version?: string;
   /** 已脱敏配置快照（asm ConfigSnapshot） */
@@ -2697,6 +2708,28 @@ export function startGateway(opts: GatewayOptions): Gateway {
     nodeInfo,
     startedAt,
   };
+  // WS authz P0：canonical 谓词（设计稿 §2）。enabled 绑定 auth.enabled＋localOnly 豁免。
+  const sessionAuthz: SessionAuthz = createSessionAuthz({
+    enabled: opts.sessionAuthz?.enabled === true && opts.localOnly !== true,
+    adminPrivateVisibility: opts.sessionAuthz?.adminPrivateVisibility,
+    agent: opts.agent,
+  });
+  // run→session 解析（LRU＋durable store）；不可解析 ⇒ undefined ⇒ 订阅 fail-closed not_found。
+  async function resolveRunSession(runId: string): Promise<string | undefined> {
+    const known = runSessions.get(runId);
+    if (known !== undefined) return known;
+    const store = opts.durable?.store;
+    if (store !== undefined) {
+      try {
+        const rec = await store.load(runId);
+        if (rec?.session_id) return rec.session_id;
+      } catch {
+        // benign: 读失败按不可解析 fail-closed（不得回落全量，设计稿 §4④）。
+      }
+    }
+    return undefined;
+  }
+
   const observabilityMethodsDeps = {
     redactor,
     trace: opts.trace,
@@ -2796,6 +2829,32 @@ export function startGateway(opts: GatewayOptions): Gateway {
       handler: async (params, ctx) => {
         const afterTimelineSeq = optionalSeq(params.after_timeline_seq);
         const sessionId = typeof params.session_id === 'string' ? params.session_id : undefined;
+        // P0：写订阅前 per-session 授权（设计稿 §2；WS 与 SSE stream_url 同源）。
+        if (sessionAuthz.enabled) {
+          const runIdParam = typeof params.run_id === 'string' ? params.run_id : undefined;
+          if (params.allow_global === true && !sessionAuthz.canUseGlobal(ctx.principal)) {
+            // brief「not_authorized」＝冻结码 forbidden（已鉴权无权限；不新增码，q-error-e1）。
+            throw new RpcError('forbidden', 'allow_global requires an admin principal');
+          }
+          if (sessionId !== undefined) {
+            await sessionAuthz.canReadSession(ctx.principal, sessionId);
+          } else if (runIdParam !== undefined) {
+            const runSession = await resolveRunSession(runIdParam);
+            if (runSession === undefined) {
+              throw new RpcError('not_found', 'Session not found', {
+                resource: 'run',
+                id: runIdParam,
+              });
+            }
+            await sessionAuthz.canReadSession(ctx.principal, runSession);
+          } else if (
+            Array.isArray(params.types) &&
+            params.types.length > 0 &&
+            !sessionAuthz.canUseGlobal(ctx.principal)
+          ) {
+            throw new RpcError('forbidden', 'types-only subscription requires an admin principal');
+          }
+        }
         const mode = ctx.connection === 'ws' ? 'ws' : 'stream';
         // 0.60：SSE 的 stream_url 必须把**本次订阅的过滤条件**原样带上。
         // 旧实现只回 since —— HTTP 客户端照着它连 /v1/events，会拿到一条没有
