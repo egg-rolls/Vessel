@@ -877,9 +877,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
           ...(item.pid !== undefined ? { pid_before: item.pid } : {}),
         }),
       );
-      print(
-        formatLifecycleResult(buildLifecycleResult('restart --self', stopVerdicts, 'stop')),
-      );
+      print(formatLifecycleResult(buildLifecycleResult('restart --self', stopVerdicts, 'stop')));
       await clearSelfRestartHandoff(handoffDir);
       printErr(ui.err('self-restart orchestrator: stop failed; NOT starting (no double-run)'));
       return stopCode;
@@ -931,10 +929,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
           record !== null && isLiveOwnedRecord(record)
             ? await probeHttpHealth(record, 800, false)
             : undefined;
-        healthByKey.set(
-          `platform:${target.instance}`,
-          health?.role === 'platform' ? 'up' : 'down',
-        );
+        healthByKey.set(`platform:${target.instance}`, health?.role === 'platform' ? 'up' : 'down');
       }
       const nodeRecord = await readGatewayPidRecord(handoff.node.data_dir);
       const nodeHealth =

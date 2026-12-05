@@ -53,7 +53,11 @@ import {
   waitForProcessExit,
 } from '../../gateway/stop-drain';
 import { t } from '../../i18n';
-import { effectiveNodeTokenAuto, effectivePlatformToken, readKnownNodeId } from '../../node/token-derive';
+import {
+  effectiveNodeTokenAuto,
+  effectivePlatformToken,
+  readKnownNodeId,
+} from '../../node/token-derive';
 import { createHttpRpcClient } from '../../rpc/http-client';
 import type { NodeCommand } from '../args';
 import type { ControlPlaneTarget } from '../control-plane-target';

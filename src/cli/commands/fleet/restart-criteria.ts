@@ -13,11 +13,7 @@
 
 import path from 'node:path';
 import { readSpawnedChildren } from '../../../gateway/node-supervisor';
-import {
-  collectGatewayState,
-  isProcessAlive,
-  readGatewayPidRecord,
-} from '../../../gateway/pid';
+import { collectGatewayState, isProcessAlive, readGatewayPidRecord } from '../../../gateway/pid';
 import { readHubLockFile } from '../../../hub/runtime';
 
 /** 一个组件的 pid＋started_at 观测（停前基线 / 启后复核同形）。 */
@@ -77,8 +73,7 @@ export async function captureLifecycleState(
       ...(entry.record?.started_at !== undefined ? { started_at: entry.record.started_at } : {}),
     });
   }
-  const instances =
-    options.instances ?? snapshot.entries.map((entry) => entry.instance);
+  const instances = options.instances ?? snapshot.entries.map((entry) => entry.instance);
   const manifestNodes = new Set<string>();
   let hubOwned = false;
   for (const instance of instances) {
@@ -178,7 +173,11 @@ export function judgeLifecycleComponent(
     return { ...base, verdict: 'verified', reason: 'started (was not running)' };
   }
   if (after === undefined) {
-    return { ...base, verdict: 'unknown', reason: 'stopped but not started (no record after start)' };
+    return {
+      ...base,
+      verdict: 'unknown',
+      reason: 'stopped but not started (no record after start)',
+    };
   }
   const pidChanged =
     before.pid !== undefined && after.pid !== undefined && before.pid !== after.pid;

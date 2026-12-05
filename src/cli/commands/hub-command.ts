@@ -576,7 +576,11 @@ export async function stopHubStep(
   const lock = await readHubLockFile(hubDataDir);
   if (lock === null || !isProcessAlive(lock.pid)) {
     if (lock !== null) await reclaimStaleHubLock(hubDataDir, lock);
-    return { status: 'skipped', reason: 'not-running', ...(lock !== null ? { pid: lock.pid } : {}) };
+    return {
+      status: 'skipped',
+      reason: 'not-running',
+      ...(lock !== null ? { pid: lock.pid } : {}),
+    };
   }
   const ok = await terminateChild(lock.pid, {
     platform: deps.platform ?? process.platform,
@@ -608,7 +612,9 @@ export async function startHubStep(options: {
     options.deps ?? {},
     options.config,
   );
-  return code === 0 ? { status: 'started' } : { status: 'failed', reason: `hub start exit ${code}` };
+  return code === 0
+    ? { status: 'started' }
+    : { status: 'failed', reason: `hub start exit ${code}` };
 }
 
 /**
@@ -627,7 +633,13 @@ async function hubRestartCommand(
     configured === undefined ? defaultHubDataDir(config) : path.resolve(expandHome(configured));
   const hubState = (lock: { pid: number; started_at: number } | null | undefined) =>
     lock != null
-      ? { kind: 'hub' as const, name: 'hub', owned: true, pid: lock.pid, started_at: String(lock.started_at) }
+      ? {
+          kind: 'hub' as const,
+          name: 'hub',
+          owned: true,
+          pid: lock.pid,
+          started_at: String(lock.started_at),
+        }
       : undefined;
   const before = await readHubLockFile(hubDataDir);
   const stop = await stopHubStep(hubDataDir, {
