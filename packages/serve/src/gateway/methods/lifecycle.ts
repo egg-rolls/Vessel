@@ -13,6 +13,9 @@
  * @module @vessel-agent/serve/gateway/methods/lifecycle
  */
 
+import { logEvent } from '../../log-event.js';
+import { RpcError, type RpcMethodContext, type RpcMethodDefinition } from '../../rpc.js';
+
 /** 断点轴（与 node.restart.self 同形；缺省 boundary 由受理侧定）。 */
 export type LifecycleDrainAt = 'boundary' | 'run-end';
 
@@ -74,4 +77,81 @@ export interface LifecycleMethodsDeps {
   /** applier 须核版本序：降级必须 allow_downgrade:true（回滚路径同此口径）。 */
   nodeUpdate?: (input: NodeUpdateInput) => Promise<NodeUpdateResult>;
   installService?: (input: InstallServiceInput) => Promise<InstallServiceResult>;
+}
+
+/** 审计事件（brief §4 共同要求 who/when/method/target/result）；node.drain.skipped 同通道。 */
+function auditLifecycle(
+  ctx: RpcMethodContext,
+  method: string,
+  target: string,
+  result: 'accepted' | 'rejected' | 'error' | 'unsupported',
+  reason?: string,
+): void {
+  logEvent('info', 'lifecycle.audit', {
+    who: ctx.principal.agent_id ?? 'human',
+    role: ctx.principal.role,
+    connection: ctx.connection,
+    when: new Date().toISOString(),
+    method,
+    target,
+    result,
+    ...(reason !== undefined ? { reason } : {}),
+    ...(ctx.request_id !== undefined ? { request_id: ctx.request_id } : {}),
+  });
+}
+
+/** 错误审计原因：RpcError 取冻结码，其余 internal（dispatcher toErrorBody 同口径）。 */
+function auditReason(error: unknown): string {
+  return error instanceof RpcError ? error.code : 'internal';
+}
+
+/** node_id/at 透传（schema 已先校验形状；这里只组装入参，不做第二套校验）。 */
+function parseNodeTarget(params: Record<string, unknown>): NodeShutdownInput {
+  return {
+    ...(typeof params.node_id === 'string' ? { node_id: params.node_id } : {}),
+    ...(params.at === 'boundary' || params.at === 'run-end' ? { at: params.at } : {}),
+  };
+}
+export function createLifecycleMethods(deps: LifecycleMethodsDeps): RpcMethodDefinition[] {
+  return [
+    {
+      // 优雅停该 node（异步预约＋pid 判据，drain 缺省 boundary）；force 强杀不进本 RPC（CLI 专属）。
+      name: 'node.shutdown',
+      permission: 'admin',
+      params_schema: {
+        type: 'object',
+        properties: {
+          node_id: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9._-]+$' },
+          at: { type: 'string', enum: ['boundary', 'run-end'] },
+        },
+      },
+      result_schema: {
+        type: 'object',
+        required: ['accepted', 'node_id', 'pid_before', 'step'],
+        properties: {
+          accepted: { type: 'boolean' },
+          node_id: { type: 'string' },
+          pid_before: { type: 'integer' },
+          step: { type: 'string', enum: ['drain', 'exit'] },
+        },
+      },
+      handler: async (params, ctx) => {
+        const input = parseNodeTarget(params);
+        const target = input.node_id ?? 'self';
+        const applier = deps.nodeShutdown;
+        if (!applier) {
+          auditLifecycle(ctx, 'node.shutdown', target, 'unsupported');
+          throw new RpcError('not_supported', 'node.shutdown is not supported by this gateway');
+        }
+        try {
+          const result = await applier(input);
+          auditLifecycle(ctx, 'node.shutdown', result.node_id, 'accepted');
+          return result;
+        } catch (error) {
+          auditLifecycle(ctx, 'node.shutdown', target, 'error', auditReason(error));
+          throw error;
+        }
+      },
+    },
+  ];
 }
