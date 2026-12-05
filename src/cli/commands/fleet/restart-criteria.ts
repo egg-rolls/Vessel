@@ -240,3 +240,56 @@ export function overallLifecycleStatus(
 export function formatLifecycleResult(report: LifecycleResultReport): string {
   return JSON.stringify({ event: 'lifecycle.result', ...report });
 }
+
+/**
+ * 启后复核环（编排者／顶层 restart 单源）：有界等基线组件可观测（新进程写 pid 记录），
+ * 再逐组件判定。health 附加证据经 probeHealth 在等待结束后采集（非判据）。
+ * 瞬态＝基线组件尚不可观测；其余判定即时成立（pid 未变 ⇒ unknown，不等）。
+ */
+export async function verifyLifecycleRestart(options: {
+  before: readonly LifecycleComponentState[];
+  capture: () => Promise<LifecycleComponentState[]>;
+  probeHealth?: () => Promise<ReadonlyMap<string, 'up' | 'down'>>;
+  sleep?: (ms: number) => Promise<void>;
+  budgetMs?: number;
+  pollMs?: number;
+}): Promise<LifecycleComponentVerdict[]> {
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const deadline = Date.now() + (options.budgetMs ?? 60_000);
+  let after = await options.capture();
+  for (;;) {
+    const starting = options.before.some(
+      (component) =>
+        component.pid !== undefined &&
+        findLifecycleComponent(after, component.kind, component.name) === undefined,
+    );
+    if (!starting || Date.now() >= deadline) break;
+    await sleep(options.pollMs ?? 2_000);
+    after = await options.capture();
+  }
+  const healthByKey = options.probeHealth !== undefined ? await options.probeHealth() : undefined;
+  return options.before.map((component) =>
+    judgeLifecycleComponent(
+      component,
+      findLifecycleComponent(after, component.kind, component.name),
+      healthByKey?.get(`${component.kind}:${component.name}`) ?? 'unchecked',
+    ),
+  );
+}
+
+/** verdicts → additive 结果报告（skipped 单列；failedStep 显式 ⇒ partial）。 */
+export function buildLifecycleResult(
+  command: string,
+  verdicts: readonly LifecycleComponentVerdict[],
+  failedStep?: string,
+): LifecycleResultReport {
+  return {
+    command,
+    status: overallLifecycleStatus(verdicts, failedStep),
+    components: [...verdicts],
+    skipped: verdicts
+      .filter((item) => item.verdict === 'skipped')
+      .map((item) => ({ kind: item.kind, name: item.name, reason: item.reason ?? 'unknown' })),
+    ...(failedStep !== undefined ? { failed_step: failedStep } : {}),
+  };
+}
