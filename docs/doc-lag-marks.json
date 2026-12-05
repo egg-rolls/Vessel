@@ -38,5 +38,20 @@
     "at": "2026-11-30",
     "reason": "R4 发布修复批（A/B/C/D，#9/#10/#11）lag 7 commits 属基线时序伪影：RELEASE.md 内容已由 docsync-ac（09726faa/6682294e）+docsync-b（5f1cd970）语义同步逐包 pack 管线口径（§4 步3 bun pm pack+pack-for-publish 三闸+paths 补绑），文档基线早于 merge 致 lag 计数虚高，语义确认无需改",
     "sha": "f782aec2"
+  },
+  "docs/architecture/observability-metrics-export.md": {
+    "at": "2026-12-03",
+    "reason": "O3 engine/node/run 观测导出切片：6ffd241c 为纯 biome organizeImports/format 收口（packages/core/src/index.ts、observability/index.ts、observability/metrics.ts、src/runtime/local-rpc-surface.ts、repl-context.ts），无任何语义/形状变更，叶内容确认无需再改",
+    "sha": "6ffd241c"
+  },
+  "docs/architecture/cli-wiring.md": {
+    "at": "2026-12-03",
+    "reason": "O3 切片：叶已在 3d0f4296 同步（liveMetrics 事实源 + 三处 provider 统一 createLiveMetricsProvider）；其后唯一 paths 触碰是 6ffd241c 的纯 biome 排序/格式收口（local-rpc-surface.ts / repl-context.ts），语义确认无需改",
+    "sha": "6ffd241c"
+  },
+  "docs/operations/TRACE.md": {
+    "at": "2026-12-03",
+    "reason": "O3 切片：叶已在 3d0f4296 同步（metrics additive 域交叉引用）；其后唯一 paths 触碰是 6ffd241c 的纯 biome 排序/格式收口（packages/core/src/observability/**），语义确认无需改",
+    "sha": "6ffd241c"
   }
 }
