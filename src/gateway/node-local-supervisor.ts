@@ -35,24 +35,12 @@
  */
 
 import { createHash } from 'node:crypto';
-import {
-  DATA_DIR_CLI_MARKER_ENV,
-  loadConfig,
-  type VesselConfig,
-} from '@vessel-agent/config';
+import { DATA_DIR_CLI_MARKER_ENV, loadConfig, type VesselConfig } from '@vessel-agent/config';
 import { NODE_ID_RE, sameDataDir } from '@vessel-agent/core';
 import { effectiveNodeToken } from '../node/token-derive';
-import {
-  type NodeSupervisorOptions,
-  type LocalNodeSpec,
-  NodeSupervisor,
-} from './node-supervisor';
-import {
-  type NodeListenInfo,
-  nodeListenFromConfig,
-  preferLiveNodeListen,
-} from './node-listen';
+import { type NodeListenInfo, nodeListenFromConfig, preferLiveNodeListen } from './node-listen';
 import { loadNodeRegistry, type NodeRegistryEntry } from './node-registry';
+import { type LocalNodeSpec, NodeSupervisor, type NodeSupervisorOptions } from './node-supervisor';
 import { DEFAULT_GATEWAY_INSTANCE } from './pid';
 import { gatewayBaseUrl } from './reload';
 
@@ -243,7 +231,7 @@ async function resolveChildSpec(
       autoStart: entry.auto_start,
     },
   };
-}/**
+} /**
  * 父 node 进程 env 里「塔台注入给本 node」的键：node-local 监督器 spawn 子 node
  * 时不得把父 node 自己的注入值漏给子进程（spawnOnly 会按子 node 重写
  * VESSEL_DATA_DIR/标记/token/origins；这里先把父值摘掉，防 spec.token 缺省时

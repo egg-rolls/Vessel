@@ -148,11 +148,11 @@ function parseEntry(value: unknown, index: number): NodeRegistryEntry {
   // 航司 S2a：监督归属标记（additive 可选；形状与 node_id 同校验，非法 fail-closed）。
   let supervisorNodeId: string | undefined;
   if (value.supervisor_node_id !== undefined) {
-    if (typeof value.supervisor_node_id !== 'string' || !NODE_ID_RE.test(value.supervisor_node_id)) {
-      throw new NodeRegistryError(
-        'registry_invalid',
-        `${where}.supervisor_node_id is invalid`,
-      );
+    if (
+      typeof value.supervisor_node_id !== 'string' ||
+      !NODE_ID_RE.test(value.supervisor_node_id)
+    ) {
+      throw new NodeRegistryError('registry_invalid', `${where}.supervisor_node_id is invalid`);
     }
     supervisorNodeId = value.supervisor_node_id;
   }
