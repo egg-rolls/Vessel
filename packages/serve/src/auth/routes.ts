@@ -266,6 +266,18 @@ export function isAuthPublicPath(pathname: string): boolean {
 }
 
 /**
+ * `GET /auth/status` 的 `masterKey.available`：**M1 恒 false**（常量，不是配置派生）。
+ *
+ * master key 是与既有后端并列的登录后端；`available` 只回答「本部署配过 master key 没有」，
+ * **与 `authEnabled` 无关** —— 缺省部署照旧回环匿名，前端不显示登录入口。
+ *
+ * 为什么先写死 false：provisioning（`vessel auth master-key set/rotate/revoke/reset`）与
+ * login 端点都归 M2。M1 若先读配置，就会开出一个「key 已配、但登录端点还不存在」的死按钮
+ * 窗口（coherence B⑤ 窗口期裁）；M2 就绪后由 provisioning 派生替换本常量。
+ */
+const MASTER_KEY_AVAILABLE = false;
+
+/**
  * 登录面 + 会话闸。
  *
  * 没配 auth.backends 的 gateway 行为与 0.55 逐字一致：服务报 disabled、不 401 任何人、
@@ -601,6 +613,9 @@ export class AuthService {
             recoveryCodesLeft: this.credentials.recoveryCodesLeft(),
           }
         : {}),
+      // additive（不改现契约）：只增 `masterKey`，上面既有字段逐字不变。
+      // M1 恒 `available:false`（见 MASTER_KEY_AVAILABLE）；provisioning 归 M2。
+      masterKey: { available: MASTER_KEY_AVAILABLE },
     });
   }
 
