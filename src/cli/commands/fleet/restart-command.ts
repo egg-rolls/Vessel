@@ -66,11 +66,10 @@ import { renderDataDirProvenance } from './data-dir-provenance';
 import {
   captureLifecycleState,
   checkStoppedComponents,
-  findLifecycleComponent,
   formatLifecycleResult,
-  judgeLifecycleComponent,
   type LifecycleComponentVerdict,
   overallLifecycleStatus,
+  verifyLifecycleRestart,
 } from './restart-criteria';
 import { startFleetCommand } from './start-command';
 
@@ -760,44 +759,37 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
   // **禁 health-only**：health 绿但 pid 未变 ⇒ unknown（不得 complete）。预算内不可观测 ⇒
   // 如实 unknown（非假成功）。node bind 的 port_in_use 竞态由 node-supervisor 有界退避重
   // spawn 兜底（R-3）；本段是编排者最后一道闸，覆盖「进程受理但服务未起」半态。──
-  const verdictDeadline = Date.now() + ORCHESTRATE_HEALTH_WAIT_MS;
-  let after = await captureLifecycleState(captureOptions);
-  for (;;) {
-    // 瞬态＝基线组件尚不可观测（新进程未写 pid 记录）⇒ 继续等；其余判定即时成立。
-    const starting = before.some(
-      (component) =>
-        component.pid !== undefined &&
-        findLifecycleComponent(after, component.kind, component.name) === undefined,
-    );
-    if (!starting || Date.now() >= verdictDeadline) break;
-    await sleep(ORCHESTRATE_POLL_MS);
-    after = await captureLifecycleState(captureOptions);
-  }
-  // 附加 health 证据（非判据）：platform 各目标＋触发者 node（与旧 R-3 同探针）。
   const tls = config.node?.tls !== undefined;
-  const healthByKey = new Map<string, 'up' | 'down'>();
-  for (const target of handoff.targets) {
-    const record = await readGatewayPidRecord(dataDir, target.instance, 'platform');
-    const health =
-      record !== null && isLiveOwnedRecord(record)
-        ? await probeHttpHealth(record, 800, false)
-        : undefined;
-    healthByKey.set(`platform:${target.instance}`, health?.role === 'platform' ? 'up' : 'down');
-  }
-  const nodeRecord = await readGatewayPidRecord(handoff.node.data_dir);
-  const nodeHealth =
-    nodeRecord !== null && isLiveOwnedRecord(nodeRecord)
-      ? await probeHttpHealth(nodeRecord, 800, tls)
-      : undefined;
-  const nodeUp = nodeHealth !== undefined && nodeHealth.role !== 'platform';
-  healthByKey.set('node:triggering-node', nodeUp ? 'up' : 'down');
-  const verdicts = before.map((component) =>
-    judgeLifecycleComponent(
-      component,
-      findLifecycleComponent(after, component.kind, component.name),
-      healthByKey.get(`${component.kind}:${component.name}`) ?? 'unchecked',
-    ),
-  );
+  const verdicts = await verifyLifecycleRestart({
+    before,
+    capture: () => captureLifecycleState(captureOptions),
+    sleep,
+    budgetMs: ORCHESTRATE_HEALTH_WAIT_MS,
+    pollMs: ORCHESTRATE_POLL_MS,
+    // 附加 health 证据（非判据）：platform 各目标＋触发者 node（与旧 R-3 同探针）。
+    probeHealth: async () => {
+      const healthByKey = new Map<string, 'up' | 'down'>();
+      for (const target of handoff.targets) {
+        const record = await readGatewayPidRecord(dataDir, target.instance, 'platform');
+        const health =
+          record !== null && isLiveOwnedRecord(record)
+            ? await probeHttpHealth(record, 800, false)
+            : undefined;
+        healthByKey.set(
+          `platform:${target.instance}`,
+          health?.role === 'platform' ? 'up' : 'down',
+        );
+      }
+      const nodeRecord = await readGatewayPidRecord(handoff.node.data_dir);
+      const nodeHealth =
+        nodeRecord !== null && isLiveOwnedRecord(nodeRecord)
+          ? await probeHttpHealth(nodeRecord, 800, tls)
+          : undefined;
+      const nodeUp = nodeHealth !== undefined && nodeHealth.role !== 'platform';
+      healthByKey.set('node:triggering-node', nodeUp ? 'up' : 'down');
+      return healthByKey;
+    },
+  });
   await clearSelfRestartHandoff(handoffDir);
   const status = overallLifecycleStatus(verdicts);
   const skipped = verdicts
