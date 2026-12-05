@@ -1,8 +1,9 @@
 /**
  * 会话读授权 canonical 谓词（q-ws-event-authz-gap P0，设计稿 §2）。WS events.subscribe /
  * SSE / sessions.get|composition|events / events.list 共用。可见性镜像 bindingViewerOf＋
- * registry canView（non-private 全员；private 仅 owner；ADMIN_VIEWER 0.28 不旁路 private）＋
- * team inTeamScope。事实源唯一＝agent.list。绑定 auth.enabled：false ⇒ 全放行（逐字节不变）；
+ * registry canView（non-private 全员；private 仅 owner＋human 管理面 `*` 旁路〔C3〕；
+ * agent／team-scoped 仍 fail-closed）＋team inTeamScope。事实源唯一＝agent.list。
+ * 绑定 auth.enabled：false ⇒ 全放行（逐字节不变，除可见性语义）；
  * 不可判定 ⇒ not_found fail-closed；授权基础设施失败（agent 端口缺失/list 失败）⇒
  * not_supported/internal 可区分错误（闸1 C2，不得静默 not_found）。
  * @module @vessel-agent/serve/gateway/session-authz
@@ -10,15 +11,19 @@
 import type { PrincipalScope } from '@vessel-agent/config';
 import type { AgentControlLike } from '../agent-control.js';
 import { isTeamScopedPrincipal, RpcError } from '../rpc.js';
-import { ADMIN_VIEWER } from './methods/agents.js';
+import { ADMIN_VIEWER, isHumanPrincipal } from './methods/agents.js';
 export interface SessionAuthzPrincipal {
   role: 'read' | 'write' | 'admin';
   scope?: PrincipalScope;
   team_id?: string;
   agent_id?: string;
 }
-/** 待裁①取值（main ask 81349604 默认对齐 0.28；最终取值待用户答＋闸2，勿代裁）。 */
-export type AdminPrivateVisibility = 'aligned-0.28' | 'legacy-full';
+/**
+ * C3 §7 S2′：`human-full`（缺省＝humans 全可见含 private）｜`hide-private`
+ * （admin 开关＝humans 退回 0.28 口径，private 不可见）。开关 config 键＋装配取值
+ * ＝另批（UI 由 frontend-ux 原型先行）；本批只立语义与缺省，不接 config。
+ */
+export type AdminPrivateVisibility = 'human-full' | 'hide-private';
 export interface SessionAuthzDeps {
   enabled: boolean;
   adminPrivateVisibility?: AdminPrivateVisibility;
@@ -46,9 +51,14 @@ function isHumanAdmin(p: SessionAuthzPrincipal): boolean {
 function notFound(sessionId: string): RpcError {
   return new RpcError('not_found', 'Session not found', { resource: 'session', id: sessionId });
 }
-/** viewer 口径 ≡ sessions.ts `bindingViewerOf`（agent 自身／人类 admin=ADMIN_VIEWER／其它 undefined）。 */
-function viewerOf(p: SessionAuthzPrincipal): string | undefined {
-  return p.agent_id ?? (isHumanAdmin(p) ? ADMIN_VIEWER : undefined);
+/** viewer 口径 ≡ sessions.ts `bindingViewerOf`（agent 自身／human=ADMIN_VIEWER／其它 undefined）。
+ * C3：human 判定＝isHumanPrincipal（非 isHumanAdmin，后者误纳 team-scoped admin token）。
+ * hide-private 时 human 不映射 `*`（fail-closed ⇒ private 不可见，0.28 口径）；缺省 human-full
+ * 与 bindingViewerOf 逐字一致。team-scoped（无 agent_id）恒 undefined。 */
+function viewerOf(p: SessionAuthzPrincipal, adminPrivate: AdminPrivateVisibility): string | undefined {
+  if (p.agent_id !== undefined) return p.agent_id;
+  if (!isHumanPrincipal(p)) return undefined;
+  return adminPrivate === 'human-full' ? ADMIN_VIEWER : undefined;
 }
 /** 共享 decide（canReadSession ≡ filterVisible 唯一判定）：binding 在场（agent.list 已按
  * viewer 过滤＝镜像 registry canView）＋team-scoped 同 team（isTeamScopedPrincipal 单源）。 */
@@ -61,7 +71,7 @@ function decide(
 }
 export function createSessionAuthz(deps: SessionAuthzDeps): SessionAuthz {
   const { enabled } = deps;
-  const adminPrivate = deps.adminPrivateVisibility ?? 'aligned-0.28';
+  const adminPrivate = deps.adminPrivateVisibility ?? 'human-full';
   /** ≡ sessions.ts `sessionAgentBindings` 遍历（live＋body_history、first-wins、viewer 透传）；
    * 本表只投影 {id, team_id}（授权判定）。失败政策刻意不同（闸1 C2）：那表是 enhance
    * fail-soft（空映射）；本表是授权 fail-loud——端口缺失 ⇒ not_supported、list 失败 ⇒
@@ -95,15 +105,16 @@ export function createSessionAuthz(deps: SessionAuthzDeps): SessionAuthz {
     enabled,
     async canReadSession(principal, sessionId) {
       if (!enabled) return;
-      // 待裁① legacy-full＝维持现状（admin 全可见含 private）；aligned-0.28 走镜像口径。
-      if (isHumanAdmin(principal) && adminPrivate === 'legacy-full') return;
-      const binding = (await bindings(viewerOf(principal))).get(sessionId);
+      // C3 §7 S2′：human-full（缺省）＝human（admin 与非 admin）全可见含 private＋
+      // unbound/超窗 retired（early-return 绕过 bindings）；hide-private 走镜像口径（private 不可见）。
+      if (isHumanPrincipal(principal) && adminPrivate === 'human-full') return;
+      const binding = (await bindings(viewerOf(principal, adminPrivate))).get(sessionId);
       if (!decide(principal, binding)) throw notFound(sessionId);
     },
     async filterVisible(principal, sessionIds) {
       if (!enabled) return new Set(sessionIds);
-      if (isHumanAdmin(principal) && adminPrivate === 'legacy-full') return new Set(sessionIds);
-      const map = await bindings(viewerOf(principal));
+      if (isHumanPrincipal(principal) && adminPrivate === 'human-full') return new Set(sessionIds);
+      const map = await bindings(viewerOf(principal, adminPrivate));
       const visible = new Set<string>();
       for (const id of sessionIds) if (decide(principal, map.get(id))) visible.add(id);
       return visible;
