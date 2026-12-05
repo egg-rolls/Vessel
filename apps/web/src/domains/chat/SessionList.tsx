@@ -7,7 +7,6 @@ import { IconButton, Tooltip } from '../../components/Tooltip';
 import {
   Button,
   CountBadge,
-  Icon,
   Input,
   PullToRefreshIndicator,
   SearchInput,
