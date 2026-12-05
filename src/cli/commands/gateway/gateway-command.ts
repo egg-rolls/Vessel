@@ -122,6 +122,7 @@ import {
   type ShutdownGatewayResult,
   shutdownGateway,
 } from '../../../gateway/reload';
+import { type RespawnScheduleEvent, RespawnScheduler } from '../../../gateway/respawn-scheduler';
 import { isRestartStopExempt } from '../../../gateway/restart-stop-exemption';
 import {
   installService,
@@ -1873,6 +1874,47 @@ function formatEntryState(entry: GatewayStateEntry, config: VesselConfig): strin
       return ui.warn(t('gateway.status.foreignHost', { host: entry.lock?.host ?? '' }));
     default:
       return t('gateway.notRunning');
+  }
+}
+
+/** 航司 S3b：respawn 调度仲裁事件 → 结构日志行（printWatchdogEvent 同通道同口径）。 */
+function printRespawnScheduleEvent(
+  event: RespawnScheduleEvent,
+  print: (line: string) => void,
+  printErr: (line: string) => void,
+): void {
+  switch (event.kind) {
+    case 'respawn.schedule.coalesced':
+      print(ui.dim(formatEventLine(event.kind, { source: event.source, action: 'coalesce' })));
+      return;
+    case 'respawn.schedule.executed':
+      print(
+        ui.dim(
+          formatEventLine(event.kind, {
+            source: event.source,
+            ready: event.ready,
+            adopted: event.adopted,
+            failed: event.failed,
+          }),
+        ),
+      );
+      return;
+    case 'respawn.schedule.rejected':
+      printErr(
+        ui.warn(
+          formatEventLine(event.kind, {
+            source: event.source,
+            reason: event.reason,
+            message: event.message,
+          }),
+        ),
+      );
+      return;
+    case 'respawn.schedule.failed':
+      printErr(
+        ui.err(formatEventLine(event.kind, { source: event.source, message: event.message })),
+      );
+      return;
   }
 }
 
@@ -3829,6 +3871,18 @@ export async function runPlatformGatewayForeground(
       ...(node.token !== undefined ? { token: node.token } : {}),
       autoStart: node.entry.auto_start,
     }));
+    // 航司 S3b：塔台 respawn 调度维护面（machine 级仲裁单源）——消费现 respawn 机制签名
+    // （read-only，零入口改）；显式维护触发（gateway.nodes.respawn RPC）经本层仲裁：
+    // 单 in-flight 合并 + 有界维护重试 + 关停窗委托 respawn 本体。G3 不自动补员（绝不因
+    // 崩溃自动触发）；allowlist 冻结零新 RPC；port/pid 冲突仲裁留 claim 单源（本叶不重仲裁）。
+    const respawnScheduler = new RespawnScheduler({
+      respawn: (s) => {
+        const current = supervisor;
+        if (current === undefined) throw new Error('supervisor is not initialized');
+        return current.respawn(s);
+      },
+      onEvent: (event) => printRespawnScheduleEvent(event, print, printErr),
+    });
     // q-handoff-stop-nodes-race：adopt/spawn 判定前再核一次 stop-nodes marker——
     // 平台已死但停止方还在 drain 的窗口（并发 restart handoff / 平台先被停）里，
     // 候 drain 毕再 adopt，避免接管即将被杀的 node/hub（daemon 父进程已等过一次，
@@ -4161,11 +4215,10 @@ export async function runPlatformGatewayForeground(
         // node，不触 platform 锁/pid）。同步等 report（非 defer）；投影成平台面契约。
         respawnNodes: {
           handle: async () => {
-            const current = supervisor;
-            if (current === undefined) {
-              throw new Error('supervisor is not initialized');
-            }
-            const report = await current.respawn(specs);
+            // 航司 S3b：经塔台调度维护面仲裁（machine 单源）后调现 respawn 签名；
+            // supervisor 未初始化 / 关停窗 / 退避 / 上限拒因由调度层 fail-loud 抛错，
+            // RPC 层投影成可见错误（不假成功）。投影契约逐字不变。
+            const report = await respawnScheduler.request(specs, 'rpc');
             return {
               spawned: report.counts.ready,
               adopted: report.counts.adopted,
