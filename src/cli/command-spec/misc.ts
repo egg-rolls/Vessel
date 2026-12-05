@@ -224,6 +224,72 @@ export const MISC_HEAD_SCHEMA: readonly CommandSpec[] = [
     },
   }),
   defineCommand({
+    path: ['session', 'composition'],
+    surface: 'one-shot',
+    flags: [
+      '--id',
+      '--limit',
+      '--json',
+      '--data-dir',
+      '--connect',
+      '--connect-token',
+      '--ca',
+      '--node',
+    ],
+    flagOverrides: {
+      // O8：与 RPC params_schema 同口径 1..100（sessions.ts MAX_COMPOSITION_SNAPSHOTS）；
+      // 越界报错不静默截断（errors --limit 1..200 同型）。
+      '--limit': {
+        value: {
+          kind: 'number',
+          placeholder: '<n>',
+          parse: (raw) => {
+            if (!/^\d+$/.test(raw)) return null;
+            const v = Number.parseInt(raw, 10);
+            return v >= 1 && v <= 100 ? v : null;
+          },
+        },
+        invalidError: (raw) =>
+          /^\d+$/.test(raw) ? `Invalid --limit: ${raw} (1-100)` : `Invalid --limit: ${raw}`,
+      },
+      '--id': { value: { kind: 'string', placeholder: '<session_id>' } },
+    },
+    positionalErrors: { extra: (token) => `Unknown argument for session composition: ${token}` },
+    validate: (p) => {
+      const g = p.globals;
+      const connectOnly =
+        g.connectTokenArg !== null ? '--connect-token' : g.caArg !== null ? '--ca' : null;
+      if (connectOnly !== null && g.connectArg === null && g.nodeTargetArg === null) {
+        return `${connectOnly} requires --connect or --node`;
+      }
+      return null;
+    },
+    load: async () => {
+      const { sessionCompositionCommand } = await import(
+        '../commands/session/session-composition-command'
+      );
+      const { printCommandResult } = await import('../command-support');
+      return {
+        run: async (parsed) => {
+          const f = parsed.flags;
+          const g = parsed.globals;
+          return printCommandResult(
+            await sessionCompositionCommand({
+              json: f['--json'],
+              ...(f['--id'] !== undefined ? { id: f['--id'] } : {}),
+              ...(f['--limit'] !== undefined ? { limit: f['--limit'] } : {}),
+              connectUrl: g.connectArg,
+              connectToken: g.connectTokenArg,
+              caFile: g.caArg,
+              nodeId: g.nodeTargetArg,
+              ...(g.dataDirArg !== null ? { dataDir: g.dataDirArg } : {}),
+            }),
+          );
+        },
+      };
+    },
+  }),
+  defineCommand({
     path: ['permission', 'show'],
     surface: 'one-shot',
     flags: ['--member', '--json', '--data-dir', '--connect', '--connect-token', '--ca', '--node'],
