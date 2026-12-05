@@ -117,6 +117,8 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
     'session',
     // 0.63：本机直连免登录（缺省 false）。
     'allowLoopbackAnonymous',
+    // C3 §7 S2′：human 对 private 可见性（缺省 human-full；hide-private＝admin 开关）。
+    'adminPrivateVisibility',
   ],
   // M4 P1：引擎控制 web 面开关（值域护栏在 validateEngineWebControlSettings）。
   engineWebControl: ['enabled', 'statusRatePerMinute'],

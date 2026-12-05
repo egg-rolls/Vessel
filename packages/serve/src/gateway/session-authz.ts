@@ -20,8 +20,9 @@ export interface SessionAuthzPrincipal {
 }
 /**
  * C3 §7 S2′：`human-full`（缺省＝humans 全可见含 private）｜`hide-private`
- * （admin 开关＝humans 退回 0.28 口径，private 不可见）。开关 config 键＋装配取值
- * ＝另批（UI 由 frontend-ux 原型先行）；本批只立语义与缺省，不接 config。
+ * （admin 开关＝humans 退回 0.28 口径，private 不可见）。服务端 config 键
+ * `auth.admin_private_visibility`＋cli 装配取值本批落地；admin UI 开关形态另批
+ * （frontend-ux 原型先行）。
  */
 export type AdminPrivateVisibility = 'human-full' | 'hide-private';
 export interface SessionAuthzDeps {
@@ -55,7 +56,10 @@ function notFound(sessionId: string): RpcError {
  * C3：human 判定＝isHumanPrincipal（非 isHumanAdmin，后者误纳 team-scoped admin token）。
  * hide-private 时 human 不映射 `*`（fail-closed ⇒ private 不可见，0.28 口径）；缺省 human-full
  * 与 bindingViewerOf 逐字一致。team-scoped（无 agent_id）恒 undefined。 */
-function viewerOf(p: SessionAuthzPrincipal, adminPrivate: AdminPrivateVisibility): string | undefined {
+function viewerOf(
+  p: SessionAuthzPrincipal,
+  adminPrivate: AdminPrivateVisibility,
+): string | undefined {
   if (p.agent_id !== undefined) return p.agent_id;
   if (!isHumanPrincipal(p)) return undefined;
   return adminPrivate === 'human-full' ? ADMIN_VIEWER : undefined;

@@ -49,6 +49,21 @@ export function validateAuthSettings(
     });
   }
 
+  // C3 §7 S2′：human 对 private 可见性开关（缺省 human-full）。只接受两值。
+  if (
+    raw.adminPrivateVisibility !== undefined &&
+    raw.adminPrivateVisibility !== 'human-full' &&
+    raw.adminPrivateVisibility !== 'hide-private'
+  ) {
+    errors.push({
+      path: 'auth.adminPrivateVisibility',
+      message:
+        "auth.adminPrivateVisibility must be 'human-full' (default) or 'hide-private' " +
+        '(auth.admin_private_visibility)',
+      value: raw.adminPrivateVisibility,
+    });
+  }
+
   if (raw.publicOrigin !== undefined) {
     const message = publicOriginError(raw.publicOrigin);
     if (message !== null) {

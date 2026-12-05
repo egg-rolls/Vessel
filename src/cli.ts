@@ -2025,9 +2025,16 @@ async function runWithConfig(result: BootstrapResult) {
       nodeName: result.nodeName,
       auth: authResult.auth,
       // WS authz P0：绑定 auth.enabled（未启用⇒全放行逐字节不变，除可见性语义）。
-      // C3 §7 S2′：adminPrivateVisibility 缺省 human-full（humans 全可见含 private）；
-      // admin 隐藏 private 开关（hide-private）config 键＋装配取值＝另批（frontend-ux UI）。
-      sessionAuthz: { enabled: config.auth?.enabled === true },
+      // C3 §7 S2′：adminPrivateVisibility 缺省 human-full（human＝无 agent_id 且非 team-scoped，
+      // admin 与非 admin 全可见含 private；agent·team-scoped fail-closed）；hide-private＝admin
+      // 隐藏开关，经 auth.admin_private_visibility 取值注入（UI 形态 frontend-ux 另批）。
+      // hire 默认 team 另批；存量 private 不迁移。
+      sessionAuthz: {
+        enabled: config.auth?.enabled === true,
+        ...(config.auth?.adminPrivateVisibility !== undefined
+          ? { adminPrivateVisibility: config.auth.adminPrivateVisibility }
+          : {}),
+      },
       // M4 P1：引擎控制 web 面装配缝——engine_web_control.enabled **绑定 auth.enabled**：
       // auth 未启用 ⇒ 不注入 ⇒ engine.status 零暴露；开关缺省 false（false ⇒ 方法拒绝）。
       // 启动期读取，翻转须重启（tools_engine 池开关先例）。审计文件按实例隔离（interactions 同口径）。
