@@ -656,6 +656,17 @@ export function SessionList({
                                   </Tooltip>
                                 )}
                               </span>
+                              {/* ④A 副行（Q1=(a) 后端派生 last_message，契约 5db14d4d）：
+                                  mobile normal 行第二行 = 最新对话消息 preview。复用既有
+                                  .session-preview（M1 已给 --size-md 12.5 + --muted，base 给
+                                  line-height 1.45 / nowrap / ellipsis ⇒ 零新 CSS 值）。纯文本、
+                                  无 role 前缀/图标、无「最新/最后一条」文案、不做 UI 侧与标题
+                                  去重（「非首轮」语义由后端保证）；truncated 由 CSS 省略号承载。
+                                  整字段缺省 ⇒ 无副行（D4 不塌行、标题居中）。mobile 门 ⇒
+                                  桌面逐字不变（第二行仍是 agent 地址，响应式分治 S7）。 */}
+                              {mobile && session.last_message && (
+                                <span className="session-preview">{session.last_message.text}</span>
+                              )}
                               {agentAddress && (
                                 <span
                                   className="session-agent session-agent-address"
