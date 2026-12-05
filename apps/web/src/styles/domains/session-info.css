@@ -1,0 +1,261 @@
+/* ── 会话信息整页（q-session-detail-card S5）─────────────────
+   靶 = docs/dev/prototypes/session-detail-card/（v3 FINAL）；
+   结构尺寸沿原型探索值（段高 10px / 缝 1px / 格宽 6px / 格高 26px / 行细条 2px /
+   联动其余段 0.35），组件内常量落地，不新增 token（家族灰阶 7 档例外见 tokens.css）。
+   桌面主区整页（≥1180 两栏：左 340px 基础信息 / 右上下文组成）；
+   移动整页（mobile-page 范式，非弹层）。 */
+
+.session-info-page {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+/* 顶栏：桌面/移动统一「‹ 返回」（S5）；移动档命中 ≥44px（B1）。 */
+.si-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--appbar-h);
+  padding: 0 var(--space-3);
+}
+.si-bar-title {
+  font-size: var(--size-base);
+  font-weight: 600;
+}
+.si-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--faint);
+  font-size: var(--size-md);
+  white-space: nowrap;
+}
+.si-back:hover {
+  background: var(--hover-tint);
+  color: var(--ink);
+}
+
+.si-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--space-2) var(--space-6) var(--space-8);
+  overflow-y: auto;
+}
+
+/* 两栏网格：head 通栏 / 左基础信息 / 右组成；<1180 单栏堆叠。 */
+.si-detail {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-areas: 'head head' 'left right';
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+  container-type: inline-size;
+}
+.si-head {
+  grid-area: head;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.si-basic {
+  grid-area: left;
+}
+.si-comp {
+  grid-area: right;
+}
+@media (max-width: 1179px) {
+  .si-detail {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'head' 'left' 'right';
+  }
+}
+
+/* 头部：StatusGlyph + 标题（2 行截断）+ 地址副行（D3/D5）。 */
+.si-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.si-title-row > :first-child {
+  margin-top: 5px;
+}
+.si-title {
+  margin: 0;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-family: var(--font-serif);
+  font-size: var(--size-xl);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.si-sub {
+  font-family: var(--font-mono);
+  font-size: var(--size-2xs);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  color: var(--faint);
+}
+.si-sub.is-live {
+  color: var(--accent-ink);
+}
+.si-sub.is-retired {
+  color: var(--muted);
+}
+.si-sub[data-role='temporary'] {
+  opacity: 0.6;
+}
+.si-sub[data-depth] {
+  color: oklch(var(--depth-l) var(--depth-c) var(--depth-h));
+}
+
+/* 区块卡：surface + elev-1（暗档无阴影，tokens 单源）。 */
+.si-sec {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--elev-1);
+  container-type: inline-size;
+}
+.si-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.si-sec-title {
+  margin: 0;
+  font-size: var(--size-md);
+  font-weight: 600;
+}
+.si-sec-meta {
+  color: var(--faint);
+  font-size: var(--size-xs);
+}
+
+/* 基础信息 KeyValueList（D6）：窄容器两列；≥560px 2×2（会话 ID 行通栏）。 */
+.si-kv {
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 10px 0 0;
+  font-size: var(--size-md);
+}
+.si-kv dt {
+  color: var(--faint);
+}
+.si-kv dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+@container (min-width: 560px) {
+  .si-kv {
+    grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+  }
+  .si-kv > .is-wide {
+    grid-column: span 3;
+  }
+}
+.si-with-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.si-mono {
+  font-family: var(--font-mono);
+}
+.si-wrap {
+  overflow-wrap: anywhere;
+}
+.si-copy-btn {
+  flex: none;
+  height: 20px;
+  margin-top: -2px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  color: var(--faint);
+  font-size: var(--size-2xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+.si-copy-btn:hover {
+  background: var(--hover-tint);
+  color: var(--ink);
+}
+/* 长标识（模型/分支）2 行截断 + title 全文；错误原文 3 行截断 danger（D6c/S6）。 */
+.si-clamp2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.si-err-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: var(--danger);
+}
+
+/* 组成区骨架（D9：不整卡 loading，只组成区 3 行占位）。 */
+.si-skel {
+  height: 12px;
+  margin-top: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+}
+.si-skel.w-40 {
+  width: 40%;
+}
+.si-skel.w-70 {
+  width: 70%;
+}
+
+/* 移动整页：页面底色 --bg，区块 surface 卡（与移动会话列表同一读法）。 */
+.session-info-page.mobile-page .si-body {
+  padding: 0 var(--space-3) var(--space-6);
+}
+.session-info-page.mobile-page .si-head {
+  padding: 0 var(--space-1) var(--space-1);
+}
+.session-info-page.mobile-page .si-detail {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'head' 'left' 'right';
+}
+
+/* B1 触控（pointer-coarse）：命中区 ≥44px，视觉不变（::after 扩靶，不吞邻行交互件）。 */
+@media (pointer: coarse) {
+  .si-back {
+    height: var(--touch-target);
+  }
+  .si-copy-btn {
+    position: relative;
+  }
+  .si-copy-btn::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    transform: translate(-50%, -50%);
+  }
+}

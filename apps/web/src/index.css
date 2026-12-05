@@ -32,6 +32,7 @@
 @import "./styles/components/json.css" layer(legacy);
 @import "./styles/components/responsive.css" layer(legacy);
 @import "./styles/domains/chat.css" layer(legacy);
+@import "./styles/domains/session-info.css" layer(legacy);
 @import "./styles/domains/tools.css" layer(legacy);
 @import "./styles/domains/runs-detail.css" layer(legacy);
 @import "./styles/domains/markdown.css" layer(legacy);
