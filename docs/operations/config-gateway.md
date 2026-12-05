@@ -1,7 +1,7 @@
 ---
 title: gateway 块配置项
 kind: current
-triggers: [gateway, supervise, 看门狗, watchdog, proxy_nodes, 平台代理, remote_shutdown, web_dist, VESSEL_STATIC_DIR, VESSEL_GATEWAY_SUPERVISE, stall_restart, node_unreachable, proxy_busy]
+triggers: [gateway, supervise, 看门狗, watchdog, proxy_nodes, 平台代理, remote_shutdown, remote_respawn, remote_port_allocation, allocatePort, port 仲裁, web_dist, VESSEL_STATIC_DIR, VESSEL_GATEWAY_SUPERVISE, stall_restart, node_unreachable, proxy_busy]
 paths: [packages/config/src/gateway.ts, packages/config/src/validator.ts, packages/config/src/validator/serve.ts, src/shared/port-in-use.ts]
 ---
 
@@ -61,6 +61,25 @@ gateway:
 （`proxy_secret_env` + 密钥头）；非回环未配反代密钥一律拒（fail-closed）。没开：远程停回
 `401 remote_shutdown_disabled`，提示 SSH 到主机跑 `vessel stop`。完整形态见
 [remote-shutdown.md](remote-shutdown.md)。
+
+## `gateway.remote_respawn`（缺省 false）
+
+只管网关平台 RPC `gateway.nodes.respawn` 的**远程（非回环）**受理（q-start-semantics）；本机重拉不受影响
+（回环仍恒要求平台 token）。与 `remote_shutdown` **独立的 opt-in**——respawn 与 shutdown 是不同特权动作，
+最小授权各自开。开了也还要：平台 token 恒要求 + 必须经**已配置共享密钥**的 TLS 反代（`proxy_secret_env` +
+密钥头）；非回环未配反代密钥一律拒（fail-closed）。没开：远程 respawn 回 401（message 前缀
+`remote_respawn_disabled`），提示开旗标或 SSH 到主机本机兜底；六闸形状见
+[gateway-rpc](../architecture/gateway-rpc.md) `gateway.nodes.respawn` 条。
+
+## `gateway.remote_port_allocation`（缺省 false）
+
+只管平台 RPC `platform.nodes.allocatePort` 的**远程（非回环）**受理（airline S2b，machine 级 port 仲裁
+塔台面）；本机仲裁不受影响（回环仍恒要求平台 token）。与 `remote_shutdown` / `remote_respawn` **独立的
+opt-in**——port 仲裁是不同特权动作，最小授权各自开。开了也还要：平台 token 恒要求 + 必须经**已配置共享
+密钥**的 TLS 反代；非回环未配反代密钥一律拒（fail-closed）。没开：远程仲裁回 401（message 前缀
+`remote_port_allocation_disabled`），提示开旗标或在本机（回环）跑 port 仲裁。契约/仲裁单源见
+[gateway-rpc](../architecture/gateway-rpc.md) 平台 allowlist 条与
+[gateway-capabilities](../architecture/gateway-capabilities.md) A 组 port 仲裁行。
 
 ## `gateway.web_dist`（静态产物目录）
 
