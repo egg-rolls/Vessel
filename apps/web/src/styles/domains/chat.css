@@ -160,6 +160,42 @@
   color: var(--muted);
 }
 
+/* ── session-card-title S5 指示 1：卡标题 = agent 名（--ink）+ @team（--muted 更小）──
+   字号：桌面 @team = --size-xs 10.5（标题 12.5 −2px）；移动 = --size-md 12.5（标题 14 −1.5px，
+   见文末 M1 media 块）。复用既有档零新值；weight 400 再弱一级；同标题 body 字体（不用 mono）。
+   截断优先级：agent 名优先（shrink 1）、@team 先截（shrink 100）＋4ch 地板（@＋3ch，
+   「@v…」保底，消歧不丢）；@ 前缀 flex-none 不截。会话名转非展示（tooltip/信息页承载）。 */
+.sct-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  flex: 0 1 auto;
+}
+.sct-team {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 4ch; /* @ + 3ch 地板（与 .sct-team-text 保底联动） */
+  flex: 0 100 auto;
+  color: var(--muted);
+  font-size: var(--size-xs);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.sct-at { flex: none; }
+.sct-team-text {
+  min-width: 3ch; /* 保底「@v…」：team 先截但不截没（消歧通道保底）；代价转给 agent 名 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 退役 agent 名灰档（与现态退役地址灰同口径，状态语义优先）。 */
+.sct-name.is-retired { color: var(--muted); }
+/* active 行：agent 名随现态档变 accent-ink；@team 保持 muted；退役名仍灰。 */
+.session-row.active .sct-name { color: var(--accent-ink); }
+.session-row.active .sct-name.is-retired { color: var(--muted); }
+
 .session-row.active .session-title {
   color: var(--accent-ink);
 }
@@ -2159,6 +2195,11 @@ button.tool-image-thumb:focus-visible {
   .session-title {
     font-size: var(--size-base);
     font-weight: 500;
+  }
+
+  /* session-card-title S5：移动 @team = --size-md 12.5（标题 14 −1.5px，与副行同级）。 */
+  .sct-team {
+    font-size: var(--size-md);
   }
 
   .session-preview,
