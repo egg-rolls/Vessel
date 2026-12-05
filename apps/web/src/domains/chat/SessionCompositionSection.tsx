@@ -10,7 +10,7 @@
  */
 
 import { useState } from 'react';
-import { formatTimestamp, formatTokenCount } from '../../format';
+import { formatTimestamp, formatTokenCount, relativeTime } from '../../format';
 import type { SessionCompositionSnapshot, SessionDetail } from '../../gateway/types';
 import { t } from '../../i18n';
 import type { SessionInfoData } from './useSessionInfo';
@@ -53,6 +53,13 @@ function fmtPct(share: number): string {
   return `${value.toFixed(1)}%`;
 }
 
+/** 相对时间文案（D7 区块头「最近一次请求 · 相对时间」；生产 relativeTime 单源）。 */
+function relText(ts: number): string {
+  const rel = relativeTime(ts);
+  if (!rel) return '';
+  return t(rel.key, 'params' in rel ? rel.params : {});
+}
+
 /** 用量色阶沿 ComposerContextMeter 单源：<60 muted / 60–89 amber / ≥90 danger。 */
 function pctTone(pct: number | null): string {
   return pct === null ? 'muted' : pct >= 90 ? 'danger' : pct >= 60 ? 'amber' : 'muted';
@@ -89,7 +96,7 @@ export function SessionCompositionSection({
           : compState === 'empty'
             ? t('chat.sessionInfo.noData')
             : snap
-              ? `${sel === 0 ? t('chat.sessionInfo.latest') : t('chat.sessionInfo.requestN', { n: requestNo(sel) })}${snap.at !== undefined ? ` · ${formatTimestamp(snap.at)}` : ''}`
+              ? `${sel === 0 ? t('chat.sessionInfo.latest') : t('chat.sessionInfo.requestN', { n: requestNo(sel) })}${snap.at !== undefined ? ` · ${relText(snap.at)}` : ''}`
               : '';
 
   return (
