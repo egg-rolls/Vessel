@@ -108,3 +108,61 @@ function parseArgs(argv: string[]): {
   if (!/^[A-Za-z0-9._/-]+$/.test(label)) throw new ArgError(`--label 非法: ${label}`);
   return { base, head, worktree, label, out };
 }
+function countLines(text: string): number {
+  if (text === '') return 0;
+  const parts = text.split('\n');
+  if (parts[parts.length - 1] === '') parts.pop();
+  return parts.length;
+}
+
+function classify(path: string): { kind: 'code' | 'docs' | 'other'; isTest: boolean; isWeb: boolean } {
+  const kind = /\.md$/.test(path) || path.startsWith('docs/') ? 'docs' : CODE_EXT.test(path) ? 'code' : 'other';
+  return { kind, isTest: TEST_PATH.test(path), isWeb: path.startsWith('apps/web/') };
+}
+
+interface ChangeSet {
+  files: ChangedFile[];
+  commits: number;
+  numstatRaw: string;
+  shortstatRaw: string;
+  untracked: string[];
+}
+
+function collectChanges(base: string, head: string, worktree: boolean): ChangeSet {
+  let numstatRaw: string;
+  let shortstatRaw: string;
+  let commits: number;
+  let untracked: string[] = [];
+  if (worktree) {
+    numstatRaw = git('diff', '--numstat', '--no-renames', 'HEAD');
+    shortstatRaw = git('diff', '--shortstat', '--no-renames', 'HEAD');
+    commits = 0;
+    untracked = git('ls-files', '--others', '--exclude-standard').split('\n').filter((s) => s !== '');
+  } else {
+    git('rev-parse', '--verify', `${base}^{commit}`);
+    git('rev-parse', '--verify', `${head}^{commit}`);
+    numstatRaw = git('diff', '--numstat', '--no-renames', `${base}..${head}`);
+    shortstatRaw = git('diff', '--shortstat', '--no-renames', `${base}..${head}`);
+    commits = Number(git('rev-list', '--count', `${base}..${head}`).trim());
+  }
+  const files: ChangedFile[] = [];
+  for (const line of numstatRaw.split('\n')) {
+    if (line === '') continue;
+    const [a, r, p] = line.split('\t');
+    if (p === undefined) throw new EnvError(`numstat 行解析失败: ${line}`);
+    const binary = a === '-' || r === '-';
+    files.push({
+      path: p,
+      added: binary ? 0 : Number(a),
+      removed: binary ? 0 : Number(r),
+      binary,
+      ...classify(p),
+    });
+  }
+  for (const p of untracked) {
+    const abs = join(ROOT, p);
+    const added = existsSync(abs) ? countLines(readFileSync(abs, 'utf8')) : 0;
+    files.push({ path: p, added, removed: 0, binary: false, ...classify(p) });
+  }
+  return { files, commits, numstatRaw, shortstatRaw, untracked };
+}
