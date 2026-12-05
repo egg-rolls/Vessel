@@ -16,6 +16,8 @@
  * 用法: bun run scripts/gates-verify.ts [--base <ref> --head <ref>] [--worktree]
  *       [--label <name>] [--out <path>]
  * 默认范围 origin/main..HEAD；--worktree = 工作树未提交改动（含未跟踪，commits 记 0）。
+ * 范围模式要求 base 为 head 祖先（merge-base --is-ancestor），否则 exit 2 提示先 rebase
+ * （两点 diff 在 base 前移时会混入他批反向改动，污染 E-N3 计数——活例已证）。
  * --out 默认外层仓 docs/dev/tmp/<label>/gates.log（无外层 docs/dev 时落本仓 docs/dev/tmp）。
  * 退出码（阻断性）：0 全绿；1 任一门禁/正控/断言/计数核对失败；2 参数/环境错误。
  */
@@ -175,6 +177,16 @@ function collectChanges(base: string, head: string, worktree: boolean): ChangeSe
   } else {
     git('rev-parse', '--verify', `${base}^{commit}`);
     git('rev-parse', '--verify', `${head}^{commit}`);
+    const anc = spawnSync('git', ['merge-base', '--is-ancestor', base, head], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, ...GIT_ENV },
+    });
+    if (anc.status !== 0) {
+      throw new EnvError(
+        `base ${base} 非 head ${head} 祖先（origin/main 可能已前移）：先 rebase；两点 diff 会混入他批反向改动污染计数`,
+      );
+    }
     numstatRaw = git('diff', '--numstat', '--no-renames', `${base}..${head}`);
     shortstatRaw = git('diff', '--shortstat', '--no-renames', `${base}..${head}`);
     commits = Number(git('rev-list', '--count', `${base}..${head}`).trim());
