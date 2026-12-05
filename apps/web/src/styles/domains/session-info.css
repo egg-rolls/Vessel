@@ -14,6 +14,12 @@
   background: var(--bg);
 }
 
+@media (min-width: 681px) and (max-width: 1023px) {
+  .session-info-page {
+    height: 100%;
+  }
+}
+
 /* 顶栏：桌面/移动统一「‹ 返回」（S5）；移动档命中 ≥44px（B1）。 */
 .si-bar {
   display: flex;

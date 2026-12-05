@@ -1307,7 +1307,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'agents.tree.expand': 'Expand',
   'agents.tree.subordinates': '{total} subordinates',
   'agents.tree.subordinatesActive': '{total} subordinates · {active} active',
-  'agents.tree.placeholder': 'Invisible member (released or private)',
+  'agents.tree.placeholder': 'Invisible member',
   'agents.tree.placeholderAria': 'Parent member invisible',
   'agents.tree.groupCount': '{label} · {count} members',
   'agents.tree.groupActive': '{count} active',

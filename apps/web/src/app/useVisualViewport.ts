@@ -12,7 +12,9 @@ export function useVisualViewport(): void {
     const root = document.documentElement;
 
     const update = () => {
-      root.style.setProperty('--vvh', `${Math.round(viewport.height)}px`);
+      // scale<1（pinch 缩小）时夹到布局视口；键盘弹起 scale=1 时取值不变。
+      const height = Math.min(viewport.height, window.innerHeight);
+      root.style.setProperty('--vvh', `${Math.round(height)}px`);
     };
 
     update();
