@@ -39,6 +39,10 @@ export interface AccountView {
   identity: AccountIdentity;
   signedIn: boolean;
   authVisible: boolean;
+  /** master key 可发现性（A2）：false ⇒ 卡与现态完全一致（无入口无说明行）。 */
+  masterKeyAvailable: boolean;
+  /** 登出失败的可见错误文案键（G-9）；null = 无错误。 */
+  logoutError: string | null;
   /** null = 还不知道（首次取数中）；[] = 确实没有登录方式。 */
   strategies: readonly LoginStrategy[] | null;
   currentNode: AccountNodeView | null;
@@ -50,14 +54,18 @@ export interface AccountView {
 }
 
 export function useAccountView(open: boolean): AccountView {
-  const { phase, authEnabled, user, loginLabel, startPath, logout } = useAuth();
+  const { authEnabled, authenticated, masterKeyAvailable, user, loginLabel, startPath, logout, logoutError } =
+    useAuth();
   const { mode, connectionState, selectPlatformNode } = useConnection();
   const { nodes } = useNodes();
   const data = useAccountData(open);
 
-  const signedIn = phase === 'authenticated' && user !== null;
-  // auth 没启用的部署没有登录/登出可给（不造死按钮）。
-  const authVisible = authEnabled || signedIn;
+  // G-5 裁示②（reviewer-b B1）：master key 会话在 token 模式部署里 authEnabled
+  // 保持 false、phase 仍是 disabled——signedIn 必须派生自会话事实本身
+  // （authenticated && user），不被 phaseFor 的 authEnabled 闸吞掉。
+  const signedIn = authenticated && user !== null;
+  // auth 没启用且无 master key 的部署没有登录/登出可给（不造死按钮）。
+  const authVisible = authEnabled || signedIn || masterKeyAvailable;
 
   const identity = useMemo<AccountIdentity>(() => {
     const summary = data.summary;
@@ -81,10 +89,15 @@ export function useAccountView(open: boolean): AccountView {
   }, [data.summary, user]);
 
   const strategies = useMemo<readonly LoginStrategy[] | null>(() => {
-    if (data.status === 'ok') return data.strategies;
+    // master key 不是跳转策略：它有专属入口与单字段表单（卡「登录」钮 / 浮层 D1 /
+    // LoginPage 并列入口）。留在列表里会被 login() 当 OAuth startPath 整页跳转
+    // 到 POST 端点（死路）——这里滤掉，显隐只消费 masterKeyAvailable。
+    const withoutMasterKey = (list: readonly LoginStrategy[]) =>
+      list.filter((strategy) => strategy.kind !== 'master-key');
+    if (data.status === 'ok') return withoutMasterKey(data.strategies);
     if (data.status === 'idle' || data.status === 'loading') return null;
     const fallback = fallbackStrategy(loginLabel, startPath);
-    return fallback === null ? [] : [fallback];
+    return fallback === null ? [] : withoutMasterKey([fallback]);
   }, [data.status, data.strategies, loginLabel, startPath]);
 
   const currentNode = useMemo<AccountNodeView | null>(() => {
@@ -136,6 +149,8 @@ export function useAccountView(open: boolean): AccountView {
     identity,
     signedIn,
     authVisible,
+    masterKeyAvailable,
+    logoutError,
     strategies,
     currentNode,
     switchableNodes,
