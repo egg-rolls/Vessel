@@ -64,11 +64,11 @@ import {
 import { nodeRestartCommand } from '../node-command';
 import { renderDataDirProvenance } from './data-dir-provenance';
 import {
+  buildLifecycleResult,
   captureLifecycleState,
   checkStoppedComponents,
   formatLifecycleResult,
   type LifecycleComponentVerdict,
-  overallLifecycleStatus,
   verifyLifecycleRestart,
 } from './restart-criteria';
 import { startFleetCommand } from './start-command';
@@ -716,13 +716,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
         }),
       );
       print(
-        formatLifecycleResult({
-          command: 'restart --self',
-          status: 'partial',
-          components: stopVerdicts,
-          skipped: [],
-          failed_step: 'stop',
-        }),
+        formatLifecycleResult(buildLifecycleResult('restart --self', stopVerdicts, 'stop')),
       );
       await clearSelfRestartHandoff(handoffDir);
       printErr(ui.err('self-restart orchestrator: stop failed; NOT starting (no double-run)'));
@@ -791,18 +785,13 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
     },
   });
   await clearSelfRestartHandoff(handoffDir);
-  const status = overallLifecycleStatus(verdicts);
-  const skipped = verdicts
-    .filter((item) => item.verdict === 'skipped')
-    .map((item) => ({ kind: item.kind, name: item.name, reason: item.reason ?? 'unknown' }));
-  print(
-    formatLifecycleResult({ command: 'restart --self', status, components: verdicts, skipped }),
-  );
-  if (status !== 'complete' && status !== 'skipped') {
+  const result = buildLifecycleResult('restart --self', verdicts);
+  print(formatLifecycleResult(result));
+  if (result.status !== 'complete' && result.status !== 'skipped') {
     printErr(
       ui.err(
-        `self-restart orchestrator: restart ${status.toUpperCase()} — pid+started_at criteria not fully ` +
-          `verified within ${ORCHESTRATE_HEALTH_WAIT_MS}ms; inspect instance logs (no false complete)`,
+        `self-restart orchestrator: restart ${result.status.toUpperCase()} — pid+started_at criteria not ` +
+          `fully verified within ${ORCHESTRATE_HEALTH_WAIT_MS}ms; inspect instance logs (no false complete)`,
       ),
     );
     return 1;
