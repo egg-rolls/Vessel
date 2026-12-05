@@ -1249,7 +1249,7 @@ export const messages = {
   'agents.tree.expand': '展开',
   'agents.tree.subordinates': '{total} 下属',
   'agents.tree.subordinatesActive': '{total} 下属 · {active} 活跃',
-  'agents.tree.placeholder': '不可见成员（已退役或私有）',
+  'agents.tree.placeholder': '不可见成员',
   'agents.tree.placeholderAria': '父成员不可见',
   'agents.tree.groupCount': '{label} · {count} 人',
   'agents.tree.groupActive': '{count} 活跃',
