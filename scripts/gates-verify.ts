@@ -64,8 +64,31 @@ interface GateResult {
 class ArgError extends Error {}
 class EnvError extends Error {}
 
+/** L-057 环境适配：WSL 建的 worktree .git 指针为 /mnt/<盘>/ 形态，Windows git 不认；
+ * win32 下以 GIT_DIR/GIT_WORK_TREE 显式覆盖（零文件改动）；主 checkout .git 为目录⇒无需覆盖。 */
+function resolveGitEnv(): Record<string, string> {
+  if (process.platform !== 'win32') return {};
+  let content = '';
+  try {
+    content = readFileSync(join(ROOT, '.git'), 'utf8');
+  } catch {
+    // benign: .git 为目录（主 checkout）或不可读 ⇒ 原生 git 解析已足够
+    return {};
+  }
+  const m = /^gitdir: \/mnt\/([a-z])\/(.+)$/m.exec(content.trim());
+  if (m === null) return {};
+  return { GIT_DIR: `${(m[1] ?? 'd').toUpperCase()}:/${m[2] ?? ''}`, GIT_WORK_TREE: ROOT };
+}
+
+const GIT_ENV = resolveGitEnv();
+
 function git(...args: string[]): string {
-  const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync('git', args, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, ...GIT_ENV },
+  });
   if (r.status !== 0) {
     const detail = (r.stderr ?? '').trim() || String(r.error ?? 'unknown');
     throw new EnvError(`git ${args.join(' ')} -> exit ${String(r.status)}: ${detail}`);
