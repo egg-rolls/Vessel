@@ -281,3 +281,58 @@ function positiveControl(): ControlReading {
     output,
   };
 }
+interface Counts {
+  files: number;
+  added: number;
+  removed: number;
+  commits: number;
+  tests: number;
+  web: number;
+  binary: number;
+}
+
+/** E-N3 独立计数：全部来自 git numstat/rev-list 解析，不读任何报告文件。 */
+function independentCounts(cs: ChangeSet): Counts {
+  return {
+    files: cs.files.length,
+    added: cs.files.reduce((s, f) => s + f.added, 0),
+    removed: cs.files.reduce((s, f) => s + f.removed, 0),
+    commits: cs.commits,
+    tests: cs.files.filter((f) => f.isTest).length,
+    web: cs.files.filter((f) => f.isWeb).length,
+    binary: cs.files.filter((f) => f.binary).length,
+  };
+}
+
+/** numstat 合计 vs shortstat 交叉核对（未跟踪文件不在 shortstat 内，单独剔除后比）。 */
+function crossCheck(cs: ChangeSet): { ok: boolean; detail: string } {
+  const un = new Set(cs.untracked);
+  const tracked = cs.files.filter((f) => !un.has(f.path));
+  const tAdded = tracked.reduce((s, f) => s + f.added, 0);
+  const tRemoved = tracked.reduce((s, f) => s + f.removed, 0);
+  const s = cs.shortstatRaw.trim();
+  const sf = Number(/(\d+) files? changed/.exec(s)?.[1] ?? 0);
+  const si = Number(/(\d+) insertion/.exec(s)?.[1] ?? 0);
+  const sd = Number(/(\d+) deletion/.exec(s)?.[1] ?? 0);
+  const ok = sf === tracked.length && si === tAdded && sd === tRemoved;
+  return {
+    ok,
+    detail: `numstat(tracked)=${tracked.length}files/+${tAdded}/-${tRemoved} vs shortstat=${sf}files/+${si}/-${sd} ⇒ ${ok ? '一致' : '不一致（阻断）'}`,
+  };
+}
+
+/** 零 apps/web 豁免的 git 自证证据（命令原文 + 空输出 + numstat grep 计数）。 */
+function webExemptionEvidence(base: string, head: string, worktree: boolean, cs: ChangeSet): string[] {
+  const rangeArgs = worktree ? ['HEAD'] : [`${base}..${head}`];
+  const cmd = `git diff --name-only ${rangeArgs.join(' ')} -- apps/web`;
+  const out = git('diff', '--name-only', ...rangeArgs, '--', 'apps/web').trim();
+  const grepWeb = cs.numstatRaw.split('\n').filter((l) => l.includes('\tapps/web/')).length;
+  const untrackedWeb = cs.untracked.filter((p) => p.startsWith('apps/web/')).length;
+  return [
+    `[exemption] apps/web typecheck 跳过自证（零 apps/web 改动）:`,
+    `  $ ${cmd}`,
+    `  output: ${out === '' ? '(empty)' : out}`,
+    `  numstat grep 'apps/web/' 命中行数 = ${grepWeb}；未跟踪 apps/web 文件数 = ${untrackedWeb}`,
+    `  结论: apps/web 改动数 = 0 ⇒ 豁免成立，跳过 apps/web typecheck（非静默跳过，证据在案）`,
+  ];
+}
