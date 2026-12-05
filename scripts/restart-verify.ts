@@ -68,3 +68,77 @@ interface Check {
   pass: boolean;
   detail: string;
 }
+/** 读 JSON；缺失/损坏 ⇒ null（snapshot 记录 null，verify 侧据此 fail loud）。 */
+function readJsonOrNull(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null; // benign: 状态文件缺失/损坏是合法读数（null），判据在 verify 侧 FAIL
+  }
+}
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+/** pid record → 读数；字段缺失/类型不符 ⇒ null（不猜）。 */
+function readProcess(path: string, name?: string): ProcessReading {
+  const raw = readJsonOrNull(path);
+  const base: ProcessReading = { pid: null, started_at: null, port: null, alive: null };
+  if (name !== undefined) base.name = name;
+  if (!isRecord(raw)) return base;
+  base.pid =
+    typeof raw.pid === 'number' && Number.isInteger(raw.pid) && raw.pid > 0 ? raw.pid : null;
+  base.started_at = typeof raw.started_at === 'string' ? raw.started_at : null;
+  base.port = typeof raw.port === 'number' ? raw.port : null;
+  base.alive = base.pid === null ? null : probeAlive(base.pid);
+  return base;
+}
+/**
+ * 零依赖 YAML 子集扫描：按键路径（如 ['auth','enabled']）取布尔字面量。
+ * 只认缩进嵌套＋`key: true|false`；不解析锚点/流式/多行值（生产 config 此二键均为字面量）。
+ */
+function scanYamlBool(text: string, keyPath: string[]): boolean | null {
+  const stack: { indent: number; key: string }[] = [];
+  for (const line of text.split('\n')) {
+    const match = /^(\s*)([A-Za-z_][\w-]*):(.*)$/.exec(line);
+    if (!match) continue;
+    const indent = (match[1] ?? '').length;
+    const key = match[2] ?? '';
+    while (stack.length > 0 && (stack[stack.length - 1]?.indent ?? 0) >= indent) stack.pop();
+    const path = [...stack.map((entry) => entry.key), key];
+    const value = /^\s*(true|false)\s*(#.*)?$/.exec(match[3] ?? '');
+    if (value && path.length === keyPath.length && path.every((part, i) => part === keyPath[i])) {
+      return value[1] === 'true';
+    }
+    stack.push({ indent, key });
+  }
+  return null;
+}
+/** 存活探测：Windows 进程查询（tasklist）／POSIX kill -0（EPERM＝存在但无权 ⇒ 活）。 */
+function probeAlive(pid: number): boolean {
+  if (process.platform === 'win32') {
+    const result = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH', '/FO', 'CSV'], {
+      encoding: 'utf8',
+      timeout: PROBE_TIMEOUT_MS,
+      windowsHide: true,
+    });
+    return result.status === 0 && (result.stdout ?? '').includes(`"${pid}"`);
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+/** log marker：字节数＋换行计数（行数）；缺失 ⇒ null。 */
+function readLog(path: string): LogReading | null {
+  try {
+    const bytes = statSync(path).size;
+    const buffer = readFileSync(path);
+    let lines = 0;
+    for (const byte of buffer) if (byte === 0x0a) lines += 1;
+    return { path, lines, bytes };
+  } catch {
+    return null; // benign: 日志缺失是合法读数，verify 信息性项据此判
+  }
+}
