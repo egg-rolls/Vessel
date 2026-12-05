@@ -400,6 +400,7 @@ export class SQLiteSessionStore implements SessionStore {
                 FROM (SELECT m.id, m.value
                         FROM json_each(sessions.messages) m
                        WHERE json_extract(m.value, '$.role') IN ('user', 'assistant')
+                         AND json_extract(m.value, '$.content') <> ''
                        ORDER BY m.id DESC
                        LIMIT ${LAST_CONV_WINDOW}) m) AS last_conv_window
       FROM sessions
@@ -407,9 +408,25 @@ export class SQLiteSessionStore implements SessionStore {
       ORDER BY updated_at DESC, session_id ASC
     `);
     const rows = stmt.all() as SessionListRow[];
+    // 窗内派生不出（连续空白正文 / 脏窗）⇒ 全量反扫兜底（与 file 尾窗→整份同形；
+    // 真机 485 会话 0 次触发）。content <> '' 已在 SQL 侧挡掉空正文 tool_calls 载体。
+    let fallback: ReturnType<Database['prepare']> | undefined;
     // 唯一的 title_source 出口是 withTitleSource（与 toSessionInfo 共用）。
     return rows.map((row) => {
-      const lastMessage = lastMessageOfWindow(row.last_conv_window);
+      let lastMessage = lastMessageOfWindow(row.last_conv_window);
+      if (lastMessage === undefined) {
+        fallback ??= this.db.prepare(`
+          SELECT (SELECT json_group_array(json_object('i', m.id, 'm', json(m.value)))
+                    FROM (SELECT m.id, m.value
+                            FROM json_each(s.messages) m
+                           WHERE json_extract(m.value, '$.role') IN ('user', 'assistant')
+                             AND json_extract(m.value, '$.content') <> ''
+                           ORDER BY m.id DESC) m) AS w
+            FROM sessions s WHERE s.session_id = ?
+        `);
+        const hit = fallback.get(row.session_id) as { w: string | null } | undefined;
+        lastMessage = lastMessageOfWindow(hit?.w ?? null);
+      }
       return withTitleSource(
         {
           session_id: row.session_id,
