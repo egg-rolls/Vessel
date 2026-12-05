@@ -1121,6 +1121,12 @@ export async function stopGateway(
      * 目标 node/平台受理点发 gateway.restart 而非 gateway.stop。
      */
     intent?: 'stop' | 'restart';
+    /**
+     * q-lifecycle-restart（brief §1，闸2 裁点①）：additive 停常驻主旗标。true ⇒
+     * 跳过 M1 常驻豁免并经 server_stop:true 过闸7（顶层 vessel restart / 自重启编排者
+     * 目标集含常驻主平台）。缺省不传 = 旧停止方（vessel stop / gateway stop）行为零变化。
+     */
+    stopResidentServer?: boolean;
   } = {},
 ): Promise<number> {
   const context = await resolveContext(options);
@@ -1142,7 +1148,11 @@ export async function stopGateway(
   // M2b（A 径①深径豁免，lead 裁 D）：server 族优雅停携 additive 停驻旗标——常驻主
   // server 的 gateway.shutdown 闸 7 只受理携旗标请求（仅 vessel server stop/restart 发）。
   // 舰队族不传（resident 目标已被 M1 早退豁免，不达本缝）；per-fleet 目标无豁免闸零回归。
-  const serverStopArg = options.commandFamily === 'server' ? { server_stop: true as const } : {};
+  // q-lifecycle-restart：stopResidentServer=true（顶层 restart/编排者）同口径携旗标过闸7。
+  const serverStopArg =
+    options.commandFamily === 'server' || options.stopResidentServer === true
+      ? { server_stop: true as const }
+      : {};
   const sleep = options.sleep ?? sleepDefault;
   const selector = options.selector ?? {};
   const fallbackRunner = options.runCommand ?? createCommandRunner(2000);
@@ -1167,6 +1177,7 @@ export async function stopGateway(
   // 仅 `vessel server stop`（commandFamily === 'server'）/SIGTERM/OS 守护才停（scope A）。
   if (
     options.commandFamily !== 'server' &&
+    options.stopResidentServer !== true &&
     stateKind === 'platform' &&
     isResidentServerTarget(context.dataDir, context.env)
   ) {
