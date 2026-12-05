@@ -30,7 +30,7 @@ import {
   type VesselConfig,
 } from '@vessel-agent/config';
 import { atomicWrite, sameDataDir, withDeadline } from '@vessel-agent/core';
-import { readHubLockFile } from '../hub/runtime';
+import { readHubLockFile, reclaimStaleHubLock } from '../hub/runtime';
 import { SAFEPOINT_BUDGET_MS } from '../node/node-drain';
 import { effectiveNodeToken } from '../node/token-derive';
 import { sanitizeToolOutputEnv } from '../runtime/tool-output-env';
@@ -1081,6 +1081,15 @@ export async function stopSpawnedChildren(
       if (ok) {
         stopped += 1;
         stoppedChildren.push({ name: child.name, kind, pid: child.pid });
+        // q-lifecycle-restart（brief §10）：hub 停后条件回收残留 hub.lock（Windows 无条件
+        // 终止不经 runtime.stop）；bind 由 OS 随进程死亡释放。node 的 gateway.pid 清理由
+        // 各停止接缝既有口径负责，此处只补 hub 面。
+        if (child.kind === 'hub') {
+          const startedAt = startedAtMs(child);
+          if (startedAt !== undefined) {
+            await reclaimStaleHubLock(child.data_dir, { pid: child.pid, started_at: startedAt });
+          }
+        }
       } else {
         // 未确认停止：保留 manifest 条目，供后续 `gateway stop` 重试。
         failed += 1;
