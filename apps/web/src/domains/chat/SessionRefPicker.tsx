@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -137,3 +138,74 @@ export function SessionRefPicker({
       if (session) pick(session);
     }
   };
+
+  // 桌面 popover 定位（FilterPopover 范式）：portal fixed + 视口 8px 夹取 +
+  // 下方不足上翻（composer 贴底 ⇒ 常态在触发器上方）。宽 min(360, 100vw−16)、
+  // 高 min(30vh, 320)（设计 v2.2 读数）。移动 sheet 不走此路径。
+  const [position, setPosition] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+    maxWidth: number;
+    maxHeight: number;
+  } | null>(null);
+  useLayoutEffect(() => {
+    if (!open || mobile) {
+      setPosition(null);
+      return;
+    }
+    const update = () => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const viewportWidth = window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      const margin = 8;
+      const maxWidth = Math.min(360, viewportWidth - margin * 2);
+      const heightCap = Math.min(viewportHeight * 0.3, 320, viewportHeight - margin * 2);
+      const spaceBelow = viewportHeight - rect.bottom - margin - 4;
+      const spaceAbove = rect.top - margin - 4;
+      const placeAbove = spaceBelow < heightCap && spaceAbove > spaceBelow;
+      const available = Math.max(64, placeAbove ? spaceAbove : spaceBelow);
+      const left = Math.max(margin, Math.min(rect.left, viewportWidth - maxWidth - margin));
+      setPosition({
+        left,
+        ...(placeAbove
+          ? { bottom: Math.max(margin, viewportHeight - rect.top + 4) }
+          : { top: Math.min(rect.bottom + 4, viewportHeight - margin - 4) }),
+        maxWidth,
+        maxHeight: Math.min(heightCap, available),
+      });
+    };
+    update();
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+    };
+  }, [open, mobile]);
+
+  // 打开即聚焦搜索框（两形态同；sheet 的 ModalShell a11y 焦点闸随后不夺焦）。
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+
+  // 桌面点击外部关闭（FilterPopover 范式）；移动走 ModalShell backdrop 既有语义。
+  useEffect(() => {
+    if (!open || mobile) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      close(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [open, mobile, close]);
+
+  // 当前高亮项滚入视野（键盘态可达）。
+  useEffect(() => {
+    if (!open || activeIndex < 0) return;
+    optionRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIndex]);
