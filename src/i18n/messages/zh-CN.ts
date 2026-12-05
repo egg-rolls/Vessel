@@ -886,8 +886,11 @@ export const zhCN = {
   'resume.abnormal.pending': '还排着的已接受输入会由启动投递自动放行；没有队列就从当前现状接着做。',
 
   // ── session status（AX 自服务 · 自观）──
-  'help.cmd.sessionStatus': '会话实时态（state/run/用量/上下文/队列/最后活动；缺省=调用者自身）',
+  'help.cmd.sessionStatus':
+    '会话实时态（state/run/用量/上下文/队列/最后活动；缺省=VESSEL_SESSION_ID 或调用者自身）',
   'flag.id': '对象 id（如会话 id；缺省由命令解析调用者自身）',
+  'flag.sessionId':
+    '会话 id（缺省：VESSEL_SESSION_ID 环境变量，否则调用者自身＝main primary body）',
   'sessionStatus.title': '会话实时态',
   'sessionStatus.session': '会话',
   'sessionStatus.sessionTitle': '标题',
@@ -904,10 +907,13 @@ export const zhCN = {
   'sessionStatus.noMain':
     '无法解析调用者会话：agents.list 里没有 main（用 --id <session> 显式指定）',
   'sessionStatus.notFound': '会话不存在：{id}',
+  'sessionStatus.notFoundEnv':
+    '会话不存在：{id}（来自 VESSEL_SESSION_ID；修正/清除该环境变量或显式 --id <session>，不回落 main）',
   'sessionStatus.notAvailable': '该 gateway 不支持 sessions.get（需要 0.14+ serve）',
 
   // ── session composition（AX 自服务 · 自观 · O8）──
-  'help.cmd.sessionComposition': '请求组成快照（token 按成分分解；缺省=调用者自身最近 1 次）',
+  'help.cmd.sessionComposition':
+    '请求组成快照（token 按成分分解；缺省=VESSEL_SESSION_ID 或调用者自身最近 1 次）',
   'sessionComposition.title': '请求组成快照',
   'sessionComposition.empty': '无组成快照（该会话还没有 context.composition 事件）',
   'sessionComposition.notAvailable':

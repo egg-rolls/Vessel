@@ -951,8 +951,10 @@ export const en: Record<MessageKey, string> = {
 
   // ── session status (AX self-service · self-observation) ──
   'help.cmd.sessionStatus':
-    'session live state (state/run/usage/context/queue/last activity; default = caller itself)',
+    'session live state (state/run/usage/context/queue/last activity; default = VESSEL_SESSION_ID or caller itself)',
   'flag.id': 'object id (e.g. session id; default resolves to the caller itself)',
+  'flag.sessionId':
+    'session id (default: VESSEL_SESSION_ID env, else the caller itself = main primary body)',
   'sessionStatus.title': 'Session status',
   'sessionStatus.session': 'session',
   'sessionStatus.sessionTitle': 'title',
@@ -969,12 +971,14 @@ export const en: Record<MessageKey, string> = {
   'sessionStatus.noMain':
     'cannot resolve caller session: no main agent in agents.list (use --id <session> explicitly)',
   'sessionStatus.notFound': 'session not found: {id}',
+  'sessionStatus.notFoundEnv':
+    'session not found: {id} (from VESSEL_SESSION_ID; fix/unset the env or pass --id <session> explicitly — no fallback to main)',
   'sessionStatus.notAvailable':
     'sessions.get is not available on this gateway (requires a 0.14+ serve build)',
 
   // ── session composition (AX self-service · self-observation · O8) ──
   'help.cmd.sessionComposition':
-    'request composition snapshots (tokens broken down by component; default = caller itself, latest 1)',
+    'request composition snapshots (tokens broken down by component; default = VESSEL_SESSION_ID or caller itself, latest 1)',
   'sessionComposition.title': 'Request composition snapshots',
   'sessionComposition.empty':
     'no composition snapshots (no context.composition events for this session yet)',
