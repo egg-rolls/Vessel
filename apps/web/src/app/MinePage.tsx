@@ -14,6 +14,7 @@ import { DomainIcon } from '../components/DomainIcon';
 import { MobileAccountCard } from '../domains/auth/MobileAccountCard';
 import { usePluginContributions } from '../domains/plugins/usePluginContributions';
 import { t, useLocale } from '../i18n';
+import { MOBILE_BOTTOM_NAV_DEFAULT, useMobileBottomNavTabs } from './mobile-nav';
 import { NavGridBlock } from './NavGridBlock';
 import { domainLabel, type PrimaryDomain, primaryRoute } from './nav';
 import { buildNavModel, type NavItemModel } from './nav-model';
@@ -27,6 +28,17 @@ function SectionHeader({ title }: { title: string }) {
       {title}
     </h2>
   );
+}
+
+/**
+ * 我的页块 id → 底导 tab id（显式映射，q-mine-pin-indicator）。
+ *
+ * 核心域块 id = `domain:${domain}`（nav-model 单源格式）⇒ 裸 domain 即 tab id；
+ * 插件贡献页块 id = `plugin:…` ⇒ v1 插件动态 id 不入底导词表，无 tab id、永不显 pin。
+ * 判定本身仍走 `pinShows`（tabs 单源），本函数只做块 → tab id 的形状映射，不列任何 id 白名单。
+ */
+function blockTabId(itemId: string): string | undefined {
+  return itemId.startsWith('domain:') ? itemId.slice('domain:'.length) : undefined;
 }
 
 /** 项级状态点（hub/gateway/pluginHost 四档语义，复用 NavItem 同口径）。 */
@@ -53,6 +65,14 @@ export function MinePage({
   counts?: Partial<Record<PrimaryDomain, number>>;
 }) {
   const locale = useLocale();
+  const tabs = useMobileBottomNavTabs();
+  /**
+   * pin 可见规则（单源派生，禁另立 tabs/默认集副本）：tabId ∈ 当前底导 tabs ∧ ∉ 默认集。
+   * tabs = useMobileBottomNavTabs()（底导同一读数），默认集 = MOBILE_BOTTOM_NAV_DEFAULT 常量直引。
+   * 默认 tab 块（会话/团队/我的）在底导亦不显 pin、aria 不追加（B-3 减少）。
+   */
+  const pinShows = (tabId: string | undefined): boolean =>
+    tabId !== undefined && tabs.includes(tabId) && !MOBILE_BOTTOM_NAV_DEFAULT.includes(tabId);
   const {
     plugins,
     state: pluginsState,
@@ -88,6 +108,7 @@ export function MinePage({
                 active={item.active}
                 {...(item.count !== undefined ? { count: item.count } : {})}
                 status={statusDot(item)}
+                pinned={pinShows(blockTabId(item.id))}
                 onClick={() => navigate(item.route)}
               />
             ))}
@@ -104,12 +125,14 @@ export function MinePage({
             icon="designLab"
             label={domainLabel('designLab')}
             active={route.domain === 'designLab'}
+            pinned={pinShows('designLab')}
             onClick={() => navigate(primaryRoute('designLab'))}
           />
           <NavGridBlock
             icon="observe"
             label={t('nav.diagnostics')}
             active={route.domain === 'observe'}
+            pinned={pinShows('observe')}
             onClick={() => navigate({ domain: 'observe', tab: 'diagnostics' })}
           />
         </div>
