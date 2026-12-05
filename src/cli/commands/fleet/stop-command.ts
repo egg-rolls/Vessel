@@ -29,6 +29,7 @@ import {
   collectGatewayState,
   DEFAULT_GATEWAY_INSTANCE,
   type GatewayPidRecord,
+  isProcessAlive,
 } from '../../../gateway/pid';
 import { gatewayBaseUrl, shutdownGateway } from '../../../gateway/reload';
 import { resolveConnectToken, resolveGatewayToken } from '../../../gateway/transport-factory';
@@ -43,11 +44,19 @@ import { DEFAULT_STOP_TIMEOUT_MS, type GatewaySelector } from '../../args';
 import { ui } from '../../output';
 import {
   type GatewayCommandDeps,
-  isResidentServerTarget,
   resolveGatewayTargets,
   stopGateway,
 } from '../gateway/gateway-command';
+import { stopHubStep } from '../hub-command';
 import { renderDataDirProvenance } from './data-dir-provenance';
+import {
+  buildLifecycleResult,
+  captureLifecycleState,
+  checkStoppedComponents,
+  formatLifecycleResult,
+  type LifecycleComponentVerdict,
+  skippedLifecycleVerdict,
+} from './restart-criteria';
 
 /** 冻结签名（CONTRACT-stop-semantics S1）；接线方 = src/commands/registry.ts。 */
 export interface StopFleetOptions extends GatewayCommandDeps {
@@ -157,13 +166,9 @@ async function stopLocalFleet(input: {
 
   // S2 只读清点：全实例平台 + manifest node/hub + registry 报告层 + hub 快照 + 池残留。
   const kind = deps.stateKind ?? (env.VESSEL_LEGACY_SERVE === '1' ? 'node' : 'platform');
-  // q-server-gateway-naming（M1，用户裁示豁免权③）：vessel stop 绝对豁免常驻主平台
-  // server（数据根在机器配置根 ~/.vessel 树内、平台族）——不清点、不确认、不停任何
-  // 进程，指路 vessel server stop。per-fleet 舰队网关（树外数据根）照常停（零回归）。
-  if (kind === 'platform' && isResidentServerTarget(dataDir, env)) {
-    print(ui.info(t('server.exemptFromFleetStop')));
-    return 0;
-  }
+  // q-lifecycle-restart（main 裁 G1=(a)，用户裁点①明文）：vessel stop＝全部（platform
+  // 含常驻主＋node＋hub），**无 fleet 豁免**（原 M1 早退已删）；stopResidentServer 携
+  // server_stop:true 过闸7。skipped/partial additive JSON 显式回报（无静默缺口）。
   const token = resolveGatewayToken(config, env);
   const hubDataDir = configuredHubDataDir(config);
   const collect = deps.collectState ?? collectGatewayState;
@@ -201,6 +206,13 @@ async function stopLocalFleet(input: {
     }
   }
   const registry = await loadNodeRegistry(dataDir).catch(() => undefined); // benign: registry 探针——读不出按无注册。
+  // q-lifecycle-restart：目标集全覆盖基线（platform＋node＋hub；停段复核＋skipped 显式回报）。
+  const hubDir = hubDataDir ?? path.join(dataDir, 'hub');
+  const before = await captureLifecycleState({
+    dataDir,
+    ...(targets.all ? {} : { instances: targets.entries.map((entry) => entry.instance) }),
+    hubDataDir: hubDir,
+  });
   const poolDir = poolDirFor(config);
   const poolFiles = await listPoolEngineFiles(poolDir);
 
@@ -273,11 +285,26 @@ async function stopLocalFleet(input: {
   const code = await stopGateway({
     ...deps,
     keepNodes: false,
+    // G1=(a)：目标集含常驻主 ⇒ 携旗标过闸7 真停（豁免已删）。
+    stopResidentServer: true,
     selector,
     timeoutMs: input.timeoutMs,
     ...(input.force === true ? { force: true } : {}),
     ...(input.at !== undefined ? { at: input.at } : {}),
   });
+  // q-lifecycle-restart：停段复核＋additive JSON（skipped 显式；partial 脚本可判）。
+  const verdicts: LifecycleComponentVerdict[] = checkStoppedComponents(before).map((item) =>
+    item.pid === undefined
+      ? skippedLifecycleVerdict(item.kind, item.name, 'not-running')
+      : {
+          kind: item.kind,
+          name: item.name,
+          verdict: item.stopped ? 'verified' : 'unknown',
+          reason: item.stopped ? 'stopped' : 'still alive after stop',
+          pid_before: item.pid,
+        },
+  );
+  print(formatLifecycleResult(buildLifecycleResult('stop', verdicts, code !== 0 ? 'stop' : undefined)));
 
   // S5.4 池残留提示（最终兜底）：停止方不 terminate engine，只如实报告。
   const remaining = await listPoolEngineFiles(poolDir);
