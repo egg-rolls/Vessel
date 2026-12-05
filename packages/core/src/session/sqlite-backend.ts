@@ -18,11 +18,13 @@ import type { RunUsage } from '../types/run-record-store.js';
 import type {
   LegacyRunSnapshot,
   SessionInfo,
+  SessionLastMessage,
   SessionState,
   SessionStatus,
   SessionStore,
 } from '../types/session.js';
 import {
+  deriveLastMessage,
   deriveSessionMeta,
   normalizeResumeAfterRestart,
   normalizeTitleSource,
@@ -89,6 +91,40 @@ interface SessionListRow {
   branch: string | null;
   tenant_id: string | null;
   title_source: string | null;
+  /** 最新 8 条 user/assistant 消息窗（json_group_array，带数组下标 i；新→旧）。 */
+  last_conv_window: string | null;
+}
+
+/** listRich 尾派生的对话消息窗上限（SQL 侧已滤 role，窗内全是 user/assistant）。 */
+const LAST_CONV_WINDOW = 8;
+
+/**
+ * 对话消息窗（JSON 文本）→ SessionLastMessage（q-session-last-message）。
+ * 派生单源 = deriveLastMessage（与 file/memory 同一叶）；按数组下标 i 升序还原
+ * 时间序后取尾。脏 JSON / 窗内派生不出（如连续空正文）⇒ undefined ⇒ 整字段缺省。
+ */
+function lastMessageOfWindow(raw: string | null): SessionLastMessage | undefined {
+  if (raw === null || raw === '') return undefined;
+  let entries: unknown;
+  try {
+    entries = JSON.parse(raw);
+  } catch {
+    // benign: 脏列数据当「没有数据」（与 parseJsonColumn 同口径，不抛错）。
+    return undefined;
+  }
+  if (!Array.isArray(entries)) return undefined;
+  const window = entries
+    .filter(
+      (e): e is { i: number; m: Message } =>
+        typeof e === 'object' &&
+        e !== null &&
+        typeof (e as { i?: unknown }).i === 'number' &&
+        typeof (e as { m?: unknown }).m === 'object' &&
+        (e as { m?: unknown }).m !== null,
+    )
+    .sort((a, b) => a.i - b.i)
+    .map((e) => e.m);
+  return deriveLastMessage(window);
 }
 
 /**
@@ -347,6 +383,9 @@ export class SQLiteSessionStore implements SessionStore {
    * 单查询 + json_array_length，避免 N+1（照搬 Hermes list_sessions_rich 思路）
    */
   async listRich(): Promise<SessionInfo[]> {
+    // last_conv_window（additive，q-session-last-message）：DB 侧 json_each 取最新
+    // LAST_CONV_WINDOW 条 user/assistant（读时派生单源 = messages 列，不加新列）；
+    // 正文裁剪/码点截断在 JS 侧走 deriveLastMessage 同一叶（与 file/memory parity）。
     const stmt = this.db.prepare(`
       SELECT session_id,
              COALESCE(title, '') AS title,
@@ -356,15 +395,22 @@ export class SQLiteSessionStore implements SessionStore {
              COALESCE(updated_at, started_at) AS updated_at,
              json_array_length(messages) AS message_count,
              branch,
-             title_source
+             title_source,
+             (SELECT json_group_array(json_object('i', m.id, 'm', json(m.value)))
+                FROM (SELECT m.id, m.value
+                        FROM json_each(sessions.messages) m
+                       WHERE json_extract(m.value, '$.role') IN ('user', 'assistant')
+                       ORDER BY m.id DESC
+                       LIMIT ${LAST_CONV_WINDOW}) m) AS last_conv_window
       FROM sessions
       WHERE json_array_length(messages) > 0
       ORDER BY updated_at DESC, session_id ASC
     `);
     const rows = stmt.all() as SessionListRow[];
     // 唯一的 title_source 出口是 withTitleSource（与 toSessionInfo 共用）。
-    return rows.map((row) =>
-      withTitleSource(
+    return rows.map((row) => {
+      const lastMessage = lastMessageOfWindow(row.last_conv_window);
+      return withTitleSource(
         {
           session_id: row.session_id,
           title: row.title,
@@ -374,10 +420,11 @@ export class SQLiteSessionStore implements SessionStore {
           updated_at: row.updated_at,
           message_count: row.message_count,
           branch: row.branch ?? undefined,
+          ...(lastMessage !== undefined ? { last_message: lastMessage } : {}),
         },
         row.title_source,
-      ),
-    );
+      );
+    });
   }
 
   /**
