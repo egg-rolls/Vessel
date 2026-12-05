@@ -10,6 +10,17 @@
 > 版本 = 代码契约身份，不绑发版节奏。major=2（单一真相源架构 breaking）。
 > 管理规则见 [`docs/DOC-MANAGEMENT.md`](docs/DOC-MANAGEMENT.md)。
 
+## [Unreleased]
+
+### Changed
+- **breaking（q-lifecycle-restart 批A+B，闸2 裁点①④）**：顶层 `vessel restart` 缺省目标集由「豁免常驻主平台」改为**全停**——platform gateway（含常驻主）＋全部 node＋hub；停序 node（优雅 drain at=boundary）→hub→platform，启序 platform→hub→node（形态A：平台管线承载 hub/node auto_start）。反向开关 **`--keep-platform`**＝重启 node+hub 保留平台（旧行为保留径）；回滚＝`--keep-platform` 或 revert。常驻主停止经 `server_stop:true` additive 旗标过 gateway.shutdown 闸7（permission/params/result 零漂移）。
+- **完成判据升级（裁点②）**：自重启编排者／顶层 restart／`vessel node restart`（托管径）／`vessel hub restart` 完成判据＝**pid＋started_at 变更**（health 仅附加；**禁 health-only**——health 绿但 pid 未变 ⇒ unknown，不得 complete）；结果 additive 单行 JSON（`lifecycle.result`：complete/partial/unknown/skipped；skipped exit 0＋原因，partial/unknown exit 1，脚本可判）。修复生产常驻主 `restart --self` 恒 NO-OP 却报 complete 的假阳性（main-operations-guide §7 实证）。
+- **`vessel node restart` 托管态经平台 supervisor 重启**（停复用 nodeStopCommand allowManaged 接缝＋intent=restart，启经 `gateway.nodes.respawn`；拒绝语义去除、归属复核/审计安全机制保留）；孤儿态直启不变；记录指向 platform 自身（legacy）仍指路顶层。
+
+### Added
+- **`vessel hub restart`**（独立重启 hub；stop 释放 8643 bind＋条件回收 hub.lock，start spawn 非 adopt；判据 pid/started_at；未运行 ⇒ skipped:not-running additive exit 0）。
+- **CommandSpec `lifecycle` additive 声明**（catalog C-b：targetScope/keepNodesDefault/completionCriteria/reportsSkipped/targetRpc/exemptsResidentServer/deprecatedFlags；CLI 表生成器只读 spec；fleet restart keepNodes 硬编迁 spec 行为等价）。
+
 ## [2.3.0-beta.5] - 2026-12-03
 
 > 自 beta.4 以来 179 提交（feat 51 / fix 63〔含 5 条 fix(web)! 内部 breaking〕/ docs 45 / style 14 / refactor 2 / build 2 / ci 1 / assets 1），冻结点 81923518（main 终裁显式定死=2fc6b56a 已验面+用户 png 资产批）：双安全 fix（obs2 never 安全地板 + FAIL-2 mcp-write-ask 绕过）+ 安全批 G4/G6/G7 + fed-health-retry + config 备份保护 + lifecycle 通知面 + desktop Electron 壳 P1 + Vela 五态 + SWR 批 3 + manifest-first 收口 + inbox-flat + **用户亲改 vela mascot 资产×8（裁 B b49202ec）**。canary 窗 #3 双安全 fix 增量验闭环 PASS（FAIL-2 五面红绿 cards=0→1 asked 铁证 + obs2 七面 union 活体 + fed-health-retry 误报复现验）。
