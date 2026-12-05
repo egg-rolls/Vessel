@@ -64,7 +64,9 @@ async function main(): Promise<number> {
     ] as const) {
       const disk = await readFile(path.join(repoRoot, rel), 'utf8').catch(() => null);
       if (disk !== content) {
-        console.error(`STALE: ${rel} differs from regenerated single-source output; rerun generator`);
+        console.error(
+          `STALE: ${rel} differs from regenerated single-source output; rerun generator`,
+        );
         return 1;
       }
     }

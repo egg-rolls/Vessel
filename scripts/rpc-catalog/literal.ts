@@ -35,7 +35,11 @@ function parseValue(cursor: Cursor): unknown {
   if (ch === '[') return parseArray(cursor);
   if (ch === "'" || ch === '"') return parseString(cursor);
   if (ch === '-' || (ch !== undefined && ch >= '0' && ch <= '9')) return parseNumber(cursor);
-  for (const [word, val] of [['true', true], ['false', false], ['null', null]] as const) {
+  for (const [word, val] of [
+    ['true', true],
+    ['false', false],
+    ['null', null],
+  ] as const) {
     if (cursor.text.startsWith(word, cursor.pos)) {
       cursor.pos += word.length;
       return val;

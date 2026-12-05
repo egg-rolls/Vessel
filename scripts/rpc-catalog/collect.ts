@@ -7,7 +7,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { defineMethods, type RpcMethodDefinition, type RpcMethodTable } from '../../packages/serve/src/rpc';
+import {
+  defineMethods,
+  type RpcMethodDefinition,
+  type RpcMethodTable,
+} from '../../packages/serve/src/rpc';
 import { parseLiteral, skipTrivia } from './literal';
 import { importMap, matchDelim, splitTopLevel } from './source-scan';
 

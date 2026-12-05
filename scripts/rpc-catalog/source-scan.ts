@@ -81,7 +81,11 @@ export function importMap(source: string): Map<string, string> {
   const re = /import\s*\{([^}]*)\}\s*from\s*'([^']+)'/g;
   for (let m = re.exec(source); m !== null; m = re.exec(source)) {
     for (const raw of (m[1] ?? '').split(',')) {
-      const name = raw.replace(/\btype\s+/, '').trim().split(/\s+as\s+/)[0]?.trim();
+      const name = raw
+        .replace(/\btype\s+/, '')
+        .trim()
+        .split(/\s+as\s+/)[0]
+        ?.trim();
       if (name !== undefined && name.length > 0) out.set(name, m[2] ?? '');
     }
   }
@@ -105,7 +109,9 @@ export function extractDeclared(md: string): string[] {
   const begin = md.indexOf('<!-- rpc-methods:begin -->');
   const end = md.indexOf('<!-- rpc-methods:end -->');
   if (begin < 0 || end < 0 || end <= begin) throw new Error('scan: rpc-methods markers missing');
-  const rows = [...md.slice(begin, end).matchAll(/^\|\s*`([^`]+)`\s*\|\s*(read|write|admin)\s*\|/gm)];
+  const rows = [
+    ...md.slice(begin, end).matchAll(/^\|\s*`([^`]+)`\s*\|\s*(read|write|admin)\s*\|/gm),
+  ];
   if (rows.length === 0) throw new Error('scan: declared table empty');
   return rows.map((m) => m[1] ?? '');
 }
