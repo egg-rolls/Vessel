@@ -19,6 +19,7 @@ import { COMPOSITION_COMPONENT_KEYS } from '../../../../packages/core/src/contex
 import { t } from '../../../i18n';
 import { RpcClientError } from '../../../rpc';
 import {
+  type ControlPlaneTarget,
   type ControlPlaneTargetOptions,
   resolveControlPlaneTarget,
 } from '../../control-plane-target';
@@ -117,4 +118,48 @@ function renderSnapshot(snapshot: Record<string, unknown>, index: number): strin
   const components = isRecord(snapshot.components) ? snapshot.components : {};
   lines.push(...componentRows(components));
   return lines;
+}
+
+/** RPC 调用 + 错误映射：not_found/not_supported 可读文案，其余原样上抛不吞。 */
+async function requestComposition(
+  target: ControlPlaneTarget,
+  sessionId: string,
+  limit: number | undefined,
+): Promise<{ ok: true; snapshots: unknown[] } | { ok: false; error: CommandResult }> {
+  let result: unknown;
+  try {
+    result = await target.request('sessions.composition', {
+      session_id: sessionId,
+      ...(limit !== undefined ? { limit } : {}),
+    });
+  } catch (error) {
+    if (error instanceof RpcClientError && error.code === 'not_found') {
+      return {
+        ok: false,
+        error: { exitCode: 1, stdout: '', stderr: t('sessionStatus.notFound', { id: sessionId }) },
+      };
+    }
+    if (error instanceof RpcClientError && error.code === 'not_supported') {
+      return {
+        ok: false,
+        error: { exitCode: 1, stdout: '', stderr: t('sessionComposition.notAvailable') },
+      };
+    }
+    return {
+      ok: false,
+      error: {
+        exitCode: 1,
+        stdout: '',
+        stderr: error instanceof Error ? error.message : String(error),
+      },
+    };
+  }
+  const record = isRecord(result) ? result : undefined;
+  if (record === undefined || !Array.isArray(record.snapshots)) {
+    return {
+      ok: false,
+      error: { exitCode: 1, stdout: '', stderr: t('sessionComposition.notAvailable') },
+    };
+  }
+  return { ok: true, snapshots: record.snapshots };
 }
