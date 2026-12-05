@@ -12,15 +12,24 @@ import { ModalShell } from '../../components/Modal';
 import { Badge } from '../../components/ui';
 import { t } from '../../i18n';
 import { AccountAvatar } from './AccountAvatar';
-import { MasterKeyForm } from './MasterKeyForm';
 import { NODE_STATE_KEY, NodeStateDot } from './AccountPanel';
+import { MasterKeyForm } from './MasterKeyForm';
 import { useAccountView } from './useAccountView';
 import { useMasterKeyLogin } from './useMasterKeyLogin';
 
 export function MobileAccountCard() {
   // 卡片常驻可见 ⇒ open=true（挂载即取数，与浮层「第一次打开才取」同口径）。
-  const { identity, signedIn, authVisible, masterKeyAvailable, logoutError, strategies, currentNode, login, signOut } =
-    useAccountView(true);
+  const {
+    identity,
+    signedIn,
+    authVisible,
+    masterKeyAvailable,
+    logoutError,
+    strategies,
+    currentNode,
+    login,
+    signOut,
+  } = useAccountView(true);
   const { refresh } = useAuth();
   const [sheetOpen, setSheetOpen] = useState(false);
   const cardRef = useRef<HTMLElement | null>(null);

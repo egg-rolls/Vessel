@@ -54,8 +54,16 @@ export interface AccountView {
 }
 
 export function useAccountView(open: boolean): AccountView {
-  const { authEnabled, authenticated, masterKeyAvailable, user, loginLabel, startPath, logout, logoutError } =
-    useAuth();
+  const {
+    authEnabled,
+    authenticated,
+    masterKeyAvailable,
+    user,
+    loginLabel,
+    startPath,
+    logout,
+    logoutError,
+  } = useAuth();
   const { mode, connectionState, selectPlatformNode } = useConnection();
   const { nodes } = useNodes();
   const data = useAccountData(open);

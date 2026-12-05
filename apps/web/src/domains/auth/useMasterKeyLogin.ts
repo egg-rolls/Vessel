@@ -13,7 +13,7 @@
  *
  * @module web/domains/auth/useMasterKeyLogin
  */
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { type LoginResult, loginWithMasterKey } from '../../auth/auth-client';
 import { type Locale, t, useLocale } from '../../i18n';
 
@@ -64,7 +64,8 @@ export function mapFailure(result: LoginResult): {
     error: { code, messageKey },
     waitSeconds: secs > 0 ? secs : isWait ? DEFAULT_WAIT_SECONDS : 0,
   };
-}export interface MasterKeyLoginOptions {
+}
+export interface MasterKeyLoginOptions {
   /** 成功：调用方关闭登录面 + refresh() + 焦点落头像卡（raw 动作纪律）。 */
   onSuccess?: () => void;
   /** master_key_disabled 竞态：文案呈现后关闭登录面 + 重探 /auth/status。 */
@@ -152,9 +153,7 @@ export function useMasterKeyLogin(options: MasterKeyLoginOptions = {}): MasterKe
     setShake(failure.error.code === 'invalid_key');
     setRetryAfter(failure.waitSeconds);
     if (failure.waitSeconds > 0) {
-      setLiveText(
-        t('auth.masterKey.wait', { duration: fmtDuration(failure.waitSeconds, locale) }),
-      );
+      setLiveText(t('auth.masterKey.wait', { duration: fmtDuration(failure.waitSeconds, locale) }));
     }
     focusInput();
     if (failure.error.code === 'master_key_disabled') {

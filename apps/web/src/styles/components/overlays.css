@@ -76,7 +76,7 @@
 
 /* 揭示态长 key 右缘 8px 渐隐（A8）：提示「还有内容」；既有 token 渐变，零新色值。 */
 .mk-revealed::after {
-  content: '';
+  content: "";
   position: absolute;
   right: 52px;
   top: 8px;

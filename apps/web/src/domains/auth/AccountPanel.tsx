@@ -20,8 +20,8 @@ import { t } from '../../i18n';
 import { AccountAvatar } from './AccountAvatar';
 import type { LoginStrategy } from './auth-summary';
 import { MasterKeyForm } from './MasterKeyForm';
-import type { MasterKeyLoginView } from './useMasterKeyLogin';
 import type { PopoverPosition } from './useAccountPopover';
+import type { MasterKeyLoginView } from './useMasterKeyLogin';
 
 /** 浮层里节点的显示态：比契约多一档「正在连接」（当前节点的实时证据）。 */
 export type NodeDotState = 'up' | 'connecting' | 'down' | 'unknown';
@@ -223,29 +223,27 @@ export function AccountPanel({
             </div>
           )}
           {strategies !== null &&
-            (strategies.length === 0 ? (
-              !(masterKeyAvailable && !signedIn) && (
-                <p className="px-2.5 py-1 text-sm text-muted">{t('account.auth.empty')}</p>
-              )
-            ) : (
-              strategies.map((strategy) => (
-                <button
-                  key={strategy.id}
-                  type="button"
-                  className={ROW_CLASS}
-                  onClick={() => {
-                    onLogin(strategy);
-                  }}
-                >
-                  <span className="min-w-0 flex-1 truncate">{strategy.label}</span>
-                  {strategy.startPath === null && (
-                    <span className="flex-none text-2xs text-faint">
-                      {t('account.auth.signOutFirst')}
-                    </span>
-                  )}
-                </button>
-              ))
-            ))}
+            (strategies.length === 0
+              ? !(masterKeyAvailable && !signedIn) && (
+                  <p className="px-2.5 py-1 text-sm text-muted">{t('account.auth.empty')}</p>
+                )
+              : strategies.map((strategy) => (
+                  <button
+                    key={strategy.id}
+                    type="button"
+                    className={ROW_CLASS}
+                    onClick={() => {
+                      onLogin(strategy);
+                    }}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{strategy.label}</span>
+                    {strategy.startPath === null && (
+                      <span className="flex-none text-2xs text-faint">
+                        {t('account.auth.signOutFirst')}
+                      </span>
+                    )}
+                  </button>
+                )))}
         </section>
       )}
 

@@ -22,13 +22,14 @@ function Hint() {
       {parts.map((part, index) =>
         part === '{cmdSet}' || part === '{cmdReset}' ? (
           <code
-            key={index}
+            key={part}
             className="rounded-xs bg-sunken px-0.75 font-mono text-xs whitespace-nowrap text-muted"
           >
             {t(part === '{cmdSet}' ? 'auth.masterKey.cmdSet' : 'auth.masterKey.cmdReset')}
           </code>
         ) : (
-          part
+          // biome-ignore lint/suspicious/noArrayIndexKey: 静态 i18n 模板片段，顺序恒定、无重排/增删
+          <span key={index}>{part}</span>
         ),
       )}
     </span>
@@ -36,15 +37,7 @@ function Hint() {
 }
 
 /** 错误行：文案（11.5px danger）+ 原始码（mono，aria-hidden 防 TTS 逐字读码）。 */
-function ErrorRow({
-  error,
-  errId,
-  box,
-}: {
-  error: MasterKeyError;
-  errId: string;
-  box: boolean;
-}) {
+function ErrorRow({ error, errId, box }: { error: MasterKeyError; errId: string; box: boolean }) {
   return (
     <div
       id={errId}
@@ -55,12 +48,16 @@ function ErrorRow({
       )}
     >
       <span className="text-sm leading-normal text-danger">{t(error.messageKey)}</span>
-      <span aria-hidden="true" className="break-all font-mono text-2xs leading-normal text-danger/80">
+      <span
+        aria-hidden="true"
+        className="break-all font-mono text-2xs leading-normal text-danger/80"
+      >
         {error.code}
       </span>
     </div>
   );
-}export interface MasterKeyFormProps {
+}
+export interface MasterKeyFormProps {
   view: MasterKeyLoginView;
   /** 错误载体：LoginPage 沿用既有错误框约定；移动面 / 浮层 = 行内。 */
   errStyle?: 'inline' | 'box';

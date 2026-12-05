@@ -297,7 +297,11 @@ export async function loginWithTotp(
  * 调用方映射为 `network`。成功 ⇒ 新会话 cookie，旧 CSRF 立刻作废（refresh 取新的）。
  */
 export async function loginWithMasterKey(masterKey: string, baseUrl = ''): Promise<LoginResult> {
-  const { status, body } = await postJson('/auth/master-key/login', { master_key: masterKey }, baseUrl);
+  const { status, body } = await postJson(
+    '/auth/master-key/login',
+    { master_key: masterKey },
+    baseUrl,
+  );
   if (status === 200) setCsrfToken(null);
   return toLoginResult(status, body);
 }

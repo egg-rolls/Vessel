@@ -16,15 +16,15 @@
 import { useCallback, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Route } from '../../app/router';
+import { useAuth } from '../../auth/AuthProvider';
 import { Tooltip } from '../../components/Tooltip';
 import { t } from '../../i18n';
-import { useAuth } from '../../auth/AuthProvider';
 import { AccountAvatar } from './AccountAvatar';
 import { AccountPanel } from './AccountPanel';
 import type { LoginStrategy } from './auth-summary';
-import { useMasterKeyLogin } from './useMasterKeyLogin';
 import { useAccountPopover } from './useAccountPopover';
 import { useAccountView } from './useAccountView';
+import { useMasterKeyLogin } from './useMasterKeyLogin';
 
 export function AccountMenu({ navigate }: { navigate: (route: Route) => void }) {
   const [open, setOpen] = useState(false);

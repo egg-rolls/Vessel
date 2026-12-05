@@ -171,7 +171,10 @@ export function ModalShell({
         </div>
         {closeLabel ? (
           <IconButton
-            className={cn('absolute right-2 top-2', closeDisabled && 'cursor-not-allowed opacity-45')}
+            className={cn(
+              'absolute right-2 top-2',
+              closeDisabled && 'cursor-not-allowed opacity-45',
+            )}
             label={closeLabel}
             aria-disabled={closeDisabled || undefined}
             onClick={() => {
