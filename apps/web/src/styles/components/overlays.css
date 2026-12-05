@@ -39,3 +39,53 @@
   padding-top: var(--space-3);
   border-top: 1px solid var(--line);
 }
+
+/* ── q-mine-login-entry：master key 底置登录面（ModalShell align=end 变体）──
+   键盘 inset 落 backdrop padding-bottom（Q15 lead 裁：bottom 对 flex 子无效）；
+   sheet max-height 相对 backdrop 内容盒（已扣键盘）+ 主体内部滚动 ⇒ 矮屏/横屏
+   主钮始终可达（reviewer-b B4）。--kb-inset 由 useVisualViewport 写根元素。 */
+
+.mk-sheet-backdrop {
+  padding-bottom: var(--kb-inset, 0px);
+}
+
+/* 失败抖动（invalid_key）：--motion-distance 4px × --motion-fast 120ms × 2；
+   prefers-reduced-motion 静止。 */
+@keyframes mk-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(calc(var(--motion-distance) * -1));
+  }
+  75% {
+    transform: translateX(var(--motion-distance));
+  }
+}
+
+.mk-shake {
+  animation: mk-shake var(--motion-fast) ease-in-out 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mk-shake {
+    animation: none;
+  }
+}
+
+/* 揭示态长 key 右缘 8px 渐隐（A8）：提示「还有内容」；既有 token 渐变，零新色值。 */
+.mk-revealed::after {
+  content: '';
+  position: absolute;
+  right: 52px;
+  top: 8px;
+  bottom: 8px;
+  width: 8px;
+  background: linear-gradient(to right, transparent, var(--surface-sunken));
+  pointer-events: none;
+}
+
+.mk-revealed-invalid::after {
+  background: linear-gradient(to right, transparent, var(--danger-soft));
+}
