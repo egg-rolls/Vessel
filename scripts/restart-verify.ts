@@ -329,3 +329,64 @@ function collectCoreChecks(
   });
   return checks;
 }
+/** 信息性项＋可选阻断项：watchdog 态、log marker 前进、health（仅 --health）、脚本 exit。 */
+function collectAuxChecks(
+  before: Snapshot,
+  after: Snapshot,
+  scriptExit: number | null,
+  healthResults: { port: number; status: number | null }[] | null,
+): Check[] {
+  const checks: Check[] = [
+    {
+      name: 'watchdog-state',
+      blocking: false,
+      pass: before.watchdog.enabled === after.watchdog.enabled,
+      detail: `before=${String(before.watchdog.enabled)} after=${String(after.watchdog.enabled)}`,
+    },
+  ];
+  const stale: string[] = [];
+  for (const log of before.logs) {
+    const now = after.logs.find((entry) => entry.path === log.path);
+    if (now === undefined || (now.lines <= log.lines && now.bytes <= log.bytes)) {
+      stale.push(log.path);
+    }
+  }
+  checks.push({
+    name: 'log-marker-advanced',
+    blocking: false,
+    pass: before.logs.length > 0 && stale.length === 0,
+    detail:
+      before.logs.length === 0
+        ? 'no logs tracked'
+        : stale.length === 0
+          ? `${before.logs.length} logs advanced`
+          : `not-advanced=[${stale.join(',')}]`,
+  });
+  if (healthResults !== null) {
+    const bad = healthResults.filter((entry) => entry.status !== 200);
+    checks.push({
+      name: 'health-200x2',
+      blocking: true,
+      pass: healthResults.length === 2 && bad.length === 0,
+      detail: healthResults.map((entry) => `127.0.0.1:${entry.port}=${String(entry.status)}`).join(' '),
+    });
+  }
+  if (scriptExit !== null) {
+    checks.push({ name: 'script-exit', blocking: true, pass: scriptExit === 0, detail: `exit=${scriptExit}` });
+  }
+  return checks;
+}
+/** 快照结构守卫：只认本工具 v1 形态（外来/损坏 JSON ⇒ verify exit 2，不猜）。 */
+function isSnapshot(value: unknown): value is Snapshot {
+  return (
+    isRecord(value) &&
+    value.v === 1 &&
+    isRecord(value.config) &&
+    isRecord(value.watchdog) &&
+    isRecord(value.processes) &&
+    isRecord(value.processes.platform) &&
+    isRecord(value.processes.node) &&
+    Array.isArray(value.processes.children) &&
+    Array.isArray(value.logs)
+  );
+}
