@@ -696,7 +696,9 @@ export function SessionList({
                                     会话名转非展示：tooltip（会话名—preview＋manual named 文案）
                                     ＋「查看信息」页 h1＋标题来源行承载。无 agent 兜底 = 会话名。 */}
                                 <Tooltip label={titleTooltip}>
-                                  <span className={cardRetired ? 'sct-name is-retired' : 'sct-name'}>
+                                  <span
+                                    className={cardRetired ? 'sct-name is-retired' : 'sct-name'}
+                                  >
                                     {cardName}
                                   </span>
                                 </Tooltip>
@@ -744,13 +746,18 @@ export function SessionList({
                                 <span className="session-preview" data-hit="title">
                                   {title.slice(0, titleHitIndex)}
                                   <mark>
-                                    {title.slice(titleHitIndex, titleHitIndex + trimmedQuery.length)}
+                                    {title.slice(
+                                      titleHitIndex,
+                                      titleHitIndex + trimmedQuery.length,
+                                    )}
                                   </mark>
                                   {title.slice(titleHitIndex + trimmedQuery.length)}
                                 </span>
                               ) : (
                                 session.last_message && (
-                                  <span className="session-preview">{session.last_message.text}</span>
+                                  <span className="session-preview">
+                                    {session.last_message.text}
+                                  </span>
                                 )
                               )}
                               {agentAddress && (
