@@ -56,7 +56,8 @@ live provider 的装配 = `src/observability/observability-wiring.ts:createLiveM
 - 池成员行的标签是**槽位序号** `slot`，行数**限池大小**（硬顶 64）；超出只体现在
   `members_total` / `truncated`。状态标签是 6 值枚举。
 - wire 侧再归一一次（`packages/serve/src/metrics.ts:normalizeMetricsSnapshot`）：形状非法 /
-  缺失即省略、成员行硬顶、状态白名单，绝不抛给调用方。
+  缺失即省略、成员行硬顶、状态白名单，**零探测的 `node_health` 同样省略**（不报「up 率 0%」），
+  绝不抛给调用方。
 - **预算超界 warn 不阻断**（A1 范式）：`metrics.pool_export_budget_exceeded` /
   `metrics.error_loop_budget_exceeded` 各只打一次（logger 经 `MetricsCollector` /
   `createMetricsCollector` / `liveMetrics` 注入）。
