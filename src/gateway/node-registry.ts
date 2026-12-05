@@ -32,6 +32,14 @@ export interface NodeRegistryEntry {
   data_dir: string;
   config_path?: string;
   auto_start: boolean;
+  /**
+   * 航司 S2a（node 自治 hierarchical）：监督本节点的父 node id（additive 可选）。
+   * 缺省 = 塔台集中监督（现态不变）；显式 = 该父 node 的 node-local NodeSupervisor
+   * 实例监督（自 spawn/adopt/drain/settle/watchdog）。registry 仍是 machine 级
+   * 单源（本字段只是归属标记，不新造舰队活态真相源 K6）；塔台读径
+   * （resolveLocalNodes）不消费本字段，委托过滤归集成序。
+   */
+  supervisor_node_id?: string;
 }
 
 export interface NodeRegistry {
@@ -137,6 +145,18 @@ function parseEntry(value: unknown, index: number): NodeRegistryEntry {
     throw new NodeRegistryError('registry_invalid', `${where}.auto_start must be a boolean`);
   }
 
+  // 航司 S2a：监督归属标记（additive 可选；形状与 node_id 同校验，非法 fail-closed）。
+  let supervisorNodeId: string | undefined;
+  if (value.supervisor_node_id !== undefined) {
+    if (typeof value.supervisor_node_id !== 'string' || !NODE_ID_RE.test(value.supervisor_node_id)) {
+      throw new NodeRegistryError(
+        'registry_invalid',
+        `${where}.supervisor_node_id is invalid`,
+      );
+    }
+    supervisorNodeId = value.supervisor_node_id;
+  }
+
   return {
     node_id: nodeId,
     name,
@@ -144,6 +164,7 @@ function parseEntry(value: unknown, index: number): NodeRegistryEntry {
     data_dir: dataDir,
     config_path: configPath,
     auto_start: value.auto_start ?? true,
+    ...(supervisorNodeId !== undefined ? { supervisor_node_id: supervisorNodeId } : {}),
   };
 }
 
