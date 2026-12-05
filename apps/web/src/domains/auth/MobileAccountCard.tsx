@@ -115,16 +115,19 @@ export function MobileAccountCard() {
               {t('account.login')}
             </button>
           )}
-          {strategies?.map((strategy) => (
-            <button
-              key={strategy.id}
-              type="button"
-              className="inline-flex min-h-touch items-center rounded-md bg-sunken px-3 text-sm text-ink transition-colors hover:bg-hover"
-              onClick={() => login(strategy)}
-            >
-              {strategy.label}
-            </button>
-          ))}
+          {/* C（canary 闸 3）：已登录不渲染策略钮（含 master-key）——会话已在，
+              重登入口冗余；下方登出钮是唯一账号动作。 */}
+          {!signedIn &&
+            strategies?.map((strategy) => (
+              <button
+                key={strategy.id}
+                type="button"
+                className="inline-flex min-h-touch items-center rounded-md bg-sunken px-3 text-sm text-ink transition-colors hover:bg-hover"
+                onClick={() => login(strategy)}
+              >
+                {strategy.label}
+              </button>
+            ))}
           {signedIn && (
             <button
               type="button"

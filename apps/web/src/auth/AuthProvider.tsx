@@ -59,6 +59,8 @@ export interface AuthContextValue {
   user: AuthUser | null;
   loginLabel: string;
   startPath: string;
+  /** 首个登录后端的 kind（additive）：降级策略据此排除 master-key 等非跳转型。 */
+  loginKind: string | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
   /** 登出失败的可见错误（G-9：不静默；文案不含任何凭据片段）。 */
@@ -174,6 +176,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: status?.user ?? null,
       loginLabel: backend?.label ?? FALLBACK_LOGIN_LABEL,
       startPath: backend?.startPath ?? '/auth/github/start',
+      loginKind: backend?.kind ?? null,
       refresh,
       logout,
       logoutError,

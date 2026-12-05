@@ -146,8 +146,11 @@ export function MasterKeyForm({ view, errStyle = 'inline', compact = false }: Ma
       ) : (
         <Hint />
       )}
-      {/* 秒数走视觉隐藏 aria-live=polite（30/10/0 里程碑原地更新，B5①）。 */}
-      {waiting && (
+      {/* 秒数走视觉隐藏 aria-live=polite（30/10/0 里程碑原地更新，B5①）。
+          B（canary 闸 3）：区域延存至 ready——归零瞬间 waiting=false 若立即卸载，
+          liveText 的「现在可以重试。」落不进任何 live 区（SR 不播）；可见 ready
+          行 role=status 是随内容新挂载的，部分 SR 同样不播。文案不变。 */}
+      {(waiting || view.ready) && (
         <span className="sr-only" aria-live="polite">
           {view.liveText}
         </span>

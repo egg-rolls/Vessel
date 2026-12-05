@@ -294,13 +294,16 @@ export function joinLoginStrategies(
 export function fallbackStrategy(
   label: string,
   startPath: string | null | undefined,
+  kind?: string | null,
 ): LoginStrategy | null {
   const path = (startPath ?? '').trim();
   if (path === '') return null;
   return {
     id: 'primary',
     label,
-    kind: 'unknown',
+    // 降级策略带首个后端的真实 kind：master-key 等非跳转型才能被消费方滤掉
+    // （合成 'unknown' 会绕过 kind 过滤 ⇒ GET 跳 POST 端点死路）。
+    kind: kind ?? 'unknown',
     startPath: path === LOGIN_PAGE_PATH ? null : path,
   };
 }
