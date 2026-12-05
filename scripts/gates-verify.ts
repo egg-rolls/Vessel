@@ -63,3 +63,48 @@ interface GateResult {
 
 class ArgError extends Error {}
 class EnvError extends Error {}
+
+function git(...args: string[]): string {
+  const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) {
+    const detail = (r.stderr ?? '').trim() || String(r.error ?? 'unknown');
+    throw new EnvError(`git ${args.join(' ')} -> exit ${String(r.status)}: ${detail}`);
+  }
+  return r.stdout ?? '';
+}
+
+function parseArgs(argv: string[]): {
+  base: string;
+  head: string;
+  worktree: boolean;
+  label: string;
+  out: string;
+} {
+  let base = 'origin/main';
+  let head = 'HEAD';
+  let worktree = false;
+  let label = 'scripts-gates-verify';
+  let out = '';
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const next = (): string => {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new ArgError(`参数 ${a} 缺值`);
+      return v;
+    };
+    if (a === '--base') base = next();
+    else if (a === '--head') head = next();
+    else if (a === '--worktree') worktree = true;
+    else if (a === '--label') label = next();
+    else if (a === '--out') out = next();
+    else if (a === '--help' || a === '-h') {
+      process.stdout.write(USAGE);
+      process.exit(0);
+    } else throw new ArgError(`未知参数: ${a}\n${USAGE}`);
+  }
+  if (worktree && (argv.includes('--base') || argv.includes('--head'))) {
+    throw new ArgError('--worktree 与 --base/--head 互斥（范围模式二选一）');
+  }
+  if (!/^[A-Za-z0-9._/-]+$/.test(label)) throw new ArgError(`--label 非法: ${label}`);
+  return { base, head, worktree, label, out };
+}
