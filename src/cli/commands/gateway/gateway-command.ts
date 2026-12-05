@@ -3310,7 +3310,7 @@ async function assertNoLiveSameNameNode(
  * 平台端口 / hub 默认端口 / 舰队他 node 端口冲突一律 fail-loud（node_port_conflict），
  * 不静默改派。otherPorts = 已仲裁的他 node 端口→名映射（不含本 node）。
  */
-function arbitrateNodePort(input: {
+export function arbitrateNodePort(input: {
   name: string;
   port: number;
   platformPort: number;
@@ -3353,7 +3353,7 @@ function arbitrateNodePort(input: {
  * （source 标注来源）。内部 LocalNodeStartError 投影成平台面判别结果（RPC 层不 import CLI
  * 错误类型）。塔台死 ⇒ 本闭包不可达 ⇒ 消费侧 S4 D1 disk 降级（本面不实现降级分支）。
  */
-async function allocateNodePort(
+export async function allocateNodePort(
   nodes: ResolvedLocalNode[],
   platformPort: number,
   instance: string,
