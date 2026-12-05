@@ -118,7 +118,8 @@ const LIST_RICH_CACHE_LIMIT = 512;
  * 每次都还要 parse 一遍（而它照样不进列表，输出不受影响）。
  */
 interface InfoCacheFile {
-  v: 1;
+  /** v2（q-session-last-message）：info 带 last_message；v1 旧侧车无该字段 ⇒ 不认重算。 */
+  v: 2;
   /** 壳的字节数（与 `shell_mtime_ms` 一起构成唯一失效键） */
   shell_size: number;
   /** 壳的 mtime（同 `stat().mtimeMs`，含小数） */
@@ -137,7 +138,9 @@ function validateSessionInfo(
   stamp: { size: number; mtimeMs: number },
 ): SessionInfo | null | undefined {
   const cache = raw as Partial<InfoCacheFile>;
-  if (cache.v !== 1) return undefined;
+  // v1 旧侧车没有 last_message：当没有这个文件（回退重算 + 自愈写回 v2），
+  // 否则三档输出不一致（侧车档缺字段、parse 档有）。
+  if (cache.v !== 2) return undefined;
   if (cache.shell_size !== stamp.size || cache.shell_mtime_ms !== stamp.mtimeMs) return undefined;
   if (cache.info === null) return null;
   const info = cache.info;
@@ -149,7 +152,26 @@ function validateSessionInfo(
   ) {
     return undefined;
   }
+  // last_message 形状守卫（脏侧车不认，宁可多 parse 一次也不编一条假消息）。
+  const lm = info.last_message;
+  if (
+    lm !== undefined &&
+    (typeof lm !== 'object' ||
+      lm === null ||
+      (lm.role !== 'user' && lm.role !== 'assistant') ||
+      typeof lm.text !== 'string' ||
+      typeof lm.truncated !== 'boolean')
+  ) {
+    return undefined;
+  }
   return info;
+}
+
+/** 给调用方新鲜对象：last_message 是嵌套对象须多拷一层（其余全是原始类型）。 */
+function copyInfo(info: SessionInfo): SessionInfo {
+  return info.last_message === undefined
+    ? { ...info }
+    : { ...info, last_message: { ...info.last_message } };
 }
 
 /** 读侧会话壳快照缓存的一条（见 `FileSessionStore#stateCache`）。 */
@@ -592,6 +614,22 @@ function lastConvInWindow(suffix: string, close: number): SessionLastMessage | u
   return undefined;
 }
 
+/** 尾窗派生（additive）：读失败 / 形状不认 ⇒ undefined（调用方退回整份 parse）。 */
+async function lastMessageOfTail(
+  path: string,
+  size: number | undefined,
+): Promise<SessionLastMessage | undefined> {
+  if (size === undefined) return undefined;
+  let suffix: string | null;
+  try {
+    suffix = await readFileSuffix(path, size, INFO_TAIL_SUFFIX_BYTES);
+  } catch {
+    // benign: 尾读失败只意味着退回整份 parse（派生值绝不许让读失败）。
+    return undefined;
+  }
+  return suffix === null ? undefined : lastMessageFromSuffix(suffix);
+}
+
 function optionalNumber(value: unknown): number | undefined {
   return typeof value === 'number' ? value : undefined;
 }
@@ -1007,12 +1045,14 @@ export class FileSessionStore implements SessionStore {
    *
    * 快路径只读**前 64 KiB**（`readFilePrefix`）做头部标量解析（`infoFromHeader`）：
    * 壳 ~94% 字节是 messages（q-session-storage-probe §3c），头部命中即免去读全文 +
-   * 整份 `JSON.parse`，冷读从 MB 级降到 KB 级。头部不认（旧壳无 `message_count` 镜像 /
-   * 前缀切断 / 形状异常）⇒ 退回 `readFile + parseJson + toSessionState`（与 `readStateFile`
-   * 同口径）。ENOENT → null；其它读错误 / parse 失败 → `SessionCorruptError`（与 `load()`
+   * 整份 `JSON.parse`，冷读从 MB 级降到 KB 级。头部命中后再读**尾 64 KiB**派生
+   * last_message（q-session-last-message，尾窗结构提取免整份 parse）；尾窗派生不出
+   * ⇒ 退回整份 parse。头部不认（旧壳无 `message_count` 镜像 / 前缀切断 / 形状异常）
+   * ⇒ 退回 `readFile + parseJson + toSessionState`（与 `readStateFile` 同口径）。
+   * ENOENT → null；其它读错误 / parse 失败 → `SessionCorruptError`（与 `load()`
    * 同一损坏口径，异常路径不写缓存）。
    */
-  private async readInfoCold(path: string): Promise<SessionInfo | null> {
+  private async readInfoCold(path: string, size?: number): Promise<SessionInfo | null> {
     let prefix: string | null;
     try {
       prefix = await readFilePrefix(path, INFO_HEADER_PREFIX_BYTES);
@@ -1021,7 +1061,14 @@ export class FileSessionStore implements SessionStore {
     }
     if (prefix !== null) {
       const lite = infoFromHeader(prefix);
-      if (lite !== undefined) return lite;
+      if (lite !== undefined) {
+        if (lite === null) return null; // 空会话不进列表（无需尾读）
+        // additive（q-session-last-message）：头部没有 messages ⇒ 读尾窗派生
+        // last_message；派生不出（长 tool 爆发 / 旧壳 / 窗口切断）⇒ 退回整份 parse
+        // （fail-safe，三档输出逐字节相同）。
+        const lastMessage = await lastMessageOfTail(path, size);
+        if (lastMessage !== undefined) return { ...lite, last_message: lastMessage };
+      }
     }
     // 退回整份 parse（旧壳 / 头部异常）：与改造前 readStateFile 同一口径。
     let content: string;
@@ -1094,18 +1141,17 @@ export class FileSessionStore implements SessionStore {
     const key = `${path}\u0000${stamp.mtimeMs}\u0000${stamp.size}`;
     const cached = this.infoCacheGet(key);
     // 给调用方新鲜对象（旧实现每次都是新解析出来的对象），调用方改字段也污染不到缓存。
-    // `SessionInfo` 全是原始类型，浅拷贝即完整拷贝。
-    if (cached !== undefined) return { ...cached };
+    if (cached !== undefined) return copyInfo(cached);
 
     const sidecar = await readSidecar(path, stamp, validateSessionInfo);
     if (sidecar !== undefined) {
       if (sidecar === null) return null;
       this.infoCacheSet(key, sidecar);
-      return { ...sidecar };
+      return copyInfo(sidecar);
     }
 
     // 冷读：头部元数据快路径优先，失败退回整份 parse（见 readInfoCold，语义不回归）。
-    const info = await this.readInfoCold(path);
+    const info = await this.readInfoCold(path, stamp.size);
 
     // 读与 stat 之间文件可能被原子写替换：这份内容不能挂在旧键下（否则下一次
     // 同一 (path,size,mtime) 会命中内容不一致的条目）。戳不一致就放弃缓存这一条。
@@ -1120,7 +1166,7 @@ export class FileSessionStore implements SessionStore {
       // **排队**（不是 `void`）：`listRich()` 结束前会统一收口，否则「列一次就退出」的
       // 进程会让这些写跟着进程一起消失（见 `infoWriteQueue`）。
       const payload: InfoCacheFile = {
-        v: 1,
+        v: 2,
         shell_size: stamp.size,
         shell_mtime_ms: stamp.mtimeMs,
         info,
