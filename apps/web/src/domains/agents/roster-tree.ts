@@ -56,11 +56,32 @@ function buildShard(agents: readonly RosterAgent[]): {
   orphanGroups: RosterOrphanGroup[];
 } {
   const byId = new Map(agents.map((agent) => [agent.member.agent_id, agent]));
+  // 环防御（F1，lead 裁）：分类前沿 parentId 上溯（限 byId 内），链上出现重复即判环
+  // （自父 id→id 与多元环同判）；**环上及通向环的节点按 root 计（忽略其 parentId）**，
+  // 与服务端 memberDepths「成环按根计」同口径（depth-color 设计 §4.1）。
+  // 零静默丢：这些节点仍渲染为根行；toNode/statsOf/visibleRosterRows 不再无限递归。
+  const cycleTainted = new Set<string>();
+  for (const id of byId.keys()) {
+    if (cycleTainted.has(id)) continue;
+    const path: string[] = [];
+    const seen = new Set<string>();
+    let cur: string | undefined = id;
+    while (cur && byId.has(cur) && !seen.has(cur)) {
+      seen.add(cur);
+      path.push(cur);
+      cur = byId.get(cur)?.parentId;
+    }
+    // 链尾回指链上节点（seen）或已知环节点 ⇒ 整条路径环上/通向环 ⇒ 按根计。
+    if (cur && (seen.has(cur) || cycleTainted.has(cur))) {
+      for (const pid of path) cycleTainted.add(pid);
+    }
+  }
   const kids = new Map<string, RosterAgent[]>();
   const roots: RosterAgent[] = [];
   const orphans: RosterAgent[] = [];
   for (const agent of agents) {
-    const parentId = agent.parentId;
+    // 环上/通向环节点忽略 parentId ⇒ 按 root 计（F1 同口径）。
+    const parentId = cycleTainted.has(agent.member.agent_id) ? undefined : agent.parentId;
     if (parentId && byId.has(parentId)) {
       const list = kids.get(parentId);
       if (list) list.push(agent);
