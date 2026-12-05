@@ -2024,6 +2024,9 @@ async function runWithConfig(result: BootstrapResult) {
       nodeId: result.nodeId,
       nodeName: result.nodeName,
       auth: authResult.auth,
+      // WS authz P0：绑定 auth.enabled（未启用⇒全放行逐字节不变）。待裁① admin-private
+      // 开关缺省 aligned-0.28（ask 81349604；最终取值待用户答＋闸2，于此装配缝翻转）。
+      sessionAuthz: { enabled: config.auth?.enabled === true },
       // 0.56：显式配置优先，未配置则是派生值（稳定、可 `vessel token show` 读出）。
       token: nodeToken.token ?? resolveGatewayToken(config),
       // 0.55 P0：反代共享密钥（opt-in）。未配置 = 不传 = 旧行为逐字不变。
