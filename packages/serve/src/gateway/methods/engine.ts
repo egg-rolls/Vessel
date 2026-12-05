@@ -94,3 +94,64 @@ export function projectEngineStatus(health: unknown, version?: string): EngineSt
   if (status === 'idle' || status === 'busy') return { ...base, phase: 'ready' };
   return unavailable('health.get node status unrecognized');
 }
+/** engine.status（只读；permission admin ＋ 人类 admin 谓词＋Bearer＋限速＋全记审计）。 */
+export function createEngineMethods(deps: EngineMethodsDeps): RpcMethodDefinition[] {
+  const method = 'engine.status';
+  return [
+    {
+      name: method,
+      permission: 'admin',
+      params_schema: { type: 'object' },
+      result_schema: {
+        type: 'object',
+        required: ['phase'],
+        properties: {
+          phase: { type: 'string', enum: ['ready', 'degraded', 'unknown'] },
+          version: { type: 'string' },
+          error: {
+            type: 'object',
+            required: ['code', 'message'],
+            properties: {
+              code: { type: 'string' },
+              message: { type: 'string', maxLength: ERROR_SUMMARY_MAX },
+            },
+          },
+        },
+      },
+      handler: (_params, ctx) => {
+        const principalKey = principalAuditKey(ctx.principal);
+        const deny = (reason: string, message: string): never => {
+          deps.audit.record({ principalKey, method, result: 'denied', reason });
+          throw new RpcError('forbidden', message, { reason });
+        };
+        if (!deps.enabled) {
+          deny('engine_web_control_disabled', 'engine web control is disabled (engine_web_control.enabled)');
+        }
+        if (!isHumanAdmin(ctx)) deny('not_human_admin', 'engine.status requires a human admin principal');
+        if (ctx.connection !== 'http') {
+          deny('bearer_required', 'engine.status requires Authorization: Bearer over HTTP');
+        }
+        const key = principalMethodKey(hashPrincipalKey(principalKey), method);
+        const gate = deps.limiter.consume(key, deps.ratePerMinute);
+        if (!gate.ok) {
+          const retryAfter = retryAfterSeconds(gate.retryAfterMs);
+          deps.audit.record({ principalKey, method, result: 'limited', reason: 'rate_limited' });
+          throw new RpcError('quota_exceeded', `engine.status rate limit exceeded; retry after ${retryAfter}s`, {
+            reason: 'rate_limited',
+            retry_after_seconds: retryAfter,
+          });
+        }
+        let health: unknown;
+        try {
+          health = deps.methodTable().byName.get('health.get')?.handler({}, ctx);
+        } catch {
+          // B degradation.used：快照读失败 ⇒ unknown＋error 摘要（fail-closed，不伪造 ready）。
+          health = undefined;
+        }
+        const projection = projectEngineStatus(health, deps.version);
+        deps.audit.record({ principalKey, method, result: 'ok', reason: 'ok' });
+        return projection;
+      },
+    },
+  ];
+}
