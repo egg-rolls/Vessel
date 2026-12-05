@@ -18,9 +18,11 @@ import { createPortal } from 'react-dom';
 import type { Route } from '../../app/router';
 import { Tooltip } from '../../components/Tooltip';
 import { t } from '../../i18n';
+import { useAuth } from '../../auth/AuthProvider';
 import { AccountAvatar } from './AccountAvatar';
 import { AccountPanel } from './AccountPanel';
 import type { LoginStrategy } from './auth-summary';
+import { useMasterKeyLogin } from './useMasterKeyLogin';
 import { useAccountPopover } from './useAccountPopover';
 import { useAccountView } from './useAccountView';
 
@@ -33,6 +35,7 @@ export function AccountMenu({ navigate }: { navigate: (route: Route) => void }) 
     identity,
     signedIn,
     authVisible,
+    masterKeyAvailable,
     strategies,
     currentNode,
     switchableNodes,
@@ -40,6 +43,18 @@ export function AccountMenu({ navigate }: { navigate: (route: Route) => void }) 
     signOut,
     selectNode,
   } = useAccountView(open);
+  const { refresh } = useAuth();
+  // D1 状态机挂菜单级（浮层外）：开合沿用限速/锁定剩余时间（S13 同口径）。
+  const masterKeyView = useMasterKeyLogin({
+    onSuccess: () => {
+      close();
+      void refresh();
+    },
+    onDisabled: () => {
+      close();
+      void refresh();
+    },
+  });
 
   const runLogin = useCallback(
     (strategy: LoginStrategy) => {
@@ -105,6 +120,8 @@ export function AccountMenu({ navigate }: { navigate: (route: Route) => void }) 
               identity={identity}
               signedIn={signedIn}
               authVisible={authVisible}
+              masterKeyAvailable={masterKeyAvailable}
+              masterKeyView={masterKeyView}
               strategies={strategies}
               currentNode={currentNode}
               nodes={switchableNodes}
