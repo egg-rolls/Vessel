@@ -3,12 +3,13 @@
  * SSE / sessions.get|composition|events / events.list 共用。可见性镜像 bindingViewerOf＋
  * registry canView（non-private 全员；private 仅 owner；ADMIN_VIEWER 0.28 不旁路 private）＋
  * team inTeamScope。事实源唯一＝agent.list。绑定 auth.enabled：false ⇒ 全放行（逐字节不变）；
- * 不可判定 ⇒ not_found fail-closed。
+ * 不可判定 ⇒ not_found fail-closed；授权基础设施失败（agent 端口缺失/list 失败）⇒
+ * not_supported/internal 可区分错误（闸1 C2，不得静默 not_found）。
  * @module @vessel-agent/serve/gateway/session-authz
  */
 import type { PrincipalScope } from '@vessel-agent/config';
 import type { AgentControlLike } from '../agent-control.js';
-import { RpcError, isTeamScopedPrincipal } from '../rpc.js';
+import { isTeamScopedPrincipal, RpcError } from '../rpc.js';
 import { ADMIN_VIEWER } from './methods/agents.js';
 export interface SessionAuthzPrincipal {
   role: 'read' | 'write' | 'admin';
@@ -61,15 +62,22 @@ function decide(
 export function createSessionAuthz(deps: SessionAuthzDeps): SessionAuthz {
   const { enabled } = deps;
   const adminPrivate = deps.adminPrivateVisibility ?? 'aligned-0.28';
+  /** ≡ sessions.ts `sessionAgentBindings` 遍历（live＋body_history、first-wins、viewer 透传）；
+   * 本表只投影 {id, team_id}（授权判定）。失败政策刻意不同（闸1 C2）：那表是 enhance
+   * fail-soft（空映射）；本表是授权 fail-loud——端口缺失 ⇒ not_supported、list 失败 ⇒
+   * internal（均冻结码），不得静默返空（否则全会话 not_found，形如「全会话不存在」）。 */
   async function bindings(viewer?: string): Promise<Map<string, { id: string; team_id?: string }>> {
     const map = new Map<string, { id: string; team_id?: string }>();
-    if (!deps.agent) return map;
+    if (!deps.agent) {
+      throw new RpcError('not_supported', 'Session authorization requires the agent control port');
+    }
     let members: Awaited<ReturnType<AgentControlLike['list']>>;
-    // benign: 解析失败按空映射 fail-closed（不可判定⇒not_found）。
     try {
       members = await deps.agent.list(viewer === undefined ? {} : { viewer });
-    } catch {
-      return map;
+    } catch (error) {
+      throw new RpcError('internal', 'Session authorization unavailable: agent list failed', {
+        cause: error instanceof Error ? error.message : String(error),
+      });
     }
     for (const m of members ?? []) {
       if (!m || typeof m.id !== 'string') continue;
