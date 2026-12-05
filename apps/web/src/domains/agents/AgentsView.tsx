@@ -449,7 +449,15 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
       />
     );
   } else if (filtered.length === 0) {
-    body = (
+    // N5：任何筛选结果为空 ⇒ EmptyState + 清除筛选；深度≥2 致空用专属文案（E-3）。
+    // 说明宽 72ch = 既有 EmptyState max-w-prose（--container-prose，N6）。
+    body = depthFlat ? (
+      <EmptyState
+        title={t('agents.emptyDepth2')}
+        description={t('agents.emptyDepth2Desc')}
+        action={<Button onClick={clearFilters}>{t('agents.filter.clear')}</Button>}
+      />
+    ) : (
       <EmptyState
         title={t('agents.empty')}
         action={<Button onClick={clearFilters}>{t('agents.filter.clear')}</Button>}
