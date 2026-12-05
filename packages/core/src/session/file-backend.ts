@@ -602,7 +602,12 @@ function lastConvInWindow(suffix: string, close: number): SessionLastMessage | u
       return undefined;
     }
     const m = raw as Message;
-    if (typeof raw !== 'object' || raw === null || typeof m.role !== 'string' || typeof m.content !== 'string') {
+    if (
+      typeof raw !== 'object' ||
+      raw === null ||
+      typeof m.role !== 'string' ||
+      typeof m.content !== 'string'
+    ) {
       return undefined;
     }
     window.unshift(m);
