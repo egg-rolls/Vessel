@@ -100,7 +100,7 @@ export function SessionCompositionSection({
               : '';
 
   return (
-    <section className="si-sec si-comp">
+    <section className="si-sec si-comp-sec">
       <div className="si-sec-head">
         <h2 className="si-sec-title">{t('chat.sessionInfo.composition')}</h2>
         <span className="si-sec-meta">{meta}</span>
