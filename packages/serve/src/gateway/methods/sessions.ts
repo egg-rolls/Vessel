@@ -2278,7 +2278,7 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
           sessions: { type: 'array', items: sessionSearchHitSchema },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const query = normalizeSearchQuery(params.query);
         if (query === null) {
           throw new RpcError('invalid_params', 'query must be 1..256 characters');
@@ -2292,7 +2292,18 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
         }
         const backend = requireSession();
         try {
-          return { sessions: await searchSessions(backend, query, limit) };
+          const hits = await searchSessions(backend, query, limit);
+          // 闸1 C1：per-hit 过滤（authz 启用时）。不可见 hit 整条丢弃（不泄漏
+          // snippet/title/preview/message_count/updated_at）。limit 只裁输出：
+          // 过滤后可能少于 limit，不补扫（诚实界，毕报 §11 声明）。
+          if (deps.sessionAuthz?.enabled && hits.length > 0) {
+            const visible = await deps.sessionAuthz.filterVisible(
+              ctx.principal,
+              hits.map((hit) => hit.session_id),
+            );
+            return { sessions: hits.filter((hit) => visible.has(hit.session_id)) };
+          }
+          return { sessions: hits };
         } catch (error) {
           mapTenantError(error);
         }
