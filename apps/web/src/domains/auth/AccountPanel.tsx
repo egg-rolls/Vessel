@@ -19,6 +19,8 @@ import { cn } from '../../components/ui/cn';
 import { t } from '../../i18n';
 import { AccountAvatar } from './AccountAvatar';
 import type { LoginStrategy } from './auth-summary';
+import { MasterKeyForm } from './MasterKeyForm';
+import type { MasterKeyLoginView } from './useMasterKeyLogin';
 import type { PopoverPosition } from './useAccountPopover';
 
 /** 浮层里节点的显示态：比契约多一档「正在连接」（当前节点的实时证据）。 */
@@ -81,6 +83,10 @@ export interface AccountPanelProps {
   signedIn: boolean;
   /** auth 没启用的部署连「登录」都不给：不造死按钮。 */
   authVisible: boolean;
+  /** master key 可发现性（A2）：true 且未登录 ⇒ D1 内联表单（Q8 lead 裁）。 */
+  masterKeyAvailable: boolean;
+  /** D1 表单状态机（挂 AccountMenu 级，浮层开合沿用倒计时）；不可用时 null。 */
+  masterKeyView: MasterKeyLoginView | null;
   /**
    * 登录策略。`null` = 还不知道（首次取数中）—— 此时不渲染「没有登录方式」，
    * 免得把「没查完」说成「没有」。
@@ -102,6 +108,8 @@ export function AccountPanel({
   identity,
   signedIn,
   authVisible,
+  masterKeyAvailable,
+  masterKeyView,
   strategies,
   currentNode,
   nodes,
@@ -197,15 +205,28 @@ export function AccountPanel({
         )}
       </section>
 
-      {/* 3. 登录方式（已登录时 = 重新登录 / 切换账号） */}
+      {/* 3. 登录方式（已登录时 = 重新登录 / 切换账号）。
+          D1（Q8 lead 裁 / A7）：master key 可用且未登录 ⇒ 行标题「用 master key
+          登录」为唯一标题 + 内联同一份表单（compact 档），无「收起」控件。 */}
       {authVisible && (
         <section className="flex flex-col gap-0.5" aria-label={t('account.auth.title')}>
           <h3 className={HEADING_CLASS}>
-            {signedIn ? t('account.auth.relogin') : t('account.auth.title')}
+            {masterKeyAvailable && !signedIn
+              ? t('auth.masterKey.title')
+              : signedIn
+                ? t('account.auth.relogin')
+                : t('account.auth.title')}
           </h3>
+          {masterKeyAvailable && !signedIn && masterKeyView !== null && (
+            <div className="px-2.5 py-1">
+              <MasterKeyForm view={masterKeyView} compact />
+            </div>
+          )}
           {strategies !== null &&
             (strategies.length === 0 ? (
-              <p className="px-2.5 py-1 text-sm text-muted">{t('account.auth.empty')}</p>
+              !(masterKeyAvailable && !signedIn) && (
+                <p className="px-2.5 py-1 text-sm text-muted">{t('account.auth.empty')}</p>
+              )
             ) : (
               strategies.map((strategy) => (
                 <button
