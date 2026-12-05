@@ -584,3 +584,44 @@ export interface SessionActivateResult {
   epoch: number;
   noop: boolean;
 }
+
+/**
+ * 单个上下文成分的读数（`sessions.composition` 快照的 `components` 值）。
+ * `tokens` = 上界估算；`count` = 条数（images=张数 / tools=声明个数 / overhead=消息条数）；
+ * `share` = tokens / total_tokens（服务端给，0..1，前端不重算）。
+ */
+export interface SessionCompositionComponent {
+  tokens: number;
+  count: number;
+  share: number;
+}
+
+/**
+ * 一次真实 LLM 请求的上下文组成快照（additive `sessions.composition`，
+ * q-context-composition；serve 侧 `SessionCompositionSnapshot` 的前端镜像）。
+ *
+ * 事件日志**尾窗**派生：`at`/`run_id`/`attempt`/`model` 老数据可能缺省（缺省 ≠ 0，
+ * 不显示该行）；`context_max` 缺省 = 窗口上限未知（不画比例）；
+ * `corrected_tokens` = 锚点校正现值（副读数）；`cleared_*` 仅占位落盘窗口里才有。
+ * 成分键集固定 11 键（core `COMPOSITION_COMPONENT_KEYS`，顺序即展示顺序，零值也写）；
+ * 类型保持 `Record<string, …>` 与 serve result_schema 一致，未知键由 UI 容忍。
+ */
+export interface SessionCompositionSnapshot {
+  /** 事件时刻（Unix ms）。 */
+  at?: number;
+  run_id?: string;
+  /** 重试链里的第几次请求（1 起）。 */
+  attempt?: number;
+  model?: string;
+  /** 请求视图 token 上界（成分之和）。 */
+  total_tokens: number;
+  /** 锚点校正后的现值（与 `context_usage.used` 同口径）。 */
+  corrected_tokens?: number;
+  context_max?: number;
+  message_count: number;
+  components: Record<string, SessionCompositionComponent>;
+  /** 占位对应原文的 token 上界（落盘窗口里取）。 */
+  cleared_original_tokens?: number;
+  /** 占位相对原文省下的 token。 */
+  cleared_saved_tokens?: number;
+}

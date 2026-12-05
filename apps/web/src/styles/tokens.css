@@ -53,6 +53,17 @@
   --danger-soft: rgba(192, 54, 44, 0.09);
   --info: #5c5c60;
   --info-soft: rgba(92, 92, 96, 0.1);
+  /* 上下文组成家族灰阶 7 档（q-session-detail-card S5 · 用户裁 A2，lead 批准的唯一
+     新增 token 例外）：窗口条分段 / 图例 swatch 的语义色。取值 = 原型 v3 FINAL 实测
+     转正（每档 vs 轨道/卡面/sunken ≥3:1，WCAG 1.4.11；读数见原型 README §2）。
+     档序 = 系统/工具/环境/用户/助手/媒体/开销（S11 归类，overhead 独立）。 */
+  --ctx-fam-system: #5c5c60;
+  --ctx-fam-tools: #636368;
+  --ctx-fam-env: #6a6a6f;
+  --ctx-fam-user: #717176;
+  --ctx-fam-assistant: #76767b;
+  --ctx-fam-media: #7c7c81;
+  --ctx-fam-overhead: #818186;
   /* ── Elevation 分级（q-shadow-elevation）──────────────────
      统一阴影层次：阴影代替硬 border 展现层次（必要分隔线保留）。
      - elev-0  平贴：背景层 / 凹槽内的次级表面，不画阴影；
@@ -242,6 +253,15 @@
     --danger-soft: rgba(255, 110, 110, 0.12);
     --info: #a1a1a6;
     --info-soft: rgba(161, 161, 166, 0.12);
+    /* 家族灰阶暗档（与 :root[data-theme="dark"] 逐字同值，单源双档同步）：
+       每档 vs 轨道 #2c2c31 / 卡面 #18181b ≥3:1 实测达标（原型 v3 FINAL）。 */
+    --ctx-fam-system: #a1a1a6;
+    --ctx-fam-tools: #9b9ba0;
+    --ctx-fam-env: #949499;
+    --ctx-fam-user: #8d8d92;
+    --ctx-fam-assistant: #85858a;
+    --ctx-fam-media: #7d7d82;
+    --ctx-fam-overhead: #76767b;
     /* 暗色档（用户裁 B）：无阴影无 border，纯表面亮度差（raised > surface > bg）
        区分层次——box-shadow 在暗底显脏，全部置零阴影；亮色档保留阴影。 */
     --elev-1: 0 0 #0000;
@@ -290,6 +310,14 @@
   --danger-soft: rgba(255, 110, 110, 0.12);
   --info: #a1a1a6;
   --info-soft: rgba(161, 161, 166, 0.12);
+  /* 家族灰阶显式暗档：与上面 media 档逐字同值（单源双档同步）。 */
+  --ctx-fam-system: #a1a1a6;
+  --ctx-fam-tools: #9b9ba0;
+  --ctx-fam-env: #949499;
+  --ctx-fam-user: #8d8d92;
+  --ctx-fam-assistant: #85858a;
+  --ctx-fam-media: #7d7d82;
+  --ctx-fam-overhead: #76767b;
   /* 暗色档（用户裁 B）：与上面 media 档同值——无阴影，纯亮度差。 */
   --elev-1: 0 0 #0000;
   --elev-2: 0 0 #0000;

@@ -95,6 +95,7 @@ export function SessionList({
   onRename,
   onDelete,
   onViewRuns,
+  onViewInfo,
   onShowMore,
   compact,
   onCloseDrawer,
@@ -167,6 +168,8 @@ export function SessionList({
   onRename: (sessionId: string, title: string) => Promise<boolean>;
   onDelete: (session: SessionInfo) => void;
   onViewRuns: (sessionId: string) => void;
+  /** ⋯ 菜单第 3 项「查看信息」（q-session-detail-card D1）：整页详情，只读。 */
+  onViewInfo: (session: SessionInfo) => void;
   onShowMore: () => void;
   compact: boolean;
   onCloseDrawer: () => void;
@@ -715,6 +718,11 @@ export function SessionList({
                                   id: 'copy',
                                   label: t('chat.session.copyId'),
                                   onSelect: () => copyId(session.session_id),
+                                },
+                                {
+                                  id: 'info',
+                                  label: t('chat.sessionList.viewInfo'),
+                                  onSelect: () => onViewInfo(session),
                                 },
                                 {
                                   id: 'runs',

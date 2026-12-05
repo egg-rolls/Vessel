@@ -10,7 +10,7 @@ import { ResizeHandle } from '../../components/ResizeHandle';
 import { useToast } from '../../components/ToastProvider';
 import { useConnection, useEventSnapshot } from '../../gateway/ConnectionProvider';
 import { useNodes } from '../../gateway/NodeProvider';
-import type { AskUserAnswer, Message, PermissionScope } from '../../gateway/types';
+import type { AskUserAnswer, Message, PermissionScope, SessionInfo } from '../../gateway/types';
 import { t } from '../../i18n';
 import type { StoredEvent } from '../../state/events';
 import { useRuntimeVisibility } from '../../state/runtime-visibility';
@@ -39,6 +39,7 @@ import { PendingStrip } from './PendingStrip';
 import type { PendingSend } from './pending-sends';
 import { ProjectionReadbackProvider } from './projection-readback';
 import { parseQuoteEnvelope } from './quote-ref';
+import { SessionInfoPage } from './SessionInfoPage';
 import { SessionRail } from './SessionRail';
 import type { SessionRefScope } from './session-ref';
 import { TranscriptWindow } from './TranscriptWindow';
@@ -148,9 +149,21 @@ export function ChatView({
   const draftActive = route.sessionId === 'new';
   // M4 卡片先行：移动 root（无 sessionId/new）=会话卡片列整页；subroute=聊天整页。
   // 桌面双 pane 并排逐字不变（响应式分治）。
+  // 会话信息整页（q-session-detail-card D4）：主区视图态，不入路由（返回恢复转录）。
+  const [infoSession, setInfoSession] = useState<SessionInfo | null>(null);
+  const viewSessionInfo = useCallback(
+    (session: SessionInfo) => {
+      setInfoSession(session);
+      onCloseSessions();
+    },
+    [onCloseSessions],
+  );
+  const closeSessionInfo = useCallback(() => setInfoSession(null), []);
   const mobileRoot = mobile && !selectedId && !draftActive;
-  const showRail = !mobile || mobileRoot;
-  const showConversation = !mobile || !mobileRoot;
+  // 会话信息整页：移动替换整屏（非弹层）；桌面只换主区，会话列表留在左。
+  const infoActive = infoSession !== null;
+  const showRail = (!mobile || mobileRoot) && !(mobile && infoActive);
+  const showConversation = (!mobile || !mobileRoot) && !infoActive;
   // 会话分区的「待批」计数：数「归到本会话」的 permission + ask（含成员 bridge 的父会话
   // 归属，历史脏数据靠 roster 上溯兑底）。注意它数的是「去待批页能看到几条」，与会话页
   // Composer 槽位「只渲自己 run 的请求」那条守卫不是同一个判据。
@@ -349,6 +362,7 @@ export function ChatView({
   // 重渲染，这些回调不换身份才能让会话栏整棵跳过重渲染。
   const selectSession = useCallback(
     (sessionId: string) => {
+      setInfoSession(null);
       navigate({ domain: 'chat', sessionId });
       onCloseSessions();
     },
@@ -356,6 +370,7 @@ export function ChatView({
   );
 
   const startNewSession = useCallback(() => {
+    setInfoSession(null);
     navigate({ domain: 'chat', sessionId: 'new' });
     onCloseSessions();
   }, [navigate, onCloseSessions]);
@@ -582,6 +597,7 @@ export function ChatView({
             onRename={sessionsApi.handleRename}
             onDelete={sessionsApi.openDelete}
             onViewRuns={viewSessionRuns}
+            onViewInfo={viewSessionInfo}
             onShowMore={sessionsApi.showMore}
             compact={compact}
             onCloseDrawer={onCloseSessions}
@@ -594,6 +610,22 @@ export function ChatView({
             mobile={mobile}
             searchSignal={searchSignal}
             onRefresh={sessionsApi.retryLoad}
+          />
+        )}
+
+        {infoSession !== null && (
+          <SessionInfoPage
+            session={infoSession}
+            onBack={closeSessionInfo}
+            mobile={mobile}
+            client={client}
+            epoch={epoch}
+            agentAddresses={sessionsApi.agentAddresses}
+            agentAddressesById={sessionsApi.agentAddressesById}
+            agentLabels={sessionsApi.agentLabels}
+            agentRetiredLabels={sessionsApi.agentRetiredLabels}
+            agentDepths={sessionsApi.agentDepths}
+            agentRoles={sessionsApi.agentRoles}
           />
         )}
 

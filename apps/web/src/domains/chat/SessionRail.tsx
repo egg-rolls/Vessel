@@ -42,6 +42,7 @@ export const SessionRail = memo(function SessionRail({
   onRename,
   onDelete,
   onViewRuns,
+  onViewInfo,
   onShowMore,
   compact,
   onCloseDrawer,
@@ -92,6 +93,8 @@ export const SessionRail = memo(function SessionRail({
   onRename: (sessionId: string, title: string) => Promise<boolean>;
   onDelete: (session: SessionInfo) => void;
   onViewRuns: (sessionId: string) => void;
+  /** ⋯ 菜单第 3 项「查看信息」→ 会话信息整页（q-session-detail-card）。 */
+  onViewInfo: (session: SessionInfo) => void;
   onShowMore: () => void;
   compact: boolean;
   onCloseDrawer: () => void;
@@ -152,6 +155,7 @@ export const SessionRail = memo(function SessionRail({
           onRename={onRename}
           onDelete={onDelete}
           onViewRuns={onViewRuns}
+          onViewInfo={onViewInfo}
           onShowMore={onShowMore}
           compact={compact}
           onCloseDrawer={onCloseDrawer}

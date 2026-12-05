@@ -14,6 +14,7 @@ import type {
   RenameSessionResult,
   SessionActivateInput,
   SessionActivateResult,
+  SessionCompositionSnapshot,
   SessionCreateInput,
   SessionCreateResult,
   SessionDetail,
@@ -173,6 +174,42 @@ export abstract class SessionsClient extends RpcClient {
     const session = body.session;
     if (!session) throw new GatewayHttpError('not_found', 'Session not found');
     return { ...session, messages: normalizeMessages(session.messages) };
+  }
+
+  /**
+   * 会话级请求组成快照（canonical `sessions.composition`，q-context-composition）。
+   * 返回**新 → 旧**快照数组；`limit` 缺省 1，服务端硬顶 100、无 cursor。
+   *
+   * 方法级信号（旧 gateway 无方法 / 装配未注入 composition 端口 `not_supported`）
+   * 返回 null，由调用方画「不支持」降级态；其余错误（网络/鉴权/not_found）
+   * fail-loud 上抛，由调用方显式 surfaced（同 searchSessions 口径）。
+   */
+  async getSessionComposition(
+    sessionId: string,
+    limit?: number,
+  ): Promise<SessionCompositionSnapshot[] | null> {
+    try {
+      const body = await this.rpc<{ snapshots?: SessionCompositionSnapshot[] }>(
+        'sessions.composition',
+        {
+          session_id: sessionId,
+          ...(limit !== undefined ? { limit } : {}),
+        },
+      );
+      return body.snapshots ?? [];
+    } catch (error) {
+      if (
+        error instanceof GatewayHttpError &&
+        (error.code === 'method_not_found' ||
+          error.code === 'method_not_allowed' ||
+          error.code === 'not_supported' ||
+          error.status === 404 ||
+          error.status === 405)
+      ) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   async respondPermission(
