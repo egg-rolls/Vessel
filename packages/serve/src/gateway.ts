@@ -111,6 +111,7 @@ export type {
 } from './gateway/methods/admin.js';
 
 import type { AgentControlLike, ModelRefErrorLike } from './agent-control.js';
+import { type AuthMethodsDeps, createAuthMethods } from './gateway/methods/auth.js';
 import {
   createConfigMethods,
   createPluginsMethods,
@@ -381,6 +382,11 @@ export interface GatewayOptions {
   engineWebControl?: { enabled: boolean; statusRatePerMinute?: number };
   /** M4 P1：引擎控制审计 JSONL 落盘文件（装配缝注入 `<dataDir>/audit/engine-control.jsonl`）。 */
   engineAuditFile?: string;
+  /**
+   * auth.whoami 读面（forge auth-whoami-rpc）：装配注入 auth.enabled 闸；未注入/未启用
+   * ⇒ 方法零注册（逐字节不变）。node 事实缺省由 nodeInfo 同源投影。
+   */
+  authWhoami?: AuthMethodsDeps;
   /** Vessel 版本（capabilities.list） */
   version?: string;
   /** 已脱敏配置快照（asm ConfigSnapshot） */
@@ -3090,6 +3096,17 @@ export function startGateway(opts: GatewayOptions): Gateway {
       ...(opts.nodeRestart !== undefined ? { nodeRestart: opts.nodeRestart } : {}),
       ...(opts.nodeUpdate !== undefined ? { nodeUpdate: opts.nodeUpdate } : {}),
       ...(opts.installService !== undefined ? { installService: opts.installService } : {}),
+    }),
+    // auth.whoami 读面（forge auth-whoami-rpc）：auth.enabled 闸（未启用零注册）；
+    // node 事实缺省 nodeInfo 同源投影（additive，排在表尾）。
+    ...createAuthMethods({
+      enabled: opts.authWhoami?.enabled === true,
+      node:
+        opts.authWhoami?.node ??
+        (() => {
+          const info = nodeInfo();
+          return { id: info.node_id, name: info.name, state: 'up' };
+        }),
     }),
   ];
 
