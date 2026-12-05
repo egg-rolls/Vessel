@@ -618,10 +618,11 @@ export function AppShell() {
               counts={navCounts}
             />
           )}
+          {/* main 用 overflow-clip（非 hidden）：不成为滚动容器，聚焦 scroll-into-view 无法整体上抬主区 */}
           <main
             id="main"
             ref={mainRef}
-            className="flex min-h-0 min-w-0 flex-auto flex-col overflow-hidden focus:outline-none"
+            className="flex min-h-0 min-w-0 flex-auto flex-col overflow-clip focus:outline-none"
             tabIndex={-1}
             inert={navMode === 'drawer' && navDrawerOpen ? true : undefined}
           >

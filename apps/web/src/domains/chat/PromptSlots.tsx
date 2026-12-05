@@ -56,7 +56,7 @@ function PromptShell({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: focusKey 变化时重新聚焦卡容器
   useEffect(() => {
-    sectionRef.current?.focus();
+    sectionRef.current?.focus({ preventScroll: true });
   }, [focusKey]);
 
   return (
