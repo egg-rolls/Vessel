@@ -154,9 +154,11 @@
   color: var(--accent-ink);
 }
 
+/* cross-platform-parity B②：副行字号 base 提到 --size-md 12.5（M1 ≤680 既有声明
+   扩展到桌面，零新 token）；draft 行自有 10.5px 覆盖不受影响。 */
 .session-preview {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--size-md);
   line-height: 1.45;
   white-space: nowrap;
   overflow: hidden;
