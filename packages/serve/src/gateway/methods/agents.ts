@@ -72,7 +72,8 @@ export interface AgentMethodsDeps {
 /**
  * 管理面 viewer：与 `MemberRegistry` 的 ADMIN_VIEWER 同值（serve 不依赖
  * `@vessel-agent/agent`，因此在此本地定义）。
- * 0.28 起它不再放行任何 private 记录（`single` 已删），只表达「管理面口径」。
+ * C3（§7 S1′）：human principal（isHumanPrincipal）经此旁路 private（canView）；
+ * agent／team-scoped 不映射 `*` ⇒ 仍 fail-closed。推翻 0.28「管理面不旁路」。
  * q-lifecycle-gaps G2：导出供 `sessions.ts` 归属反查复用（viewer 口径单源，勿另立副本）。
  */
 export const ADMIN_VIEWER = '*';
@@ -92,6 +93,19 @@ const CLAIM_MAX_IDS = 20;
  */
 export function isHumanAdmin(ctx: RpcMethodContext): boolean {
   return ctx.principal.role === 'admin' && ctx.principal.agent_id === undefined;
+}
+
+/**
+ * C3 human principal（q-c3-admin-full-visibility-no-private §7 S1′/§11）：
+ * 无 `agent_id` ∧ 非 team-scoped。**独立 predicate，不得复用 isHumanAdmin**
+ * （后者会误纳 team-scoped admin token；仅保留给 admin-only 能力 canUseGlobal／
+ * M4 引擎控制）。显式排除 `scope:'control'`（控制面）与 `scope:'team'`（凭据模型
+ * 裁④新增 scope，无 agent_id；尚未进 PrincipalScope 联合，宽化比较保证未来
+ * team-scoped 凭据落地即 fail-closed，不被误判为 human 而放宽 private）。
+ */
+export function isHumanPrincipal(principal: RpcMethodContext['principal']): boolean {
+  const scope: string | undefined = principal.scope;
+  return principal.agent_id === undefined && scope !== 'control' && scope !== 'team';
 }
 
 function collectAgents(deps: AgentMethodsDeps): Map<string, AgentRegistryEntry> {
@@ -623,8 +637,9 @@ async function visibleAgents(
   // 人类管理面在事件派生视图之外合并成员记录：
   // 从未跑过 run 的成员不会出现在事件派生视图里（例如刚启动的 `main`），
   // 管理面列表必须看得到它们，否则 Web 连「默认会话」都解析不出来。
-  // 可见性仍按 ADMIN_VIEWER 判定（0.28 起 private 不再因管理面身份放开）。
-  if (isHumanAdmin(ctx) && agentServiceAvailable) {
+  // C3：human（admin 与非 admin）按 ADMIN_VIEWER 判定，canView 旁路 private；
+  // team-scoped（无 agent_id）不在此列 ⇒ viewer undefined fail-closed。
+  if (isHumanPrincipal(ctx.principal) && agentServiceAvailable) {
     const members = await (deps.agent as AgentControlLike).list({
       viewer: ADMIN_VIEWER,
       ...(stateArg !== undefined ? { state: stateArg } : {}),
