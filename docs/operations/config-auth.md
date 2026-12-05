@@ -109,3 +109,15 @@ auth:
 静态资源与这些端点在鉴权闸**之前**（配了 `gateway.token` 也能打开登录页）；`POST /platform/rpc`
 仍需 Bearer token 或会话。公网部署还需反代保留 Host / 注入 `X-Forwarded-Proto` 与密钥头（见
 [REVERSE-PROXY](REVERSE-PROXY.md)）。
+
+## master key（M1：只有 status 字段）
+
+- `GET /auth/status` 自 M1 起 **additive** 增一个字段 `masterKey: { available: boolean }`；既有字段
+  （`authEnabled` / `authenticated` / `user` / `csrfToken` / `loginBackends` / `publicOrigin` / 口令提示组）
+  逐字不变。前端 `fetchAuthStatus` 是白名单解析、忽略未知字段，故 `apps/web` 零改动。
+- **M1 恒 `available: false`**（`packages/serve/src/auth/routes.ts` 的模块常量 `MASTER_KEY_AVAILABLE`，
+  不是配置派生）。语义＝「本部署配过 master key 没有」，**与 `authEnabled` 无关**；未配 ⇒ `false` ⇒
+  前端不显示入口，缺省部署照旧回环匿名，**不自动生成 / 不自动配置任何 key**（零副作用）。
+- **诚实界**：M1 ＝ status 字段 only。provisioning（`vessel auth master-key set/rotate/revoke/reset`）、
+  login（`POST /auth/master-key/login`）、whoami 身份、logout 与 Q9（LoginPage 入口）**全部归 M2 同批**；
+  M2 就绪后 `available` 改由 provisioning 派生。M1 不含任何 key 生成 / 存储 / 校验逻辑，也不新增端点。
