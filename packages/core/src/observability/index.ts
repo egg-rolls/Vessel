@@ -9,6 +9,25 @@
 
 export * from '../events/index.js';
 export * from './metrics.js';
+export {
+  composeLiveMetrics,
+  type EngineHealthFacts,
+  type EnginePoolExport,
+  type EnginePoolFacts,
+  type EnginePoolMemberExport,
+  type EnginePoolMemberFacts,
+  type EnginePoolMemberStatus,
+  type LiveMetricsExtras,
+  type LiveMetricsSources,
+  type NodeHealthFacts,
+  type RunLiveFacts,
+  type TimelineRangeReadFacts,
+} from './live-metrics.js';
+export {
+  DURATION_BUCKET_BOUNDS_MS,
+  QuantileBuckets,
+  type QuantileSummary,
+} from './quantiles.js';
 export { type ReadTraceOptions, readTraceEvents } from './read-trace.js';
 export { rebuildMetrics } from './rebuild-metrics.js';
 export {

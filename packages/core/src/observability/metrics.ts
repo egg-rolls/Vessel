@@ -10,6 +10,8 @@
  */
 
 import type { EventStream, RunEvent, Unsubscribe } from '../types/event.js';
+import type { LiveMetricsExtras } from './live-metrics.js';
+import { QuantileBuckets } from './quantiles.js';
 
 /** 进程内 metrics 快照（DECISION-009 §5.4.1 冻结形状；0.29 B3 只做 additive） */
 export interface MetricsSnapshot {
@@ -36,7 +38,32 @@ export interface MetricsSnapshot {
      */
     total_cost?: number;
   };
-  duration_ms: { total: number; max: number; avg: number };
+  duration_ms: {
+    total: number;
+    max: number;
+    avg: number;
+    /**
+     * O3 延迟分位（additive）：p50 / p95 / p99。
+     *
+     * 口径 = **有界分位桶**的桶上界（见 `quantiles.ts`），不是精确插值；缺省 =
+     * 该批事件里没有任何时长样本（「没有数据」≠「分位是 0」）。只导分位，不导
+     * per-run / per-key 样本（高基数铁律）。
+     */
+    p50?: number;
+    p95?: number;
+    p99?: number;
+  };
+  /**
+   * O3 错误循环率（additive）：按 `run_id` 计**连续失败**，只导率与两个标量分子分母，
+   * **不导 per-run_id**（高基数铁律；事故 11.6M 空烧的可观测信号）。
+   *
+   * - `failures`：终态为 `run.failed` 的事件数；
+   * - `consecutive`：同一 `run_id` 上一次终态也是失败（无成功/取消间隔）的失败数；
+   * - `rate`：`consecutive / failures`（`failures === 0` 时整块省略）。
+   *
+   * 内部 per-run 记忆是**有界**的（超出上限按最旧淘汰），所以率是近似累计值。
+   */
+  error_loop?: { failures: number; consecutive: number; rate: number };
   updated_at: number;
   /**
    * errors_total{code,category}（q-error-e3 §3.10，additive）。
@@ -51,12 +78,29 @@ export interface MetricsSnapshot {
    * 走结构化日志通道（D7），不入本计数。缺省 = 无降级事件（省略字段）。
    */
   degradations?: Array<{ component: string; count: number }>;
+  /**
+   * O3 live 维度（additive；**只在 live 事实源装配时出现**，trace 重建不含——
+   * 瞬时事实不可从事件重放）。投影实现与口径见 `live-metrics.ts`。
+   */
+  engine?: LiveMetricsExtras['engine'];
+  engine_pool?: LiveMetricsExtras['engine_pool'];
+  runs_live?: LiveMetricsExtras['runs_live'];
+  node_health?: LiveMetricsExtras['node_health'];
+  degradation?: LiveMetricsExtras['degradation'];
 }
 
 /** 非负有限数字；其他值按 0 */
 function nonNegative(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 }
+
+/**
+ * O3：错误循环的 per-run 记忆上限。
+ *
+ * 只用于判「上一次终态是不是失败」，**不导出**；超出按最旧淘汰（Map 插入序），
+ * 保证内存有界（run_id 是高基数键，绝不能无界留）。
+ */
+const ERROR_LOOP_TRACK_LIMIT = 1_024;
 
 /**
  * 可选计数：字段缺失 / 非数字 / 负数 → `undefined`（= 没有数据）。
@@ -94,6 +138,11 @@ export class MetricsAccumulator {
     total_tokens: 0,
   };
   private duration = { total: 0, max: 0 };
+  /** O3：时长分位桶（与 total/max/avg 同一批样本，O(1) 内存）。 */
+  private readonly durationBuckets = new QuantileBuckets();
+  /** O3：错误循环——同一 run_id 的上一次终态（有界记忆，见 ERROR_LOOP_TRACK_LIMIT）。 */
+  private readonly lastTerminalByRun = new Map<string, 'failed' | 'other'>();
+  private errorLoop = { failures: 0, consecutive: 0 };
   private updatedAt = 0;
   /** q-error-e3：errors_total{code,category}（键=code；空 map = 快照省略 errors 域） */
   private errors = new Map<string, { category: string; count: number }>();
@@ -114,14 +163,17 @@ export class MetricsAccumulator {
         case 'run.completed':
           this.runs.completed += 1;
           this.recordDuration(readData(event)?.duration_ms);
+          this.recordTerminal(event, 'other');
           break;
         case 'run.failed':
           this.runs.failed += 1;
           this.recordDuration(readData(event)?.duration_ms);
           this.recordError(readData(event));
+          this.recordTerminal(event, 'failed');
           break;
         case 'run.cancelled':
           this.runs.cancelled += 1;
+          this.recordTerminal(event, 'other');
           break;
         case 'tool.call.started':
           this.toolCalls.total += 1;
@@ -147,6 +199,7 @@ export class MetricsAccumulator {
   /** 当前快照（每次返回新对象） */
   snapshot(): MetricsSnapshot {
     const runCount = this.runs.completed + this.runs.failed;
+    const quantiles = this.durationBuckets.summary();
     const snapshot: MetricsSnapshot = {
       runs: { ...this.runs },
       tool_calls: { ...this.toolCalls },
@@ -155,8 +208,20 @@ export class MetricsAccumulator {
         total: this.duration.total,
         max: this.duration.max,
         avg: runCount > 0 ? this.duration.total / runCount : 0,
+        // O3：无样本即省略（缺省快照逐字节不变）。
+        ...(quantiles.p50 !== undefined ? { p50: quantiles.p50 } : {}),
+        ...(quantiles.p95 !== undefined ? { p95: quantiles.p95 } : {}),
+        ...(quantiles.p99 !== undefined ? { p99: quantiles.p99 } : {}),
       },
       updated_at: this.updatedAt,
+    };
+    // O3：错误循环率（只导率 + 分子分母；无失败事件整块省略）。
+    if (this.errorLoop.failures > 0) {
+      snapshot.error_loop = {
+        failures: this.errorLoop.failures,
+        consecutive: this.errorLoop.consecutive,
+        rate: this.errorLoop.consecutive / this.errorLoop.failures,
+      };
     };
     // q-error-e3：空 map 省略字段（缺省快照逐字节不变）；字典序保证重建形状一致。
     if (this.errors.size > 0) {
@@ -178,6 +243,9 @@ export class MetricsAccumulator {
     this.toolCalls = { total: 0, failed: 0 };
     this.llm = { requests: 0, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
     this.duration = { total: 0, max: 0 };
+    this.durationBuckets.reset();
+    this.lastTerminalByRun.clear();
+    this.errorLoop = { failures: 0, consecutive: 0 };
     this.updatedAt = 0;
     this.errors = new Map();
     this.degradations = new Map();
@@ -187,6 +255,36 @@ export class MetricsAccumulator {
     const duration = nonNegative(value);
     this.duration.total += duration;
     if (duration > this.duration.max) this.duration.max = duration;
+    // O3：只有事件**真的带了**有限非负 duration_ms 才进分位桶；缺省 / 非法值按
+    // `nonNegative` 折成 0 计入 total/max/avg（既有口径逐字不变），但不得进桶——
+    // 否则「没报时长」会被算成「1ms 内跑完」，分位就撒谎了。
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      this.durationBuckets.observe(value);
+    }
+  }
+
+  /**
+   * O3：记一次终态，维护「同一 run_id 连续失败」计数。
+   *
+   * 只在**终态**事件上更新（`run.started` 不清记忆）——重试同一个 run_id 会再次
+   * `run.started`，若在 started 清记忆则循环永远计不到连续。`run_id` 缺失/空的事件
+   * 不入记忆（无法归属），但失败数仍计入分母（诚实：分母 = 全部失败事件）。
+   */
+  private recordTerminal(event: RunEvent, outcome: 'failed' | 'other'): void {
+    if (outcome === 'failed') {
+      this.errorLoop.failures += 1;
+      if (this.lastTerminalByRun.get(event.run_id) === 'failed') {
+        this.errorLoop.consecutive += 1;
+      }
+    }
+    if (typeof event.run_id !== 'string' || event.run_id.length === 0) return;
+    // 刷新插入序（最近用过的排最后），超限淘汰最旧一条。
+    this.lastTerminalByRun.delete(event.run_id);
+    this.lastTerminalByRun.set(event.run_id, outcome);
+    if (this.lastTerminalByRun.size > ERROR_LOOP_TRACK_LIMIT) {
+      const oldest = this.lastTerminalByRun.keys().next();
+      if (!oldest.done) this.lastTerminalByRun.delete(oldest.value);
+    }
   }
 
   /** q-error-e3：envelope error_code+category 计数；无稳定码的事件不入 errors_total。 */

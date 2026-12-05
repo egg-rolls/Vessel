@@ -182,19 +182,34 @@ export {
 } from './log-hub.js';
 // 日志端口（0.10 R2-14）：Logger / LogLevel / LogFields / LoggingConfig 经 ./types 导出
 export { createStderrLogger, noopLogger, withFields, writeStderrNotice } from './logging.js';
-// Observability（0.4 C2 聚合 + 0.5 F2 trace）
+// Observability（0.4 C2 聚合 + 0.5 F2 trace + O3 live 维度）
 export {
+  composeLiveMetrics,
   createDefaultTraceRedactor,
+  type EngineHealthFacts,
+  type EnginePoolExport,
+  type EnginePoolFacts,
+  type EnginePoolMemberExport,
+  type EnginePoolMemberFacts,
+  type EnginePoolMemberStatus,
   FileTraceRecorder,
   type FileTraceRecorderOptions,
+  type LiveMetricsExtras,
+  type LiveMetricsSources,
   MetricsCollector,
   type MetricsSnapshot,
+  type NodeHealthFacts,
   type PruneTraceOptions,
   type PruneTraceResult,
   pruneTrace,
+  DURATION_BUCKET_BOUNDS_MS,
+  QuantileBuckets,
+  type QuantileSummary,
   type ReadTraceOptions,
   readTraceEvents,
   rebuildMetrics,
+  type RunLiveFacts,
+  type TimelineRangeReadFacts,
   type TraceRecorderStats,
 } from './observability/index.js';
 // Runtime（0.52）：PII / 密钥脱敏 + 内存句柄 vault + 审批解锁
