@@ -22,6 +22,7 @@ import { t, useLocale } from '../../i18n';
 import { closedAgentSessionIds } from '../../state/archive-visibility';
 import { useDepthColor } from '../../state/depth-color';
 import { groupSessionsByDay, normalizeSessionTitle, sessionTitle } from '../../state/sessions';
+import { avatarMonogram } from '../auth/avatar-initial';
 import { ConnectPrompt, useConnectPromptVisible } from '../gateway/ConnectPrompt';
 import { SESSION_REF_MIME, sessionRefAddressOf, sessionRefPayloadOf } from './session-ref';
 
@@ -498,6 +499,25 @@ export function SessionList({
                     // 与 depth hue 正交：同一 span 两属性，前端不重算 parent 链。
                     const agentRole = session.agent?.role ?? agentRoles?.get(session.session_id);
                     const roleProps = agentRole === 'temporary' ? { 'data-role': 'temporary' } : {};
+                    // 最小 agent cue（q-session-card-preview S5 · 用户裁 Q4/Q6-Q10）：
+                    // 身份**单源** —— 复用上面四级第二行已派生的同一批事实（session.agent
+                    // 主路径 + roster 反查回落），不新增第二套反查 / 副本；首字母复用生产
+                    // avatarMonogram（无第二份规则），色相 / temporary 复用 depthProps /
+                    // roleProps（hueOf 单源）。只在移动卡片列画（mobile prop = 既有 ≤680
+                    // 判据，勿新造断点）⇒ 桌面零 DOM 改动。
+                    const cueName =
+                      ownAgentName ||
+                      agentAddress?.split('@')[0]?.trim() ||
+                      agentLabel?.split('@')[0]?.trim() ||
+                      agentRetiredLabel?.split('@')[0]?.trim();
+                    // 无 name 退 id；都没有 ⇒ null ⇒ 不画 cue（E-G15 / D12）。
+                    const cueMonogram = avatarMonogram(cueName, ownAgent?.id);
+                    // 现役 / 退役与第二行同一口径：地址档与 roster 现役档 ⇒ 现役；
+                    // body_history 反查档 ⇒ 退役；只剩 session.agent ⇒ 按 primary 判。
+                    const cueLive =
+                      agentAddress !== undefined || agentLabel !== undefined
+                        ? true
+                        : agentRetiredLabel === undefined && ownAgentLive;
                     const snippet = query.trim()
                       ? searchSnippets?.get(session.session_id)
                       : undefined;
@@ -579,6 +599,21 @@ export function SessionList({
                             >
                               <span className="session-title">
                                 <StatusGlyph status={session.status} />
+                                {/* 最小 agent cue：StatusGlyph 之后、标题文本之前（gap 6 既有）。
+                                    装饰性 ⇒ aria-hidden（地址行仍在承载可读文本；④A 批再把 agent
+                                    名并入卡片可及名）。退役不消费 depth / role（状态语义优先，
+                                    与第二行灰档同口径）。 */}
+                                {mobile && cueMonogram !== null && (
+                                  <span
+                                    className={
+                                      cueLive ? 'session-agent-cue' : 'session-agent-cue retired'
+                                    }
+                                    aria-hidden="true"
+                                    {...(cueLive ? { ...depthProps, ...roleProps } : {})}
+                                  >
+                                    {cueMonogram}
+                                  </span>
+                                )}
                                 <Tooltip label={titleTooltip}>
                                   <span className="session-title-text">{title}</span>
                                 </Tooltip>
