@@ -59,7 +59,8 @@ export class QuantileBuckets {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return;
     this.total += 1;
     if (value > this.max) this.max = value;
-    this.counts[this.bucketOf(value)] += 1;
+    const index = this.bucketOf(value);
+    this.counts[index] = (this.counts[index] ?? 0) + 1;
   }
 
   /** 当前摘要（每次返回新对象）。 */

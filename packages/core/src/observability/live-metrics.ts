@@ -26,6 +26,7 @@
  */
 
 import { timelineRangeReadCounters } from '../timeline/read-port.js';
+import type { Logger } from '../types/logging.js';
 import type { MetricsSnapshot } from './metrics.js';
 import type { QuantileSummary } from './quantiles.js';
 
@@ -82,6 +83,8 @@ export interface TimelineRangeReadFacts {
 
 /** live 事实源；全部可选——缺省 = 该维度不导出（不报假零）。 */
 export interface LiveMetricsSources {
+  /** 导出预算超界时 warn 一次（不阻断，A1 范式）；缺省 = 静默截断。 */
+  logger?: Logger;
   engine?: () => EngineHealthFacts | undefined;
   enginePool?: () => EnginePoolFacts | undefined;
   runs?: () => RunLiveFacts | undefined;
@@ -136,6 +139,9 @@ export interface LiveMetricsExtras {
 /** 池成员导出行硬顶（size 不可信时的兜底；正常池大小是个位数）。 */
 const POOL_MEMBER_EXPORT_HARD_CAP = 64;
 
+/** 导出预算超界 warn 只打一次（scrape 可以很密，不能每拍刷日志）。 */
+let poolBudgetWarned = false;
+
 const POOL_STATUSES: readonly EnginePoolMemberStatus[] = [
   'starting',
   'ready',
@@ -146,14 +152,9 @@ const POOL_STATUSES: readonly EnginePoolMemberStatus[] = [
 ];
 
 function emptyStatusCounts(): Record<EnginePoolMemberStatus, number> {
-  return {
-    starting: 0,
-    ready: 0,
-    draining: 0,
-    disabled: 0,
-    adopted: 0,
-    external: 0,
-  };
+  const counts = {} as Record<EnginePoolMemberStatus, number>;
+  for (const status of POOL_STATUSES) counts[status] = 0;
+  return counts;
 }
 
 function toCount(value: unknown): number {
@@ -225,7 +226,19 @@ export function composeLiveMetrics(
   }
 
   const pool = readSource(sources.enginePool);
-  if (pool !== undefined) out.engine_pool = projectPool(pool);
+  if (pool !== undefined) {
+    const projected = projectPool(pool);
+    out.engine_pool = projected;
+    if (projected.truncated && !poolBudgetWarned) {
+      // 预算超界：warn 一次、不阻断（超出部分只体现在 members_total / truncated）。
+      poolBudgetWarned = true;
+      sources.logger?.warn('metrics.pool_export_budget_exceeded', {
+        size: projected.size,
+        members_total: projected.members_total,
+        exported_rows: projected.members.length,
+      });
+    }
+  }
 
   const runs = readSource(sources.runs);
   if (runs !== undefined) {
@@ -233,7 +246,8 @@ export function composeLiveMetrics(
   }
 
   const nodeHealth = readSource(sources.nodeHealth);
-  if (nodeHealth !== undefined) {
+  // 零探测（没有 health 订阅 ⇒ watcher 需求驱动不探测）不是「up 率 0%」——整块省略。
+  if (nodeHealth !== undefined && toCount(nodeHealth.probes_total) > 0) {
     out.node_health = {
       probes_total: toCount(nodeHealth.probes_total),
       probes_up: toCount(nodeHealth.probes_up),

@@ -1519,7 +1519,7 @@ export async function buildTenantRuntime(
     ...(options.loadFeishuModule ? { loadModule: options.loadFeishuModule } : {}),
   });
 
-  const metrics = createMetricsCollector(events, config, options.metricsFactory);
+  const metrics = createMetricsCollector(events, config, options.metricsFactory, logger);
 
   // ── C4：AI 命名（ControlPlane 元数据写，与 sessions.rename 同一 save 路径） ──
   // 订阅本 tenant 事件流（含成员转发事件）；fire-and-forget，失败只 warn，

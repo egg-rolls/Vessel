@@ -761,7 +761,12 @@ export function assemblePlatformHttp(opts: PlatformGatewayOptions): PlatformHttp
    * 暴露（scrape 时求值）：时序曲线交给外部 Prometheus/Grafana，事件日志不再出现
    * 周期资源行，也没有周期定时器。见 `./metrics.ts`（指标族）与 `../prometheus.ts`。
    */
-  const metrics = createPlatformMetrics({ stats: () => proxy.stats(), version });
+  const metrics = createPlatformMetrics({
+    stats: () => proxy.stats(),
+    version,
+    // O3：engine 池事实源（组合根注入；缺省 = 不登记池指标族）。
+    ...(opts.enginePool !== undefined ? { enginePool: opts.enginePool } : {}),
+  });
 
   const server = Bun.serve<PlatformWsData>({
     port: opts.port,

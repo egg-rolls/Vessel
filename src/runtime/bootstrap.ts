@@ -907,6 +907,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
   // 池事实由平台 `/metrics` 导出）、tenant scheduler、node 健康探测。
   // 全部用 getter 晚绑定读现值（supervisor 晚装配 / watcher 晚回填都不需要重建）。
   const liveMetrics: LiveMetricsSources = {
+    logger,
     engine: () => {
       const supervisor = engineSupervisorRef.current;
       if (supervisor === undefined) return undefined;

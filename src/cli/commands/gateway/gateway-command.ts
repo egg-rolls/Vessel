@@ -3822,6 +3822,8 @@ export async function runPlatformGatewayForeground(
   let supervisor: NodeSupervisor | undefined;
   // 池 S20：engine 池监督（size>0 才建）；声明在 try 外供 finally 读（同 supervisor 口径）。
   let poolSupervisor: PoolSupervisor | undefined;
+  // O3：池大小（= 平台 /metrics 里 per-slot 标签行数的上限）；仅作导出元数据。
+  let enginePoolSizeForMetrics = 0;
   // handoff（0.52）：命中「保留子进程」时，成功/失败/退出路径都不能把它们停掉。
   // 声明必须在 try 之外 —— 下面的 finally 也要读它（否则 keep 会被回滚）。
   let handoffKept = false;
@@ -4006,6 +4008,7 @@ export async function runPlatformGatewayForeground(
     const enginePool = config.gateway?.enginePool;
     if (enginePool !== undefined && (enginePool.size ?? 0) > 0) {
       const poolSize = enginePool.size ?? 0;
+      enginePoolSizeForMetrics = poolSize;
       if (poolSize === 1) {
         printErr(
           ui.err('engine_pool_invalid_size: gateway.engine_pool.size must be >= 2 when enabled'),
@@ -4264,6 +4267,12 @@ export async function runPlatformGatewayForeground(
         ...(Number.isInteger(hubPort) && hubPort > 0
           ? { hubOrigins: platformBrowserOrigins(hubHostname, hubPort) }
           : {}),
+        // O3：engine 池健康导出（平台 /metrics，纯 metrics 无新 RPC）。scrape 时读
+        // `poolSupervisor.members()`；池未启用 ⇒ undefined ⇒ 不登记池指标族。
+        enginePool: () =>
+          poolSupervisor === undefined
+            ? undefined
+            : { size: enginePoolSizeForMetrics, members: poolSupervisor.members() },
         staticDir: options.staticDir,
         // 0.57：`/build.json` 的实时字段 —— 判据复用 `web-dist.ts`，平台不自己比 mtime。
         // 这是「产物过期但没人重建」时唯一能被浏览器看见的证据。

@@ -7,6 +7,7 @@
  */
 
 import type { AuthSettings } from '../auth/routes.js';
+import type { EnginePoolMetricsFacts } from './metrics.js';
 
 /** 平台侧注入的 node 描述；G3 起一个平台可注入多个本地 node。 */
 export interface PlatformNodeDescriptor {
@@ -206,6 +207,13 @@ export interface PlatformGatewayOptions {
    */
   resolveNodeCredential: (nodeId?: string) => PlatformNodeCredential;
   version?: string;
+  /**
+   * O3：engine 池健康的事实源（组合根注入，scrape 时求值）。
+   *
+   * 平台进程持有 `PoolSupervisor`，node 进程没有——所以池的 engine-health 走平台
+   * `/metrics`（纯 metrics 导出，无新 RPC）。省略 / 返回 undefined ⇒ 不登记池指标族。
+   */
+  enginePool?: () => EnginePoolMetricsFacts | undefined;
   /** 0.56：WebUI 登录；缺省 = 不启用（行为与 0.55 一致）。 */
   auth?: PlatformAuthOptions | undefined;
   /**

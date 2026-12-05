@@ -21,7 +21,40 @@ import type { PlatformProxyStats } from './proxy.js';
 export interface PlatformMetricsSource {
   stats: () => PlatformProxyStats;
   version: string;
+  /**
+   * O3：engine 池事实源（组合根注入；`vessel gateway` 前台持有 `PoolSupervisor`）。
+   * 缺省 / 返回 undefined ⇒ 不登记池指标族（不报假零）。
+   */
+  enginePool?: () => EnginePoolMetricsFacts | undefined;
 }
+
+/**
+ * O3：池成员事实（结构镜像；serve 不 import asm 的 `PoolSupervisor`）。
+ * **不导 id / port**：respawn 每次换 id，会造成标签抖动与内部标识外泄。
+ */
+export interface EnginePoolMetricsMember {
+  status: string;
+  restarts: number;
+  owned: boolean;
+}
+
+export interface EnginePoolMetricsFacts {
+  /** 配置的池大小 = per-slot 标签行数的上限。 */
+  size: number;
+  members: readonly EnginePoolMetricsMember[];
+}
+
+/** per-slot 标签行硬顶（size 不可信时兜底）。 */
+const POOL_SLOT_CAP = 64;
+
+const POOL_STATUSES: readonly string[] = [
+  'starting',
+  'ready',
+  'draining',
+  'disabled',
+  'adopted',
+  'external',
+];
 
 /**
  * 登记平台资源指标族。`collect` 闭包在 scrape 时读 `process` / `stats()`，
@@ -118,6 +151,74 @@ export function createPlatformMetrics(source: PlatformMetricsSource): Prometheus
     help: 'Bytes currently pending send across platform proxy WebSocket bridges.',
     collect: () => [{ value: stats().ws_pending_bytes, labels }],
   });
+
+  // ── O3：engine 池健康（纯 metrics 导出；标签基数有界）───────────────
+  // 采集点 = 组合根注入的 `PoolSupervisor.members()`（scrape 时求值，零新聚合器）。
+  // 标签基数：status ≤ 6；slot ≤ 池大小（external 超出部分只进 members_total）。
+  const enginePool = source.enginePool;
+  if (enginePool !== undefined) {
+    registry.register({
+      name: 'vessel_engine_pool_size',
+      type: 'gauge',
+      help: 'Configured engine pool size (upper bound of per-slot series).',
+      collect: () => {
+        const facts = enginePool();
+        return facts === undefined ? [] : [{ value: facts.size, labels }];
+      },
+    });
+    registry.register({
+      name: 'vessel_engine_pool_members_total',
+      type: 'gauge',
+      help: 'Engine pool members currently tracked (including adopted/external).',
+      collect: () => {
+        const facts = enginePool();
+        return facts === undefined ? [] : [{ value: facts.members.length, labels }];
+      },
+    });
+    registry.register({
+      name: 'vessel_engine_pool_members',
+      type: 'gauge',
+      help: 'Engine pool members by status (bounded label set).',
+      collect: () => {
+        const facts = enginePool();
+        if (facts === undefined) return [];
+        const counts = new Map<string, number>();
+        for (const member of facts.members) {
+          if (!POOL_STATUSES.includes(member.status)) continue;
+          counts.set(member.status, (counts.get(member.status) ?? 0) + 1);
+        }
+        return POOL_STATUSES.filter((status) => counts.has(status)).map((status) => ({
+          value: counts.get(status) ?? 0,
+          labels: { ...labels, status },
+        }));
+      },
+    });
+    registry.register({
+      name: 'vessel_engine_pool_disabled',
+      type: 'gauge',
+      help: '1 when any engine pool member exhausted its restart budget (circuit-breaker lead signal).',
+      collect: () => {
+        const facts = enginePool();
+        if (facts === undefined) return [];
+        const disabled = facts.members.some((member) => member.status === 'disabled');
+        return [{ value: disabled ? 1 : 0, labels }];
+      },
+    });
+    registry.register({
+      name: 'vessel_engine_pool_member_restarts',
+      type: 'gauge',
+      help: 'Restarts per engine pool slot (slot label bounded by pool size).',
+      collect: () => {
+        const facts = enginePool();
+        if (facts === undefined) return [];
+        const cap = Math.min(Math.max(Math.floor(facts.size), 0), POOL_SLOT_CAP);
+        return facts.members.slice(0, cap).map((member, slot) => ({
+          value: member.restarts,
+          labels: { ...labels, slot: String(slot) },
+        }));
+      },
+    });
+  }
 
   return registry;
 }

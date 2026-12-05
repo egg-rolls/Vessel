@@ -197,6 +197,7 @@ export {
   type LiveMetricsExtras,
   type LiveMetricsSources,
   MetricsCollector,
+  type MetricsAccumulatorOptions,
   type MetricsSnapshot,
   type NodeHealthFacts,
   type PruneTraceOptions,

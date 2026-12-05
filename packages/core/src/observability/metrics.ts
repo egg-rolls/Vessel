@@ -10,6 +10,7 @@
  */
 
 import type { EventStream, RunEvent, Unsubscribe } from '../types/event.js';
+import type { Logger } from '../types/logging.js';
 import type { LiveMetricsExtras } from './live-metrics.js';
 import { QuantileBuckets } from './quantiles.js';
 
@@ -102,6 +103,11 @@ function nonNegative(value: unknown): number {
  */
 const ERROR_LOOP_TRACK_LIMIT = 1_024;
 
+/** 累加器可选项（additive）：`logger` 只用于预算超界 warn，不参与聚合。 */
+export interface MetricsAccumulatorOptions {
+  logger?: Logger;
+}
+
 /**
  * 可选计数：字段缺失 / 非数字 / 负数 → `undefined`（= 没有数据）。
  *
@@ -129,6 +135,11 @@ function readObject(value: unknown): Record<string, unknown> | undefined {
  * 纯累加器：实时 collector 与 trace 重建共用，保证语义一致。
  */
 export class MetricsAccumulator {
+  /** 预算超界 warn 只打一次（budget 超界 warn 不阻断，A1 范式）。 */
+  private budgetWarned = false;
+
+  constructor(private readonly options: MetricsAccumulatorOptions = {}) {}
+
   private runs = { started: 0, completed: 0, failed: 0, cancelled: 0 };
   private toolCalls = { total: 0, failed: 0 };
   private llm: MetricsSnapshot['llm'] = {
@@ -246,6 +257,7 @@ export class MetricsAccumulator {
     this.durationBuckets.reset();
     this.lastTerminalByRun.clear();
     this.errorLoop = { failures: 0, consecutive: 0 };
+    this.budgetWarned = false;
     this.updatedAt = 0;
     this.errors = new Map();
     this.degradations = new Map();
@@ -284,6 +296,13 @@ export class MetricsAccumulator {
     if (this.lastTerminalByRun.size > ERROR_LOOP_TRACK_LIMIT) {
       const oldest = this.lastTerminalByRun.keys().next();
       if (!oldest.done) this.lastTerminalByRun.delete(oldest.value);
+      if (!this.budgetWarned) {
+        // 预算超界：warn 一次、不阻断（率继续累计，只是最旧的 run 记忆被淘汰）。
+        this.budgetWarned = true;
+        this.options.logger?.warn('metrics.error_loop_budget_exceeded', {
+          limit: ERROR_LOOP_TRACK_LIMIT,
+        });
+      }
     }
   }
 
@@ -352,9 +371,10 @@ export class MetricsAccumulator {
  */
 export class MetricsCollector {
   private unsubscribe?: Unsubscribe;
-  private readonly accumulator = new MetricsAccumulator();
+  private readonly accumulator: MetricsAccumulator;
 
-  constructor(events: EventStream) {
+  constructor(events: EventStream, options: MetricsAccumulatorOptions = {}) {
+    this.accumulator = new MetricsAccumulator(options);
     this.unsubscribe = events.subscribe((event) => this.accumulator.apply(event));
   }
 

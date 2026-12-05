@@ -14,6 +14,7 @@ import {
   type EventBus,
   type EventStream,
   type LiveMetricsSources,
+  type Logger,
   MemoryEventStream,
   MetricsCollector,
   type MetricsSnapshot,
@@ -67,11 +68,13 @@ export function createMetricsCollector(
   events: EventStream,
   config: VesselConfig,
   factory?: MetricsFactory,
+  logger?: Logger,
 ): MetricsControlLike | undefined {
   if (!isObservabilityConfigured(config)) return undefined;
   if (config.observability?.metrics === false) return undefined;
 
-  return factory ? factory(events) : new MetricsCollector(events);
+  // O3：`logger` 只用于导出预算超界 warn（不阻断）；缺省 = 静默。
+  return factory ? factory(events) : new MetricsCollector(events, { logger });
 }
 
 /** shutdown 时退订；失败不阻断退出 */
