@@ -23,6 +23,11 @@
  *   不进 platform-children.json，manifest 非 hub 单源）；verify 以 hub 为显式目标，
  *   读数缺失 ⇒ fail loud（阻断 FAIL），不允许静默跳过。
  *
+ * process-alive 探测（fix/restart-verify-probe-retry）：probeAlive 至多 3 次尝试、150ms 退避，
+ *   三态 alive/dead/indeterminate——任一尝试确认 alive ⇒ PASS；全部确认 dead ⇒ FAIL（blocking）；
+ *   全部 indeterminate（超时/空输出/spawn 错误等探测失败）⇒ 独立可诊断阻断态
+ *   indeterminate=[目标(reason)]（仍 blocking、exit 1；探测失败永不视为存活，方向性 fail-safe 不变）。
+ *
  * 用法：
  *   bun run scripts/restart-verify.ts snapshot [--label L] [--data-dir D] [--config C] [--out FILE]
  *   bun run scripts/restart-verify.ts verify --before FILE [--after FILE] [--scope all|platform|node|hub]
@@ -43,6 +48,9 @@ const USAGE =
 const DEFAULT_HEALTH_PORTS = [8642, 8644];
 const HEALTH_TIMEOUT_MS = 3000;
 const PROBE_TIMEOUT_MS = 3000;
+/** 存活探测重试：tasklist 偶发空输出/超时属 transient，不得单次探测即判死（false-negative 阻断）。 */
+const PROBE_ATTEMPTS = 3;
+const PROBE_RETRY_DELAY_MS = 150;
 
 /** 单个进程读数：pid 文件缺失/损坏 ⇒ 全 null（verify 侧 fail loud）。 */
 interface ProcessReading {
@@ -50,6 +58,10 @@ interface ProcessReading {
   started_at: string | null;
   port: number | null;
   alive: boolean | null;
+  /** 三态探测结果：alive 布尔仅承载确认存活(true)/确认不存在(false)；indeterminate ⇒ alive=null。旧快照可缺省。 */
+  probe?: 'alive' | 'dead' | 'indeterminate';
+  /** probe=indeterminate 时的诊断原因（timeout|empty-output|spawn-error|bad-exit|kill-error）。 */
+  probe_reason?: string;
   name?: string;
 }
 interface LogReading {
@@ -106,7 +118,7 @@ function readProcess(path: string, name?: string): ProcessReading {
     typeof raw.pid === 'number' && Number.isInteger(raw.pid) && raw.pid > 0 ? raw.pid : null;
   base.started_at = typeof raw.started_at === 'string' ? raw.started_at : null;
   base.port = typeof raw.port === 'number' ? raw.port : null;
-  base.alive = base.pid === null ? null : probeAlive(base.pid);
+  if (base.pid !== null) withProbe(base, base.pid);
   return base;
 }
 /**
@@ -132,7 +144,7 @@ function readHubLock(path: string): ProcessReading {
       : typeof raw.started_at === 'number' && Number.isFinite(raw.started_at)
         ? String(raw.started_at)
         : null;
-  base.alive = base.pid === null ? null : probeAlive(base.pid);
+  if (base.pid !== null) withProbe(base, base.pid);
   return base;
 }
 /**
@@ -156,22 +168,71 @@ function scanYamlBool(text: string, keyPath: string[]): boolean | null {
   }
   return null;
 }
-/** 存活探测：Windows 进程查询（tasklist）／POSIX kill -0（EPERM＝存在但无权 ⇒ 活）。 */
-function probeAlive(pid: number): boolean {
+/** 三态探测结果：alive＝确认存活／dead＝确认不存在／indeterminate＝探测失败（reason 可诊断）。 */
+interface ProbeResult {
+  state: 'alive' | 'dead' | 'indeterminate';
+  reason?: string;
+}
+/**
+ * 单次探测（无重试）。Windows tasklist：status 0 且 CSV 含 "pid" ⇒ alive；
+ * status 0 且输出非空不含 pid ⇒ dead（tasklist 明确报无匹配）；
+ * spawn 错误／超时（status null）／非零退出／空输出 ⇒ indeterminate（不猜活也不猜死）。
+ * POSIX kill -0：成功/EPERM（存在但无权）⇒ alive；ESRCH ⇒ dead；其余错误 ⇒ indeterminate。
+ */
+function probeOnce(pid: number): ProbeResult {
   if (process.platform === 'win32') {
     const result = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH', '/FO', 'CSV'], {
       encoding: 'utf8',
       timeout: PROBE_TIMEOUT_MS,
       windowsHide: true,
     });
-    return result.status === 0 && (result.stdout ?? '').includes(`"${pid}"`);
+    if (result.error !== undefined) {
+      const code = (result.error as NodeJS.ErrnoException).code;
+      return { state: 'indeterminate', reason: code === 'ETIMEDOUT' ? 'timeout' : 'spawn-error' };
+    }
+    if (result.status === null) return { state: 'indeterminate', reason: 'timeout' };
+    if (result.status !== 0) {
+      return { state: 'indeterminate', reason: `bad-exit(${String(result.status)})` };
+    }
+    const stdout = result.stdout ?? '';
+    if (stdout.trim() === '') return { state: 'indeterminate', reason: 'empty-output' };
+    return stdout.includes(`"${pid}"`) ? { state: 'alive' } : { state: 'dead' };
   }
   try {
     process.kill(pid, 0);
-    return true;
+    return { state: 'alive' };
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EPERM') return { state: 'alive' };
+    if (code === 'ESRCH') return { state: 'dead' };
+    return { state: 'indeterminate', reason: `kill-error(${code ?? 'unknown'})` };
   }
+}
+/** 同步退避（零依赖：私有 SAB 上 Atomics.wait，不忙等、不触共享状态）。 */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+/**
+ * 存活探测（带重试）：任一尝试确认 alive ⇒ alive；全部尝试确认 dead ⇒ dead；
+ * 其余（从未拿到 alive 也从未拿到 dead）⇒ indeterminate，附最后一次失败原因。
+ * 方向性不变：探测失败永不视为存活（fail-safe，仅消除 transient false-negative）。
+ */
+function probeAlive(pid: number): ProbeResult {
+  let last: ProbeResult = { state: 'indeterminate', reason: 'no-attempt' };
+  for (let attempt = 0; attempt < PROBE_ATTEMPTS; attempt += 1) {
+    if (attempt > 0) sleepSync(PROBE_RETRY_DELAY_MS);
+    last = probeOnce(pid);
+    if (last.state !== 'indeterminate') return last;
+  }
+  return last;
+}
+/** 读数挂三态探测：alive 布尔仅承载确认活/确认死；indeterminate ⇒ alive=null＋probe_reason。 */
+function withProbe(base: ProcessReading, pid: number): ProcessReading {
+  const probe = probeAlive(pid);
+  base.probe = probe.state;
+  base.alive = probe.state === 'alive' ? true : probe.state === 'dead' ? false : null;
+  if (probe.reason !== undefined) base.probe_reason = probe.reason;
+  return base;
 }
 /** log marker：字节数＋换行计数（行数）；缺失 ⇒ null。 */
 function readLog(path: string): LogReading | null {
@@ -217,8 +278,9 @@ function collectSnapshot(dataDir: string, configPath: string): Snapshot {
       pid,
       started_at: typeof entry.started_at === 'string' ? entry.started_at : null,
       port: null,
-      alive: pid === null ? null : probeAlive(pid),
+      alive: null,
     };
+    if (pid !== null) withProbe(child, pid);
     if (typeof entry.name === 'string') child.name = entry.name;
     children.push(child);
   }
@@ -281,7 +343,8 @@ function humanSummary(s: Snapshot): string {
   ];
   for (const [role, p] of named) {
     lines.push(
-      `${role}: pid=${String(p.pid)} started_at=${p.started_at ?? 'MISSING'} alive=${String(p.alive)}`,
+      `${role}: pid=${String(p.pid)} started_at=${p.started_at ?? 'MISSING'} alive=${String(p.alive)}` +
+        (p.probe === 'indeterminate' ? ` probe=indeterminate(${p.probe_reason ?? 'unknown'})` : ''),
     );
   }
   for (const log of s.logs) lines.push(`log ${log.path}: lines=${log.lines} bytes=${log.bytes}`);
@@ -381,13 +444,30 @@ function collectCoreChecks(
       .filter((c) => c.name !== 'hub')
       .map((c): [string, ProcessReading] => [`child:${c.name ?? '?'}`, c]),
   ];
-  const dead = current.filter(([, p]) => p.alive !== true).map(([name]) => name);
+  // process-alive 三态（重试后）：确认 dead／pid 缺失 ⇒ not-alive/missing；
+  // indeterminate（探测失败，从未确认活也未确认死）⇒ 独立可诊断阻断态，不得静默 PASS/FAIL。
+  // 旧快照无 probe 字段 ⇒ 回退既有布尔口径（alive!==true 即 not-alive/missing），不放宽。
+  const dead = current
+    .filter(
+      ([, p]) => p.pid === null || p.alive === false || (p.probe === undefined && p.alive !== true),
+    )
+    .map(([name]) => name);
+  const indeterminate = current
+    .filter(([, p]) => p.probe === 'indeterminate')
+    .map(([name, p]) => `${name}(${p.probe_reason ?? 'unknown'})`);
   checks.push({
     name: 'process-alive',
     blocking: true,
-    pass: dead.length === 0,
+    pass: dead.length === 0 && indeterminate.length === 0,
     detail:
-      dead.length === 0 ? `all ${current.length} alive` : `not-alive/missing=[${dead.join(',')}]`,
+      dead.length === 0 && indeterminate.length === 0
+        ? `all ${current.length} alive`
+        : [
+            dead.length > 0 ? `not-alive/missing=[${dead.join(',')}]` : '',
+            indeterminate.length > 0 ? `indeterminate=[${indeterminate.join(',')}]` : '',
+          ]
+            .filter((part) => part !== '')
+            .join(' '),
   });
   const shaPass =
     before.config.sha256 !== null &&
