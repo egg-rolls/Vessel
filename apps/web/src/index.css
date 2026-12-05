@@ -43,6 +43,7 @@
 @import "./styles/domains/hub.css" layer(legacy);
 @import "./styles/domains/nodes.css" layer(legacy);
 @import "./styles/domains/teams.css" layer(legacy);
+@import "./styles/domains/agents.css" layer(legacy);
 
 /* 共享 UI 包：宿主构建必须扫描包内组件用到的 utilities。 */
 @source "../../../packages/plugin-ui/src";

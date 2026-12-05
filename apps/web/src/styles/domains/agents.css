@@ -1,0 +1,209 @@
+/* 名册树形（q-roster-depth2-visibility）：AgentsView 局部布局，零新共享组件/容器。
+   范式锚：Primer TreeView（层级导轨 / 默认全展开）+ APG treeview + Carbon（0 间距堆叠）。
+   布局探索值（E-1/E-2/E-5）收拢在本域局部 custom properties，不进 tokens.css
+   （零新 token；语义色全部复用既有 token）。 */
+
+.roster-tree {
+  /* E-1 导轨线宽 / E-2 行高 48（用户裁 A3）/ caret 字形 20 / 触控靶 = 既有 --touch-target 44 */
+  --roster-rail-w: 1px;
+  --roster-row-h: 48px;
+  --roster-caret-glyph: 20px;
+  --roster-caret-hit: var(--touch-target);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.roster-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── 行：缩进 = min(depth,4) × --session-depth-step（复用会话卡步长 token）── */
+.roster-row {
+  --indent: calc(var(--depth, 0) * var(--session-depth-step));
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--roster-row-h);
+  padding: 6px var(--space-2) 6px calc(var(--indent) + var(--space-2));
+  border-radius: var(--shape-sm);
+  cursor: pointer;
+}
+/* 层级导轨：每级一条 1px 中性竖线（A2/A6：--faint，不用 accent——--accent≡--ok
+   同值 ⇒ 与 completed 绿 chip 同色族易混；亮档 ≈4.0:1 / 暗档 ≈5.9:1，≥3:1）。 */
+.roster-row::before {
+  content: '';
+  position: absolute;
+  left: var(--space-2);
+  top: 0;
+  bottom: 0;
+  width: var(--indent);
+  background: repeating-linear-gradient(
+    to right,
+    var(--faint) 0,
+    var(--faint) var(--roster-rail-w),
+    transparent var(--roster-rail-w),
+    transparent var(--session-depth-step)
+  );
+  pointer-events: none;
+}
+.roster-row.is-flat::before {
+  content: none;
+}
+.roster-row:hover {
+  background: var(--hover-tint);
+}
+/* focus ≠ selection（APG）：焦点环走既有 --focus-ring，落在行上。 */
+.roster-item:focus-visible {
+  outline: none;
+}
+.roster-item:focus-visible > .roster-row {
+  box-shadow: var(--focus-ring);
+}
+
+/* ── caret：字形 20×20，触控靶 44×44（N7 非对称 inset，全由局部值 + token 派生）：
+   上下 = (glyph − hit)/2 = −12px（glyph 上下各余 14px；命中靶 44 在行高 48 内上下各余 2px）；
+   右 = −--space-2 = caret↔dot gap ⇒ 命中右缘 = dot 左缘，0px 吞 dot；
+   左 = glyph − hit + gap = −16px（左侧为缩进/导轨区，无交互件）。── */
+.roster-caret {
+  flex: none;
+  width: var(--roster-caret-glyph);
+  height: var(--roster-caret-glyph);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+  font-size: var(--size-sm);
+  border-radius: var(--shape-xs);
+  background: none;
+  border: 0;
+  padding: 0;
+  position: relative;
+  cursor: pointer;
+}
+button.roster-caret::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--roster-caret-glyph) - var(--roster-caret-hit)) / 2)
+    calc(-1 * var(--space-2))
+    calc((var(--roster-caret-glyph) - var(--roster-caret-hit)) / 2)
+    calc(var(--roster-caret-glyph) - var(--roster-caret-hit) + var(--space-2));
+}
+.roster-caret.is-leaf {
+  visibility: hidden;
+}
+
+/* ── 行内件：名称 flex:1 ⇒ meta（where/摘要/model/chip）右对齐（A7）── */
+.roster-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--faint);
+}
+.roster-dot.is-live {
+  background: var(--ok); /* ≡ 旧卡 bg-success（index.css --color-success: var(--ok)） */
+}
+.roster-dot.is-hidden {
+  visibility: hidden;
+}
+.roster-name {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: var(--size-base);
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 活跃强调（v2）：depth≥2 且 running ⇒ 名称 600（chip 语义不动，E-4 accent 轨弃用）。 */
+.roster-row.is-active .roster-name {
+  font-weight: 600;
+}
+.roster-where {
+  flex: none;
+  font-size: var(--size-sm);
+  color: var(--faint);
+  white-space: nowrap;
+}
+/* 折叠摘要计数 muted 不绿（A4：绿 = completed chip 语义族，避免混读）。 */
+.roster-subcount {
+  flex: none;
+  font-size: var(--size-sm);
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.roster-model {
+  flex: none;
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--size-2xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* 筛选态行内 L 徽标（A8 保留；≥2 口径下区分实际 depth）。 */
+.roster-lchip {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--size-2xs);
+  color: var(--faint);
+  border: 1px solid var(--line);
+  border-radius: var(--shape-xs);
+  padding: 0 4px;
+  line-height: 16px;
+}
+
+/* ── 父占位行（A9 现形态）：muted 成员行形，非成员——无点/chip/caret，不可点。── */
+.roster-row.is-placeholder {
+  cursor: default;
+}
+.roster-row.is-placeholder .roster-name {
+  color: var(--muted);
+  font-weight: 400;
+}
+.roster-row.is-placeholder:hover {
+  background: none;
+}
+
+/* ── 平铺（深度≥2 筛选 / fallback 分组）：行分隔线，无缩进无导轨。── */
+.roster-flat .roster-row {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.roster-flat .roster-item:last-child > .roster-row {
+  border-bottom: 0;
+}
+/* fallback / 平铺段头：按实际 depth 动态标（N4），复用 group-head 视觉语言。 */
+.roster-group {
+  margin: 0 0 var(--space-4);
+}
+.roster-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--size-2xs);
+  letter-spacing: 0.08em;
+  color: var(--faint);
+  text-transform: uppercase;
+}
+.roster-group-head .roster-group-active {
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ── 桌面：meta 字号随 tokens 升档（行高不变，A7 右对齐不动）。── */
+@media (min-width: 1024px) {
+  .roster-where,
+  .roster-subcount {
+    font-size: var(--size-md);
+  }
+}
