@@ -390,3 +390,64 @@ function isSnapshot(value: unknown): value is Snapshot {
     Array.isArray(value.logs)
   );
 }
+/** 仅显式 --health 才调用：GET 127.0.0.1 /health（端口取当前 pid record，缺省 8642/8644）。 */
+async function probeHealth(after: Snapshot): Promise<{ port: number; status: number | null }[]> {
+  const ports = [
+    after.processes.platform.port ?? DEFAULT_HEALTH_PORTS[0] ?? 8642,
+    after.processes.node.port ?? DEFAULT_HEALTH_PORTS[1] ?? 8644,
+  ];
+  const results: { port: number; status: number | null }[] = [];
+  for (const port of ports) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/health`, {
+        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      });
+      results.push({ port, status: response.status });
+    } catch {
+      results.push({ port, status: null }); // benign: 不可达 ⇒ null，阻断项据此 FAIL
+    }
+  }
+  return results;
+}
+interface VerifyOptions {
+  before: string;
+  after: string | null;
+  dataDir: string;
+  configPath: string;
+  scope: 'any' | 'platform' | 'node';
+  scriptExit: number | null;
+  health: boolean;
+}
+/** verify 子命令（阻断性）：逐项 PASS/FAIL；0 全过／1 阻断 FAIL／2 读取错误。 */
+async function runVerify(opts: VerifyOptions): Promise<number> {
+  const beforeRaw = readJsonOrNull(opts.before);
+  if (!isSnapshot(beforeRaw)) {
+    process.stderr.write(`verify: 窗前快照不可读/形态不符: ${opts.before}\n`);
+    return 2;
+  }
+  let after: Snapshot;
+  if (opts.after !== null) {
+    const afterRaw = readJsonOrNull(opts.after);
+    if (!isSnapshot(afterRaw)) {
+      process.stderr.write(`verify: 当前快照不可读/形态不符: ${opts.after}\n`);
+      return 2;
+    }
+    after = afterRaw;
+  } else {
+    after = collectSnapshot(opts.dataDir, opts.configPath);
+  }
+  const healthResults = opts.health ? await probeHealth(after) : null;
+  const checks = [
+    ...collectCoreChecks(beforeRaw, after, opts.scope),
+    ...collectAuxChecks(beforeRaw, after, opts.scriptExit, healthResults),
+  ];
+  for (const check of checks) {
+    const tag = check.blocking ? 'blocking' : 'info';
+    process.stdout.write(`${check.pass ? 'PASS' : 'FAIL'} [${tag}] ${check.name}: ${check.detail}\n`);
+  }
+  const failed = checks.filter((check) => check.blocking && !check.pass);
+  process.stdout.write(
+    `verify: ${failed.length === 0 ? 'PASS' : 'FAIL'} (${checks.length} checks, ${failed.length} blocking failures)\n`,
+  );
+  return failed.length === 0 ? 0 : 1;
+}
