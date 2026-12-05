@@ -764,43 +764,30 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
     return 1;
   }
 
-  // ── R-3 健康确认：start 返回 ≠ 真活。platform 各目标 + 触发者 node 的 /health
-  // 都可达才算 restart complete；预算内不达 → 如实报 INCOMPLETE（非假成功）。
-  // node bind 的 port_in_use 竞态由 node-supervisor 有界退避重 spawn 兜底（R-3），
-  // 这里是编排者的最后一道闸，覆盖一切「进程受理但服务未起」的半态。──
-  const tls = config.node?.tls !== undefined;
-  const healthDeadline = Date.now() + ORCHESTRATE_HEALTH_WAIT_MS;
-  let healthy = false;
+  // ── 完成判据（q-lifecycle-restart brief §2 / 闸2 裁点②）：pid＋started_at 变更＝verified；
+  // **禁 health-only**：health 绿但 pid 未变 ⇒ unknown（不得 complete）。预算内不可观测 ⇒
+  // 如实 unknown（非假成功）。node bind 的 port_in_use 竞态由 node-supervisor 有界退避重
+  // spawn 兜底（R-3）；本段是编排者最后一道闸，覆盖「进程受理但服务未起」半态。──
+  const verdictDeadline = Date.now() + ORCHESTRATE_HEALTH_WAIT_MS;
+  let after = await captureLifecycleState(captureOptions);
   for (;;) {
-    let platformOk = true;
-    for (const target of handoff.targets) {
-      const record = await readGatewayPidRecord(dataDir, target.instance, 'platform');
-      // N1 残留收敛：健康确认预计闸=up 方向派生身份核单源（pre-boot stale record 不探活；
-      // 最终身份仍由 /health role 判定，口径不变）。
-      const health =
-        record !== null && isLiveOwnedRecord(record)
-          ? await probeHttpHealth(record, 800, false)
-          : undefined;
-      if (health?.role !== 'platform') {
-        platformOk = false;
-        break;
-      }
-    }
-    const nodeRecord = await readGatewayPidRecord(handoff.node.data_dir);
-    // N1 残留收敛：触发者 node 健康确认预计闸同上（身份核单源；role 判定不变）。
-    const nodeHealth =
-      nodeRecord !== null && isLiveOwnedRecord(nodeRecord)
-        ? await probeHttpHealth(nodeRecord, 800, tls)
-        : undefined;
-    // node 监听判据与 collectGatewayState 同口径：role 非 platform 即 node 面。
-    const nodeOk = nodeHealth !== undefined && nodeHealth.role !== 'platform';
-    if (platformOk && nodeOk) {
-      healthy = true;
-      break;
-    }
-    if (Date.now() >= healthDeadline) break;
+    // 瞬态＝基线组件尚不可观测（新进程未写 pid 记录）⇒ 继续等；其余判定即时成立。
+    const starting = before.some(
+      (component) =>
+        component.pid !== undefined &&
+        findLifecycleComponent(after, component.kind, component.name) === undefined,
+    );
+    if (!starting || Date.now() >= verdictDeadline) break;
     await sleep(ORCHESTRATE_POLL_MS);
+    after = await captureLifecycleState(captureOptions);
   }
+  let verdicts = before.map((component) =>
+    judgeLifecycleComponent(
+      component,
+      findLifecycleComponent(after, component.kind, component.name),
+    ),
+  );
+  const healthy = !verdicts.some((item) => item.verdict === 'unknown');
   await clearSelfRestartHandoff(handoffDir);
   if (!healthy) {
     printErr(
