@@ -31,6 +31,7 @@ export const NODE_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['node', 'start'],
     surface: 'foreground',
+    lifecycle: { targetScope: 'node' },
     flags: ['--daemon', '--config', '--data-dir'],
     positionalErrors: { extra: (token) => `Unknown argument for node start: ${token}` },
     load: async () => {
@@ -85,6 +86,7 @@ export const NODE_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['node', 'stop'],
     surface: 'one-shot',
+    lifecycle: { targetScope: 'node', targetRpc: 'gateway.shutdown' },
     flags: ['--force', '--data-dir'],
     positionalErrors: { extra: (token) => `Unknown argument for node stop: ${token}` },
     load: async () => {
@@ -101,6 +103,12 @@ export const NODE_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['node', 'restart'],
     surface: 'one-shot',
+    lifecycle: {
+      targetScope: 'node',
+      targetRpc: 'gateway.nodes.respawn',
+      completionCriteria: 'pid+started_at',
+      reportsSkipped: true,
+    },
     flags: ['--force', '--data-dir'],
     positional: '[<name>]',
     positionalErrors: { extra: () => 'node restart accepts at most one name' },

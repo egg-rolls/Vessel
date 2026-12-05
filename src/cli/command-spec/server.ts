@@ -40,6 +40,7 @@ export const SERVER_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['server', 'start'],
     surface: 'foreground',
+    lifecycle: { targetScope: 'gateway', exemptsResidentServer: false },
     flags: ['--daemon', '--foreground', '--instance', '--port', '--host', '--log', '--data-dir'],
     flagOverrides: {
       '--port': { invalidError: (raw) => `Invalid port for --port: ${raw}` },
@@ -71,6 +72,7 @@ export const SERVER_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['server', 'stop'],
     surface: 'one-shot',
+    lifecycle: { targetScope: 'gateway', keepNodesDefault: true, exemptsResidentServer: false },
     flags: [
       '--timeout',
       '--force',
@@ -173,6 +175,13 @@ export const SERVER_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['server', 'restart'],
     surface: 'foreground',
+    lifecycle: {
+      targetScope: 'gateway',
+      keepNodesDefault: true,
+      completionCriteria: 'none',
+      exemptsResidentServer: false,
+      deprecatedFlags: ['--stop-nodes', '--no-keep-nodes'],
+    },
     flags: [
       '--daemon',
       '--force',

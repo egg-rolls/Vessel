@@ -29,6 +29,7 @@ export const HUB_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['hub', 'start'],
     surface: 'one-shot',
+    lifecycle: { targetScope: 'hub' },
     flags: [
       '--host',
       '--port',
@@ -72,6 +73,7 @@ export const HUB_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['hub', 'restart'],
     surface: 'one-shot',
+    lifecycle: { targetScope: 'hub', completionCriteria: 'pid+started_at', reportsSkipped: true },
     flags: ['--force', '--data-dir', '--timeout'],
     flagOverrides: {
       '--data-dir': { local: true },

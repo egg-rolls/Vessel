@@ -45,6 +45,7 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['gateway', 'start'],
     surface: 'foreground',
+    lifecycle: { targetScope: 'gateway', exemptsResidentServer: false },
     flags: ['--daemon', '--foreground', '--instance', '--port', '--host', '--log', '--data-dir'],
     flagOverrides: {
       '--port': { invalidError: (raw) => `Invalid port for --port: ${raw}` },
@@ -73,6 +74,7 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['gateway', 'stop'],
     surface: 'one-shot',
+    lifecycle: { targetScope: 'gateway', keepNodesDefault: true, exemptsResidentServer: true },
     flags: [
       '--timeout',
       '--force',
@@ -176,6 +178,13 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['gateway', 'restart'],
     surface: 'foreground',
+    lifecycle: {
+      targetScope: 'gateway',
+      keepNodesDefault: true,
+      completionCriteria: 'none',
+      exemptsResidentServer: true,
+      deprecatedFlags: ['--stop-nodes', '--no-keep-nodes'],
+    },
     flags: [
       '--daemon',
       '--force',
@@ -221,6 +230,7 @@ export const GATEWAY_SCHEMA: readonly CommandSpec[] = [
   defineCommand({
     path: ['gateway', 'reload'],
     surface: 'one-shot',
+    lifecycle: { targetScope: 'gateway', keepNodesDefault: true },
     flags: ['--scope', '--instance', '--port', '--all', '--data-dir'],
     flagOverrides: { '--port': gatewayPortOverride('reload') },
     exclusive: [['--instance', '--port', '--all']],
