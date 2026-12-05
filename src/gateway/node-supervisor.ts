@@ -915,8 +915,15 @@ export async function stopSpawnedChildren(
   const failedChildren: StoppedChildDetail[] = [];
   for (const file of files) {
     const children = await readSpawnedChildren(options.gatewayDataDir, file.instance);
+    // 生命周期统一执行序（q-lifecycle-restart brief §1）：停 = node（优雅 drain）→ hub →
+    // platform。两遍排序 node 先 hub 后（node drain 期间出站 hub 连接仍活）；platform 停
+    // 本就在 children 之后（G3b），三段序在此单源成立。同 kind 内保持 manifest 原序。
+    const ordered = [
+      ...children.filter((child) => child.kind !== 'hub'),
+      ...children.filter((child) => child.kind === 'hub'),
+    ];
     const remaining: SpawnedChildRecord[] = [];
-    for (const child of children) {
+    for (const child of ordered) {
       // 已确认死亡/不再属于该 node 的条目直接丢弃；活着的才尝试终止。
       if (!(await recordOwnsPid(child))) continue;
       if (options.keep === true) {
