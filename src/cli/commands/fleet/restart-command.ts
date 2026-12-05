@@ -781,26 +781,51 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
     await sleep(ORCHESTRATE_POLL_MS);
     after = await captureLifecycleState(captureOptions);
   }
-  let verdicts = before.map((component) =>
+  // 附加 health 证据（非判据）：platform 各目标＋触发者 node（与旧 R-3 同探针）。
+  const tls = config.node?.tls !== undefined;
+  const healthByKey = new Map<string, 'up' | 'down'>();
+  for (const target of handoff.targets) {
+    const record = await readGatewayPidRecord(dataDir, target.instance, 'platform');
+    const health =
+      record !== null && isLiveOwnedRecord(record)
+        ? await probeHttpHealth(record, 800, false)
+        : undefined;
+    healthByKey.set(`platform:${target.instance}`, health?.role === 'platform' ? 'up' : 'down');
+  }
+  const nodeRecord = await readGatewayPidRecord(handoff.node.data_dir);
+  const nodeHealth =
+    nodeRecord !== null && isLiveOwnedRecord(nodeRecord)
+      ? await probeHttpHealth(nodeRecord, 800, tls)
+      : undefined;
+  const nodeUp = nodeHealth !== undefined && nodeHealth.role !== 'platform';
+  healthByKey.set('node:triggering-node', nodeUp ? 'up' : 'down');
+  const verdicts = before.map((component) =>
     judgeLifecycleComponent(
       component,
       findLifecycleComponent(after, component.kind, component.name),
+      healthByKey.get(`${component.kind}:${component.name}`) ?? 'unchecked',
     ),
   );
-  const healthy = !verdicts.some((item) => item.verdict === 'unknown');
   await clearSelfRestartHandoff(handoffDir);
-  if (!healthy) {
+  const status = overallLifecycleStatus(verdicts);
+  const skipped = verdicts
+    .filter((item) => item.verdict === 'skipped')
+    .map((item) => ({ kind: item.kind, name: item.name, reason: item.reason ?? 'unknown' }));
+  print(
+    formatLifecycleResult({ command: 'restart --self', status, components: verdicts, skipped }),
+  );
+  if (status !== 'complete' && status !== 'skipped') {
     printErr(
       ui.err(
-        `self-restart orchestrator: started but health NOT confirmed within ${ORCHESTRATE_HEALTH_WAIT_MS}ms ` +
-          '(platform/node /health unreachable); restart INCOMPLETE — inspect instance logs',
+        `self-restart orchestrator: restart ${status.toUpperCase()} — pid+started_at criteria not fully ` +
+          `verified within ${ORCHESTRATE_HEALTH_WAIT_MS}ms; inspect instance logs (no false complete)`,
       ),
     );
     return 1;
   }
   print(
     ui.ok(
-      'self-restart orchestrator: restart complete (platform + node health confirmed); ' +
+      'self-restart orchestrator: restart complete (pid+started_at verified; health supplementary); ' +
         'interrupted runs auto-resume and unread inbox messages redeliver at startup',
     ),
   );
