@@ -274,8 +274,14 @@ async function stopLocalFleet(input: {
     const edgeVerdicts: LifecycleComponentVerdict[] = [];
     let hubFailed = false;
     for (const component of before) {
-      if (component.kind === 'hub' && component.pid !== undefined && isProcessAlive(component.pid)) {
-        const hubStop = await stopHubStep(hubDir, { ...(input.force === true ? { force: true } : {}) });
+      if (
+        component.kind === 'hub' &&
+        component.pid !== undefined &&
+        isProcessAlive(component.pid)
+      ) {
+        const hubStop = await stopHubStep(hubDir, {
+          ...(input.force === true ? { force: true } : {}),
+        });
         hubFailed = hubStop.status === 'failed';
         edgeVerdicts.push({
           kind: 'hub',
@@ -294,7 +300,9 @@ async function stopLocalFleet(input: {
       edgeVerdicts.push(skippedLifecycleVerdict('hub', 'hub', 'not-running'));
     }
     print(
-      formatLifecycleResult(buildLifecycleResult('stop', edgeVerdicts, hubFailed ? 'stop' : undefined)),
+      formatLifecycleResult(
+        buildLifecycleResult('stop', edgeVerdicts, hubFailed ? 'stop' : undefined),
+      ),
     );
     return hubFailed ? 1 : 0;
   }
@@ -340,7 +348,9 @@ async function stopLocalFleet(input: {
       }
     }
   }
-  print(formatLifecycleResult(buildLifecycleResult('stop', verdicts, code !== 0 ? 'stop' : undefined)));
+  print(
+    formatLifecycleResult(buildLifecycleResult('stop', verdicts, code !== 0 ? 'stop' : undefined)),
+  );
 
   // S5.4 池残留提示（最终兜底）：停止方不 terminate engine，只如实报告。
   const remaining = await listPoolEngineFiles(poolDir);
