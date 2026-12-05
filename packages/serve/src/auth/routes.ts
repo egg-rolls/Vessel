@@ -268,7 +268,8 @@ export const LOGIN_PATH = '/login';
 export const AVATAR_PATH = '/auth/avatar';
 
 /**
- * 头像的「没有」响应：**404**，永远不是 401。
+ * 头像的「未登录」响应：**404**，永远不是 401（O-D1 后仅 `no_session` 用；
+ * 已登录但无图可给走 {@link avatarDefault} 204）。
  *
  * 理由：头像是纯装饰。让它返回 401/403 会把「没有头像」变成又一个「会话失效」提示源，
  * 于是前端每次登录都要先安抚一个假故障。
@@ -276,6 +277,21 @@ export const AVATAR_PATH = '/auth/avatar';
 function avatarMiss(reason: string): Response {
   return jsonResponse({ error: 'avatar_unavailable', reason }, 404, {
     'cache-control': 'no-store',
+  });
+}
+
+/**
+ * 已登录但「无头像可给」的显式缺省：**204 No Content**（O-D1，canary D 补缺）。
+ *
+ * 旧形对一切 miss 回 404，把「这个身份没有头像」（master-key / 口令等无 `avatar`
+ * 字段的身份）混同于「资源不存在」。204 = 请求成立、无内容可给：所有已登录身份
+ * 同码（单源，不按身份分支，不另造头像表）；`<img>` 对 204 空体照旧 onError →
+ * 首字母兜底，UI 三层候选约定不变。未登录仍 404（`no_session` 不是身份）。
+ */
+function avatarDefault(): Response {
+  return new Response(null, {
+    status: 204,
+    headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
   });
 }
 
@@ -699,7 +715,7 @@ export class AuthService {
               id: subject.id,
               // 单用户部署：能拿到会话的人就是本部署的主人，与平台 token 同侧。
               role: 'admin',
-              // 只在真有可能出图时给地址：否则前端每次都要打一次 404。
+              // 只在真有可能出图时给地址：否则前端每次都要打一次空 204（O-D1 前是 404）。
               avatarUrl: this.avatarUrlFor(subject),
             },
       node: runtime.node ?? null,
@@ -759,14 +775,15 @@ export class AuthService {
     return `${AVATAR_PATH}?v=${sha256Hex(subject.id).slice(0, 8)}`;
   }
 
-  /** GET /auth/avatar：代取 + 缓存。**未登录一律 404**（不是 401）。 */
+  /** GET /auth/avatar：代取 + 缓存。未登录 404；已登录无图可给 ⇒ 204 显式缺省（O-D1）。 */
   private async avatarResponse(req: Request, ctx: AuthRequestContext): Promise<Response> {
     const session = this.readSession(req, ctx);
     const subject = session === null ? null : session.snapshot.subject;
     // 404 而不是 401：头像失败不该变成「会话失效」的又一个提示源（前端直接走兜底）。
     if (subject === null) return avatarMiss('no_session');
     const result = await this.avatars.get(subject.id, subject.avatar ?? null);
-    if (!result.ok) return avatarMiss(result.reason);
+    // O-D1：已登录但无图（无 avatar 字段 / 代取失败）⇒ 204 显式缺省，不再 404。
+    if (!result.ok) return avatarDefault();
     const body = new Uint8Array(result.bytes);
     return new Response(body, {
       status: 200,
