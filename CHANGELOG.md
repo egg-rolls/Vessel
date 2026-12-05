@@ -13,8 +13,8 @@
 ## [Unreleased]
 
 ### Changed
-- **breaking（q-lifecycle-restart 批A+B，闸2 裁点①④）**：顶层 `vessel restart` 缺省目标集由「豁免常驻主平台」改为**全停**——platform gateway（含常驻主）＋全部 node＋hub；停序 node（优雅 drain at=boundary）→hub→platform，启序 platform→hub→node（形态A：平台管线承载 hub/node auto_start）。反向开关 **`--keep-platform`**＝重启 node+hub 保留平台（旧行为保留径）；回滚＝`--keep-platform` 或 revert。常驻主停止经 `server_stop:true` additive 旗标过 gateway.shutdown 闸7（permission/params/result 零漂移）。
-- **完成判据升级（裁点②）**：自重启编排者／顶层 restart／`vessel node restart`（托管径）／`vessel hub restart` 完成判据＝**pid＋started_at 变更**（health 仅附加；**禁 health-only**——health 绿但 pid 未变 ⇒ unknown，不得 complete）；结果 additive 单行 JSON（`lifecycle.result`：complete/partial/unknown/skipped；skipped exit 0＋原因，partial/unknown exit 1，脚本可判）。修复生产常驻主 `restart --self` 恒 NO-OP 却报 complete 的假阳性（main-operations-guide §7 实证）。
+- **breaking（q-lifecycle-restart 批A+B，闸2 裁点①④；main 裁 G1=(a)）**：顶层 `vessel restart` 与 `vessel stop` 缺省目标集由「豁免常驻主平台」改为**全停**——platform gateway（含常驻主）＋全部 node＋hub；停序 node（优雅 drain at=boundary）→hub→platform，启序 platform→hub→node（形态A：平台管线承载 hub/node auto_start）。`vessel stop` 远程 `--connect` 常驻主亦不再早退豁免（server_stop 过闸7）；无平台/manifest 时独立活 hub 经 stopHubStep 停（无 skipped 缺口）。反向开关 **`--keep-platform`**＝重启 node+hub 保留平台（旧行为保留径）；回滚＝`--keep-platform` 或 revert。常驻主停止经 `server_stop:true` additive 旗标过 gateway.shutdown 闸7（permission/params/result 零漂移）。
+- **完成判据升级（裁点②）**：自重启编排者／顶层 restart／`vessel stop`／`vessel node restart`（托管径）／`vessel hub restart` 完成判据＝**pid＋started_at 变更**（health 仅附加；**禁 health-only**——health 绿但 pid 未变 ⇒ unknown，不得 complete）；结果 additive 单行 JSON（`lifecycle.result`：complete/partial/unknown/skipped；skipped exit 0＋原因，partial/unknown exit 1，脚本可判）。修复生产常驻主 `restart --self` 恒 NO-OP 却报 complete 的假阳性（main-operations-guide §7 实证）。
 - **`vessel node restart` 托管态经平台 supervisor 重启**（停复用 nodeStopCommand allowManaged 接缝＋intent=restart，启经 `gateway.nodes.respawn`；拒绝语义去除、归属复核/审计安全机制保留）；孤儿态直启不变；记录指向 platform 自身（legacy）仍指路顶层。
 
 ### Added

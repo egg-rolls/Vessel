@@ -47,25 +47,27 @@ hub）⇒ 无本地碰撞面放行（fail-soft 同 `readHubDerivedOrigins`）。
 | `vessel gateway restart` | 重启（**恒平台-only**） | **不动**（adopt 回来，仍跑旧代码：adopted node 持原 spawn 时刻的 env 快照与代码，env 在 spawn 时注入，platform 重启换 env 不传导给已 adopt 的 node；拾新 env/新代码须 `vessel restart [node]`（drain-to-quiesce）） | 不动 | 短暂中断 |
 | `vessel gateway stop` | 停 | **不动**（继续跑） | 不动 | 不可访问 |
 | `vessel gateway stop --stop-nodes` | 停 | **停掉本机注册并属于本机的**（归属复核） | 停 | 停 |
-| `vessel stop`（舰队级） | 停（**豁免常驻主 server**，见下「server/gateway 命名分离」） | **停掉归属可复核的**（manifest 三元复核） | 停（manifest 内） | 不可访问 |
+| `vessel stop`（舰队级） | 停（**含常驻主，无豁免**；main 裁 G1=(a)） | **停掉归属可复核的**（manifest 三元复核） | 停（manifest 内） | 不可访问 |
 | `vessel server stop`（平台族） | 停常驻主 server | 缺省不动 | 缺省不动 | 不可访问 |
 | `vessel restart [name]`（舰队级） | stop → start（**含常驻主，无豁免**；q-lifecycle-restart） | stop → start（**stop 未全成 → 不 start**） | stop → start | 短暂中断 |
 | gateway 被强杀 / 崩溃 | 死 | 存活 | 存活 | 不可访问 |
 
 - `--no-keep-nodes` / `--keep-nodes` 是 stop 的兼容别名（前者 = `--stop-nodes`，后者 = 缺省）；`--all` 只表示**所有 gateway 实例**，不表示连 node 一起停。**`gateway restart` 的 `--stop-nodes` / `--no-keep-nodes` 已弃用**：只打 warning 指路 `vessel restart`，不再停 node（用户裁定 #6：gateway restart 恒平台-only）。
 - `vessel restart [name]`：name 先按 gateway 实例名匹配（重启该实例舰队），未命中再按 registry node 名匹配（委托 `node restart` 只重启该 node）；缺省 = 本舰队全量。stop 段复用 `stopGateway` 共享接缝（缺省优雅不限时 + 进度，`--force` 传播），start 段复用既有 daemon start 接缝；确认一次覆盖 stop+start。**q-lifecycle-restart（闸2 裁点①②④）**：目标集＝platform（含常驻主，`stopResidentServer` 携 `server_stop:true` 过闸7）＋全部 node＋hub；停序 node（优雅 drain at=boundary）→hub→platform（`stopSpawnedChildren` 两遍排序），启序 platform→hub→node（形态A 平台管线承载）；完成判据＝**pid＋started_at 变更**（health 仅附加，禁 health-only），结果 additive 单行 JSON `lifecycle.result`（complete/partial/unknown/skipped）；反向开关 **`--keep-platform`**＝重启 node+hub 保留平台（停 children 接缝＋启 `startHubStep`＋`respawnFleetInstance`；platform 组件 skipped:keep-platform）。
-- `vessel stop`：缺省停 resolved data root 内所有实例的舰队，停前只读清点 + y/N 确认（`--yes` 跳过；非交互无 `--yes` 拒绝）；`--connect` 远程停需 opt-in（只认显式 flag，远程不强杀，见 [remote-shutdown.md](../operations/remote-shutdown.md)）。standalone hub / external node 只报告不动。
+- `vessel stop`：缺省停 resolved data root 内所有实例的舰队（**含常驻主，G1=(a)**），停前只读清点 + y/N 确认（`--yes` 跳过；非交互无 `--yes` 拒绝）；`--connect` 远程停需 opt-in（只认显式 flag，远程不强杀，见 [remote-shutdown.md](../operations/remote-shutdown.md)）。external node 只报告不动；无平台/manifest 时独立活 hub 经 stopHubStep 停（无 skipped 缺口）；停段复核＋additive JSON（skipped 显式）。
 - 两种停止都要打印「谁还在跑 / 停了谁、哪个没停下来及原因」。
 
 ### server / gateway 命名分离与 stop 豁免（q-server-gateway-naming，scope A）
 
 **server＝常驻主平台 server**（WebUI 宿主 + 平台 RPC + 舰队管理；数据根在机器配置根 `~/.vessel` 树内，生产 `~/.vessel/data`）；**gateway＝per-fleet 舰队网关**（数据根在机器根树外）。旧 `vessel gateway` 平台语义 rename 至 `vessel server`（不留别名，宪 10§8）；`install-service/uninstall-service` 归 server（裁批⑤）。CLI rename only：`gateway.shutdown`/`platform.*` RPC 契约不动（ADR-103 / L-075 零新增）。
 
-**stop 豁免权（裁批③，用户裁示；q-lifecycle-restart 更新）**：`vessel stop`（舰队编排）与 `vessel gateway stop/restart`（舰队族）**绝对豁免常驻主 server**——判据单源 `isResidentServerTarget`（`gateway-command.ts`）：目标数据根 ∈ `getUserConfigDir()`（`~/.vessel`）树内 ⇒ 平台族 stop/restart 不清点、不确认、不停任何进程，指路 `vessel server stop`。**仅 `vessel server stop`（commandFamily='server'，不豁免）/ SIGTERM / OS 守护终止才停常驻 server**。per-fleet 舰队网关（树外数据根）照常停（零回归）。前台 restart 舰队族命中常驻 server 早退豁免（不进停段，避免停豁免后误启新实例）。**例外（q-lifecycle-restart 闸2 裁点①）**：顶层 `vessel restart` 与自重启编排者**不再豁免**——经 `stopGateway` additive `stopResidentServer:true`（跳 M1 早退＋携 `server_stop:true` 过闸7）真停常驻主；`vessel stop` 的豁免扩面候 main 裁（裁点①文义覆盖 stop/start，实施 brief 实施点只列 restart；lifecycle spec 诚实声明 stop exemptsResidentServer:true）。
+**stop 豁免权（裁批③→q-lifecycle-restart main 裁 G1=(a) 更新）**：`vessel gateway stop/restart`（舰队族）**仍绝对豁免常驻主 server**——判据单源 `isResidentServerTarget`（`gateway-command.ts`）：目标数据根 ∈ `getUserConfigDir()`（`~/.vessel`）树内 ⇒ 平台族 stop/restart 不清点、不确认、不停任何进程，指路 `vessel server stop`。per-fleet 舰队网关（树外数据根）照常停（零回归）。前台 restart 舰队族命中常驻 server 早退豁免（不进停段，避免停豁免后误启新实例）。**顶层 `vessel restart`（含 --self 编排者）与 `vessel stop`（含 --connect 远程）不再豁免（G1=(a)，用户裁点①明文：stop/restart/start＝全部含常驻主，无 fleet 豁免、无 skipped 缺口）**——经 `stopGateway` additive `stopResidentServer:true`（跳 M1 早退＋携 `server_stop:true` 过闸7）真停常驻主；远程径直发 `server_stop:true`；lifecycle spec 声明 stop/restart exemptsResidentServer:false＋reportsSkipped:true。
 
 > 边界：M1 只做 rename + 豁免目标区分；**锁持有 / 退出豁免 / 深径豁免已由 M2b 落地（见下节）**；**supervisor 常驻现态已由 M2c 实证（见下节，零代码变更）**；受理即返回（async accept）归 M3。同 cli.ts/stopFleetCommand 面后续微步序贯，防撞。
 
 ### M2b 深径豁免 + 锁持有 + 退出豁免（platform lifecycle A 径①②，lead 裁 D+A）
+
+> **G1=(a) 更新（q-lifecycle-restart）**：CLI 早退豁免（本地 stopLocalFleet/stopGateway M1＋远程 stopRemoteFleet A 径）已对**顶层 vessel stop/restart** 删除——改携 `server_stop:true` 过闸7 真停常驻主；**D 服务端闸7 本体不变**（RPC 直调无旗标仍拒；packages/serve 零触）。下文为 M2b as-built 历史记录。
 
 **深径豁免（M1 残余面补齐）**：M1 只挡 CLI 本地面（stopLocalFleet/stopGateway/restart 早退）；`vessel stop --connect` 远程分支与 RPC 直调 `gateway.shutdown` 两条深径 M2b 补齐，纵深防御两层：
 
@@ -77,6 +79,8 @@ hub）⇒ 无本地碰撞面放行（fail-soft 同 `readHubDerivedOrigins`）。
 **树内边界复核（六偏差⑵，判据改否归 lead M2/M6 裁）**：`isResidentServerTarget` = `isWithinDir(getUserConfigDir(), dataDir)`，**表示层**包含判定（resolve+relative 含相等；不解析 junction/symlink，Windows/WSL 双形规范化归消费方）。边界注记：未来舰队 dataDir 若落 `~/.vessel` 树内会被判为常驻而豁免舰队 stop（误豁免）；现网 per-fleet 数据根皆树外（canary/drill/隔离舰队），零误豁免。`getUserConfigDir()` 取 `os.homedir()/.vessel`，不受 VESSEL_USER_CONFIG override 影响（隔离沙箱须移 USERPROFILE/HOME 才能移动判据根）。判据本身本批不动。
 
 ### M2c supervisor 常驻（platform lifecycle A 径③，现态实证 + 文档，零代码变更）
+
+> **G1=(a) 更新（q-lifecycle-restart）**：顶层 `vessel stop/restart`（含 --self）现经 server_stop 过闸7 **可达** performPlatformShutdown ⇒ supervisor 随主 server 停止而终止（这些命令的语义＝全停）；`vessel gateway stop/restart` 舰队族仍豁免 ⇒ 下文「supervisor 不随 fleet stop 终止」对该族仍成立。
 
 **node-supervisor 生命周期随常驻主 server（现态已成立）**：`NodeSupervisor` 在常驻主 server 前台入口 `runPlatformGatewayForeground`（gateway-command.ts 组合根）内创建；其停止**唯一**经退出单实现 `performPlatformShutdown`（`supervisor.stop()` / `stop({keep:true})`），而 `performPlatformShutdown` 只由 SIGTERM/SIGINT 与 `gateway.shutdown` RPC handle 触发。舰队 stop（`vessel stop` / `vessel gateway stop`）对常驻目标经 M1 早退 + M2b 深径豁免（闸 7）**根本不达** `performPlatformShutdown` ⇒ supervisor 的 `stopping`/`noRestart` 旗标恒 false ⇒ **supervisor 不随 fleet stop 终止，随主 server 常驻**（非随 fleet stop 终止）。
 
