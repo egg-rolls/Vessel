@@ -166,3 +166,69 @@ function collectChanges(base: string, head: string, worktree: boolean): ChangeSe
   }
   return { files, commits, numstatRaw, shortstatRaw, untracked };
 }
+function assertToolchain(): void {
+  for (const p of ['node_modules/typescript', 'node_modules/@biomejs/biome']) {
+    if (!existsSync(join(ROOT, p))) {
+      throw new EnvError(`${p} 缺失：先 bun install --frozen-lockfile（L-060 门禁前补装）`);
+    }
+  }
+}
+
+function runTool(args: string[]): { exit: number; output: string } {
+  const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.error !== undefined || r.status === null) {
+    throw new EnvError(`bun ${args.join(' ')} 无法执行: ${String(r.error ?? 'signal killed')}`);
+  }
+  return { exit: r.status, output: (r.stdout ?? '') + (r.stderr ?? '') };
+}
+
+function normPath(p: string): string {
+  return p.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+function attribute(file: string, changed: Set<string>): { inBatch: boolean; note: string } {
+  const inBatch = changed.has(file);
+  if (file.startsWith('apps/web/') && !existsSync(join(ROOT, 'apps/web/node_modules'))) {
+    return { inBatch, note: '环境因：apps/web 依赖未装（非码缺陷）' };
+  }
+  return { inBatch, note: inBatch ? '本批改动' : '存量（非本批改动文件）' };
+}
+
+function parseTscErrors(output: string, changed: Set<string>): FileError[] {
+  const errors: FileError[] = [];
+  for (const m of output.matchAll(/^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/gm)) {
+    const file = normPath(m[1] ?? '');
+    errors.push({
+      file,
+      line: Number(m[2]),
+      code: m[4] ?? '',
+      message: m[5] ?? '',
+      ...attribute(file, changed),
+    });
+  }
+  return errors;
+}
+
+function parseBiomeErrors(output: string, changed: Set<string>): FileError[] {
+  const errors: FileError[] = [];
+  const matches = [...output.matchAll(/^(.+?):(\d+):(\d+) (\S+) ━/gm)];
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
+    if (m === undefined) continue;
+    const file = normPath(m[1] ?? '');
+    const seg = output.slice(m.index ?? 0, matches[i + 1]?.index ?? output.length);
+    const msg = (/× (.*)/.exec(seg)?.[1] ?? '(无 × 消息行)').trim();
+    errors.push({ file, line: Number(m[2]), code: m[4] ?? '', message: msg, ...attribute(file, changed) });
+  }
+  return errors;
+}
+
+function runGate(
+  name: string,
+  args: string[],
+  changed: Set<string>,
+  parse: (output: string, changed: Set<string>) => FileError[],
+): GateResult {
+  const { exit, output } = runTool(args);
+  return { name, command: `bun ${args.join(' ')}`, exit, output, errors: parse(output, changed), skipped: '' };
+}
