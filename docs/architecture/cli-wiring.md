@@ -17,6 +17,7 @@ paths: [src/cli.ts, src/cli/args.ts, src/config/cli-overrides.ts, src/cli/help-s
 - `cli-help-spec.ts` 是 CLI 按位置 help 的声明式数据（用法 / flag / 摘要），一份数据同时喂命令页、子命令列表与用法错误提示，避免帮助文案与错误提示两份漂移。
 - `help --search <query>`（`cli/help-search.ts`，q-cli-rpc-search）：命令面轻量搜索，统一 CLI 命令（静态 help-spec）与 RPC 方法（live `capabilities.list`，与 `vessel rpc list` 同源）；substring/subsequence 打分 + ranking + did-you-mean（编辑距离 ≤2），`--json` 纯数据。这是 help 家族唯一的 live 分支：控制面不可达时降级为纯 CLI 搜索（附说明），普通 help 仍纯静态零 IO。
 - `cli-overrides.ts` 把**显式** CLI flag 组装成 `Partial<VesselConfig>`（serve / connect / TLS / allowed-origins），作为 loader 的最高优先级层，未给出的字段不写入；bootstrap 接受 `cliOverrides` 并传给 loader（合并层语义见 [config.md](config.md#config-model)）。
+- AX 自服务 one-shot 命令族（`session status` / `session composition` / `permission show`；O8 增 composition）：只读包装既有 RPC，经 `command-spec/misc.ts` 注册（L-101 单源，六投射自动跟上）；目标解析共用 `resolveControlPlaneTarget`（不 bootstrap / 不取 tenant 写锁 / 不输出 token），缺省会话身份复用 `resolveCallerSessionId`（main primary body），授权交 gateway 权限链不绕过。`session composition` 调 `sessions.composition`（read；`--limit` 1..100 与 RPC 同口径，越界解析报错不静默截断）：空快照 ⇒ exit 0 如实渲染「无组成快照」，`not_supported` ⇒ 可读错误 exit 1（不谎报空数据），`--json` 原样透传 `{snapshots}`；human 渲染成分键集深 import core `COMPOSITION_COMPONENT_KEYS`（固定 11 键，缺键 `—`、未知键 additive 容忍，tokens 降序）。
 
 ## eval / --feishu 入口
 
