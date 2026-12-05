@@ -4,6 +4,7 @@ import { ResizeHandle } from '../../components/ResizeHandle';
 import type { SessionInfo } from '../../gateway/types';
 import { t } from '../../i18n';
 import { SessionList } from './SessionList';
+import type { SessionRefChip } from './session-ref';
 
 /**
  * 左侧会话栏：列表 + 分栏拖拽 + compact 抽屉遮罩。
@@ -41,6 +42,7 @@ export const SessionRail = memo(function SessionRail({
   onNew,
   onRename,
   onDelete,
+  onAddSessionRef,
   onViewRuns,
   onViewInfo,
   onShowMore,
@@ -92,6 +94,8 @@ export const SessionRail = memo(function SessionRail({
   onNew: () => void;
   onRename: (sessionId: string, title: string) => Promise<boolean>;
   onDelete: (session: SessionInfo) => void;
+  /** ⋯/长按菜单「引用此会话」→ useChatSubmit.addSessionRef（cross-platform-parity A）。 */
+  onAddSessionRef: (chip: SessionRefChip) => boolean;
   onViewRuns: (sessionId: string) => void;
   /** ⋯ 菜单第 3 项「查看信息」→ 会话信息整页（q-session-detail-card）。 */
   onViewInfo: (session: SessionInfo) => void;
@@ -154,6 +158,7 @@ export const SessionRail = memo(function SessionRail({
           onNew={onNew}
           onRename={onRename}
           onDelete={onDelete}
+          onAddSessionRef={onAddSessionRef}
           onViewRuns={onViewRuns}
           onViewInfo={onViewInfo}
           onShowMore={onShowMore}

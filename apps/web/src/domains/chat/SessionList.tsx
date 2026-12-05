@@ -24,7 +24,12 @@ import { useDepthColor } from '../../state/depth-color';
 import { groupSessionsByDay, normalizeSessionTitle, sessionTitle } from '../../state/sessions';
 import { avatarMonogram } from '../auth/avatar-initial';
 import { ConnectPrompt, useConnectPromptVisible } from '../gateway/ConnectPrompt';
-import { SESSION_REF_MIME, sessionRefAddressOf, sessionRefPayloadOf } from './session-ref';
+import {
+  SESSION_REF_MIME,
+  type SessionRefChip,
+  sessionRefAddressOf,
+  sessionRefPayloadOf,
+} from './session-ref';
 
 // 会话列表的「已停用 · 待移除」徽标集合：实现在零依赖模块里（门禁探针也要用），
 // 这里只做转发，保持原有 import 路径对消费方不变。
@@ -94,6 +99,7 @@ export function SessionList({
   onNew,
   onRename,
   onDelete,
+  onAddSessionRef,
   onViewRuns,
   onViewInfo,
   onShowMore,
@@ -167,6 +173,9 @@ export function SessionList({
   onNew: () => void;
   onRename: (sessionId: string, title: string) => Promise<boolean>;
   onDelete: (session: SessionInfo) => void;
+  /** ⋯/长按菜单第 2 项「引用此会话」（cross-platform-parity A）：与桌面拖拽同一
+   *  useChatSubmit.addSessionRef 包装（去重静默 / cap 8 toast 均既有语义）。 */
+  onAddSessionRef: (chip: SessionRefChip) => boolean;
   onViewRuns: (sessionId: string) => void;
   /** ⋯ 菜单第 3 项「查看信息」（q-session-detail-card D1）：整页详情，只读。 */
   onViewInfo: (session: SessionInfo) => void;
@@ -730,6 +739,24 @@ export function SessionList({
                                   label: t('chat.sessionList.rename'),
                                   disabled: writesDisabled,
                                   onSelect: () => startRename(session),
+                                },
+                                {
+                                  // 引用此会话（cross-platform-parity A · 菜单第 2 项，
+                                  // rename 后 copyId 前）：桌面 ⋯ 与移动长按同一份 items
+                                  // （零分叉）。payload 派生与拖拽 onDragStart 同一函数；
+                                  // 只写 draft store 不插正文锚（移动列表页 composer 未
+                                  // 挂载，chip 走既有 ComposerAttachments 回落渲染）。
+                                  id: 'reference',
+                                  label: t('chat.sessionList.reference'),
+                                  onSelect: () => {
+                                    onAddSessionRef(
+                                      sessionRefPayloadOf(
+                                        session,
+                                        agentAddressesById,
+                                        agentAddresses,
+                                      ),
+                                    );
+                                  },
                                 },
                                 {
                                   id: 'copy',

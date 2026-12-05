@@ -596,6 +596,7 @@ export function ChatView({
             onNew={startNewSession}
             onRename={sessionsApi.handleRename}
             onDelete={sessionsApi.openDelete}
+            onAddSessionRef={submitApi.addSessionRef}
             onViewRuns={viewSessionRuns}
             onViewInfo={viewSessionInfo}
             onShowMore={sessionsApi.showMore}
