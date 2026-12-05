@@ -66,8 +66,10 @@ session_id」的静默丢事件。
 `canReadSession(principal, sessionId)` 解析 session→归属 agent（`agent.list` 派生投影，现役＋
 `body_history`），可见性镜像 `bindingViewerOf`＋registry `canView`（non-private 全员可见；private
 仅 owner；`ADMIN_VIEWER` 0.28 起不旁路 private）＋team-scoped `inTeamScope`（`binding.team_id ===
-principal.team_id`）。**不可判定 ⇒ `not_found` fail-closed**（不泄漏 id 是否存在；agent 端口缺失／
-`list` 失败／无绑定同此）。`canUseGlobal` 仅 human admin（loopback 运维探针经 node token／回环匿名
+principal.team_id`）。**不可判定 ⇒ `not_found` fail-closed**（不泄漏 id 是否存在；无绑定同此）。
+**授权基础设施失败 ≠ 不可判定（闸1 C2，不得静默）**：agent 端口缺失 ⇒ `not_supported`、`agent.list`
+失败 ⇒ `internal`（均冻结码）；装配期 `auth.enabled && !agentControl` ⇒ 启动失败（`gateway-wiring.ts`
+断言，仅 enabled 时）。`canUseGlobal` 仅 human admin（loopback 运维探针经 node token／回环匿名
 解析为 admin，判据是服务端解析的 principal，**禁客户端自报 opt-in**）。
 
 **落点（写订阅前校验）**：`events.subscribe` handler（WS 与 SSE `stream_url` 同源）＋SSE
@@ -75,6 +77,14 @@ principal.team_id`）。**不可判定 ⇒ `not_found` fail-closed**（不泄漏
 `run_id` 路径经 `resolveRunSession`（全局 LRU＋durable store）解析后同校验，不可解析 ⇒ `not_found`
 （不得回落全量）。`sessions.get`／`composition`／`events`／`events.list` 同接谓词（只修 WS 不够）；
 `events.list` 无 `run_id`＝全局读、`types`-only 无 session 订阅，均同 `allow_global` 收敛仅 admin。
+
+**枚举读 per-hit／per-item 过滤（闸1 C1，零新语义）**：`sessions.search` 命中但不可见 ⇒ 整 hit
+丢弃（不返 snippet／title／preview／message_count／updated_at）；**limit 只裁输出**——过滤后可能
+少于 limit，不补扫（诚实界）。`runs.list` 按 `run.session_id` 判定，不可见／缺失 ⇒ 丢弃；
+`runs.get` 同判定，缺失／不可见 ⇒ `not_found`。`images.blob` 接 `canReadSession(session_id)`，
+拒绝 ⇒ `not_found` 错误帧（`missing()` 仍折读口缺失／归属不命中／blob 缺失为 `found:false`，两口径
+各自不泄漏存在性）。批量判定走 `filterVisible(principal, ids)`：**一次 bindings map＋与
+`canReadSession` 共享 decide**（不逐条调 `agent.list`）；disabled ⇒ 全集（逐字节不变）。
 
 **行为绑定 `auth.enabled`**：装配（`cli.ts`）注入 `sessionAuthz.enabled = config.auth?.enabled ===
 true`；`localOnly`（`createLocalRpcDispatcher`）恒豁免。**未启用 ⇒ 全放行，事件帧／RPC 结果逐字节
