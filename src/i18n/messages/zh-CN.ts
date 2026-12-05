@@ -906,6 +906,25 @@ export const zhCN = {
   'sessionStatus.notFound': '会话不存在：{id}',
   'sessionStatus.notAvailable': '该 gateway 不支持 sessions.get（需要 0.14+ serve）',
 
+  // ── session composition（AX 自服务 · 自观 · O8）──
+  'help.cmd.sessionComposition': '请求组成快照（token 按成分分解；缺省=调用者自身最近 1 次）',
+  'sessionComposition.title': '请求组成快照',
+  'sessionComposition.empty': '无组成快照（该会话还没有 context.composition 事件）',
+  'sessionComposition.notAvailable':
+    '该 gateway 不支持 sessions.composition（需要较新 serve 装配；非空数据）',
+  'sessionComposition.snapshot': '快照',
+  'sessionComposition.at': '时刻',
+  'sessionComposition.model': '模型',
+  'sessionComposition.total': '总 tokens',
+  'sessionComposition.corrected': '校正后',
+  'sessionComposition.contextMax': '窗口上限',
+  'sessionComposition.messages': '消息数',
+  'sessionComposition.component': '成分',
+  'sessionComposition.tokens': 'tokens',
+  'sessionComposition.count': '条数',
+  'sessionComposition.share': '占比',
+  'sessionComposition.source': '来源',
+
   // ── permission show（AX 自服务 · 自观）──
   'help.group.permission': '权限自观（有效矩阵只读）',
   'help.cmd.permissionShow':

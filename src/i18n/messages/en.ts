@@ -972,6 +972,26 @@ export const en: Record<MessageKey, string> = {
   'sessionStatus.notAvailable':
     'sessions.get is not available on this gateway (requires a 0.14+ serve build)',
 
+  // ── session composition (AX self-service · self-observation · O8) ──
+  'help.cmd.sessionComposition':
+    'request composition snapshots (tokens broken down by component; default = caller itself, latest 1)',
+  'sessionComposition.title': 'Request composition snapshots',
+  'sessionComposition.empty': 'no composition snapshots (no context.composition events for this session yet)',
+  'sessionComposition.notAvailable':
+    'sessions.composition is not available on this gateway (requires a newer serve assembly; not empty data)',
+  'sessionComposition.snapshot': 'snapshot',
+  'sessionComposition.at': 'at',
+  'sessionComposition.model': 'model',
+  'sessionComposition.total': 'total tokens',
+  'sessionComposition.corrected': 'corrected',
+  'sessionComposition.contextMax': 'context max',
+  'sessionComposition.messages': 'messages',
+  'sessionComposition.component': 'component',
+  'sessionComposition.tokens': 'tokens',
+  'sessionComposition.count': 'count',
+  'sessionComposition.share': 'share',
+  'sessionComposition.source': 'source',
+
   // ── permission show (AX self-service · self-observation) ──
   'help.group.permission': 'permission self-observation (effective matrix, read-only)',
   'help.cmd.permissionShow':
