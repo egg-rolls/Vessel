@@ -1,0 +1,65 @@
+#!/usr/bin/env bun
+
+/**
+ * gates-verify —— 守门门禁一键脚本：三门禁逐条独立 exit code + 正控 + 独立计数 + error 归属。
+ * 零存储零状态零依赖（Bun 内置 + git/fs），与 code-size 同族同口径；唯一落盘 = --out 日志。
+ *
+ * 门禁：root tsc --noEmit / examples tsc -p examples --noEmit / biome check <改动 code 文件>。
+ * 零 apps/web 改动 ⇒ 跳过 apps/web typecheck 并输出 git 自证豁免证据；非零 ⇒ 不豁免，
+ * 加跑 apps/web typecheck 并提示需 build:web 窗（本脚本不执行 build:web，merge 窗另排）。
+ * 正控：临时注入类型错误文件 ⇒ root tsc 必须失败（exit≠0 且 ≥1 条 error TS 且归属该文件），
+ * 证 tsc 真跑非 shim 空转；finally 必删并断言工作树 dirty 回到注入前基线（基线干净则归零）。
+ * 独立计数 E-N3：files/＋/－/commits/test 数/apps/web 数全部解析自 git numstat/shortstat/
+ * rev-list，不读任何报告文件；numstat 与 shortstat 交叉核对，不一致即阻断。
+ * 断言：零 test/spec 文件（宪法04）⇒ 违反即阻断。error 按文件归属并标注是否本批改动。
+ *
+ * 用法: bun run scripts/gates-verify.ts [--base <ref> --head <ref>] [--worktree]
+ *       [--label <name>] [--out <path>]
+ * 默认范围 origin/main..HEAD；--worktree = 工作树未提交改动（含未跟踪，commits 记 0）。
+ * --out 默认外层仓 docs/dev/tmp/<label>/gates.log（无外层 docs/dev 时落本仓 docs/dev/tmp）。
+ * 退出码（阻断性）：0 全绿；1 任一门禁/正控/断言/计数核对失败；2 参数/环境错误。
+ */
+
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const ROOT = join(import.meta.dir, '..');
+const USAGE =
+  '用法: bun run scripts/gates-verify.ts [--base <ref> --head <ref>] [--worktree] [--label <name>] [--out <path>]\n';
+const CONTROL_REL = 'scripts/gates-verify-positive-control.tmp.ts';
+const CONTROL_MARK = 'gates-verify-positive-control';
+const CONTROL_BODY = `// gates-verify 正控临时文件（brief 明示例外）：finally 必删，绝不提交。\nexport const ${CONTROL_MARK.replace(/-/g, '_')}: number = '${CONTROL_MARK}';\n`;
+const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|css|json)$/;
+const TEST_PATH = /(^|\/)(__tests__|tests?|e2e)(\/|$)|\.(test|spec)\.[cm]?[jt]sx?$/;
+
+interface ChangedFile {
+  path: string;
+  added: number;
+  removed: number;
+  binary: boolean;
+  kind: 'code' | 'docs' | 'other';
+  isTest: boolean;
+  isWeb: boolean;
+}
+
+interface FileError {
+  file: string;
+  line: number;
+  code: string;
+  message: string;
+  inBatch: boolean;
+  note: string;
+}
+
+interface GateResult {
+  name: string;
+  command: string;
+  exit: number;
+  output: string;
+  errors: FileError[];
+  skipped: string;
+}
+
+class ArgError extends Error {}
+class EnvError extends Error {}
