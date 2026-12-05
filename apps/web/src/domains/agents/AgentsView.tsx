@@ -7,7 +7,16 @@
  * - 名称优先，缺失回退短 id；原始 agent_id 只在 Advanced details 出现。
  */
 import { PageScaffold, TableToolbar } from '@vessel-agent/plugin-ui';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { requestRefresh, useRefreshSignal } from '../../app/refresh';
 import { formatRoute, type Route } from '../../app/router';
 import { EmptyState, LoadingState, NotEnabledState } from '../../components/States';
@@ -47,6 +56,8 @@ import {
   groupRosterByDepth,
   type RosterOrphanGroup,
   type RosterTreeNode,
+  type RosterVisibleRow,
+  visibleRosterRows,
 } from './roster-tree';
 import {
   type AgentHashTarget,
@@ -341,6 +352,88 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
       return next;
     });
   };
+  // ── APG Tree 键盘（S11）：roving tabindex + ↑↓←→/Home/End/Enter/Space。
+  // 行序单源 = visibleRows（与渲染同序）；focus ≠ selection（E2），只管焦点落点。
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const treeHostRef = useRef<HTMLDivElement>(null);
+  const visibleRows = useMemo<RosterVisibleRow[]>(() => {
+    if (depthFlat || !treeTrusted) {
+      const ordered = depthFlat ? filtered : groupRosterByDepth(filtered).flatMap((g) => g.agents);
+      return ordered.map((agent) => ({
+        key: rowKeyOf(agent),
+        kind: 'member' as const,
+        depth: agent.member.depth ?? 0,
+        parentKey: null,
+        hasChildren: false,
+        collapsed: false,
+        agent,
+      }));
+    }
+    return visibleRosterRows(tree, collapsed, rowKeyOf);
+  }, [depthFlat, treeTrusted, filtered, tree, collapsed]);
+  const rowIndex = useMemo(
+    () => new Map(visibleRows.map((row, i) => [row.key, i])),
+    [visibleRows],
+  );
+  // roster 刷新后旧焦点行消失 ⇒ 回落首行（roving tabindex 恒有一个 0）。
+  const activeKey =
+    focusedKey !== null && rowIndex.has(focusedKey) ? focusedKey : visibleRows[0]?.key;
+  const tabIndexFor = (key: string): number => (key === activeKey ? 0 : -1);
+  const focusRow = (key: string) => {
+    setFocusedKey(key);
+    treeHostRef.current
+      ?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`)
+      ?.focus();
+  };
+  const onTreeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-row-key]');
+    const key = target?.dataset.rowKey;
+    if (!key) return;
+    const i = rowIndex.get(key);
+    if (i === undefined) return;
+    const row = visibleRows[i];
+    let next: RosterVisibleRow | undefined;
+    switch (event.key) {
+      case 'ArrowDown':
+        next = visibleRows[i + 1];
+        break;
+      case 'ArrowUp':
+        next = visibleRows[i - 1];
+        break;
+      case 'Home':
+        next = visibleRows[0];
+        break;
+      case 'End':
+        next = visibleRows[visibleRows.length - 1];
+        break;
+      case 'ArrowRight':
+        // APG：折叠枝 → 展开；展开枝 → 首子（可见序中紧随其后）；叶 → 不动。
+        if (row.hasChildren && row.collapsed) toggleCollapse(key);
+        else if (row.hasChildren) next = visibleRows[i + 1];
+        break;
+      case 'ArrowLeft':
+        // APG：展开枝 → 折叠；否则 → 父行（占位行也是合法父落点）。
+        if (row.hasChildren && !row.collapsed) toggleCollapse(key);
+        else if (row.parentKey) next = visibleRows[rowIndex.get(row.parentKey) ?? -1];
+        break;
+      case 'Enter':
+      case ' ':
+        // 整行点击同动作 = 打开成员；占位行非成员，无动作。
+        if (row.kind === 'member' && row.agent) {
+          openAgent(nodeKeyOf(row.agent.node), row.agent.member.agent_id);
+        }
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    if (next) focusRow(next.key);
+  };
+  const onTreeFocusCapture = (event: FocusEvent<HTMLDivElement>) => {
+    const key = (event.target as HTMLElement).closest<HTMLElement>('[data-row-key]')?.dataset
+      .rowKey;
+    if (key) setFocusedKey(key);
+  };
   const renderNode = (
     node: RosterTreeNode,
     posinset: number,
@@ -361,7 +454,7 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
         nodeName={nodeNames.get(nodeKeyOf(agent.node)) ?? '—'}
         depth={node.depth}
         rowKey={key}
-        tabIndex={0}
+        tabIndex={tabIndexFor(key)}
         hasChildren={node.children.length > 0}
         collapsed={isCollapsed}
         stats={node.stats}
@@ -392,7 +485,7 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
           nodeName={nodeNames.get(nodeKeyOf(agent.node)) ?? '—'}
           depth={agent.member.depth ?? 0}
           rowKey={rowKeyOf(agent)}
-          tabIndex={0}
+          tabIndex={tabIndexFor(rowKeyOf(agent))}
           flat
           lchip={lchip}
           showWhere
@@ -497,7 +590,7 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
               key={entry.key}
               depth={entry.group.depth}
               rowKey={entry.key}
-              tabIndex={0}
+              tabIndex={tabIndexFor(entry.key)}
               posinset={i + 1}
               setsize={top.length}
             >
@@ -639,7 +732,15 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
           </div>
         )}
 
-        {body}
+        {/* 树宿主：键盘事件委托 + roving tabindex 焦点定位（Loading/Empty 态下无行，handler 空转）。 */}
+        <div
+          ref={treeHostRef}
+          className="min-w-0"
+          onKeyDown={onTreeKeyDown}
+          onFocusCapture={onTreeFocusCapture}
+        >
+          {body}
+        </div>
       </PageScaffold>
 
       {createOpen && (
