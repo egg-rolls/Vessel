@@ -20,9 +20,9 @@ export interface SessionAuthzPrincipal {
 }
 /**
  * C3 §7 S2′：`human-full`（缺省＝humans 全可见含 private）｜`hide-private`
- * （admin 开关＝humans 退回 0.28 口径，private 不可见）。服务端 config 键
- * `auth.admin_private_visibility`＋cli 装配取值本批落地；admin UI 开关形态另批
- * （frontend-ux 原型先行）。
+ * （admin 开关＝humans 退回 0.28 口径，private 不可见）。类型保留＝additive，为
+ * follow-up 批预留；hide-private 开关（config 键＋枚举面＋admin UI）整体＝follow-up
+ * 批（读面与枚举面同批交付）。本批装配缝显式传 human-full，无 config 读路径。
  */
 export type AdminPrivateVisibility = 'human-full' | 'hide-private';
 export interface SessionAuthzDeps {

@@ -2025,15 +2025,12 @@ async function runWithConfig(result: BootstrapResult) {
       nodeName: result.nodeName,
       auth: authResult.auth,
       // WS authz P0：绑定 auth.enabled（未启用⇒全放行逐字节不变，除可见性语义）。
-      // C3 §7 S2′：adminPrivateVisibility 缺省 human-full（human＝无 agent_id 且非 team-scoped，
-      // admin 与非 admin 全可见含 private；agent·team-scoped fail-closed）；hide-private＝admin
-      // 隐藏开关，经 auth.admin_private_visibility 取值注入（UI 形态 frontend-ux 另批）。
-      // hire 默认 team 另批；存量 private 不迁移。
+      // C3 §7 S2′ 终态：本批缺省 human-full＝human（无 agent_id 且非 team-scoped，admin 与非
+      // admin）全可见含 private；agent／team-scoped fail-closed。装配缝显式传值，不读 config；
+      // hide-private 两态开关整体＝follow-up 批（本批不可达）。hire 默认 team 另批；存量 private 不迁移。
       sessionAuthz: {
         enabled: config.auth?.enabled === true,
-        ...(config.auth?.adminPrivateVisibility !== undefined
-          ? { adminPrivateVisibility: config.auth.adminPrivateVisibility }
-          : {}),
+        adminPrivateVisibility: 'human-full',
       },
       // M4 P1：引擎控制 web 面装配缝——engine_web_control.enabled **绑定 auth.enabled**：
       // auth 未启用 ⇒ 不注入 ⇒ engine.status 零暴露；开关缺省 false（false ⇒ 方法拒绝）。
