@@ -138,8 +138,17 @@ function countLines(text: string): number {
   return parts.length;
 }
 
-function classify(path: string): { kind: 'code' | 'docs' | 'other'; isTest: boolean; isWeb: boolean } {
-  const kind = /\.md$/.test(path) || path.startsWith('docs/') ? 'docs' : CODE_EXT.test(path) ? 'code' : 'other';
+function classify(path: string): {
+  kind: 'code' | 'docs' | 'other';
+  isTest: boolean;
+  isWeb: boolean;
+} {
+  const kind =
+    /\.md$/.test(path) || path.startsWith('docs/')
+      ? 'docs'
+      : CODE_EXT.test(path)
+        ? 'code'
+        : 'other';
   return { kind, isTest: TEST_PATH.test(path), isWeb: path.startsWith('apps/web/') };
 }
 
@@ -160,7 +169,9 @@ function collectChanges(base: string, head: string, worktree: boolean): ChangeSe
     numstatRaw = git('diff', '--numstat', '--no-renames', 'HEAD');
     shortstatRaw = git('diff', '--shortstat', '--no-renames', 'HEAD');
     commits = 0;
-    untracked = git('ls-files', '--others', '--exclude-standard').split('\n').filter((s) => s !== '');
+    untracked = git('ls-files', '--others', '--exclude-standard')
+      .split('\n')
+      .filter((s) => s !== '');
   } else {
     git('rev-parse', '--verify', `${base}^{commit}`);
     git('rev-parse', '--verify', `${head}^{commit}`);
@@ -198,7 +209,11 @@ function assertToolchain(): void {
 }
 
 function runTool(args: string[]): { exit: number; output: string } {
-  const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, args, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
   if (r.error !== undefined || r.status === null) {
     throw new EnvError(`bun ${args.join(' ')} 无法执行: ${String(r.error ?? 'signal killed')}`);
   }
@@ -241,7 +256,13 @@ function parseBiomeErrors(output: string, changed: Set<string>): FileError[] {
     const file = normPath(m[1] ?? '');
     const seg = output.slice(m.index ?? 0, matches[i + 1]?.index ?? output.length);
     const msg = (/× (.*)/.exec(seg)?.[1] ?? '(无 × 消息行)').trim();
-    errors.push({ file, line: Number(m[2]), code: m[4] ?? '', message: msg, ...attribute(file, changed) });
+    errors.push({
+      file,
+      line: Number(m[2]),
+      code: m[4] ?? '',
+      message: msg,
+      ...attribute(file, changed),
+    });
   }
   return errors;
 }
@@ -253,7 +274,14 @@ function runGate(
   parse: (output: string, changed: Set<string>) => FileError[],
 ): GateResult {
   const { exit, output } = runTool(args);
-  return { name, command: `bun ${args.join(' ')}`, exit, output, errors: parse(output, changed), skipped: '' };
+  return {
+    name,
+    command: `bun ${args.join(' ')}`,
+    exit,
+    output,
+    errors: parse(output, changed),
+    skipped: '',
+  };
 }
 interface ControlReading {
   pass: boolean;
@@ -345,7 +373,12 @@ function crossCheck(cs: ChangeSet): { ok: boolean; detail: string } {
 }
 
 /** 零 apps/web 豁免的 git 自证证据（命令原文 + 空输出 + numstat grep 计数）。 */
-function webExemptionEvidence(base: string, head: string, worktree: boolean, cs: ChangeSet): string[] {
+function webExemptionEvidence(
+  base: string,
+  head: string,
+  worktree: boolean,
+  cs: ChangeSet,
+): string[] {
   const rangeArgs = worktree ? ['HEAD'] : [`${base}..${head}`];
   const cmd = `git diff --name-only ${rangeArgs.join(' ')} -- apps/web`;
   const out = git('diff', '--name-only', ...rangeArgs, '--', 'apps/web').trim();
@@ -382,19 +415,31 @@ function errorSummary(g: GateResult, log: string[]): void {
 }
 
 /** 三门禁 + 零测试断言 + apps/web 豁免/加跑 + 正控；返回阻断码（0/1）。 */
-function verifyGates(cs: ChangeSet, args: ReturnType<typeof parseArgs>, say: (s: string) => void, log: string[]): number {
+function verifyGates(
+  cs: ChangeSet,
+  args: ReturnType<typeof parseArgs>,
+  say: (s: string) => void,
+  log: string[],
+): number {
   let code = 0;
   const changed = new Set(cs.files.map((f) => f.path));
   const testFiles = cs.files.filter((f) => f.isTest);
   const webFiles = cs.files.filter((f) => f.isWeb);
-  say(`[gate] zero-test（宪法04）EXIT ${testFiles.length === 0 ? 0 : 1}（test/spec 文件=${testFiles.length}）`);
+  say(
+    `[gate] zero-test（宪法04）EXIT ${testFiles.length === 0 ? 0 : 1}（test/spec 文件=${testFiles.length}）`,
+  );
   if (testFiles.length > 0) {
     code = 1;
     for (const f of testFiles) log.push(`  违反宪法04: ${f.path}`);
   }
   const gates: GateResult[] = [
     runGate('root tsc --noEmit', ['x', 'tsc', '--noEmit'], changed, parseTscErrors),
-    runGate('examples tsc -p examples --noEmit', ['x', 'tsc', '-p', 'examples', '--noEmit'], changed, parseTscErrors),
+    runGate(
+      'examples tsc -p examples --noEmit',
+      ['x', 'tsc', '-p', 'examples', '--noEmit'],
+      changed,
+      parseTscErrors,
+    ),
   ];
   const codeFiles = cs.files
     .filter((f) => f.kind === 'code' && existsSync(join(ROOT, f.path)))
@@ -409,16 +454,32 @@ function verifyGates(cs: ChangeSet, args: ReturnType<typeof parseArgs>, say: (s:
           errors: [],
           skipped: '改动 code 文件集为空 ⇒ 跳过，空集通过显式记录',
         }
-      : runGate('biome check <改动 code 文件>', ['x', '@biomejs/biome', 'check', ...codeFiles], changed, parseBiomeErrors),
+      : runGate(
+          'biome check <改动 code 文件>',
+          ['x', '@biomejs/biome', 'check', ...codeFiles],
+          changed,
+          parseBiomeErrors,
+        ),
   );
   if (webFiles.length === 0) {
     for (const l of webExemptionEvidence(args.base, args.head, args.worktree, cs)) say(l);
   } else {
-    say(`[apps/web] 改动=${webFiles.length} ⇒ 不豁免：加跑 apps/web typecheck；build:web 需另窗（merge 串行独立窗，本脚本不执行 build:web）`);
-    gates.push(runGate('apps/web typecheck', ['run', '--cwd', 'apps/web', 'typecheck'], changed, parseTscErrors));
+    say(
+      `[apps/web] 改动=${webFiles.length} ⇒ 不豁免：加跑 apps/web typecheck；build:web 需另窗（merge 串行独立窗，本脚本不执行 build:web）`,
+    );
+    gates.push(
+      runGate(
+        'apps/web typecheck',
+        ['run', '--cwd', 'apps/web', 'typecheck'],
+        changed,
+        parseTscErrors,
+      ),
+    );
   }
   for (const g of gates) {
-    say(`[gate] ${g.name} EXIT ${g.exit}${g.skipped === '' ? '' : `（${g.skipped}）`} | $ ${g.command}`);
+    say(
+      `[gate] ${g.name} EXIT ${g.exit}${g.skipped === '' ? '' : `（${g.skipped}）`} | $ ${g.command}`,
+    );
     if (g.exit !== 0) code = 1;
     errorSummary(g, log);
     log.push(`[output ${g.name}]\n${g.output}`);
@@ -456,7 +517,9 @@ function main(): number {
     say(`[计数核对] ${cross.detail}`);
     if (!cross.ok) code = 1;
     if (verifyGates(cs, args, say, log) !== 0) code = 1;
-    say(`[判定] ${code === 0 ? 'ALL GREEN' : 'FAIL'}（阻断性：任一门禁/正控/断言/计数核对失败 ⇒ exit 1；参数/环境错误 ⇒ exit 2）`);
+    say(
+      `[判定] ${code === 0 ? 'ALL GREEN' : 'FAIL'}（阻断性：任一门禁/正控/断言/计数核对失败 ⇒ exit 1；参数/环境错误 ⇒ exit 2）`,
+    );
   } catch (e) {
     const msg = e instanceof Error ? (e.stack ?? e.message) : String(e);
     say(`[${e instanceof ArgError ? '参数' : '环境'}] ${msg}`);
