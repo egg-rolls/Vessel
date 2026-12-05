@@ -2,7 +2,7 @@
 title: 统一 RPC 方法表
 kind: current
 triggers: [rpc, method, canonical, envelope, permission, agents.create, sessions.create, sessions.restart, sessions.activate, agents.dispatch, allow_auto_create, teams.spawnFrozen, manifest, platform.fleet.list, platform.fleet.status, fleet inventory, 方法表, 信封, 权限, 契约, 生命周期契约, 附件, 冻结, 舰队索引]
-paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, src/agent/agent-owner-server.ts, src/agent/agent-owner-client.ts, src/rpc/http-client.ts, src/data/attachments-list.ts, src/cli/control-plane-target.ts, src/session/session-events.ts, src/gateway/fleet-index.ts, src/data/data-paths.ts, apps/web/src/gateway/node/**, apps/web/src/stores/configStore.ts, packages/tui/src/rpc.ts]
+paths: [packages/serve/src/gateway/methods/**, packages/serve/src/protocol.ts, src/agent/agent-owner-server.ts, src/agent/agent-owner-client.ts, src/rpc/http-client.ts, src/data/attachments-list.ts, src/cli/control-plane-target.ts, src/session/session-events.ts, src/gateway/fleet-index.ts, src/cli/commands/fleet/fleet-inventory.ts, src/data/data-paths.ts, apps/web/src/gateway/node/**, apps/web/src/stores/configStore.ts, packages/tui/src/rpc.ts]
 ---
 
 # 统一 RPC 方法表 <a id="rpc-methods"></a>
@@ -194,6 +194,16 @@ compose index 微步）：`VESSEL_USER_CONFIG` 显式 → 其 dirname；否则 `
   创建）。**心跳是缓存提示不是权威**（L-024：PID 复用毒化纯时间戳判据）；watchdog 关闭
   （`gateway.supervise.enabled:false`，缺省即关）时无心跳，读侧回退 pid 探测，语义不降级。
   心跳只覆盖被监督 node 的条目；platform 自身条目无心跳（读侧 pid 探测）。
+- **K6 调和不变量（航司 S3a 共享闸，S2a 同绑）**：三方 pid 一致——
+  `SpawnedChildRecord.pid`（node-local 监督态，`node-supervisor.ts` spawn manifest；
+  执行活态 node-local 单源不上移）↔ 索引条目 pid（子 node 启动自注册，`fleet-index.ts`
+  写入层分布各写各的）↔ 派生活态 pid（`fleetInventory` 读时派生）。**pid 记录是唯一
+  活态权威**：三方活态时同源一致（同一 spawn 事实）；索引漂移 ⇒ 活记录字段覆盖 +
+  `index_drift:true` 诚实显形；spawn manifest **不是**派生层输入（塔台不读 node-local
+  监督态，防第二真相源）。层区分：**写入层分布**（各 node 自注册索引条目）vs
+  **派生层塔台单源**（`fleetInventory` K6 读时派生，全停可读）——「舰队活态单源塔台」
+  指判定/聚合层，非索引写入独占。构造证：scratch 三方调和 + 漂移 + manifest 非源
+  红绿（airline-s3a-fleet-derivation gates.log，inline 零探针脚本文件）。
 - **冷启动悖论诚实声明**：全舰队停 → 无 RPC 可打。索引文件是冷读面（CLI `compose ps`
   本地读），RPC 是热读面，两者共用同一聚合函数。「RPC 可查」不承诺「全停时可查」。
 - **错误码**：复用冻结集——`not_supported`（未注入）；索引缺失/损坏不是错误（fail-soft
