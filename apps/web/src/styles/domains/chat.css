@@ -196,6 +196,36 @@
 .session-row.active .sct-name { color: var(--accent-ink); }
 .session-row.active .sct-name.is-retired { color: var(--muted); }
 
+/* ── session-card-title S5 指示 2 案 2：状态环（环色＋环样式微差）──
+   StatusGlyph 退出卡标题行，状态由 cue 头像的环表达。环 = box-shadow 外环（不占布局、
+   不吃填充）；虚线 = outline dashed（随 border-radius）；双环 = 两层 box-shadow 夹 surface 缝。
+   环宽 1.5px（completed 细灰环 1px，降噪裁示不用绿）；黄 = 既有 --amber（「还没完成」语义）。
+   环样式 = 非颜色辅证（WCAG 1.4.1）；状态文本走 cue role=img aria-label＋tooltip。
+   环色全部既有 token，零新色值。 */
+.session-agent-cue.ring-1 { box-shadow: 0 0 0 1px var(--ring-c); }
+.session-agent-cue.ring-15 { box-shadow: 0 0 0 1.5px var(--ring-c); }
+.session-agent-cue.ring-dashed { outline: 1.5px dashed var(--ring-c); outline-offset: 1px; }
+.session-agent-cue.ring-double {
+  box-shadow: 0 0 0 1px var(--ring-c), 0 0 0 2.5px var(--surface), 0 0 0 3.5px var(--ring-c);
+}
+.session-agent-cue.ring-pulse { animation: sct-ring-pulse 1.6s ease-in-out infinite; }
+@keyframes sct-ring-pulse { 50% { opacity: 0.35; } }
+/* 环色语义档（全部既有 token）：amber=未完成族 / danger=错误族 / ok=就绪 / muted=中性终态。 */
+.session-agent-cue.ring-ok { --ring-c: var(--ok); }
+.session-agent-cue.ring-danger { --ring-c: var(--danger); }
+.session-agent-cue.ring-amber { --ring-c: var(--amber); }
+.session-agent-cue.ring-muted { --ring-c: var(--muted); }
+/* 退役规则（lead 裁定）：空心 muted 圆保留，不叠状态环（双环几何冲突；状态走 aria/tooltip）。 */
+.session-agent-cue.retired.ring-1,
+.session-agent-cue.retired.ring-15,
+.session-agent-cue.retired.ring-dashed,
+.session-agent-cue.retired.ring-double { box-shadow: none; outline: none; }
+/* 闪烁护栏：仅 running/waiting 消费 ring-pulse；reduce 档静止（base.css 全局护栏之外
+   再显式压一道，与原型断言同口径）。 */
+@media (prefers-reduced-motion: reduce) {
+  .session-agent-cue.ring-pulse { animation: none; }
+}
+
 .session-row.active .session-title {
   color: var(--accent-ink);
 }
