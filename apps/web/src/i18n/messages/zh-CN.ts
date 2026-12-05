@@ -1496,6 +1496,7 @@ export const messages = {
   'chat.sessionInfo.compListLabel': '成分明细',
   'chat.sessionInfo.zeroRest': '其余 {count} 项为 0',
   'chat.sessionInfo.tailNote': '共 {count} 次请求（接口上限 100 次 · 事件日志尾窗）· 截至 {at}',
+  'chat.sessionInfo.tailNoteNoAt': '共 {count} 次请求（接口上限 100 次 · 事件日志尾窗）',
   'chat.sessionInfo.hundredNote': '更早请求未含（无续读路径）',
   'chat.sessionInfo.clearedSaved': '已清空的工具结果节省约 {value} token',
   'chat.sessionInfo.clearedOriginal': '（原文约 {value}）',

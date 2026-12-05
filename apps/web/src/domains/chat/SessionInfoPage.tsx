@@ -17,6 +17,7 @@ import type { SessionInfo } from '../../gateway/types';
 import { t } from '../../i18n';
 import { useDepthColor } from '../../state/depth-color';
 import { sessionTitle } from '../../state/sessions';
+import { SessionCompositionSection } from './SessionCompositionSection';
 import { useSessionInfo } from './useSessionInfo';
 
 /** 时间行：绝对时间（本地）+ 相对时间括注（原型 fmtTimeRel 同读法，生产 helper 单源）。 */
@@ -221,15 +222,12 @@ export function SessionInfoPage({
               )}
             </dl>
           </section>
-          {/* 上下文组成区块：P4-P6 落地（暂骨架占位，保编译） */}
-          <section className="si-sec si-comp">
-            <div className="si-sec-head">
-              <h2 className="si-sec-title">{t('chat.sessionInfo.composition')}</h2>
-            </div>
-            <div className="si-skel skeleton-pulse w-40" />
-            <div className="si-skel skeleton-pulse w-70" />
-            <div className="si-skel skeleton-pulse" />
-          </section>
+          {/* 上下文组成（D7-D9）：独立取数独立降级，不阻塞基础信息。 */}
+          <SessionCompositionSection
+            data={data}
+            contextUsage={detail?.context_usage}
+            mobile={mobile}
+          />
         </div>
       </div>
     </div>

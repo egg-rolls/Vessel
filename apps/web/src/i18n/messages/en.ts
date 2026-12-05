@@ -1563,6 +1563,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.sessionInfo.compListLabel': 'Component details',
   'chat.sessionInfo.zeroRest': '{count} more items are 0',
   'chat.sessionInfo.tailNote': '{count} requests (API cap 100 · event-log tail window) · as of {at}',
+  'chat.sessionInfo.tailNoteNoAt': '{count} requests (API cap 100 · event-log tail window)',
   'chat.sessionInfo.hundredNote': 'Earlier requests not included (no continuation path)',
   'chat.sessionInfo.clearedSaved': 'Cleared tool results saved about {value} tokens',
   'chat.sessionInfo.clearedOriginal': ' (original about {value})',

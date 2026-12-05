@@ -258,4 +258,389 @@
     height: var(--touch-target);
     transform: translate(-50%, -50%);
   }
+}/* ── 上下文组成（D7/D8 · A2 家族灰阶 / A3 纯文字 chip / A1 新→旧 / A5 紧凑左对齐）──
+   结构尺寸 = 原型探索值组件内常量落地：段高 10px / 缝 1px / 格宽 6px / 格高 26px /
+   行细条 2px / 联动其余段 0.35（不新增 token；家族色走 --ctx-fam-*）。 */
+
+.si-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-top: 10px;
+}
+.si-usage-main {
+  font-family: var(--font-mono);
+  font-size: var(--size-lg);
+  font-variant-numeric: tabular-nums;
+}
+.si-of {
+  color: var(--faint);
+}
+.si-usage-pct {
+  font-family: var(--font-mono);
+  font-size: var(--size-md);
+  font-variant-numeric: tabular-nums;
+}
+.si-usage-note {
+  flex-basis: 100%;
+  color: var(--faint);
+  font-size: var(--size-xs);
+}
+.si-usage-pct.tone-muted {
+  color: var(--muted);
+}
+.si-usage-pct.tone-amber {
+  color: var(--amber);
+}
+.si-usage-pct.tone-danger {
+  color: var(--danger);
+}
+
+/* A3 纯文字类别 chip（无 swatch、不分色；数值汇总，媒体零值滤除）。 */
+.si-cat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 8px;
+}
+.si-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: var(--size-2xs);
+}
+
+/* A2 窗口条：家族灰阶分段 + 1px 缝（缝 = 轨道底色，结构不是色值）；未用段 = 轨道底色。 */
+.si-winbar {
+  display: flex;
+  gap: 1px;
+  height: 10px;
+  margin-top: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  overflow: hidden;
+}
+.si-seg {
+  flex: 1 1 0;
+  min-width: 1px;
+  transition: opacity var(--motion-base) var(--ease);
+}
+.si-seg.f-system {
+  background: var(--ctx-fam-system);
+}
+.si-seg.f-tools {
+  background: var(--ctx-fam-tools);
+}
+.si-seg.f-env {
+  background: var(--ctx-fam-env);
+}
+.si-seg.f-user {
+  background: var(--ctx-fam-user);
+}
+.si-seg.f-assistant {
+  background: var(--ctx-fam-assistant);
+}
+.si-seg.f-media {
+  background: var(--ctx-fam-media);
+}
+.si-seg.f-overhead {
+  background: var(--ctx-fam-overhead);
+}
+.si-seg.is-hi {
+  background: var(--ink);
+}
+.si-winbar:has(.is-hi) .si-seg:not(.is-hi) {
+  opacity: 0.35;
+}
+.si-seg-free {
+  flex: 1 1 0;
+}
+.si-seg:focus-visible,
+.si-tick:focus-visible,
+.si-comp:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* 图例 = swatch + 家族名（无数值；7 类全列含零值家族）。 */
+.si-fam-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+}
+.si-fam-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: var(--size-2xs);
+}
+.si-fam-chip::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--ctx-fam-system);
+}
+.si-fam-chip.f-tools::before {
+  background: var(--ctx-fam-tools);
+}
+.si-fam-chip.f-env::before {
+  background: var(--ctx-fam-env);
+}
+.si-fam-chip.f-user::before {
+  background: var(--ctx-fam-user);
+}
+.si-fam-chip.f-assistant::before {
+  background: var(--ctx-fam-assistant);
+}
+.si-fam-chip.f-media::before {
+  background: var(--ctx-fam-media);
+}
+.si-fam-chip.f-overhead::before {
+  background: var(--ctx-fam-overhead);
+}
+
+/* 历史条带（A1 新→旧 = RPC 序原样；A5 紧凑左对齐 inline-flex）。 */
+.si-hist-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+  margin-top: 10px;
+}
+.si-hist {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 26px;
+}
+.si-hist.is-readonly .si-tick {
+  pointer-events: none;
+}
+.si-tick {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 6px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.si-tick i {
+  display: block;
+  width: 100%;
+  min-height: 1px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+.si-tick.is-sel i {
+  background: var(--ink);
+}
+.si-tick:hover i {
+  background: var(--muted);
+}
+.si-hist-cap {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--faint);
+  font-size: var(--size-2xs);
+}
+/* B1② stepper 行：既有按钮样式化（非新组件）；移动档 44×44 见 pointer-coarse 段。 */
+.si-hist-cap.has-step {
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 2px;
+}
+.si-hist-pos {
+  font-variant-numeric: tabular-nums;
+}
+.si-hist-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border-radius: var(--radius-sm);
+  color: var(--faint);
+  font-size: var(--size-lg);
+}
+.si-hist-step:hover:not(:disabled) {
+  background: var(--hover-tint);
+  color: var(--ink);
+}
+.si-hist-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}/* ── 成分行（D8：core 键序；联动高亮其余降 35%）────────────── */
+.si-comps {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.si-comp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 52px 120px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--size-md);
+  cursor: default;
+  transition: opacity var(--motion-base) var(--ease);
+}
+.si-comp:hover,
+.si-comp.is-hi {
+  background: var(--hover-tint);
+}
+.si-comp-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.si-comp-count {
+  margin-left: 6px;
+  color: var(--faint);
+  font-size: var(--size-xs);
+}
+.si-comp-tokens,
+.si-comp-share {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.si-comp-share {
+  color: var(--muted);
+}
+.si-comp-bar {
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  overflow: hidden;
+}
+.si-comp-bar i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--muted);
+}
+.si-comp.is-hi .si-comp-bar i {
+  background: var(--ink);
+}
+.si-comps.has-hi .si-comp:not(.is-hi) {
+  opacity: 0.35;
+}
+.si-comp.is-zero {
+  color: var(--faint);
+}
+/* 窄容器：成分行两行版（名称+条数 / tokens / 占比 / 通栏细条）。 */
+@container (max-width: 560px) {
+  .si-comp {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'name tokens share' 'bar bar bar';
+    row-gap: 5px;
+    padding: 8px;
+  }
+  .si-comp-name {
+    grid-area: name;
+  }
+  .si-comp-tokens {
+    grid-area: tokens;
+  }
+  .si-comp-share {
+    grid-area: share;
+  }
+  .si-comp-bar {
+    grid-area: bar;
+  }
+}
+
+/* A6 零值折叠：▸/▾ 字形 + 文案并存（aria-expanded 在按钮上）。 */
+.si-zero-toggle {
+  margin-top: 6px;
+  padding: 4px 8px;
+  color: var(--faint);
+  font-size: var(--size-xs);
+}
+.si-zero-toggle:hover {
+  color: var(--ink);
+}
+
+/* 脚注（尾窗如实画；white-space: pre-line 承载多行）。 */
+.si-foot {
+  margin: 10px 0 0;
+  color: var(--faint);
+  font-size: var(--size-xs);
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+/* 态：内联错误带（StaleNotice 式）/ 空 / not_supported 文案行。 */
+.si-notice-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--size-sm);
+}
+.si-retry {
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+  text-decoration: underline;
+}
+.si-state-line {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: var(--size-md);
+}
+.si-state-line b {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* B1 触控（pointer-coarse）续：零值钮 / 重试 / stepper 命中 ≥44px。
+   手法 = position:relative + ::after 扩靶（视觉零变化、布局零位移）；
+   零值钮向上只扩 4px（margin-top 6px 内收 2px 安全余量，不覆盖上一可点成分行），
+   其余向下扩（下方 foot 为非交互脚注）；重试居中 44×44（错误带内唯一交互件）；
+   stepper 直接 44×44（行内唯一交互件，互不吞）。 */
+@media (pointer: coarse) {
+  .si-zero-toggle,
+  .si-retry {
+    position: relative;
+  }
+  .si-zero-toggle::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: -4px;
+    width: 100%;
+    height: var(--touch-target);
+  }
+  .si-retry::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    transform: translate(-50%, -50%);
+  }
+  .si-hist-step {
+    width: var(--touch-target);
+    height: var(--touch-target);
+  }
 }
