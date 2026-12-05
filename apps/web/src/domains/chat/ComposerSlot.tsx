@@ -6,6 +6,7 @@ import type { ComposerQuote } from '../../stores/composerDraftStore';
 import { Composer } from './Composer';
 import type { ComposerContextUsage } from './ComposerChrome';
 import type { MemberModelSwitchProps } from './MemberModelSwitch';
+import type { SessionRefPickerProps } from './SessionRefPicker';
 import { AskPrompt, PermissionPrompt, type PromptQueueChip } from './PromptSlots';
 import type { PendingQueueItem } from './pending-permissions';
 import type { SessionRefChip, SessionRefScope } from './session-ref';
@@ -69,6 +70,7 @@ export function ComposerSlot({
   client,
   contextUsage,
   memberModel,
+  sessionPicker,
   sessionId,
   pendingFetch,
   onRetryPendingFetch,
@@ -112,6 +114,11 @@ export function ComposerSlot({
   contextUsage?: ComposerContextUsage;
   /** 会话归属成员的模型切换入口；透传给 Composer 工具栏（权限 / ask 卡替换输入框时不显示）。 */
   memberModel?: MemberModelSwitchProps;
+  /** M2 任意会话 picker 数据源；透传给 Composer 工具栏扩展槽（缺省不渲染入口）。 */
+  sessionPicker?: Pick<
+    SessionRefPickerProps,
+    'sessions' | 'agentAddresses' | 'agentAddressesById' | 'mobile'
+  >;
   /** 当前会话 id（P3 思考强度菜单 sessionScoped write）；缺省（草稿态）按全局默认。 */
   sessionId?: string;
   /** `interactions.list` 本轮状态（0.59）：failed ⇒ 这里出一条可见提示。 */
@@ -190,6 +197,7 @@ export function ComposerSlot({
         client={client}
         contextUsage={contextUsage}
         memberModel={memberModel}
+        sessionPicker={sessionPicker}
         sessionRefs={sessionRefs}
         onRemoveSessionRef={onRemoveSessionRef}
         onAddSessionRef={onAddSessionRef}
