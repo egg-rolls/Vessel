@@ -548,7 +548,7 @@ export function createAgentTool(
           type: 'string',
           enum: [...VISIBILITIES],
           description:
-            'create: team only; hire: visibility (default private for unbound, team with a team); ' +
+            'create: team only; hire: visibility (default team; explicit private still honored); ' +
             'list: filter by visibility',
         },
         members: {

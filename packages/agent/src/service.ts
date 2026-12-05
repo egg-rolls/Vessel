@@ -1631,7 +1631,8 @@ export class AgentServiceImpl implements AgentService {
       if (kind === 'contractor' && parentId === undefined) parentId = owner;
     }
 
-    // member 强制 team 可见；temporary 缺省 team（有 Team）或 private（unbound）。
+    // member 强制 team 可见；temporary 缺省一律 team（S3：unbound 亦 team；
+    // 显式 private 仍生效，存量 private contractor 不迁移）。
     let visibility: MemberVisibility;
     if (role === 'member') {
       if (input.visibility !== undefined && input.visibility !== 'team') {
@@ -1639,12 +1640,7 @@ export class AgentServiceImpl implements AgentService {
       }
       visibility = 'team';
     } else {
-      visibility =
-        input.visibility === undefined
-          ? teamId !== undefined
-            ? 'team'
-            : 'private'
-          : resolveVisibility(input.visibility, 'private');
+      visibility = resolveVisibility(input.visibility, 'team');
     }
 
     // 名称只由 present 成员占用：同 Team 内唯一；unbound 沿用 tenant 全扫。
