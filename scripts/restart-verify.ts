@@ -15,7 +15,9 @@
  * --scope 语义（防误用）：
  * - all（缺省，顶层 vessel restart/stop/start 用）：platform＋node＋hub＋各 child 全部目标
  *   均须 pid/started_at 变更（逐组件 AND）；任一缺失/未变更 ⇒ FAIL。
- * - platform|node：显式单组件定向核（下层/局部重启场景）。
+ * - platform|node|hub：显式单组件定向核（下层/局部重启场景）。
+ * - hub＝仅 hub 变更：hub pid/started_at 变更且 platform/node/各非 hub child 均未变更
+ *   （显式核全量变更集 == {hub}；非 hub 目标读数缺失 ⇒ 无法证未变更 ⇒ FAIL）。
  * - any（任一变更即 PASS）已移除：弱语义对顶层判据不足，传入 ⇒ exit 2。
  * hub 覆盖：snapshot 显式读 <dataDir>/hub/hub.lock（adopt/spawn 两态均在位；adopt 的 hub
  *   不进 platform-children.json，manifest 非 hub 单源）；verify 以 hub 为显式目标，
@@ -23,7 +25,7 @@
  *
  * 用法：
  *   bun run scripts/restart-verify.ts snapshot [--label L] [--data-dir D] [--config C] [--out FILE]
- *   bun run scripts/restart-verify.ts verify --before FILE [--after FILE] [--scope all|platform|node]
+ *   bun run scripts/restart-verify.ts verify --before FILE [--after FILE] [--scope all|platform|node|hub]
  *     [--script-exit N] [--health]
  * 退出码：0＝阻断项全 PASS；1＝阻断项 FAIL；2＝参数/读取错误。
  */
@@ -36,7 +38,7 @@ import { dirname, join } from 'node:path';
 
 const USAGE =
   '用法: bun run scripts/restart-verify.ts snapshot [--label L] [--data-dir D] [--config C] [--out FILE]\n' +
-  '      bun run scripts/restart-verify.ts verify --before FILE [--after FILE] [--scope all|platform|node]\n' +
+  '      bun run scripts/restart-verify.ts verify --before FILE [--after FILE] [--scope all|platform|node|hub]\n' +
   '        [--script-exit N] [--health]\n';
 const DEFAULT_HEALTH_PORTS = [8642, 8644];
 const HEALTH_TIMEOUT_MS = 3000;
@@ -318,7 +320,7 @@ function hubReading(s: Snapshot): ProcessReading {
 function collectCoreChecks(
   before: Snapshot,
   after: Snapshot,
-  scope: 'all' | 'platform' | 'node',
+  scope: 'all' | 'platform' | 'node' | 'hub',
 ): Check[] {
   const b = before.processes;
   const a = after.processes;
@@ -341,8 +343,23 @@ function collectCoreChecks(
   const unchanged = targeted
     .filter(([, x, y]) => x.pid !== null && y.pid !== null && !processChanged(x, y))
     .map(([name]) => name);
-  // all＝逐组件 AND（全部目标均须变更）；platform|node＝显式单组件。弱 any 已移除（顶层判据不足）。
-  const pass = scope === 'all' ? changed.length === targeted.length : changed.length === 1;
+  // hub＝仅 hub 变更：显式核全量变更集 == {hub}（不得以 changed.length===1 单独判定——
+  // 若变的是别的组件而 hub 未变会假通过）；非 hub 读数缺失 ⇒ 无法证未变更 ⇒ 同 FAIL（fail loud）。
+  const others = scope === 'hub' ? pairs.filter(([name]) => name !== 'hub') : [];
+  const othersChanged = others.filter(([, x, y]) => processChanged(x, y)).map(([name]) => name);
+  const othersMissing = others
+    .filter(([, x, y]) => x.pid === null || y.pid === null)
+    .map(([name]) => name);
+  // all＝逐组件 AND（全部目标均须变更）；platform|node＝显式单组件；hub＝变更集恰为 {hub}。弱 any 已移除。
+  const pass =
+    scope === 'all'
+      ? changed.length === targeted.length
+      : scope === 'hub'
+        ? changed.length === 1 &&
+          changed[0] === 'hub' &&
+          othersChanged.length === 0 &&
+          othersMissing.length === 0
+        : changed.length === 1;
   const checks: Check[] = [
     {
       name: 'pid-or-started-changed',
@@ -350,7 +367,10 @@ function collectCoreChecks(
       pass,
       detail:
         `scope=${scope} changed=[${changed.join(',')}] missing=[${missing.join(',')}]` +
-        ` unchanged=[${unchanged.join(',')}]`,
+        ` unchanged=[${unchanged.join(',')}]` +
+        (scope === 'hub'
+          ? ` others-changed=[${othersChanged.join(',')}] others-missing=[${othersMissing.join(',')}]`
+          : ''),
     },
   ];
   const current: [string, ProcessReading][] = [
@@ -484,7 +504,7 @@ interface VerifyOptions {
   after: string | null;
   dataDir: string;
   configPath: string;
-  scope: 'all' | 'platform' | 'node';
+  scope: 'all' | 'platform' | 'node' | 'hub';
   scriptExit: number | null;
   health: boolean;
 }
@@ -577,12 +597,12 @@ async function main(): Promise<number> {
   const scope = args.get('scope') ?? 'all';
   if (scope === 'any') {
     process.stderr.write(
-      '--scope any 已移除：任一变更即 PASS 对顶层判据不足；用 all（缺省，逐组件 AND）或显式 platform|node\n',
+      '--scope any 已移除：任一变更即 PASS 对顶层判据不足；用 all（缺省，逐组件 AND）或显式 platform|node|hub\n',
     );
     return 2;
   }
-  if (scope !== 'all' && scope !== 'platform' && scope !== 'node') {
-    process.stderr.write(`--scope 只认 all|platform|node: ${scope}\n`);
+  if (scope !== 'all' && scope !== 'platform' && scope !== 'node' && scope !== 'hub') {
+    process.stderr.write(`--scope 只认 all|platform|node|hub: ${scope}\n`);
     return 2;
   }
   let scriptExit: number | null = null;
