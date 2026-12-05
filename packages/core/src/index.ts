@@ -420,6 +420,7 @@ export {
   type DeriveCompactionIndexResult,
   deleteSessionData,
   deriveCompactionIndex,
+  deriveLastMessage,
   dropDuplicateMessageIds,
   extendProjection,
   FileProjectionCache,

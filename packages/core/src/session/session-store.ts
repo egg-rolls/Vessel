@@ -8,6 +8,7 @@ import type {
   ResumeAfterRestart,
   SafePointBoundary,
   SessionInfo,
+  SessionLastMessage,
   SessionState,
   SessionStore,
   SessionTitleSource,
@@ -35,6 +36,39 @@ export function deriveSessionMeta(messages: Message[]): { title: string; preview
 function truncateCodePoints(value: string, limit: number): string {
   const codePoints = Array.from(value);
   return codePoints.length <= limit ? value : codePoints.slice(0, limit).join('');
+}
+
+/** last_message 正文上限（码点）：长于 preview 的 60，承载「最新消息」语义。 */
+const LAST_MESSAGE_MAX_CODE_POINTS = 200;
+
+/**
+ * 从 messages 尾派生「最新一条对话消息」（读时派生单源，q-session-last-message）。
+ *
+ * 口径（用户裁 03540c9c）：从尾向前找第一条**真实 user/assistant 文本消息**——
+ * 跳过纯 tool_result（role:'tool'：执行细节，可能大输出/错误串）、空正文
+ * （assistant 纯 tool_calls 消息）与非字符串正文（脏数据）。**全轮次最新，非首轮**
+ * （与 deriveSessionMeta 的首轮 title/preview 口径不同源，两者并存不互相替代）。
+ * 空白折叠 + 码点截 200（复用 truncateCodePoints，emoji 代理对不裂）。
+ * 派生不出 ⇒ undefined（调用方整字段缺省：非 null、不抛错）。
+ */
+export function deriveLastMessage(messages: readonly Message[]): SessionLastMessage | undefined {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (message === undefined) continue;
+    if (message.role !== 'user' && message.role !== 'assistant') continue;
+    if (typeof message.content !== 'string') continue;
+    const raw = message.content.replace(/\s+/g, ' ').trim();
+    if (raw === '') continue;
+    const text = truncateCodePoints(raw, LAST_MESSAGE_MAX_CODE_POINTS);
+    const at = message.timestamp;
+    return {
+      role: message.role,
+      text,
+      truncated: text !== raw,
+      ...(typeof at === 'number' && Number.isFinite(at) ? { at } : {}),
+    };
+  }
+  return undefined;
 }
 
 /**
@@ -190,6 +224,10 @@ export function toSessionInfo(state: SessionState): SessionInfo {
     message_count: messages.length,
     branch: state.created_on_branch,
   };
+  // additive（q-session-last-message）：全轮次最新对话消息，读时派生；
+  // 派生不出 ⇒ 整字段缺省（非 null）。preview（首轮）语义一字不动。
+  const lastMessage = deriveLastMessage(messages);
+  if (lastMessage !== undefined) info.last_message = lastMessage;
   return withTitleSource(info, state.title_source);
 }
 

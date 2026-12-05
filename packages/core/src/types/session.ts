@@ -234,6 +234,24 @@ export interface ResumeMarkerRegistry {
   entries(): ReadonlyArray<readonly [string, ResumeAfterRestart]>;
 }
 
+/**
+ * 会话「最新一条对话消息」摘要（additive，q-session-last-message）。
+ *
+ * 语义 = **全轮次最新**一条真实 user/assistant 文本消息（从 messages 尾向前找，
+ * 跳过纯 tool_result 与空正文）——**不是首轮**：`preview` 管「会话开头是什么」
+ * （首轮末条 user，保留不改），本字段管「最新说了什么」，两者并存（ADR-103）。
+ * 读时派生单源 = `messages`，不落任何 denormalize 列。
+ */
+export interface SessionLastMessage {
+  role: 'user' | 'assistant';
+  /** 空白折叠后按**码点**截断（上限 200，UTF-16 安全，emoji 不裂）。 */
+  text: string;
+  /** 是否被截断（原文码点数 > 200）。 */
+  truncated: boolean;
+  /** 消息写入时刻（Unix ms）；旧数据无 timestamp ⇒ 缺省，不猜。 */
+  at?: number;
+}
+
 /** 会话摘要（listRich 返回，照搬 Hermes list_sessions_rich 的字段集，简化） */
 export interface SessionInfo {
   session_id: string;
@@ -245,6 +263,11 @@ export interface SessionInfo {
   message_count: number;
   /** 会话创建时的 git branch */
   branch?: string;
+  /**
+   * 最新一条对话消息（additive，读时派生）。**整字段缺省 = 没有可用数据**
+   * （无消息 / 旧数据派生不出 / 派生失败），不写 null、不抛错。
+   */
+  last_message?: SessionLastMessage;
   /**
    * Source marker for the stored title (additive). 缺失 = 旧数据 / AI 尚未命名，
    * 读取方按「无标记」处理，不做派生猜测。

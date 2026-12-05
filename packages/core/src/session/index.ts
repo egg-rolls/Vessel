@@ -108,6 +108,7 @@ export type { SessionLogIndex } from './session-index.js';
 export { removeLegacySessionTrace, sessionLogDirExists } from './session-log-dir.js';
 export {
   compareSessionInfo,
+  deriveLastMessage,
   deriveSessionMeta,
   isPlaceholderTitle,
   MemorySessionStore,
