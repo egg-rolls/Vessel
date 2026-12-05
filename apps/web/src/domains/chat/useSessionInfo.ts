@@ -44,6 +44,7 @@ export function useSessionInfo(
   const [compError, setCompError] = useState<string | null>(null);
   const [compTick, setCompTick] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: epoch/detailTick 是重连/重试的显式刷新触发器
   useEffect(() => {
     if (!sessionId) return;
     let cancelled = false;
@@ -69,6 +70,7 @@ export function useSessionInfo(
     };
   }, [client, sessionId, epoch, detailTick]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: epoch/compTick 是重连/重试的显式刷新触发器
   useEffect(() => {
     if (!sessionId) return;
     let cancelled = false;

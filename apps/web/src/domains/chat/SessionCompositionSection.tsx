@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noArrayIndexKey: 组成快照没有稳定 id（at 可缺省可重复），RPC 序即语义
 /**
  * 上下文组成区块（q-session-detail-card S5 · 设计稿 D7-D9）：
  * 读数 + 纯文字类别 chips（A3）+ 家族灰阶窗口条（A2）+ 图例 + 历史条带（A1 新→旧）
@@ -154,15 +155,7 @@ export function SessionCompositionSection({
 }
 
 /** 读数行：已用 X / 上限 Y + Z%（max 缺省不画比例，S8）+ 副行注记。 */
-function UsageLine({
-  used,
-  max,
-  note,
-}: {
-  used: number;
-  max?: number;
-  note: string;
-}) {
+function UsageLine({ used, max, note }: { used: number; max?: number; note: string }) {
   const pct = max ? Math.min(100, Math.round((used / max) * 100)) : null;
   return (
     <div className="si-usage">
@@ -176,7 +169,7 @@ function UsageLine({
       <span className="si-usage-note">{note}</span>
     </div>
   );
-}/** 组成区主体（ready 态）：读数 / chips / 窗口条 / 图例 / 历史条带 / 成分行 / 脚注。 */
+} /** 组成区主体（ready 态）：读数 / chips / 窗口条 / 图例 / 历史条带 / 成分行 / 脚注。 */
 function CompositionBody({
   snap,
   snapshots,
@@ -224,7 +217,8 @@ function CompositionBody({
   return (
     <>
       <UsageLine used={snap.total_tokens} max={snap.context_max} note={notes.join(' · ')} />
-      <div className="si-cat-legend" aria-label={t('chat.sessionInfo.chipsLabel')}>
+      {/* biome-ignore lint/a11y/useSemanticElements: chip 汇总行 = 纯展示分组，fieldset 带表单语义 */}
+      <div className="si-cat-legend" role="group" aria-label={t('chat.sessionInfo.chipsLabel')}>
         {chips.map((family) => {
           const tokens = famTokens.get(family) ?? 0;
           const share = snap.total_tokens > 0 ? tokens / snap.total_tokens : 0;
@@ -238,6 +232,7 @@ function CompositionBody({
           );
         })}
       </div>
+      {/* biome-ignore lint/a11y/useSemanticElements: 窗口条 = flex 容器 + button 分段，fieldset 带表单语义与默认样式 */}
       <div className="si-winbar" role="group" aria-label={t('chat.sessionInfo.winbarLabel')}>
         {segs.map((meta) => {
           const comp = snap.components[meta.key];
@@ -266,7 +261,8 @@ function CompositionBody({
         )}
       </div>
       {/* 图例 = swatch + 家族名（无数值——数值汇总归 chip 行，防重复；7 类全列含零值家族）。 */}
-      <div className="si-fam-legend" aria-label={t('chat.sessionInfo.legendLabel')}>
+      {/* biome-ignore lint/a11y/useSemanticElements: 图例 = 纯展示分组，fieldset 带表单语义 */}
+      <div className="si-fam-legend" role="group" aria-label={t('chat.sessionInfo.legendLabel')}>
         {FAMILIES.map((family) => (
           <span key={family} className={`si-fam-chip f-${family}`}>
             <span>{familyName(family)}</span>
@@ -276,11 +272,17 @@ function CompositionBody({
       {snapshots.length > 1 && (
         <HistoryStrip snapshots={snapshots} sel={sel} mobile={mobile} onSelect={onSelect} />
       )}
-      <ComponentRows snap={snap} hi={hi} zeroOpen={zeroOpen} onToggleHi={onToggleHi} onToggleZero={onToggleZero} />
+      <ComponentRows
+        snap={snap}
+        hi={hi}
+        zeroOpen={zeroOpen}
+        onToggleHi={onToggleHi}
+        onToggleZero={onToggleZero}
+      />
       <FootNote snap={snap} snapshots={snapshots} />
     </>
   );
-}/**
+} /**
  * 历史条带（D8c · A1 新→旧 = RPC 序原样，最新在左；A5 紧凑左对齐）。
  * 格高 = 该次已用 / 上限；缺 context_max 回退全局 maxOf（v2 补句）。
  * 桌面 = 点按格切快照；移动 = 只读趋势图 + ‹ › stepper（B1②，aria-live 位置读数、端点 disabled）。
@@ -366,6 +368,7 @@ function HistoryStrip({
 
   return (
     <div className="si-hist-wrap">
+      {/* biome-ignore lint/a11y/useSemanticElements: 条带 = flex 容器 + button 格，fieldset 带表单语义 */}
       <div
         className="si-hist"
         role="group"
@@ -386,13 +389,11 @@ function HistoryStrip({
         ))}
       </div>
       <div className="si-hist-cap">
-        <span>
-          {t('chat.sessionInfo.histCap', { count: snapshots.length, dir: dirText })}
-        </span>
+        <span>{t('chat.sessionInfo.histCap', { count: snapshots.length, dir: dirText })}</span>
       </div>
     </div>
   );
-}/**
+} /**
  * 11 键成分行（D8：顺序 = core 键序，不按大小重排）：中文名（tooltip=键名）｜条数｜
  * tokens（mono tabular-nums）｜占比（服务端 share）｜行内细条。零值折叠（A6 ▸▾ +
  * 文案并存，aria-expanded）；点按行 ↔ 窗口条段联动高亮，其余段/行降 35%。
@@ -420,34 +421,33 @@ function ComponentRows({
   const row = (item: (typeof nonZero)[number], isZero: boolean) => {
     const unit = t(`chat.sessionInfo.unit.${item.unit}`);
     return (
-      <li
-        key={item.key}
-        className={`si-comp${hi === item.key ? ' is-hi' : ''}${isZero ? ' is-zero' : ''}`}
-        tabIndex={0}
-        title={item.key}
-        onClick={() => onToggleHi(item.key)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onToggleHi(item.key);
-          }
-        }}
-      >
-        <span className="si-comp-name">
-          {compName(item.key)}
-          <span className="si-comp-count">{unit ? `${item.count} ${unit}` : item.count}</span>
-        </span>
-        <span className="si-comp-tokens">{formatTokenCount(item.tokens)}</span>
-        <span className="si-comp-share">{fmtPct(item.share)}</span>
-        <span className="si-comp-bar">
-          <i style={{ width: `${(item.share * 100).toFixed(2)}%` }} />
-        </span>
+      <li key={item.key}>
+        <button
+          type="button"
+          className={`si-comp${hi === item.key ? ' is-hi' : ''}${isZero ? ' is-zero' : ''}`}
+          title={item.key}
+          aria-pressed={hi === item.key}
+          onClick={() => onToggleHi(item.key)}
+        >
+          <span className="si-comp-name">
+            {compName(item.key)}
+            <span className="si-comp-count">{unit ? `${item.count} ${unit}` : item.count}</span>
+          </span>
+          <span className="si-comp-tokens">{formatTokenCount(item.tokens)}</span>
+          <span className="si-comp-share">{fmtPct(item.share)}</span>
+          <span className="si-comp-bar">
+            <i style={{ width: `${(item.share * 100).toFixed(2)}%` }} />
+          </span>
+        </button>
       </li>
     );
   };
   return (
     <div>
-      <ul className={`si-comps${hi ? ' has-hi' : ''}`} aria-label={t('chat.sessionInfo.compListLabel')}>
+      <ul
+        className={`si-comps${hi ? ' has-hi' : ''}`}
+        aria-label={t('chat.sessionInfo.compListLabel')}
+      >
         {nonZero.map((item) => row(item, false))}
         {zeroOpen && zero.map((item) => row(item, true))}
       </ul>
