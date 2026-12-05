@@ -367,8 +367,9 @@ export interface GatewayOptions {
   auth?: GatewayAuthLike;
   /**
    * WS authz P0：会话读授权注入（asm 从 config.auth.enabled 派生）。缺省 / enabled:false
-   * ⇒ 全放行（未启用逐字节不变）；localOnly 装配恒豁免（操作者本地面）。
-   * adminPrivateVisibility＝待裁①开关（缺省 aligned-0.28；最终值待用户答＋闸2）。
+   * ⇒ 全放行（未启用逐字节不变，除可见性语义）；localOnly 装配恒豁免（操作者本地面）。
+   * adminPrivateVisibility＝C3 §7 S2′（缺省 human-full＝humans 全可见含 private；
+   * hide-private＝admin 开关）。开关 config 键＋装配取值＝另批（frontend-ux UI）。
    */
   sessionAuthz?: { enabled?: boolean; adminPrivateVisibility?: AdminPrivateVisibility };
   /**

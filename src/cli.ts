@@ -2024,8 +2024,9 @@ async function runWithConfig(result: BootstrapResult) {
       nodeId: result.nodeId,
       nodeName: result.nodeName,
       auth: authResult.auth,
-      // WS authz P0：绑定 auth.enabled（未启用⇒全放行逐字节不变）。待裁① admin-private
-      // 开关缺省 aligned-0.28（ask 81349604；最终取值待用户答＋闸2，于此装配缝翻转）。
+      // WS authz P0：绑定 auth.enabled（未启用⇒全放行逐字节不变，除可见性语义）。
+      // C3 §7 S2′：adminPrivateVisibility 缺省 human-full（humans 全可见含 private）；
+      // admin 隐藏 private 开关（hide-private）config 键＋装配取值＝另批（frontend-ux UI）。
       sessionAuthz: { enabled: config.auth?.enabled === true },
       // M4 P1：引擎控制 web 面装配缝——engine_web_control.enabled **绑定 auth.enabled**：
       // auth 未启用 ⇒ 不注入 ⇒ engine.status 零暴露；开关缺省 false（false ⇒ 方法拒绝）。
