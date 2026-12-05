@@ -110,14 +110,33 @@ auth:
 仍需 Bearer token 或会话。公网部署还需反代保留 Host / 注入 `X-Forwarded-Proto` 与密钥头（见
 [REVERSE-PROXY](REVERSE-PROXY.md)）。
 
-## master key（M1：只有 status 字段）
+## master key（M2：provisioning + login + whoami 扩字段）
 
-- `GET /auth/status` 自 M1 起 **additive** 增一个字段 `masterKey: { available: boolean }`；既有字段
-  （`authEnabled` / `authenticated` / `user` / `csrfToken` / `loginBackends` / `publicOrigin` / 口令提示组）
-  逐字不变。前端 `fetchAuthStatus` 是白名单解析、忽略未知字段，故 `apps/web` 零改动。
-- **M1 恒 `available: false`**（`packages/serve/src/auth/routes.ts` 的模块常量 `MASTER_KEY_AVAILABLE`，
-  不是配置派生）。语义＝「本部署配过 master key 没有」，**与 `authEnabled` 无关**；未配 ⇒ `false` ⇒
-  前端不显示入口，缺省部署照旧回环匿名，**不自动生成 / 不自动配置任何 key**（零副作用）。
-- **诚实界**：M1 ＝ status 字段 only。provisioning（`vessel auth master-key set/rotate/revoke/reset`）、
-  login（`POST /auth/master-key/login`）、whoami 身份、logout 与 Q9（LoginPage 入口）**全部归 M2 同批**；
-  M2 就绪后 `available` 改由 provisioning 派生。M1 不含任何 key 生成 / 存储 / 校验逻辑，也不新增端点。
+- `GET /auth/status` 的 `masterKey: { available: boolean }`（M1 起 additive，既有字段逐字不变）自 M2 起
+  **由 provisioning 派生**：`<dataDir>/auth/master-key.json` 存在且形状合法 ⇒ `true`。语义仍是「本部署
+  配过 master key 没有」，**与 `authEnabled` 无关**；未配 ⇒ `false` ⇒ 前端不显示入口，缺省部署照旧回环
+  匿名，**不自动生成 / 不自动配置任何 key**（零副作用）。M1 的常量 `MASTER_KEY_AVAILABLE` 已删除。
+- provisioning（本机 CLI，**唯一写方**）：`vessel auth master-key set|rotate|revoke|reset`（`--json`；
+  后三条破坏性操作另需 `--yes`）。落盘 `<dataDir>/auth/master-key.json`（0600、原子替换），只存
+  **scrypt 密文**（node:crypto，零新依赖；串格式与口令兜底路径同源）+ `credentialId`；**明文只在
+  `set` / `rotate` 时回显一次**，不落盘、不进日志。`set` 只在未配置时成功（已有 key ⇒ 拒并指向
+  `rotate`）；`revoke` / `reset` 删文件（`reset` 是「丢了」的说法，二者同效；未配时幂等 no-op）。
+- 登录：`POST /auth/master-key/login`，body `{"master_key": "…"}`（**secret 只走 body，永不进 URL**），
+  JSON-only + `Origin` 校验（与口令登录同一前置）；scrypt + `timingSafeEqual` **常量时间**比较；成功签发
+  会话（轮换 sid）并下发 cookie。未配置（缺文件 / 损坏）一律 `404 master_key_disabled`（**单码**，不区分
+  「没配」与「文件坏了」）；错 key `401 invalid_key`；限流与口令登录共用一张表但**只用 IP 维度**（8 次失败
+  即锁 15 分钟）—— 不给 master key 加全局 account 桶，否则任何人都能用几次失败把唯一的应急凭据锁住。
+- `GET /auth/whoami` **additive** 增 `principal: { user_id, roles[], permissions[], auth_backend,
+  credential_id } | null`（既有 `identity` / `node` / `team` / `backends` / `auth_mode` 逐字不变）。
+  master key 登录 ⇒ `roles: ["owner"]`、`credential_id` = 落盘 credentialId；其余后端 `roles: ["admin"]`、
+  `credential_id: null`。**`permissions` 是明示预留：恒 `[]`、零求值**（不在这里长出一套 RBAC 引擎）。
+- 轮换 / 撤销 / 恢复**不重启即生效**：服务端对该文件**只读不写、按需读盘**；会话 subject 形如
+  `master-key:<credentialId>`，`readSession` 每次核它等于当前落盘那一代，对不上（或已无记录）即**当场
+  撤销并当作无会话** ⇒ 旧 key 签发的全部 session 立刻失效，握着死 cookie 登出也不再卡在 CSRF 上。
+- **Q9 防锁门（本批的后端一半）**：配了 key 时 `/auth/status.loginBackends` 与 `/auth/whoami.backends`
+  都列出 `master-key` 条目（`startPath` / `label` 齐全），登录页据此渲染应急入口；
+  `/auth/master-key/login` 在鉴权闸**之前**（`isAuthPublicPath` 覆盖 `/auth/*`），登出后一定能再登录。
+  **LoginPage 的入口本身归前端批（frontend-ux）** —— 本批零 `apps/web` 触。
+- 诚实界：provisioning **不打开鉴权闸**（`authEnabled` 仍只看 `auth.backends`）。理由：登录页的 master key
+  入口归前端批，闸先开就会造出「配了 key 却进不去」的锁门窗口；要用 master key 保护部署，请先配好
+  `auth.backends`。回环直连与 `vessel auth master-key reset` 永远是本机兜底路径。

@@ -363,6 +363,7 @@ export class AuthService {
       },
       credentialsFile: options.credentialsFile,
       lockoutFile: options.lockoutFile,
+      masterKeyFile: options.masterKeyFile,
       bootstrapTtlMs: options.bootstrapTtlMs,
     };
     this.env = options.env ?? (process.env as Record<string, string | undefined>);
@@ -954,15 +955,16 @@ export class AuthService {
    * - 校验走 scrypt + `timingSafeEqual`（常量时间），错与对不可用时间区分；
    * - 未配置（缺文件 / 损坏）只有一个码：`master_key_disabled`（404，与
    *   `backend_not_configured` 同形）—— 不区分「没配」与「文件坏了」，免得给爆破者递信息；
-   * - 限流与口令登录共用同一张表，但用**独立维度** `mk:master-key`：别人的失败计数锁不住
-   *   这把应急钥匙（反过来也一样）。
+   * - 限流与口令登录共用同一张表，但**只用 IP 维度**（不加全局 account 维度）：master key 是
+   *   唯一不依赖账号体系的应急凭据，一个全局桶等于让任何人都能用 8 次失败把它锁 15 分钟 ——
+   *   锁住恢复路径本身就是锁门。逐 IP 仍然 8 次失败即锁，单 IP 爆破照样被挡住。
    */
   private async masterKeyLogin(req: Request, ctx: AuthRequestContext): Promise<Response> {
     const record = this.masterKeyRecord();
     if (record === null) return jsonResponse({ error: 'master_key_disabled' }, 404);
     const parsed = await this.readLoginBody(req, ctx);
     if (!parsed.ok) return parsed.response;
-    const dimensions = [ipKey(ctx.address), `mk:${MASTER_KEY_BACKEND_ID}`];
+    const dimensions = [ipKey(ctx.address)];
     const gate = this.limiter.gate(dimensions);
     if (!gate.ok) return this.rateLimitedResponse(gate, ctx);
     const ok = await verifyMasterKey(parsed.body.master_key, record);
