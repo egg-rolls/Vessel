@@ -21,6 +21,7 @@ import {
   flattenRoster,
   type NodeRoster,
   type RosterAgent,
+  rosterParentJoinComplete,
 } from '../../gateway/team-roster';
 import type { TeamSummary } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
@@ -39,8 +40,14 @@ import { BodyTranscript } from '../team/BodyTranscripts';
 import { AgentCreateDialog } from './AgentCreateDialog';
 import { AgentDetailView } from './AgentDetailView';
 import { AgentEditView } from './AgentEditView';
-import { AgentListRow } from './AgentListRow';
+import { AgentListRow, RosterPlaceholderRow } from './AgentListRow';
 import { agentDisplayName, filterAgentsByQuery } from './agent-search';
+import {
+  buildRosterTree,
+  groupRosterByDepth,
+  type RosterOrphanGroup,
+  type RosterTreeNode,
+} from './roster-tree';
 import {
   type AgentHashTarget,
   agentBodyHash,
@@ -69,6 +76,11 @@ function nodeErrorText(roster: NodeRoster): string {
   if (roster.code === 'forbidden') return t('teams.error.forbidden');
   if (roster.code === 'not_supported') return t('teams.error.notEnabled');
   return roster.error ?? t('common.loadFailed');
+}
+
+/** 树行 key（折叠态 / roving tabindex 定位）：节点分片身份空间。 */
+function rowKeyOf(agent: RosterAgent): string {
+  return `${nodeKeyOf(agent.node)}:${agent.member.agent_id}`;
 }
 
 /** URL 是过滤的唯一事实源：空值 = 删除该键（“全部”）。 */
@@ -169,6 +181,15 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
     () => filterAgentsByQuery(filterRosterAgents(visibleAgents, route), query),
     [visibleAgents, route, query],
   );
+  // ── 树形派生（q-roster-depth2-visibility）：事实 = filtered（roster 序单源）；
+  // 树结构 / 占位行 / 摘要全是派生。折叠态 = 用户显式动作（缺省全展开 = 常显），
+  // 存组件态 ⇒ roster 轮询刷新间保留（E4）。
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  /** 深度≥2 筛选态 ⇒ 平铺 + L 徽标（层级此时无意义，不重复画树；A8）。 */
+  const depthFlat = route.depth === '2';
+  /** join 缺口 / 旧 gateway ⇒ 整屏 depth 分组 fallback（判据读整节点 roster，与筛选无关）。 */
+  const treeTrusted = useMemo(() => rosters.every(rosterParentJoinComplete), [rosters]);
+  const tree = useMemo(() => buildRosterTree(filtered), [filtered]);
   const failed = rosters.filter((roster) => !roster.ok);
   const allFailed = rosters.length > 0 && failed.length === rosters.length;
   const partialErrors = rosters.reduce((sum, roster) => sum + roster.partialErrors, 0);
@@ -311,6 +332,99 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
     );
   }
 
+  // ── 树渲染（AgentsView 局部布局，零新共享组件）─────────────
+  const toggleCollapse = (key: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const renderNode = (
+    node: RosterTreeNode,
+    posinset: number,
+    setsize: number,
+    parentTeamId: string | null,
+  ): ReactNode => {
+    const agent = node.agent;
+    const key = rowKeyOf(agent);
+    const isCollapsed = collapsed.has(key);
+    const teamId = agent.team?.team_id ?? '';
+    // 「节点·团队」：全 team 视图的根行，或跨 team 子行（与原型 showWhere 同口径）。
+    const showWhere =
+      (!route.teamId && node.depth === 0) || (parentTeamId !== null && parentTeamId !== teamId);
+    return (
+      <AgentListRow
+        key={key}
+        agent={agent}
+        nodeName={nodeNames.get(nodeKeyOf(agent.node)) ?? '—'}
+        depth={node.depth}
+        rowKey={key}
+        tabIndex={0}
+        hasChildren={node.children.length > 0}
+        collapsed={isCollapsed}
+        stats={node.stats}
+        showWhere={showWhere}
+        posinset={posinset}
+        setsize={setsize}
+        onOpen={() => openAgent(nodeKeyOf(agent.node), agent.member.agent_id)}
+        onToggle={() => toggleCollapse(key)}
+      >
+        {!isCollapsed && node.children.length > 0 && (
+          <ul role="group">
+            {node.children.map((child, i) =>
+              renderNode(child, i + 1, node.children.length, teamId),
+            )}
+          </ul>
+        )}
+      </AgentListRow>
+    );
+  };
+
+  /** 平铺行（深度≥2 筛选 / fallback 共用）：无 caret / 导轨；行序 = 输入 roster 序。 */
+  const renderFlatRows = (agents: readonly RosterAgent[], lchip: boolean): ReactNode => (
+    <ul role="tree" aria-label={t('agents.title')} className="roster-tree roster-flat">
+      {agents.map((agent, i) => (
+        <AgentListRow
+          key={rowKeyOf(agent)}
+          agent={agent}
+          nodeName={nodeNames.get(nodeKeyOf(agent.node)) ?? '—'}
+          depth={agent.member.depth ?? 0}
+          rowKey={rowKeyOf(agent)}
+          tabIndex={0}
+          flat
+          lchip={lchip}
+          showWhere
+          posinset={i + 1}
+          setsize={agents.length}
+          onOpen={() => openAgent(nodeKeyOf(agent.node), agent.member.agent_id)}
+        />
+      ))}
+    </ul>
+  );
+  /** 段头 + 平铺：段头已表达 depth ⇒ fallback 不加行内 L 徽标（lead 裁⑥）。 */
+  const renderGroup = (
+    label: string,
+    agents: readonly RosterAgent[],
+    lchip: boolean,
+  ): ReactNode => {
+    const active = agents.filter((agent) => agent.member.state === 'running').length;
+    return (
+      <div className="roster-group" key={label}>
+        <div className="roster-group-head">
+          <span>{t('agents.tree.groupCount', { label, count: agents.length })}</span>
+          {active > 0 && (
+            <span className="roster-group-active">
+              {t('agents.tree.groupActive', { count: active })}
+            </span>
+          )}
+        </div>
+        {renderFlatRows(agents, lchip)}
+      </div>
+    );
+  };
+
   let body: ReactNode;
   if (!loaded) {
     body = <LoadingState label={t('agents.loadingRosters')} rows={3} />;
@@ -341,17 +455,52 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
         action={<Button onClick={clearFilters}>{t('agents.filter.clear')}</Button>}
       />
     );
-  } else {
+  } else if (depthFlat) {
+    // 深度≥2 筛选态：平铺 + 行内 L 徽标（A8 保留；≥2 口径区分实际 depth）。
+    body = renderGroup(t('agents.filter.depthGe2'), filtered, true);
+  } else if (!treeTrusted) {
+    // fallback（join 缺口 / 旧 gateway）：按实际 depth 动态分段，深者置顶（N4 勿写死 L2）。
     body = (
-      <ul className="entity-card-grid">
-        {filtered.map((agent) => (
-          <AgentListRow
-            key={`${nodeKeyOf(agent.node)}:${agent.team?.team_id ?? '-'}:${agent.member.agent_id}`}
-            agent={agent}
-            nodeName={nodeNames.get(nodeKeyOf(agent.node)) ?? '—'}
-            onOpen={() => openAgent(nodeKeyOf(agent.node), agent.member.agent_id)}
-          />
-        ))}
+      <div>
+        {groupRosterByDepth(filtered).map((group) =>
+          renderGroup(`L${group.depth}`, group.agents, false),
+        )}
+      </div>
+    );
+  } else {
+    // 树形常显（用户裁 A）：根按 roster 序；孤儿组（父占位行）置根后，零静默丢。
+    type TopEntry =
+      | { kind: 'node'; node: RosterTreeNode }
+      | { kind: 'placeholder'; key: string; group: RosterOrphanGroup };
+    const top: TopEntry[] = [];
+    for (const shard of tree.shards) {
+      for (const node of shard.roots) top.push({ kind: 'node', node });
+      for (const group of shard.orphanGroups) {
+        top.push({ kind: 'placeholder', key: `ph:${shard.nodeKey}:${group.parentId}`, group });
+      }
+    }
+    body = (
+      <ul role="tree" aria-label={t('agents.title')} className="roster-tree">
+        {top.map((entry, i) =>
+          entry.kind === 'node' ? (
+            renderNode(entry.node, i + 1, top.length, null)
+          ) : (
+            <RosterPlaceholderRow
+              key={entry.key}
+              depth={entry.group.depth}
+              rowKey={entry.key}
+              tabIndex={0}
+              posinset={i + 1}
+              setsize={top.length}
+            >
+              <ul role="group">
+                {entry.group.children.map((child, ci) =>
+                  renderNode(child, ci + 1, entry.group.children.length, null),
+                )}
+              </ul>
+            </RosterPlaceholderRow>
+          ),
+        )}
       </ul>
     );
   }
