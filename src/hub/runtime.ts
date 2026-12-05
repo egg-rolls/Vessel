@@ -154,6 +154,20 @@ export async function readHubLockFile(dataDir: string): Promise<HubLockFile | nu
   return snapshot.kind === 'ok' ? snapshot.value : null;
 }
 
+/**
+ * q-lifecycle-restart（brief §10）：hub 停止后条件回收残留 hub.lock（compare-and-delete：
+ * pid＋started_at 匹配且 pid 已死才删）。Windows 无条件终止不经 runtime.stop ⇒ 锁可能残留；
+ * bind 由 OS 随进程死亡释放。回收失败不阻断（下次 acquireHubLock 同口径回收）。
+ */
+export async function reclaimStaleHubLock(dataDir: string, lock: HubLockFile): Promise<void> {
+  if (pidIsAlive(lock.pid)) return;
+  await deleteRecordIfOwned(
+    path.join(dataDir, HUB_LOCK_FILE),
+    { pid: lock.pid, started_at: lock.started_at },
+    { parse: parseHubLockRecord },
+  ).catch(() => undefined); // benign: 回收失败不阻断停止（acquireHubLock 兜底）。
+}
+
 interface HubLockHandle {
   release(): Promise<void>;
   /** process 'exit' 兜底；不抛错。 */

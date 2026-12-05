@@ -23,7 +23,6 @@ import {
   collectGatewayState,
   type CommandRunner,
   createCommandRunner,
-  deleteRecordIfOwned,
   isLiveOwnedRecord,
   isProcessAlive,
 } from '../../gateway/pid';
@@ -37,10 +36,9 @@ import {
 import { hubNodeTokenSecretKey } from '../../hub/outbound-wiring';
 import {
   defaultHubDataDir,
-  HUB_LOCK_FILE,
-  type HubLockFile,
   type HubRuntime,
   readHubLockFile,
+  reclaimStaleHubLock,
   type StartHubRuntimeOptions,
   startHubRuntime,
 } from '../../hub/runtime';
@@ -589,21 +587,22 @@ export async function stopHubStep(
   return { status: 'stopped', pid: lock.pid };
 }
 
-/** 条件回收 stale hub.lock（compare-and-delete：pid＋started_at 匹配且 pid 已死才删）。 */
-async function reclaimStaleHubLock(hubDataDir: string, lock: HubLockFile): Promise<void> {
-  if (isProcessAlive(lock.pid)) return;
-  await deleteRecordIfOwned(
-    path.join(hubDataDir, HUB_LOCK_FILE),
-    { pid: lock.pid, started_at: lock.started_at },
-    {
-      parse: (raw) => {
-        if (typeof raw !== 'object' || raw === null) return null;
-        const info = raw as { pid?: unknown; started_at?: unknown };
-        if (typeof info.pid !== 'number' || typeof info.started_at !== 'number') return null;
-        return { pid: info.pid, started_at: info.started_at };
-      },
-    },
-  ).catch(() => undefined); // benign: 回收失败不阻断停止（下次 acquireHubLock 同口径回收）。
+/**
+ * hub start 步骤（spawn 非 adopt）：复用 startHubDaemonCommand 接缝（活 hub 存在则拒；
+ * restart 场景旧 hub 已停 ⇒ spawn 新实例）。brief §5：restart 场景 beginHub adopt dedup
+ * 不得命中旧 hub（stopHubStep 已释放 bind＋hub.lock）。
+ */
+export async function startHubStep(options: {
+  hubDataDir: string;
+  config: VesselConfig;
+  deps?: HubCommandDeps;
+}): Promise<{ status: 'started' | 'failed'; reason?: string }> {
+  const code = await startHubDaemonCommand(
+    { kind: 'start', daemon: true, dataDir: options.hubDataDir },
+    options.deps ?? {},
+    options.config,
+  );
+  return code === 0 ? { status: 'started' } : { status: 'failed', reason: `hub start exit ${code}` };
 }
 
 async function directoryCommand(
