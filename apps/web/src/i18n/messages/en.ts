@@ -2934,7 +2934,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'account.panel': 'Account',
   'account.anonymous': 'Not signed in',
   'account.login': 'Sign in',
-  'account.role': 'Role: {role}',
+  'account.role': 'Credential role: {role}',
   'account.team': 'Team: {team}',
   'account.node.title': 'Current node',
   'account.node.none': 'No node connected yet',
@@ -2945,7 +2945,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'account.node.state.unknown': 'state unknown',
   'account.auth.title': 'Sign-in method',
   'account.auth.relogin': 'Sign in again / switch account',
-  'account.auth.empty': 'This deployment has no sign-in method enabled.',
+  'account.auth.empty': 'Sign-in methods are temporarily unavailable.',
   'account.auth.signOutFirst': 'signs you out first',
   'account.settings': 'Settings',
   // ── q-error-e3 (§3.9): four-section hints (multi-line single key, .run-error-hint pre-line) ──

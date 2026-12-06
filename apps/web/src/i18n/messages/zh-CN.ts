@@ -2780,7 +2780,7 @@ export const messages = {
   'account.panel': '账号',
   'account.anonymous': '未登录',
   'account.login': '登录',
-  'account.role': '角色：{role}',
+  'account.role': '凭据角色：{role}',
   'account.team': '团队：{team}',
   'account.node.title': '当前节点',
   'account.node.none': '还没有连接节点',
@@ -2791,7 +2791,7 @@ export const messages = {
   'account.node.state.unknown': '状态未知',
   'account.auth.title': '登录方式',
   'account.auth.relogin': '重新登录 / 切换账号',
-  'account.auth.empty': '这个部署没有启用登录方式。',
+  'account.auth.empty': '暂时无法获取登录方式。',
   'account.auth.signOutFirst': '会先登出',
   'account.settings': '设置',
   // ── q-error-e3（§3.9）：稳定码四段指引（多行单键值，.run-error-hint pre-line 渲染）──
