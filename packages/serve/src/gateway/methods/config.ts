@@ -42,7 +42,6 @@ import {
   type RpcMethodTable,
 } from '../../rpc.js';
 import type { ConfigGatewayOptionsLike } from '../../tenant.js';
-import { isHumanPrincipal } from './agents.js';
 import { optionalStringParam, stringParam } from './common.js';
 import { runtimeSnapshotSchema, stringListSchema } from './schemas.js';
 
@@ -307,10 +306,10 @@ async function executeBTierWrite(input: {
       'invalid_params',
     );
   }
-  // §2.1：发起者限 main/域 lead（forge 一律经其 lead）。解析失败 ⇒ unknown ⇒ 拒（fail-closed）。
-  // 无 agent_id 时须为 **human principal**：scoped token（无 agent_id）同样会绕过发起者
-  // gate，故一律 forbidden（fail-closed）。判定复用 agents.ts 的 isHumanPrincipal
-  // （单源 predicate：无 agent_id ∧ 非 control ∧ 非 team），不另写第二份判定。
+  // §2.1 两方模型：agent 发起（main/域 lead）＋人类批准。
+  // 人类直接改配置走文件编辑，不经 B 档；agent 进程若持 admin principal 亦不得绕过发起者 gate
+  // （fail-closed 优先）。故无 agent_id 的 principal 一律 forbidden（含 admin/缺省 scope token）——
+  // 不引入第二份 human 判定（无条件 deny 即最强单源）。
   if (agentId !== undefined) {
     const role = await port.initiator(agentId);
     if (role !== 'main' && role !== 'lead') {
@@ -319,9 +318,9 @@ async function executeBTierWrite(input: {
         'forbidden',
       );
     }
-  } else if (!isHumanPrincipal(ctx.principal)) {
+  } else {
     deny(
-      'B-tier requests without an agent_id must come from a human principal; scoped tokens cannot initiate B-tier requests',
+      'B-tier requests must be initiated by an agent (main or a domain lead); principals without an agent_id — including admin and scoped tokens — cannot initiate B-tier requests',
       'forbidden',
     );
   }
