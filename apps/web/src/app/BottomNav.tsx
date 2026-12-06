@@ -22,7 +22,8 @@ const activeClass = 'rounded-sm bg-accent-soft text-accent-ink';
  * 不可移动，picker 硬约束）。cap≤5 含 mine。
  *
  * **More sheet 移动退役**（M3④）：⋯ 钮 + ModalShell More 面 ≤680 移除——系统面
- * （designLab/observe/settings）已由我的页系统分区承接；桌面 More 无涉（本组件仅
+ * （observe/settings）已由我的页系统分区承接（designLab 已入能力组 grid，
+ * q-design-lab-nav-move）；桌面 More 无涉（本组件仅
  * max-compact 渲染）。读 config 零 backend 写。
  */
 export function BottomNav({ route, navigate }: { route: Route; navigate: (route: Route) => void }) {

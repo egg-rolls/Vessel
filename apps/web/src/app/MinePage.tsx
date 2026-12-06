@@ -4,7 +4,8 @@
  * DomainNav 内容的移动投射（arch D-2）：**buildNavModel 单源**（与桌面侧栏 DomainNav:110
  * 同源，含插件组/statuses/counts/i18n），勿裸 NAV_GROUPS 第二份派生（coherence 补充②）。
  * 结构：顶部头像卡（AccountMenu 移动变体）→ 六分区 + 插件组方形 grid（3 列）→
- * 系统分区（designLab/observe，不在 NAV_GROUPS，More 退役后归我的页承接）→
+ * 系统分区（observe，不在 NAV_GROUPS，More 退役后归我的页承接；designLab 已入
+ * 能力组 grid 单源投射，q-design-lab-nav-move D-A2 去重）→
  * 页底设置横条（全宽 → 设置整页）。完整滚动整页（非抽屉非 sheet）。
  *
  * 仅移动断点渲染（AppShell ≤680 分支）；桌面零渲染（不入 NAV_GROUPS/DOMAINS）。
@@ -16,7 +17,7 @@ import { usePluginContributions } from '../domains/plugins/usePluginContribution
 import { t, useLocale } from '../i18n';
 import { MOBILE_BOTTOM_NAV_DEFAULT, useMobileBottomNavTabs } from './mobile-nav';
 import { NavGridBlock } from './NavGridBlock';
-import { domainLabel, type PrimaryDomain, primaryRoute } from './nav';
+import { domainLabel, type PrimaryDomain } from './nav';
 import { buildNavModel, type NavItemModel } from './nav-model';
 import type { Route } from './router';
 import { useNavStatus } from './useNavStatus';
@@ -116,18 +117,12 @@ export function MinePage({
         </section>
       ))}
 
-      {/* 系统分区（designLab/observe 不在 NAV_GROUPS；More 退役后归我的页承接，C-1）。
+      {/* 系统分区（observe 不在 NAV_GROUPS；More 退役后归我的页承接，C-1；
+          designLab 已入能力组 grid，q-design-lab-nav-move D-A2 去重）。
           observe 落点 = diagnostics（DECISION-044，≡More 现态/底导词表同口径）。 */}
       <section className="flex flex-col gap-2" aria-label={t('nav.group.system')}>
         <SectionHeader title={t('nav.group.system')} />
         <div className="grid grid-cols-3 gap-2">
-          <NavGridBlock
-            icon="designLab"
-            label={domainLabel('designLab')}
-            active={route.domain === 'designLab'}
-            pinned={pinShows('designLab')}
-            onClick={() => navigate(primaryRoute('designLab'))}
-          />
           <NavGridBlock
             icon="observe"
             label={t('nav.diagnostics')}

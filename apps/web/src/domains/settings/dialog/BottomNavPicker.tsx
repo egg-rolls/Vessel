@@ -3,7 +3,7 @@
  *
  * 已选列表：拖序（HTML5 DnD）+ 上/下移（触控/键盘可达）+ 移除——**mine 除外**（常驻
  * 末位硬约束，不可移除不可移动，证伪面③）。可添加 grid：17 方形块（NavGridBlock 变体
- * 复用，NAV_GROUPS 14 + designLab/observe/settings；mine 不在集；插件页 v1 不入）。
+ * 复用，NAV_GROUPS 15 + observe/settings；mine 不在集；插件页 v1 不入）。
  * cap≤5 含 mine：达上限禁添加。
  *
  * 写路径：每次变更经镜像 validator（parseMobileBottomNav）fail-loud 预校 → 合法才

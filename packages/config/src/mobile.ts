@@ -2,9 +2,10 @@
  * 移动底导配置单源（q-mobile-ui-restructure D-1）。
  *
  * **有效 tab 词表 leaf**：18 条目静态镜像，frontend-arch 冻结裁（d03c3e09）＝
- * apps/web `NAV_GROUPS` 14 域（nav.ts:44-49：chat/teams/pending/kanban/agents/nodes/
- * runs/capabilities/tools/mcp/channels/hub/gateway/pluginHost）+ 我的页系统面 3
- * （designLab/observe/settings，design.md §2.3 冻结注记）+ `mine`（常驻伪域）。
+ * apps/web `NAV_GROUPS` 15 域（nav.ts:44-49：chat/teams/pending/kanban/agents/nodes/
+ * runs/capabilities/designLab/tools/mcp/channels/hub/gateway/pluginHost）+ 我的页系统面 2
+ * （observe/settings，design.md §2.3 冻结注记；designLab 移入能力组，q-design-lab-nav-move）
+ * + `mine`（常驻伪域）。
  *
  * **两 leaf 同步纪律**（q-addr-display UiAddressStyle/ADDRESS_STYLES 先例：config 包
  * 不依赖 apps/web，方向 core ← packages ← src，两处都是 leaf 定义）：本常量是 apps/web
@@ -26,7 +27,7 @@
 
 /** 移动底导有效 tab id 词表（18 条目，frontend-arch d03c3e09 冻结；两 leaf 同步见模块注）。 */
 export const MOBILE_BOTTOM_NAV_TABS: readonly string[] = [
-  // NAV_GROUPS 14 域（apps/web nav.ts:44-49 单源镜像）。
+  // NAV_GROUPS 15 域（apps/web nav.ts:44-49 单源镜像）。
   'chat',
   'teams',
   'pending',
@@ -35,14 +36,14 @@ export const MOBILE_BOTTOM_NAV_TABS: readonly string[] = [
   'nodes',
   'runs',
   'capabilities',
+  'designLab',
   'tools',
   'mcp',
   'channels',
   'hub',
   'gateway',
   'pluginHost',
-  // 我的页系统面 3（design.md §2.3 冻结注记）。
-  'designLab',
+  // 我的页系统面 2（design.md §2.3 冻结注记；designLab 移入 NAV_GROUPS 段，q-design-lab-nav-move）。
   'observe',
   'settings',
   // 常驻伪域（mine 常驻右位）。

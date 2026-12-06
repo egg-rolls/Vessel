@@ -1,8 +1,9 @@
 /**
  * 移动底导配置单源（q-mobile-ui-restructure M3，运行时面）。
  *
- * 词表 = apps/web NAV_GROUPS 14 域（运行时单源派生，勿裸抄第二份）+ 我的页系统面 3
- * （designLab/observe/settings）+ mine 常驻伪域 = 18，与 packages/config/src/mobile.ts
+ * 词表 = apps/web NAV_GROUPS 15 域（运行时单源派生，勿裸抄第二份；designLab 已入
+ * 能力组，q-design-lab-nav-move）+ 我的页系统面 2（observe/settings）+ mine 常驻伪域
+ * = 18，与 packages/config/src/mobile.ts
  * MOBILE_BOTTOM_NAV_TABS 静态镜像 leaf 同口径（两 leaf 同步纪律见该模块注；本面是
  * 运行时真相源方向 apps/web → config）。插件贡献页动态 id v1 不入（无法静态校验）。
  *
@@ -30,10 +31,9 @@ export const MOBILE_BOTTOM_NAV_MAX = 5;
 /** config 键（CORE_SETTINGS additive entry mobile.bottomNav type:'string'）。 */
 export const MOBILE_BOTTOM_NAV_KEY = 'mobile.bottomNav';
 
-/** 有效 tab id 词表（18）：NAV_GROUPS 14 域 + 系统面 3 + mine（运行时单源派生）。 */
+/** 有效 tab id 词表（18）：NAV_GROUPS 15 域 + 系统面 2 + mine（运行时单源派生）。 */
 export const MOBILE_TAB_VOCABULARY: readonly string[] = [
   ...NAV_GROUPS.flatMap((group) => group.domains),
-  'designLab',
   'observe',
   'settings',
   MOBILE_BOTTOM_NAV_PINNED,
