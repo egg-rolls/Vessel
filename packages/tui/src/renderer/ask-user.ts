@@ -14,7 +14,14 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { EventStream, ToolDefinition } from '@vessel-agent/core';
+import {
+  type AskAuthorityDecision,
+  type AskAuthorityRefs,
+  classifyAskAuthority,
+  type EventStream,
+  NON_AUTHORITY_ASK_CATEGORIES,
+  type ToolDefinition,
+} from '@vessel-agent/core';
 import { t } from '../i18n/index.js';
 
 // ── 事件名与载荷 ──────────────────────────────────
@@ -33,6 +40,14 @@ export interface AskUserRequestedData {
    * 缺省（不写该键）= sync，与 0.51 及之前的事件逐字节一致。
    */
   mode?: AskUserMode;
+  /**
+   * capability-approval M4（additive）：authority 分类（入口 fail-closed）。
+   *
+   * `human` = 授权类 / 无法判定 ⇒ 必须人类应答；`non_authority` = 白名单枚举内的
+   * 非授权类。缺省（旧事件）读侧一律按 `human` 处理（fail-closed，与旧行为一致）。
+   * 分类器与 A 档清单同源（core/runtime/ask-authority.ts），本工具只消费结果。
+   */
+  authority?: AskAuthorityDecision;
 }
 
 /** ask.user.answered 事件载荷（TUI 发布回答；answers 为空 = 用户取消） */
@@ -65,6 +80,14 @@ export interface AskUserAnsweredData {
    * 仅用于排查：一次提交的多个 answer 事件带着同一个标记。
    */
   batch_id?: string;
+  /**
+   * 应答者归属（additive；serve / policy 生产）。缺省 = legacy human（TUI 旧路径）。
+   * M4：`human` 档 ask 只认 `undefined | 'human'` 的答案；其余归属（含伪造的
+   * `agent`）一律忽略并继续等（入口 fail-closed，授权类不得由 agent 答）。
+   */
+  answered_by?: string;
+  /** policy 专用（additive）：`deny_after` 等；拒绝（answers 为空）不受归属闸限制。 */
+  policy?: string;
 }
 
 // ── 类型 ──────────────────────────────────────────
@@ -99,6 +122,18 @@ export interface AskUserInput {
    * 进入本成员 inbox 并起一次新 run；本次 run 不等待、不因未批而失败。
    */
   mode?: AskUserMode;
+  /**
+   * M4 显式 authority 标记（additive）：`true` = 本 ask 属授权类，必须人类应答。
+   * **只能收紧**：`false` / 缺省不放宽分类——内容命中 A 档或未声明白名单类别时
+   * 仍判人类（入口 fail-closed）。
+   */
+  authority?: boolean;
+  /**
+   * M4 非授权类白名单类别（additive，枚举式）：只有显式声明且命中
+   * `NON_AUTHORITY_ASK_CATEGORIES` 且内容零 A 档命中，才判 `non_authority`。
+   * 缺省 / 未知值 ⇒ 人类（fail-closed）。
+   */
+  category?: string;
 }
 
 /** 单个问题的回答 */
@@ -236,6 +271,7 @@ function publishAskRequest(
   questions: AskUserQuestion[],
   sessionId?: string,
   mode?: AskUserMode,
+  authority?: AskAuthorityDecision,
 ): string {
   const requestId = randomUUID();
   events.publish({
@@ -246,6 +282,8 @@ function publishAskRequest(
       questions,
       ...(sessionId !== undefined && sessionId !== '' ? { session_id: sessionId } : {}),
       ...(mode === 'async' ? { mode: 'async' as const } : {}),
+      // M4：分类随请求走（additive）；bridge 原样透传，serve / 待批页据此守人类闸。
+      ...(authority !== undefined ? { authority } : {}),
     } satisfies AskUserRequestedData,
     ts: Date.now(),
   });
@@ -264,8 +302,9 @@ function deliverAsync(
   runId: string,
   questions: AskUserQuestion[],
   sessionId?: string,
+  authority?: AskAuthorityDecision,
 ): string {
-  const requestId = publishAskRequest(events, runId, questions, sessionId, 'async');
+  const requestId = publishAskRequest(events, runId, questions, sessionId, 'async', authority);
   const count = questions.length === 1 ? '1 question' : `${questions.length} questions`;
   return [
     `ask accepted (async): ${count} delivered to the human for approval (request ${requestId}).`,
@@ -288,22 +327,32 @@ async function promptFromEvents(
   questions: AskUserQuestion[],
   wait: AskUserWaitOptions = {},
   sessionId?: string,
+  authority?: AskAuthorityDecision,
 ): Promise<string> {
-  const requestId = publishAskRequest(events, runId, questions, sessionId);
+  const requestId = publishAskRequest(events, runId, questions, sessionId, undefined, authority);
+  // M4 入口 fail-closed：分类缺省 / 无法判定一律按人类档守闸（与旧行为一致）。
+  const humanOnly = authority?.authority !== 'non_authority';
 
   try {
     // 只等**一条**事件：分批提交时首批答案到就返回，不等其余题（用户裁决）。
     // 未答的题留在人类待批队列，后续批次以一条 inbox 消息补投，不卡住本轮。
-    const data = (await events.waitFor('ask.user.answered', {
-      requestId,
-      ...(wait.timeout !== undefined ? { timeout: wait.timeout } : {}),
-      ...(wait.signal !== undefined ? { signal: wait.signal } : {}),
-    })) as AskUserAnsweredData | undefined;
-    const answers = data?.answers ?? [];
-    if (answers.length === 0) {
-      return 'Error: ask was cancelled or received no answers.';
+    // M4：人类档 ask 收到非人类归属的答案时**忽略并继续等**（不放行、不折成
+    // 普通错误让模型重试）——授权类不得由 agent 答；拒绝（answers 为空）不受此闸。
+    for (;;) {
+      const data = (await events.waitFor('ask.user.answered', {
+        requestId,
+        ...(wait.timeout !== undefined ? { timeout: wait.timeout } : {}),
+        ...(wait.signal !== undefined ? { signal: wait.signal } : {}),
+      })) as AskUserAnsweredData | undefined;
+      const answers = data?.answers ?? [];
+      if (answers.length === 0) {
+        return 'Error: ask was cancelled or received no answers.';
+      }
+      if (humanOnly && data?.answered_by !== undefined && data.answered_by !== 'human') {
+        continue;
+      }
+      return formatAnswers(answers, { remaining: data?.remaining ?? [] });
     }
-    return formatAnswers(answers, { remaining: data?.remaining ?? [] });
   } catch (error) {
     // run 被取消 / abort：明确说明，不要伪装成超时（ADR-079 语义）。
     if (wait.signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')) {
@@ -318,6 +367,12 @@ async function promptFromEvents(
 export interface CreateAskUserToolOptions {
   /** 显式等待超时（毫秒）；缺省 = 无限等待（0.18 起不再有 120s 自动超时） */
   timeout?: number;
+  /**
+   * M4：A 档同源引用（装配层注入；单源见 core/runtime/ask-authority.ts 头注）。
+   * **缺省 = 无法判定 ⇒ 一律人类**（入口 fail-closed）——旧装配 / harness 不注入
+   * 时行为与「只能人类答」的现行为一致，不产生新的放行面。
+   */
+  authorityRefs?: AskAuthorityRefs;
 }
 
 /**
@@ -347,6 +402,14 @@ decided. If your parent agent needs to know, or is the one who can answer, repor
 agent send (the default way up) instead of putting the question in the human's lap.
 Asking the human costs a person's attention; the parent channel costs nothing.
 
+Authority: authorization-class asks (credentials, production restart, destructive or
+cross-red-line decisions) MUST be answered by a human — set authority: true for them.
+The runtime classifies every ask fail-closed: anything it cannot classify stays
+human-only, and only an explicit whitelisted category (information / clarification /
+non_destructive_choice) with no hard-guardrail content counts as non-authority.
+ask is never a shortcut around permission/guardrail/hook checks — it goes through the
+same tool pipeline as every other tool, and an ask answer authorizes nothing by itself.
+
 When you do ask, ask everything you need in one call — put multiple questions in the same
 request instead of a multi-turn back-and-forth. One question is cheaper than redoing the
 work.
@@ -368,6 +431,17 @@ answer decides the next step, wait for it.`,
           description:
             'sync (default) = wait for the answer here. async = return immediately; the answer arrives later as a new user message and starts a new run, so end your turn after calling it.',
           default: 'sync',
+        },
+        authority: {
+          type: 'boolean',
+          description:
+            'Explicit authority marker: true = this ask needs human judgment (authorization-class: credentials, production restart, destructive or cross-red-line decisions). Only tightens — the runtime still classifies the content, and anything unclassifiable or touching a hard-guardrail category stays human-only. false or omitted never loosens that.',
+        },
+        category: {
+          type: 'string',
+          enum: [...NON_AUTHORITY_ASK_CATEGORIES],
+          description:
+            'Non-authority whitelist category (enumerated): information = a fact only the human holds; clarification = resolve an ambiguity in the instructions; non_destructive_choice = pick among non-destructive options. Only an explicit whitelisted category with no hard-guardrail content may be treated as non-authority; omitted or unknown means human (fail-closed).',
         },
         questions: {
           type: 'array',
@@ -413,8 +487,15 @@ answer decides the next step, wait for it.`,
       if (mode !== 'sync' && mode !== 'async') return mode;
       const normalized = normalizeQuestions(input);
       if (typeof normalized === 'string') return normalized;
+      // M4：入口分类（fail-closed）。在 handler 内做 = 管道 guardrail/hook/permission
+      // 已全部过完（同一链，不新增旁路）；分类只收紧应答归属，不改放行判定。
+      const authority = classifyAskAuthority(
+        normalized,
+        { authority: input.authority, category: input.category },
+        opts.authorityRefs,
+      );
       if (mode === 'async') {
-        return deliverAsync(ctx.events, ctx.run_id, normalized, ctx.session_id);
+        return deliverAsync(ctx.events, ctx.run_id, normalized, ctx.session_id, authority);
       }
       return promptFromEvents(
         ctx.events,
@@ -425,6 +506,7 @@ answer decides the next step, wait for it.`,
           ...(ctx.signal !== undefined ? { signal: ctx.signal } : {}),
         },
         ctx.session_id,
+        authority,
       );
     },
   };
