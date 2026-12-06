@@ -10,7 +10,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { GatewayClient } from '../../gateway/client';
-import type { SessionCompositionSnapshot, SessionDetail } from '../../gateway/types';
+import { projectionEnvelopeOf } from '../../gateway/node/sessions';
+import type {
+  SessionCompositionSnapshot,
+  SessionDetail,
+  SessionProjectionEnvelope,
+} from '../../gateway/types';
 import { errorMessage } from './errors';
 
 /** composition 回看上限 = 服务端硬顶（无 cursor，更早请求无续读路径）。 */
@@ -23,6 +28,12 @@ export interface SessionInfoData {
   detail: SessionDetail | null;
   detailState: DetailLoadState;
   detailError: string | null;
+  /**
+   * ADR-108 批 1：`sessions.get` 信封顶层只读通道（能力位/存储值/锁定态）。
+   * 字段不在 SessionDetail 内（避 43 callers）；缺省 = 不支持/未设置/未锁定。
+   * 只读提取，不改既有 detail 取数语义；写成功后的重读仍走 retryDetail。
+   */
+  projection: SessionProjectionEnvelope;
   snapshots: SessionCompositionSnapshot[];
   compState: CompositionLoadState;
   compError: string | null;
@@ -38,6 +49,7 @@ export function useSessionInfo(
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [detailState, setDetailState] = useState<DetailLoadState>('pending');
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [projection, setProjection] = useState<SessionProjectionEnvelope>({});
   const [detailTick, setDetailTick] = useState(0);
   const [snapshots, setSnapshots] = useState<SessionCompositionSnapshot[]>([]);
   const [compState, setCompState] = useState<CompositionLoadState>('pending');
@@ -57,11 +69,13 @@ export function useSessionInfo(
       .then((value) => {
         if (cancelled) return;
         setDetail(value);
+        setProjection(projectionEnvelopeOf(value));
         setDetailState('ready');
       })
       .catch((error: unknown) => {
         if (cancelled) return;
         setDetail(null);
+        setProjection({});
         setDetailState('error');
         setDetailError(errorMessage(error));
       });
@@ -106,6 +120,7 @@ export function useSessionInfo(
     detail,
     detailState,
     detailError,
+    projection,
     snapshots,
     compState,
     compError,

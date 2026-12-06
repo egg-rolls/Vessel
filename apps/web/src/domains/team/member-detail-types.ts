@@ -4,6 +4,7 @@ import type {
   SessionCreateInput,
   SessionCreateResult,
   SessionDetail,
+  SessionProjectionEnvelope,
   TeamDetail,
 } from '../../gateway/types';
 import type { StoredEvent } from '../../state/events';
@@ -11,7 +12,7 @@ import type { SubscriptionPanelClient } from './SubscriptionPanel';
 import type { TeamChatClient } from './TeamChat';
 
 export interface MemberDetailClient extends TeamChatClient, SubscriptionPanelClient {
-  getSession(sessionId: string): Promise<SessionDetail>;
+  getSession(sessionId: string): Promise<SessionDetail & SessionProjectionEnvelope>;
   updateAgent(input: AgentUpdateInput): Promise<AgentSummary>;
   /** 0.39：新建 session（无来源）；旧 session 退役但保留。 */
   createSession(input: SessionCreateInput): Promise<SessionCreateResult>;

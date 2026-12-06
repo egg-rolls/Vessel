@@ -91,12 +91,19 @@ export function SessionCompositionSection({
   data,
   contextUsage,
   mobile = false,
+  hideClearedFootnote = false,
 }: {
   data: SessionInfoData;
   /** not_supported 降级单行读数（Q8：sessions.get.context_usage，有才画）。 */
   contextUsage?: SessionDetail['context_usage'];
   /** ≤680：历史条带 = 只读趋势图 + ‹ › stepper（B1②）；桌面保留点按格。 */
   mobile?: boolean;
+  /**
+   * ADR-108 批 1（D6/B-3 条件移除）：仅当「基础信息子块已画 且 工具 meta 已画」时
+   * 由页面置 true ⇒ 脚注节省行（clearedSaved/clearedOriginal）不画（节省 token 全页
+   * 只内联一次，归子块 meta；原文上界归桌面 Tooltip）。入口行/不画/降级态保留现态脚注。
+   */
+  hideClearedFootnote?: boolean;
 }) {
   const { snapshots, compState, compError, retryComposition } = data;
   // S1：家族色相读与头像同一份 live depth-color params（Settings 调 ui.depthColor.* 即联动）；
@@ -187,6 +194,7 @@ export function SessionCompositionSection({
           hi={hi}
           zeroOpen={zeroOpen}
           mobile={mobile}
+          hideClearedFootnote={hideClearedFootnote}
           onSelect={(index) => {
             setSel(index);
             setHi(null);
@@ -222,6 +230,7 @@ function CompositionBody({
   hi,
   zeroOpen,
   mobile,
+  hideClearedFootnote,
   onSelect,
   onToggleHi,
   onToggleZero,
@@ -232,6 +241,7 @@ function CompositionBody({
   hi: string | null;
   zeroOpen: boolean;
   mobile: boolean;
+  hideClearedFootnote: boolean;
   onSelect: (index: number) => void;
   onToggleHi: (key: string) => void;
   onToggleZero: () => void;
@@ -348,7 +358,7 @@ function CompositionBody({
         onToggleHi={onToggleHi}
         onToggleZero={onToggleZero}
       />
-      <FootNote snap={snap} snapshots={snapshots} />
+      <FootNote snap={snap} snapshots={snapshots} hideCleared={hideClearedFootnote} />
     </>
   );
 } /**
@@ -554,13 +564,17 @@ function ComponentRows({
   );
 }
 
-/** 脚注（D8c/D8d · S9）：尾窗如实画；满 100 明示更早未含；清空节省有才写；不写「实时」。 */
+/** 脚注（D8c/D8d · S9）：尾窗如实画；满 100 明示更早未含；清空节省有才写；不写「实时」。
+ * ADR-108 批 1（B-3）：hideCleared=true（子块+工具 meta 已画）⇒ 节省行条件移除，
+ * 既有键 clearedSaved/clearedOriginal 保留不删（保留态脚注仍用）。 */
 function FootNote({
   snap,
   snapshots,
+  hideCleared,
 }: {
   snap: SessionCompositionSnapshot;
   snapshots: SessionCompositionSnapshot[];
+  hideCleared: boolean;
 }) {
   const lines = [
     snap.at !== undefined
@@ -571,7 +585,7 @@ function FootNote({
       : t('chat.sessionInfo.tailNoteNoAt', { count: snapshots.length }),
   ];
   if (snapshots.length === 100) lines.push(t('chat.sessionInfo.hundredNote'));
-  if (snap.cleared_saved_tokens !== undefined) {
+  if (!hideCleared && snap.cleared_saved_tokens !== undefined) {
     lines.push(
       t('chat.sessionInfo.clearedSaved', {
         value: formatTokenCount(snap.cleared_saved_tokens),

@@ -770,3 +770,198 @@
     height: var(--touch-target);
   }
 }
+
+/* ── ADR-108 批 1：「上下文压缩」子块（session-projection-info FINAL v1）──
+   si-basic 卡内、dl.si-kv 之后（零新容器）；开关 = button[role=switch] 最小标记
+   （轨 28×16 / 拇指 12 = 组件内常量，原型探索值先例，不新增 token）。
+   术语：UI = 上下文压缩/占位；契约概念 = 投影 projection（ADR-108）。 */
+.si-proj {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.si-proj-title {
+  margin: 0 0 2px;
+  font-size: var(--size-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.si-proj-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+}
+.si-proj-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--size-md);
+}
+/* 状态词 11.5（S-5 与实物一致）；颜色不单独承载状态（开/关/保存中… 可见文本）。 */
+.si-proj-state {
+  flex: none;
+  min-width: 40px;
+  font-size: var(--size-sm);
+  color: var(--muted);
+}
+/* meta 10.5 mono（移动同，S3 裁）；右对齐，窄容器换行独占次行（flex-wrap）。 */
+.si-proj-meta {
+  flex: none;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  color: var(--faint);
+  white-space: nowrap;
+}
+.si-proj-note,
+.si-proj-hint,
+.si-proj-locked,
+.si-proj-offhint {
+  margin: 0;
+  color: var(--faint);
+  font-size: var(--size-xs);
+  line-height: 1.5;
+}
+/* 失败带（danger-soft 内联，role=alert）；重试 = .si-retry 同式（带内唯一交互件）。 */
+.si-proj-err {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: var(--space-1);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--size-sm);
+}
+/* 入口行（unset）：小标题＋unset 文案＋设置链接钮（.si-retry 同式，无 role=switch）。 */
+.si-proj-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.si-proj-entry .si-proj-title {
+  margin: 0;
+  flex: none;
+}
+.si-proj-unset {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--faint);
+  font-size: var(--size-xs);
+  line-height: 1.5;
+}
+.si-proj-setup {
+  flex: none;
+}
+.si-proj-reset {
+  align-self: flex-start;
+  margin-top: var(--space-1);
+}
+.si-proj-reset:disabled,
+.si-retry:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* 开关：开 = 轨 accent-soft＋拇指 accent-ink（亮）/accent（暗）；关 = 轨 line＋拇指 muted。
+   焦点环 = var(--focus-ring) 外环式（子块无 overflow:hidden，不被裁）；按压 = --press-tint。 */
+.si-switch {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  transition: background var(--motion-fast) var(--ease);
+}
+.si-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--muted);
+  transition:
+    transform var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
+}
+.si-switch[aria-checked="true"] {
+  background: var(--accent-soft);
+}
+.si-switch[aria-checked="true"] .si-switch-thumb {
+  transform: translateX(12px);
+  background: var(--accent-ink);
+}
+:root[data-theme="dark"] .si-switch[aria-checked="true"] .si-switch-thumb {
+  background: var(--accent);
+}
+.si-switch:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.si-switch:active {
+  background-image: linear-gradient(var(--press-tint), var(--press-tint));
+}
+.si-switch[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* 描述元素常驻（S-2）：桌面挂 .sr-only（Tooltip 承载同文案）；移动行内可见小字（整行）。 */
+.si-proj-desc {
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--faint);
+  font-size: var(--size-sm);
+  line-height: 1.5;
+}
+.session-info-page.mobile-page .si-proj-desc {
+  margin-top: 2px;
+}
+/* 移动档信息文本升 11.5（R3.2）；meta mono 数字保持 10.5（S3 裁）。 */
+.session-info-page.mobile-page .si-proj-note,
+.session-info-page.mobile-page .si-proj-hint,
+.session-info-page.mobile-page .si-proj-locked,
+.session-info-page.mobile-page .si-proj-offhint,
+.session-info-page.mobile-page .si-proj-unset {
+  font-size: var(--size-sm);
+}
+/* coarse 触控（C1/R1.1/R1.2）：行高 48=44+4 ⇒ 相邻开关命中区垂直隙 4px（双方 ≥44）；
+   开关 ::after 扩靶 44×44 视觉不变（E8 先例）；入口行同高。 */
+@media (pointer: coarse) {
+  .si-proj-row {
+    min-height: calc(var(--touch-target) + var(--space-1));
+  }
+  .si-proj-entry {
+    min-height: calc(var(--touch-target) + var(--space-1));
+  }
+  .si-switch::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    transform: translate(-50%, -50%);
+  }
+}
+/* reduced-motion：拇指位移静止（base.css 全局压制现成，此处显式兜底）。 */
+@media (prefers-reduced-motion: reduce) {
+  .si-switch,
+  .si-switch-thumb {
+    transition: none;
+  }
+}
+/* 暗档拇指 = accent（media 兜底档，与显式 data-theme 双档同步；feedback.css 先例）。 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .si-switch[aria-checked="true"] .si-switch-thumb {
+    background: var(--accent);
+  }
+}

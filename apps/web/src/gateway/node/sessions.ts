@@ -19,10 +19,30 @@ import type {
   SessionCreateResult,
   SessionDetail,
   SessionInfo,
+  SessionPlaceholder,
+  SessionProjectionEnvelope,
   SessionSearchHit,
+  SessionUpdateResult,
 } from '../types';
 import { GatewayHttpError } from './protocol';
 import { isNotFoundError, normalizeMessages, RpcClient } from './rpc';
+
+/**
+ * ADR-108 批 1：`sessions.get` result **信封顶层**三字段显式透出。能力位/存储值/
+ * 锁定态在 result 顶层（不在 `session` 内）——适配器解包 `body.session` 时若不带出
+ * 即随信封丢弃（既有顶层 `agent` 就是这样被丢的）。缺省不补（缺省 = 不支持/未设置/未锁定）。
+ */
+export function projectionEnvelopeOf(body: SessionProjectionEnvelope): SessionProjectionEnvelope {
+  return {
+    ...(body.placeholder_supported !== undefined
+      ? { placeholder_supported: body.placeholder_supported }
+      : {}),
+    ...(body.placeholder !== undefined ? { placeholder: body.placeholder } : {}),
+    ...(body.placeholder_locked !== undefined
+      ? { placeholder_locked: body.placeholder_locked }
+      : {}),
+  };
+}
 
 export abstract class SessionsClient extends RpcClient {
   /**
@@ -153,7 +173,7 @@ export abstract class SessionsClient extends RpcClient {
   async getSession(
     sessionId: string,
     opts: { message_limit?: number; before?: string } = {},
-  ): Promise<SessionDetail> {
+  ): Promise<SessionDetail & SessionProjectionEnvelope> {
     const params = {
       session_id: sessionId,
       ...(opts.message_limit !== undefined ? { message_limit: opts.message_limit } : {}),
@@ -161,19 +181,50 @@ export abstract class SessionsClient extends RpcClient {
     };
     if (this.state === 'open' && this.helloInfo) {
       try {
-        const body = await this.request<{ session?: SessionDetail }>('sessions.get', params);
+        const body = await this.request<{ session?: SessionDetail } & SessionProjectionEnvelope>(
+          'sessions.get',
+          params,
+        );
         const session = body.session;
         if (!session) throw new GatewayHttpError('not_found', 'Session not found');
-        return { ...session, messages: normalizeMessages(session.messages) };
+        return {
+          ...session,
+          messages: normalizeMessages(session.messages),
+          ...projectionEnvelopeOf(body),
+        };
       } catch (error) {
         if (isNotFoundError(error)) throw error;
         // WS 不可用：继续走 HTTP RPC
       }
     }
-    const body = await this.rpc<{ session?: SessionDetail }>('sessions.get', params);
+    const body = await this.rpc<{ session?: SessionDetail } & SessionProjectionEnvelope>(
+      'sessions.get',
+      params,
+    );
     const session = body.session;
     if (!session) throw new GatewayHttpError('not_found', 'Session not found');
-    return { ...session, messages: normalizeMessages(session.messages) };
+    return {
+      ...session,
+      messages: normalizeMessages(session.messages),
+      ...projectionEnvelopeOf(body),
+    };
+  }
+
+  /**
+   * ADR-108 批 1：会话级占位压缩开关写（`sessions.update`）。对象 = 整体替换
+   * （键缺省回落 core 默认）/ null = 清除整字段。result 回读生效值＋锁定态，
+   * **不含 placeholder_supported** ⇒ 调用方写成功后须重读 sessions.get。
+   * 写拒：forbidden（写侧 RPC 错误码，不在锁定枚举内）/ placeholder_locked
+   * （data.reason 与读侧同词表）/ placeholder_invalid（未知键/非布尔）。
+   */
+  updateSessionPlaceholder(
+    sessionId: string,
+    placeholder: SessionPlaceholder | null,
+  ): Promise<SessionUpdateResult> {
+    return this.rpc<SessionUpdateResult>('sessions.update', {
+      session_id: sessionId,
+      placeholder,
+    });
   }
 
   /**

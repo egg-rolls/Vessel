@@ -405,6 +405,44 @@ export interface SessionDetail {
   projection_summary?: ProjectionSummary;
 }
 
+/**
+ * 会话级占位压缩开关（ADR-108 批 1；契约概念 = 投影 projection，UI 术语 = 上下文压缩/占位）。
+ * 子键缺省 = 回落 core 默认（toolResults=true / thinking=false）；服务端不物化默认对象。
+ */
+export interface SessionPlaceholder {
+  toolResults?: boolean;
+  thinking?: boolean;
+}
+
+/**
+ * `sessions.get` result **信封顶层** additive 字段（ADR-108 批 1）——不在 `session`
+ * （SessionDetail）内，**不得加进 SessionInfo/SessionDetail**（避 43 callers）；
+ * 两 getSession 适配器显式透出后以 intersection 附加在返回值上（只读通道）。
+ *
+ * - `placeholder_supported`：能力显式字段，服务端只发 true 不发 false；缺省/false ⇒
+ *   入口行与子块都不画（客户端不做错误码推断）。
+ * - `placeholder`：存储值原样回读；缺省 = 从未设置/已清除（入口行）。
+ * - `placeholder_locked`：后端显式锁定（客户端不推断）；reason 词表 =
+ *   projection_mode_passthrough / session_closed / parent_constraint（批 1 只发第一码），
+ *   未知码前端回落通用文案。**不消费 projection_locked**（sessions.get 恒 true）。
+ */
+export interface SessionProjectionEnvelope {
+  placeholder_supported?: boolean;
+  placeholder?: SessionPlaceholder;
+  placeholder_locked?: { reason: string };
+}
+
+/**
+ * `sessions.update` result（ADR-108 批 1）：回读生效值免二次请求。
+ * **不含 `placeholder_supported`**（能力位只在 sessions.get 顶层，单源不变量）
+ * ⇒ 写成功后须重读 sessions.get。
+ */
+export interface SessionUpdateResult {
+  session_id: string;
+  placeholder?: SessionPlaceholder;
+  placeholder_locked?: { reason: string };
+}
+
 /** ask 单个问题 */
 export interface AskUserQuestion {
   /**

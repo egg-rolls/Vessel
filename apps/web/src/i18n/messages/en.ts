@@ -405,7 +405,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'appearance.theme.dark': 'Dark',
   'appearance.motion.title': 'Motion',
   'appearance.motion.desc':
-    'Motion follows the system prefers-reduced-motion setting; there is no separate switch. When reduced motion is on, drawers, the command palette and status pulses are disabled.',
+    'Motion follows the system prefers-reduced-motion setting; there is no separate switch. When reduced motion is on, drawers and status pulses are disabled.',
   'appearance.language.zh': '简体中文',
   'appearance.language.en': 'English',
   'language.toggleTo': 'Switch interface language to {language}',
@@ -1619,6 +1619,36 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.sessionInfo.unit.message': '',
   'chat.sessionInfo.unit.image': '',
   'chat.sessionInfo.unit.tool': '',
+  // ADR-108 batch 1: basic-info "Context compression" sub-block (UI terms; contract = projection).
+  'chat.sessionInfo.projTitle': 'Context compression',
+  'chat.sessionInfo.projToolResults': 'Tool-result placeholders',
+  'chat.sessionInfo.projThinking': 'Thinking-block placeholders',
+  'chat.sessionInfo.projToolResultsDesc':
+    'When on, older tool results are replaced by placeholders; when off, originals are kept',
+  'chat.sessionInfo.projThinkingDesc':
+    'When on, thinking blocks are compressed to a one-line summary',
+  'chat.sessionInfo.projOn': 'On',
+  'chat.sessionInfo.projOff': 'Off',
+  'chat.sessionInfo.projSaving': 'Saving…',
+  'chat.sessionInfo.projMeta': '{count} items · ~{saved} tokens saved',
+  'chat.sessionInfo.projOriginalTip': 'Original ~{value} tokens (upper bound)',
+  'chat.sessionInfo.projDefaultNote':
+    'Not set individually (defaults: tool results on / thinking off)',
+  'chat.sessionInfo.projEffectHint': 'Applies immediately · read at next run start',
+  'chat.sessionInfo.projFailBand': 'Save failed; previous setting restored',
+  'chat.sessionInfo.projLockedPassthrough': 'This session is passthrough; placeholders unavailable',
+  'chat.sessionInfo.projLockedClosed': 'Session closed; cannot be changed',
+  'chat.sessionInfo.projLockedParent': 'Constrained by parent session; cannot be changed',
+  'chat.sessionInfo.projForbidden': 'This account has no write permission',
+  'chat.sessionInfo.projLockedGeneric': 'Currently cannot be changed',
+  'chat.sessionInfo.projFailReason': 'Network timeout',
+  'chat.sessionInfo.projToolOffHint':
+    'When off, older tool results keep their original text and context usage rises',
+  'chat.sessionInfo.projUnset':
+    'Not set · defaults: tool-result placeholders on / thinking-block placeholders off',
+  'chat.sessionInfo.projSetUp': 'Set up',
+  'chat.sessionInfo.projResetDefault': 'Restore defaults',
+  'chat.sessionInfo.projRetry': 'Retry',
   'chat.sessionList.delete': 'Delete session',
   'chat.sessionList.showMore': 'Show more ({count} remaining)',
   'chat.palette.rename': 'Rename session “{title}”',

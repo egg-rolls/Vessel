@@ -7,6 +7,7 @@
  */
 import { unwrapAgentResult } from './agent-result';
 import type { AttachmentListParams, AttachmentListResult } from './node/attachments';
+import { projectionEnvelopeOf } from './node/sessions';
 import { fetchNodeRpc, type NodeConfig } from './nodes';
 import type {
   AgentBatchResponse,
@@ -17,6 +18,7 @@ import type {
   SessionCreateInput,
   SessionCreateResult,
   SessionDetail,
+  SessionProjectionEnvelope,
   SubscriptionAddResult,
   SubscriptionCatalogResult,
   SubscriptionListResult,
@@ -75,7 +77,7 @@ export interface TeamControl {
   getSession(
     sessionId: string,
     opts?: { message_limit?: number; before?: string },
-  ): Promise<SessionDetail>;
+  ): Promise<SessionDetail & SessionProjectionEnvelope>;
   /** canonical `agents.list`；管理面 token 会额外返回成员记录。 */
   listAgents(): Promise<AgentSummary[]>;
   /** 0.25：Agent CRUD（与 Teams 共用同一节点的控制面）。 */
@@ -155,13 +157,17 @@ export function createRemoteTeamControl(
       return call<TeamSummary>('teams.spawnFrozen', { team_id: teamId, frozen });
     },
     async getSession(sessionId, opts) {
-      const body = await call<{ session?: SessionDetail }>('sessions.get', {
-        session_id: sessionId,
-        ...(opts?.message_limit !== undefined ? { message_limit: opts.message_limit } : {}),
-        ...(opts?.before !== undefined ? { before: opts.before } : {}),
-      });
+      const body = await call<{ session?: SessionDetail } & SessionProjectionEnvelope>(
+        'sessions.get',
+        {
+          session_id: sessionId,
+          ...(opts?.message_limit !== undefined ? { message_limit: opts.message_limit } : {}),
+          ...(opts?.before !== undefined ? { before: opts.before } : {}),
+        },
+      );
       if (!body?.session) throw new Error(`Session not found: ${sessionId}`);
-      return body.session;
+      // ADR-108 批 1：信封顶层三字段显式透出（与 node/sessions.ts 同一提取单源）。
+      return { ...body.session, ...projectionEnvelopeOf(body) };
     },
     async listAgents() {
       const body = await call<{ agents?: AgentSummary[] }>('agents.list', {});
