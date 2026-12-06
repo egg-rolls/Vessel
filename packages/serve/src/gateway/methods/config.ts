@@ -42,6 +42,7 @@ import {
   type RpcMethodTable,
 } from '../../rpc.js';
 import type { ConfigGatewayOptionsLike } from '../../tenant.js';
+import { isHumanPrincipal } from './agents.js';
 import { optionalStringParam, stringParam } from './common.js';
 import { runtimeSnapshotSchema, stringListSchema } from './schemas.js';
 
@@ -306,8 +307,10 @@ async function executeBTierWrite(input: {
       'invalid_params',
     );
   }
-  // §2.1：发起者限 main/域 lead（forge 一律经其 lead）；人类 principal（无 agent_id）
-  // 本身就是批准主体，放行。解析失败 ⇒ unknown ⇒ 拒（fail-closed）。
+  // §2.1：发起者限 main/域 lead（forge 一律经其 lead）。解析失败 ⇒ unknown ⇒ 拒（fail-closed）。
+  // 无 agent_id 时须为 **human principal**：scoped token（无 agent_id）同样会绕过发起者
+  // gate，故一律 forbidden（fail-closed）。判定复用 agents.ts 的 isHumanPrincipal
+  // （单源 predicate：无 agent_id ∧ 非 control ∧ 非 team），不另写第二份判定。
   if (agentId !== undefined) {
     const role = await port.initiator(agentId);
     if (role !== 'main' && role !== 'lead') {
@@ -316,6 +319,11 @@ async function executeBTierWrite(input: {
         'forbidden',
       );
     }
+  } else if (!isHumanPrincipal(ctx.principal)) {
+    deny(
+      'B-tier requests without an agent_id must come from a human principal; scoped tokens cannot initiate B-tier requests',
+      'forbidden',
+    );
   }
   // 写前快照（复核基线：§3「确认生效且未误伤既有字段」）。
   const beforeSnapshot = await Promise.resolve(deps.config?.snapshot(deps.defaultTenantId)).catch(

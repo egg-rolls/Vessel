@@ -110,6 +110,10 @@ export function createCapabilityApprovalPort(
       try {
         const member = await agent.get(agentId);
         if (member === undefined) return 'unknown';
+        // 角色过滤（闸2 必修）：只有 role==='member' 才有资格被派生为 main/lead。
+        // contractor/temporary 的 parent 可显式指定（见 M5-0b：结构派生不可信），
+        // 故一律降为 'member'，不得因「有子成员」被派生为 lead；main 判定亦须 member。
+        if (member.role !== 'member') return 'member';
         if ((member.depth ?? 0) === 0) return 'main';
         // 域 lead 结构派生：有子成员即 lead（自己的 contractor 对自己可见）。
         const children = await agent.list({ parent_id: agentId, viewer: agentId });
