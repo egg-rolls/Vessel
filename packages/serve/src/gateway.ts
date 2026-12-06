@@ -384,6 +384,14 @@ export interface GatewayOptions {
   /** M4 P1：引擎控制审计 JSONL 落盘文件（装配缝注入 `<dataDir>/audit/engine-control.jsonl`）。 */
   engineAuditFile?: string;
   /**
+   * capability-approval M5：非授权类 ask 的「直接上级 agent 应答」面。
+   * enabled＝开关实时读（`ask.agent_answer.enabled`，缺省 false＝M4 现态全部人类）；
+   * auditFile＝装配缝注入 `<interactionsDir>/audit/ask-agent-answer.jsonl`（与
+   * engine-audit 同一 JSONL sink 机制，0600）。缺省 ⇒ agent 应答路径不可用
+   * （fail-closed 仅人类）；权威解析经 opts.agent（agent service record.parentId）。
+   */
+  askAgentAnswer?: { enabled: () => boolean; auditFile?: string };
+  /**
    * auth.whoami 读面（forge auth-whoami-rpc）：装配注入 auth.enabled 闸；未注入/未启用
    * ⇒ 方法零注册（逐字节不变）。node 事实缺省由 nodeInfo 同源投影。
    */
@@ -2814,6 +2822,18 @@ export function startGateway(opts: GatewayOptions): Gateway {
         })
       : [];
 
+  // capability-approval M5：ask 上级 agent 应答审计（与 engine-audit 同一 sink 机制：
+  // JSONL 0600 落盘＋总线 best-effort）。缺省装配（未注入）⇒ 不建 sink ⇒ agent
+  // 应答路径不可用（fail-closed 仅人类）。
+  const askAgentAudit =
+    opts.askAgentAnswer !== undefined
+      ? createEngineAudit({
+          file: opts.askAgentAnswer.auditFile,
+          publish: (record) =>
+            publishDiagnostic('ask.agent_answer.audit', 'interactions', { ...record }),
+        })
+      : undefined;
+
   const rpcMethods: RpcMethodDefinition[] = [
     // 顺序与拆分前一致：health → capabilities → config → sessions → runs →
     // events.list → events.subscribe → tools/plugins → metrics → mcp → trace →
@@ -3047,6 +3067,30 @@ export function startGateway(opts: GatewayOptions): Gateway {
       // 注意这是**只读查询**：投放已由注册表的 `pending → answered` 迁移触发
       // （见本函数上方的 `onAsyncAskAnswered` 注册点），handler 只等结果填 `delivered`。
       ...(opts.askAnswerDelivery !== undefined ? { awaitAsyncAskDelivery } : {}),
+      // capability-approval M5：agent 应答资格闸端口。权威源＝agent service
+      // record（opts.agent.resolve：成员 id / 当前 Binding session），**非** serve
+      // agents-registry 视图、**非**交互记录事件值（S1/S2）。三者任一缺省 ⇒ 不装配
+      // ⇒ agent 应答路径不可用（fail-closed 仅人类）。
+      ...(opts.askAgentAnswer !== undefined &&
+      askAgentAudit !== undefined &&
+      opts.agent !== undefined
+        ? {
+            askAgentAnswer: {
+              enabled: opts.askAgentAnswer.enabled,
+              resolveMember: async (memberIdOrSession: string) => {
+                const status = await opts.agent?.resolve(memberIdOrSession);
+                return status === undefined
+                  ? undefined
+                  : {
+                      id: status.id,
+                      ...(status.role !== undefined ? { role: status.role } : {}),
+                      ...(status.parent_id !== undefined ? { parent_id: status.parent_id } : {}),
+                    };
+              },
+              audit: askAgentAudit,
+            },
+          }
+        : {}),
     }),
     ...createEvalMethods({ evals: opts.evals }),
     ...createFeishuMethods({ requireFeishu }),

@@ -2055,6 +2055,17 @@ async function runWithConfig(result: BootstrapResult) {
         : {}),
       // auth.whoami 读面（forge auth-whoami-rpc）：与 sessionAuthz 同一 auth.enabled 闸（未启用零注册）。
       authWhoami: { enabled: config.auth?.enabled === true },
+      // capability-approval M5：非授权类 ask 的直接上级 agent 应答面（开关缺省关＝
+      // M4 现态；实时读 liveConfig，热应用即生效）。权威解析经 opts.agent（agent
+      // service record.parentId，非 serve 视图）；审计文件按实例隔离（engine-control 同口径）。
+      askAgentAnswer: {
+        enabled: () => liveConfig.ask?.agentAnswer?.enabled === true,
+        auditFile: path.join(
+          resolveInteractionsDir(dataDir, foregroundGatewayInstance),
+          'audit',
+          'ask-agent-answer.jsonl',
+        ),
+      },
       // 0.56：显式配置优先，未配置则是派生值（稳定、可 `vessel token show` 读出）。
       token: nodeToken.token ?? resolveGatewayToken(config),
       // 0.55 P0：反代共享密钥（opt-in）。未配置 = 不传 = 旧行为逐字不变。

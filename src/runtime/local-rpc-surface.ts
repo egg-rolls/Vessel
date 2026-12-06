@@ -226,6 +226,17 @@ export function buildLocalRpcSurface(input: LocalRpcSurfaceInput): LocalRpcDispa
       ...(agentControl !== undefined ? { agent: agentControl.control } : {}),
       auditFile: path.join(tenantPaths.root, 'audit', 'capability-approval.jsonl'),
     }),
+    // capability-approval M5：非授权类 ask 的直接上级 agent 应答面（开关缺省关＝
+    // M4 现态；实时读活配置）。权威解析经 agentControl.control.resolve（agent
+    // service record.parentId，非 serve 视图）；审计与 engine-audit 同一 sink 机制。
+    ...(agentControl !== undefined
+      ? {
+          askAgentAnswer: {
+            enabled: () => liveConfigRef.current.ask?.agentAnswer?.enabled === true,
+            auditFile: path.join(tenantPaths.root, 'audit', 'ask-agent-answer.jsonl'),
+          },
+        }
+      : {}),
     // bootstrap P0：与 cli 网络面同源（createPluginSurface）——child runtime 行 +
     // 显式 disabled 补行 + 活配置口径由工厂统一提供；catalog 首次注入本地面。
     plugins: pluginSurface.entries,
