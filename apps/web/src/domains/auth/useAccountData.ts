@@ -6,6 +6,8 @@
  * 首个后端当唯一登录动作）。
  *
  * 失败一律吞掉（不 toast、不 console.error）：降级是**预期路径**，不是错误。
+ * 唯一例外：数据面连上（open）后仍处于降级时做有界补取（≤3 次、退避递增），
+ * 覆盖书签/刷新直入时首取早于连接建立的竞态。
  *
  * @module web/domains/auth/useAccountData
  */
@@ -52,7 +54,7 @@ async function readStatusBackends(): Promise<StatusBackend[]> {
 }
 
 export function useAccountData(open: boolean): AccountData {
-  const { client, hasToken } = useConnection();
+  const { client, hasToken, connectionState } = useConnection();
   const [status, setStatus] = useState<AccountDataStatus>('idle');
   const [failure, setFailure] = useState<SummaryFailure | null>(null);
   const [summary, setSummary] = useState<AuthSummary | null>(null);
@@ -62,6 +64,9 @@ export function useAccountData(open: boolean): AccountData {
   const requested = useRef(false);
   /** 世代号：切页 / 重试 / 卸载时旧请求不许落地。 */
   const generation = useRef(0);
+  /** 有界重取预算：数据面连上后仍降级时最多补取 3 次（1s/2s/4s），非常驻轮询。 */
+  const reconnectRetries = useRef(0);
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: attempt 是 retry() 的显式重取触发器（effect 内部不读它）
   useEffect(() => {
@@ -112,6 +117,27 @@ export function useAccountData(open: boolean): AccountData {
     requested.current = false;
     setAttempt((value) => value + 1);
   }, []);
+
+  // 书签/刷新直入「我的」页：首取时数据面未连 ⇒ 降级，而一次性语义不再重取。
+  // 浮层仍打开、连接建立（connectionState==='open'）且仍降级时有界补取：
+  // ≤3 次、指数退避 1s/2s/4s；成功（离开 degraded）即停；依赖变化/卸载清理
+  // 定时器。预算耗尽即止，不是常驻轮询。
+  useEffect(() => {
+    if (!open || connectionState !== 'open' || status !== 'degraded') return;
+    if (reconnectRetries.current >= 3) return;
+    const delayMs = 1000 * 2 ** reconnectRetries.current;
+    reconnectRetries.current += 1;
+    reconnectTimer.current = setTimeout(() => {
+      reconnectTimer.current = null;
+      retry();
+    }, delayMs);
+    return () => {
+      if (reconnectTimer.current !== null) {
+        clearTimeout(reconnectTimer.current);
+        reconnectTimer.current = null;
+      }
+    };
+  }, [open, connectionState, status, retry]);
 
   return { status, failure, summary, strategies, retry };
 }
