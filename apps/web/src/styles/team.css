@@ -141,6 +141,20 @@
   box-shadow: none;
 }
 
+/* ── 待处理栏：ask / permission 卡收窄到团队通知口径（T3 CSS-only 微批） ──
+   团队页的待处理卡不走会话页的 .prompt-slot：TeamPendingBar 把 StreamCard
+   直挂在 .team-composer-area 下，外壳与卡体都没有宽度上限，宽屏上会铺满
+   主列全宽。复用 --team-notice-max（与 .team-delivery-error 同一口径）：
+   外壳上限让卡头（成员标签 + 摘要 + 展开键）与卡体同宽；卡体上限是
+   ask / permission 卡自身的字面宽度。会话页 .prompt-slot / .composer 与
+   AppShell 待处理面板不受影响；窄屏容器本就不足 720px，移动端观感不变。 */
+
+.team-pending-bar .stream-card-pending,
+.team-pending-bar .ask-card,
+.team-pending-bar .permission-card {
+  max-width: var(--team-notice-max);
+}
+
 /* ── 消息：bubble 背景 / 失败态由这些 marker 承载 ─────── */
 
 .team-message-self {
