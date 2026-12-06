@@ -23,7 +23,7 @@ export function CapabilityView({ domain }: { domain: CapabilityDomain }) {
   useLocale();
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain">
+    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain motion-appear">
       <PageScaffold title={t(`nav.domain.${domain}`)} subtitle={t(SUBTITLE_KEYS[domain])}>
         {domain === 'tools' && <ToolsPanel />}
         {domain === 'mcp' && <McpPanel />}
