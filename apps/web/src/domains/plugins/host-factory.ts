@@ -217,31 +217,74 @@ export function usePluginHost(pluginId: string, surface: PluginHostSurface): Ves
   }, [pluginId]);
 }
 
+/** catalog 授权面等待：软提示阈值（秒）与硬截止（毫秒）——本地计时，不 abort 底层请求。 */
+const SURFACE_SLOW_SECONDS = 8;
+const SURFACE_TIMEOUT_MS = 30_000;
+/** 硬截止的秒数（供文案插值）。 */
+export const PLUGIN_SURFACE_TIMEOUT_SECONDS = SURFACE_TIMEOUT_MS / 1000;
+
+/**
+ * 授权面等待阶段：`loading` → `slow`（≥8s 软提示）→ `timeout`（30s 硬截止）；
+ * catalog 落定（成功或失败）后 `ready`。超时只是**本地呈现**截止：底层请求继续，
+ * 迟到成功仍自动恢复 ready（catalog 是快查询，30s 无响应即异常，不适用「仍在进行」语义）。
+ */
+export type PluginSurfacePhase = 'loading' | 'slow' | 'timeout' | 'ready';
+
 /**
  * 拉取 catalog 解析授权面；失败保持 events 空白名单（fail-closed）。
  * `ready` 在 catalog 落定（成功或失败）后置位——调用方应等它就绪再挂载插件
  * 组件，否则插件首次 `events.subscribe` 会撞上尚未就绪的白名单。
+ * catalog 挂起（node RPC 无超时 ⇒ 永不 settle）时不再无限占位：8s 出软提示＋重试，
+ * 30s 出显式错误态＋重试（迟到成功自动恢复）。
  */
 export function usePluginSurface(
   pluginId: string,
   rpcMethods: ReadonlySet<string>,
-): { surface: PluginHostSurface; ready: boolean } {
+): {
+  surface: PluginHostSurface;
+  ready: boolean;
+  phase: PluginSurfacePhase;
+  elapsedSeconds: number;
+  retry: () => void;
+} {
   const { client } = useConnection();
   const [surface, setSurface] = useState<PluginHostSurface>(() =>
     surfaceFromCatalog(null, pluginId, [...rpcMethods]),
   );
   const [ready, setReady] = useState(false);
+  const [phase, setPhase] = useState<PluginSurfacePhase>('loading');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt 是显式重试触发器（与 PluginEmbed 的 loadKey 同式）
   useEffect(() => {
     let active = true;
     setReady(false);
+    setPhase('loading');
+    setElapsedSeconds(0);
+    const startedAt = Date.now();
+    const ticker = window.setInterval(() => {
+      if (!active) return;
+      const seconds = Math.floor((Date.now() - startedAt) / 1000);
+      setElapsedSeconds(seconds);
+      if (seconds >= SURFACE_SLOW_SECONDS) {
+        setPhase((current) => (current === 'loading' ? 'slow' : current));
+      }
+    }, 1000);
+    const deadline = window.setTimeout(() => {
+      if (!active) return;
+      setPhase((current) => (current === 'ready' ? current : 'timeout'));
+    }, SURFACE_TIMEOUT_MS);
     void fetchPluginCatalog(client).then((items) => {
       if (!active) return;
       setSurface(surfaceFromCatalog(items, pluginId, [...rpcMethods]));
       setReady(true);
+      setPhase('ready');
     });
     return () => {
       active = false;
+      window.clearInterval(ticker);
+      window.clearTimeout(deadline);
     };
-  }, [client, pluginId, rpcMethods]);
-  return { surface, ready };
+  }, [client, pluginId, rpcMethods, attempt]);
+  return { surface, ready, phase, elapsedSeconds, retry: () => setAttempt((value) => value + 1) };
 }

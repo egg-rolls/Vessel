@@ -672,6 +672,11 @@ export const messages = {
   'plugins.embed.incompatibleBody': '宿主运行时版本不满足插件声明：{detail}',
   'plugins.embed.failedTitle': '插件组件加载失败',
   'plugins.embed.failedBody': '无法加载内嵌组件：{detail}',
+  'plugins.embed.surfaceSlow': '仍在连接节点…',
+  'plugins.embed.surfaceElapsed': '已 {seconds} 秒',
+  'plugins.embed.surfaceTimeoutTitle': '连接节点超时',
+  'plugins.embed.surfaceTimeoutBody':
+    '节点未在 {seconds} 秒内返回插件授权信息。请重试；若持续出现可改用隔离模式。',
   'plugins.panel.label': '{title}（插件 {plugin}）',
   // 0.15: observe diagnostics
   'observe.title': '可观测',

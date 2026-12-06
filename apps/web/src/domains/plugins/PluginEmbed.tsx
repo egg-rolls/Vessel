@@ -18,7 +18,12 @@ import { useConnection } from '../../gateway/ConnectionProvider';
 import type { PluginListItem } from '../../gateway/types';
 import { t } from '../../i18n';
 import { disposeEmbedModule, type EmbedLoadResult, loadPluginEmbed } from './embed-loader';
-import { disposePluginHost, usePluginHost, usePluginSurface } from './host-factory';
+import {
+  disposePluginHost,
+  PLUGIN_SURFACE_TIMEOUT_SECONDS,
+  usePluginHost,
+  usePluginSurface,
+} from './host-factory';
 import { PluginErrorBoundary } from './PluginErrorBoundary';
 import { PluginFrame } from './PluginFrame';
 import { type PluginPageItem, pluginEmbedAssetUrl } from './plugin-contributions';
@@ -44,7 +49,13 @@ export function PluginEmbed({
   const hash = plugin.ui_bundle_hash ?? '';
   const component = page.component ?? '';
   const { nodeUrl } = useConnection();
-  const { surface, ready: surfaceReady } = usePluginSurface(pluginId, methods);
+  const {
+    surface,
+    ready: surfaceReady,
+    phase: surfacePhase,
+    elapsedSeconds: surfaceSeconds,
+    retry: retrySurface,
+  } = usePluginSurface(pluginId, methods);
   const host = usePluginHost(pluginId, surface);
 
   const [state, setState] = useState<EmbedState>({ status: 'loading' });
@@ -134,8 +145,34 @@ export function PluginEmbed({
 
   return (
     <div className={cn('relative min-h-0', className)}>
-      {(state.status === 'loading' || waitingSurface) && (
+      {(state.status === 'loading' || (waitingSurface && surfacePhase !== 'timeout')) && (
         <LoadingState label={t('plugins.embed.loading')} rows={3} />
+      )}
+      {/* catalog 授权面等待 ≥8s：软提示＋重试（计时 role=timer 不逐秒播报；静态提示播报一次）。 */}
+      {waitingSurface && surfacePhase === 'slow' && (
+        <div
+          role="status"
+          className="mt-2 flex items-center justify-center gap-2 text-xs text-muted"
+        >
+          <span>{t('plugins.embed.surfaceSlow')}</span>
+          <span role="timer" aria-live="off">
+            {t('plugins.embed.surfaceElapsed', { seconds: surfaceSeconds })}
+          </span>
+          <Button variant="link" size="small" onClick={retrySurface}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      )}
+      {/* 30s 硬截止：显式错误态＋重试（catalog 迟到成功仍自动恢复 ready）。 */}
+      {waitingSurface && surfacePhase === 'timeout' && (
+        <ErrorState
+          title={t('plugins.embed.surfaceTimeoutTitle')}
+          message={t('plugins.embed.surfaceTimeoutBody', {
+            seconds: PLUGIN_SURFACE_TIMEOUT_SECONDS,
+          })}
+          onRetry={retrySurface}
+          action={isolateAction}
+        />
       )}
       {state.status === 'incompatible' && (
         <ErrorState

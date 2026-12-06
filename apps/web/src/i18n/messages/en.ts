@@ -696,6 +696,11 @@ export const messages: Record<keyof typeof zhMessages, string> = {
     'Host runtime does not satisfy the plugin declaration: {detail}',
   'plugins.embed.failedTitle': 'Plugin component failed to load',
   'plugins.embed.failedBody': 'Could not load the embedded component: {detail}',
+  'plugins.embed.surfaceSlow': 'Still connecting to the node…',
+  'plugins.embed.surfaceElapsed': '{seconds}s',
+  'plugins.embed.surfaceTimeoutTitle': 'Node connection timed out',
+  'plugins.embed.surfaceTimeoutBody':
+    'The node did not return the plugin permission info within {seconds}s. Retry, or switch to isolated mode if this persists.',
   'plugins.panel.label': '{title} (plugin {plugin})',
   // 0.15: observe diagnostics
   'observe.title': 'Observe',
