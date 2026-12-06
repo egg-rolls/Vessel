@@ -9,6 +9,7 @@ import { PageScaffold, TableToolbar } from '@vessel-agent/plugin-ui';
 import { useRef } from 'react';
 import type { Route } from '../../app/router';
 import { SegmentedTabs } from '../../components/Tabs';
+import { useEnteringItemKeys } from '../../components/ui';
 import { t, useLocale } from '../../i18n';
 import { AttentionPanel } from './AttentionPanel';
 import { DiagnosticsView } from './DiagnosticsView';
@@ -35,6 +36,8 @@ export function ObserveView({
   navigate: (route: Route) => void;
 }) {
   useLocale();
+  // 面板入场门：首屏 tab 不播（组件重挂载自动重认），只有切 tab 的新面板才淡入（M3）。
+  const isEntering = useEnteringItemKeys([route.tab], (k) => k, null);
   // 本页是 Observe 唯一的滚动容器（`main` 是 `overflow-hidden`，路由变化的
   // `window.scrollTo` 重置不到它）。切 tab 时重置 scrollTop，避免沿用上一页的位置。
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -45,7 +48,7 @@ export function ObserveView({
   return (
     <div
       ref={scrollRef}
-      className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain"
+      className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain motion-appear"
     >
       <PageScaffold title={t('observe.title')} subtitle={t('observe.description')}>
         <TableToolbar label={t('observe.tabsLabel')}>
@@ -58,7 +61,8 @@ export function ObserveView({
           />
         </TableToolbar>
         <div
-          className="flex flex-col gap-4"
+          key={route.tab}
+          className={`flex flex-col gap-4 ${isEntering(route.tab) ? 'motion-appear' : ''}`}
           id="observe-panel"
           role="tabpanel"
           aria-label={t('observe.panelLabel')}
