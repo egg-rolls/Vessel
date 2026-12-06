@@ -13,9 +13,11 @@
  */
 
 import {
+  type AskAuthorityDecision,
   askAnswerMessageIdOf,
   type EventStream,
   type RunEvent,
+  readAskAuthority,
   type SessionEventLogPort,
 } from '../../packages/core/src/index';
 import {
@@ -83,6 +85,11 @@ export async function persistAskRequest(options: {
   suspended?: boolean;
   /** 0.52：`async` = 工具已立即返回，记录跨进程保留 pending（提问的 run 已正常收口）。 */
   mode?: 'async';
+  /**
+   * M4（additive）：authority 分类（core 单源）。缺省 ⇒ 记录不写该键 ⇒
+   * 离线 attention / gateway 读侧按 human 守闸（fail-closed，与旧行为一致）。
+   */
+  authority?: AskAuthorityDecision;
 }): Promise<void> {
   const records = loadTenantRecords(options.dir, options.tenantId);
   const existing = records.find((record) => record.requestId === options.requestId);
@@ -108,6 +115,7 @@ export async function persistAskRequest(options: {
     status: 'pending',
     ...(options.mode === 'async' ? { mode: 'async' as const } : {}),
     ...(options.suspended === true ? { suspended: true } : {}),
+    ...(options.authority !== undefined ? { authority: options.authority } : {}),
   };
   records.push(record);
   await new InteractionsStore(options.dir).save(options.tenantId, records);
@@ -324,12 +332,15 @@ export function askRequestFromEvent(event: RunEvent):
       questions?: unknown;
       /** 0.52：`async` = 工具已立即返回，run 不该因此挂起。 */
       mode?: 'async';
+      /** M4（additive）：authority 分类；缺省 / 非法 ⇒ undefined ⇒ 读侧按 human。 */
+      authority?: AskAuthorityDecision;
     }
   | undefined {
   if (event.type !== 'ask.user.requested') return undefined;
   const data = isRecord(event.data) ? event.data : {};
   const requestId = nonEmptyString(data.requestId);
   if (requestId === undefined) return undefined;
+  const authority = readAskAuthority(data.authority);
   return {
     requestId,
     runId: event.run_id,
@@ -338,6 +349,7 @@ export function askRequestFromEvent(event: RunEvent):
       : {}),
     ...(data.questions !== undefined ? { questions: data.questions } : {}),
     ...(data.mode === 'async' ? { mode: 'async' as const } : {}),
+    ...(authority !== undefined ? { authority } : {}),
   };
 }
 

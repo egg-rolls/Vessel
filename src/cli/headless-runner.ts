@@ -99,6 +99,8 @@ export function installHeadlessAskSuspend(
             ...(request.mode === 'async'
               ? { mode: 'async' as const }
               : { suspended: channel.suspend !== false }),
+            // M4：authority 分类随 headless 落盘（缺省 ⇒ 读侧按 human，fail-closed）。
+            ...(request.authority !== undefined ? { authority: request.authority } : {}),
           });
         } catch (error) {
           persistFailed = true;
