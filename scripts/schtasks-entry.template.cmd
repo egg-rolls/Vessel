@@ -9,6 +9,15 @@ rem  Exit:     0 ok / 1 payload failed / 2 bad generation / 9 duplicate
 rem  Lock:     marker file in LOCK_DIR; re-entry logs and exits 9;
 rem            stale > 1200s is taken over; always freed via :cleanup
 rem  Dry-run:  echoes every payload command verbatim, runs none.
+rem  Payload:  server restart --daemon (server family, not exempt for
+rem            resident targets; the gateway family exempts even dead
+rem            ones => no-op exit 0). --daemon detaches so the entry
+rem            completes after verify instead of blocking foreground.
+rem  Register: schtasks /TR = "cmd /c <wrapper.cmd>" where wrapper is a
+rem            separate ASCII+CRLF .cmd:  call "<entry>" %*  then
+rem            exit /b %ERRORLEVEL%.  Direct cmd /c on this entry
+rem            misreports exit 9 as last-result 0 (for /f clock quirk);
+rem            the wrapper CALL path propagates 9 reliably.
 rem ============================================================
 set "BUN_EXE=__BUN_EXE__"
 set "REPO_DIR=__REPO_DIR__"
@@ -56,7 +65,7 @@ set "VERIFY=%REPO_DIR%\scripts\restart-verify.ts"
 set "SNAP=%LOCK_DIR%\entry-before.json"
 if "%DRY%"=="1" (
   echo [dry-run] "%BUN_EXE%" "%VERIFY%" snapshot --label %LABEL% --data-dir "%DATA_DIR%" --config "%CONFIG_PATH%" --out "%SNAP%"
-  echo [dry-run] "%BUN_EXE%" "%REPO_DIR%\src\cli.ts" gateway restart --data-dir "%DATA_DIR%"
+  echo [dry-run] "%BUN_EXE%" "%REPO_DIR%\src\cli.ts" server restart --daemon --data-dir "%DATA_DIR%"
   echo [dry-run] "%BUN_EXE%" "%VERIFY%" verify --before "%SNAP%" --script-exit [restart-exit]
   exit /b 0
 )
@@ -65,7 +74,7 @@ if errorlevel 1 (
   call :log "snapshot failed, abort before restart"
   exit /b 1
 )
-"%BUN_EXE%" "%REPO_DIR%\src\cli.ts" gateway restart --data-dir "%DATA_DIR%"
+"%BUN_EXE%" "%REPO_DIR%\src\cli.ts" server restart --daemon --data-dir "%DATA_DIR%"
 set "RESTART_EXIT=%ERRORLEVEL%"
 call :log "restart trigger exit=%RESTART_EXIT%"
 "%BUN_EXE%" "%VERIFY%" verify --before "%SNAP%" --script-exit %RESTART_EXIT%
