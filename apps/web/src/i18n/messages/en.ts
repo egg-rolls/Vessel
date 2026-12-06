@@ -2793,6 +2793,71 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'designLab.preview.pageScaffold.title': 'PageScaffold',
   'designLab.preview.queued.desc':
     'Queued card: amber band with a waiting chip; the round icon keys (take back to edit, cancel, mark as handled) sit on the line below the message text, on a translucent white 10% fill; an agent-source card has no keys at all.',
+  // Session avatar & status-ring gallery (batch B T1; design doc §6, 50 keys, mirrors zh-CN)
+  'designLab.preview.sessionAgentCue.title': 'Session avatar & status-ring gallery',
+  'designLab.preview.sessionAgentCue.desc':
+    'The session-card avatar cue in all 16 states: actual 16px beside a 4× zoom. Amber = not-done family, no ring = pending, pulse = running only.',
+  'designLab.preview.sessionAgentCue.legend.title': 'Read the rings at a glance',
+  'designLab.preview.sessionAgentCue.legend.amber': 'Amber = in-progress family',
+  'designLab.preview.sessionAgentCue.legend.amberNote':
+    'running solid + pulse · queued dashed · waiting double',
+  'designLab.preview.sessionAgentCue.legend.none': 'No ring = pending / not started',
+  'designLab.preview.sessionAgentCue.legend.noneNote':
+    'pending · skipped · disabled · unavailable at rest',
+  'designLab.preview.sessionAgentCue.legend.pulse': 'Pulse = running',
+  'designLab.preview.sessionAgentCue.legend.pulseNote':
+    'Pulse is an extra motion channel on the running solid ring, not a separate state; static under reduced-motion',
+  'designLab.preview.sessionAgentCue.legend.completed': 'Thin grey ring = completed',
+  'designLab.preview.sessionAgentCue.legend.completedNote':
+    '1px thin solid; completion is grey, not green',
+  'designLab.preview.sessionAgentCue.legend.danger': 'Red = failed / connection error',
+  'designLab.preview.sessionAgentCue.legend.dangerNote':
+    'failed · disconnected solid · unreachable dashed',
+  'designLab.preview.sessionAgentCue.legend.cancelled': 'Dashed grey = cancelled',
+  'designLab.preview.sessionAgentCue.legend.cancelledNote':
+    "Neutral end state, distinct from completed's thin solid",
+  'designLab.preview.sessionAgentCue.field.ring': 'Ring',
+  'designLab.preview.sessionAgentCue.field.color': 'Color token',
+  'designLab.preview.sessionAgentCue.field.motion': 'Motion',
+  'designLab.preview.sessionAgentCue.field.when': 'When',
+  'designLab.preview.sessionAgentCue.field.a11y': 'Accessibility',
+  'designLab.preview.sessionAgentCue.ring.solid15': 'solid 1.5px',
+  'designLab.preview.sessionAgentCue.ring.solid1': 'solid 1px',
+  'designLab.preview.sessionAgentCue.ring.dashed': 'dashed 1.5px · offset 1px',
+  'designLab.preview.sessionAgentCue.ring.double': 'double 1/2.5/3.5px',
+  'designLab.preview.sessionAgentCue.ring.none': 'no ring',
+  'designLab.preview.sessionAgentCue.motion.pulse':
+    'pulse 1.6s · running only; static under reduced-motion',
+  'designLab.preview.sessionAgentCue.motion.static': 'static',
+  'designLab.preview.sessionAgentCue.matrix.title': 'Depth · role · retired · no agent',
+  'designLab.preview.sessionAgentCue.matrix.depthNote':
+    'hueOf(depth)=(172.6+depth×137.508) mod 360; falls back to accent-ink',
+  'designLab.preview.sessionAgentCue.matrix.temporary': 'Temporary member opacity .6',
+  'designLab.preview.sessionAgentCue.matrix.retired': 'Retired: hollow, no ring',
+  'designLab.preview.sessionAgentCue.matrix.retiredNote':
+    'aria-hidden; status stays in the tooltip',
+  'designLab.preview.sessionAgentCue.matrix.noAgent': 'No agent: no cue drawn',
+  'designLab.preview.sessionAgentCue.matrix.noDepth': 'No depth: accent-ink',
+  'designLab.preview.sessionAgentCue.when.running': 'The agent is generating / executing',
+  'designLab.preview.sessionAgentCue.when.queued': 'Message queued, waiting for a run slot',
+  'designLab.preview.sessionAgentCue.when.waiting':
+    'Waiting for user approval / answer (permission/ask)',
+  'designLab.preview.sessionAgentCue.when.cancelling': 'Cancel issued, winding down (in flight)',
+  'designLab.preview.sessionAgentCue.when.resuming': 'Session resuming (optimistic client state)',
+  'designLab.preview.sessionAgentCue.when.interrupted':
+    'Run interrupted, resumable (not-done family)',
+  'designLab.preview.sessionAgentCue.when.completed':
+    'Task finished normally (grey marks completion)',
+  'designLab.preview.sessionAgentCue.when.connected': 'Node / member connection ready',
+  'designLab.preview.sessionAgentCue.when.failed': 'Run ended with an error',
+  'designLab.preview.sessionAgentCue.when.disconnected': 'Connection lost',
+  'designLab.preview.sessionAgentCue.when.unreachable': 'Node probe unreachable',
+  'designLab.preview.sessionAgentCue.when.cancelled': 'User cancel took effect (neutral end state)',
+  'designLab.preview.sessionAgentCue.when.skipped': 'Skipped, not executed',
+  'designLab.preview.sessionAgentCue.when.pending':
+    'Not started / at rest; unknown status falls back to pending (no ring), aria shows the raw text',
+  'designLab.preview.sessionAgentCue.when.disabled': 'Member / capability disabled',
+  'designLab.preview.sessionAgentCue.when.unavailable': 'Currently unavailable',
   'designLab.preview.reasoning.desc':
     'Reasoning card: title, a copy button on its left, and the time at the far right; more than 12 lines expand, and it collapses when streaming ends.',
   'designLab.preview.section.desc': 'Raised panel with a title, description and optional actions.',
