@@ -12,7 +12,7 @@ export function PageFrame({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain">
+    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain motion-appear">
       <PageScaffold title={title} subtitle={subtitle}>
         {children}
       </PageScaffold>
