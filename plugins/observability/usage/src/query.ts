@@ -220,8 +220,9 @@ export class QueryRuntime {
    *   deadline expired before the first read (minimum-read guarantee, K >= 1,
    *   newest-first), so a first query answers with recent data, not a zero;
    * - a sweep that completed **no session read** never persists an index,
-   *   whatever the previous index held (an empty write would become the next
-   *   query's cache and restart the loop from scratch).
+   *   whatever the previous index held, and an **incomplete sweep that found no
+   *   runs** never seeds an empty index on a cold start (an empty write would
+   *   become the next query's cache and restart the loop from scratch).
    */
   private async loadRuns(scan: SessionScan, deadline?: number): Promise<RunSnapshot> {
     const dataDir = this.dataDir as string;
@@ -374,7 +375,19 @@ export class QueryRuntime {
     // point. The minimum-read guarantee above makes this unreachable in the
     // normal path; the guard keeps it unreachable by construction.
     const zeroReads = stale.length > 0 && refreshed.size === 0;
-    if (partial === 0 && stale.length > 0 && !wouldEmptyExisting && !zeroReads) {
+    // An incomplete sweep that found no runs must not seed an empty index either
+    // (cold start, previousRuns === 0): the floor read may legitimately land on a
+    // session without usage, and persisting runs:0 there would hand the next
+    // query an empty "cache" again. A *complete* sweep finding nothing is an
+    // honest empty corpus and may initialize the index.
+    const emptyIncomplete = runs.length === 0 && !complete;
+    if (
+      partial === 0 &&
+      stale.length > 0 &&
+      !wouldEmptyExisting &&
+      !zeroReads &&
+      !emptyIncomplete
+    ) {
       try {
         await writeUsageIndex(dataDir, merged, scan.sources);
       } catch (error) {
@@ -394,6 +407,11 @@ export class QueryRuntime {
       this.indexWarningLogged = true;
       process.stderr.write(
         '[usage] usage index not written: the sweep completed no session read (budget exhausted before the first file); the existing index is kept\n',
+      );
+    } else if (emptyIncomplete && !this.indexWarningLogged) {
+      this.indexWarningLogged = true;
+      process.stderr.write(
+        '[usage] usage index not written: an incomplete sweep found no runs; no empty index is seeded on a cold start\n',
       );
     }
     // Memoize even a deadline-truncated snapshot: a sibling query queued behind
