@@ -28,7 +28,7 @@ import {
 } from './aggregate.js';
 import type { UsageQuery, UsageResult } from './query.js';
 import { isRecord, parseSettings, type Settings } from './store.js';
-import { WorkerQueryClient } from './worker-client.js';
+import { UsageQueryTimeoutError, WorkerQueryClient } from './worker-client.js';
 
 const PROTOCOL_VERSION = 1;
 const DEFAULT_LOG_LIMIT = 50;
@@ -128,9 +128,21 @@ function parseStatus(value: unknown): 'ok' | 'failed' | undefined {
  */
 async function answer(query: UsageQuery): Promise<{ result: UsageResult; source: SourceCoverage }> {
   if (dataDir === undefined) throw new RpcError(-32000, 'plugin is not activated');
-  const answer = await queries.query(query, { dataDir, settings });
-  const source: SourceCoverage = { ...answer.outcome.source, worker: answer.worker };
-  return { result: answer.outcome.result, source };
+  let answered: Awaited<ReturnType<typeof queries.query>>;
+  try {
+    answered = await queries.query(query, { dataDir, settings });
+  } catch (error) {
+    // The worker's active deadline fired before the host's 10 s kill window.
+    // Answer with an explicit error state NOW: the host settles this RPC as a
+    // failure (no SIGTERM, no restart loop) and the page renders its error
+    // state with a retry instead of spinning forever.
+    if (error instanceof UsageQueryTimeoutError) {
+      throw new RpcError(-32000, error.message, { code: 'usage_query_timeout' });
+    }
+    throw error;
+  }
+  const source: SourceCoverage = { ...answered.outcome.source, worker: answered.worker };
+  return { result: answered.outcome.result, source };
 }
 
 async function handleSummary(params: Record<string, unknown>): Promise<SummaryResult> {
@@ -343,12 +355,20 @@ async function handleLine(line: string): Promise<void> {
 function main(): void {
   log('starting');
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  let queue: Promise<void> = Promise.resolve();
+  // Dispatch lines concurrently. The host fires summary/leaderboard (and logs)
+  // as parallel RPCs, each with its own 10 s deadline; a serial stdin queue made
+  // every later RPC wait out the earlier heavy query and time out at the host
+  // even when it was itself fast. Heavy work is still serialised where it shares
+  // state — inside WorkerQueryClient's per-kind queues.
+  const inflight = new Set<Promise<void>>();
   rl.on('line', (line) => {
-    queue = queue.then(() => handleLine(line));
+    const task = handleLine(line).finally(() => {
+      inflight.delete(task);
+    });
+    inflight.add(task);
   });
   rl.on('close', () => {
-    void queue.then(() => scheduleExit());
+    void Promise.allSettled([...inflight]).then(() => scheduleExit());
   });
 
   const stop = (): void => {

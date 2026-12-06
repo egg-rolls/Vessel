@@ -16,10 +16,16 @@
  *
  * Protocol (parent <-> here), one JSON object per message:
  *   { id, kind: 'init',  dataDir, settings }  ->  { id, ok: true }
- *   { id, kind: 'query', query: UsageQuery }  ->  { id, ok: true, outcome }
+ *   { id, kind: 'query', query: UsageQuery, deadline? }
+ *                                             ->  { id, ok: true, outcome, runs }
  *   { id, kind: 'reset' }                     ->  { id, ok: true }
  *   { id, kind: 'ping' }                      ->  { id, ok: true, worker: true }
  * Any failure answers { id, ok: false, error } so the caller can fall back.
+ *
+ * `deadline` (absolute ms) is the cooperative budget: the read loops stop at a
+ * session boundary and answer with partial data + honest coverage instead of
+ * running until the host kills the process. `runs` carries the run count behind
+ * the answer (diagnostics for the client's timeout message).
  */
 import { parentPort } from 'node:worker_threads';
 import { type QueryOutcome, QueryRuntime, type UsageQuery } from './query.js';
@@ -36,6 +42,8 @@ interface QueryMessage {
   id: number;
   kind: 'query';
   query: UsageQuery;
+  /** Cooperative wall-clock deadline (absolute ms); see QueryRuntime.query. */
+  deadline?: number;
 }
 
 interface SimpleMessage {
@@ -79,8 +87,14 @@ async function handle(message: Incoming): Promise<void> {
       return;
     }
     case 'query': {
-      const outcome: QueryOutcome = await runtime.query(message.query);
-      port.postMessage({ id: message.id, ok: true, outcome, worker: true });
+      const outcome: QueryOutcome = await runtime.query(message.query, message.deadline);
+      port.postMessage({
+        id: message.id,
+        ok: true,
+        outcome,
+        runs: runtime.lastRunCount,
+        worker: true,
+      });
       return;
     }
   }

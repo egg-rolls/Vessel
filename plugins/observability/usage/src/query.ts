@@ -100,6 +100,8 @@ export const WORKER_IDLE_MS = 5 * 60_000;
 
 export class QueryRuntime {
   readonly store = new EventStore();
+  /** Runs behind the last run snapshot (diagnostics: the worker reply carries it). */
+  lastRunCount = 0;
   private settings: Settings = { prices: {} };
   private dataDir: string | undefined;
   private memo: { at: number; signature: string; snapshot: RunSnapshot } | undefined;
@@ -123,13 +125,21 @@ export class QueryRuntime {
     this.memo = undefined;
   }
 
-  /** Answer one query. Never throws for a "no data" case; throws only on bugs/IO. */
-  async query(query: UsageQuery): Promise<QueryOutcome> {
+  /** Answer one query. Never throws for a "no data" case; throws only on bugs/IO.
+   *
+   * `deadline` (absolute ms) is the cooperative budget: the read loops stop
+   * opening new sessions at that instant and answer with the complete session
+   * units read so far, flagged through the existing coverage fields
+   * (`files_truncated` / `truncated`). Truncation is always at a session
+   * boundary — never half a record. Omitted means "no cooperative deadline"
+   * (the byte/memory caps still apply).
+   */
+  async query(query: UsageQuery, deadline?: number): Promise<QueryOutcome> {
     if (this.dataDir === undefined) throw new Error('plugin is not activated');
     const started = Date.now();
-    if (query.kind === 'logs') return this.logs(query, started);
+    if (query.kind === 'logs') return this.logs(query, started, deadline);
     const scan = await scanSessions(this.dataDir);
-    const snapshot = await this.loadRuns(scan);
+    const snapshot = await this.loadRuns(scan, deadline);
     const withMetrics = (source: SourceCoverage): SourceCoverage => ({
       ...source,
       ...degradationOf({
@@ -155,12 +165,13 @@ export class QueryRuntime {
   }
 
   /** Logs: per-request rows, so this is the path that has to read events. */
-  private async logs(query: LogsQuery, started: number): Promise<QueryOutcome> {
+  private async logs(query: LogsQuery, started: number, deadline?: number): Promise<QueryOutcome> {
     const dataDir = this.dataDir as string;
     const peeksBefore = this.store.firstLinePeeks;
     const loaded = await this.store.loadEvents(dataDir, {
       ...(query.cutoff !== undefined ? { cutoff: query.cutoff } : {}),
       ...(query.until !== undefined ? { until: query.until } : {}),
+      ...(deadline !== undefined ? { deadline } : {}),
     });
     const records = buildRecords(loaded.events, this.settings);
     const dto = listLogs(records, query.params);
@@ -191,10 +202,14 @@ export class QueryRuntime {
    * first build, a query reads the sessions that moved (typically one, <= its own
    * timeline), not the whole corpus.
    *
-   * A rebuild that had to truncate or partially read a session is **not**
-   * persisted, so a partial view can never masquerade as complete later.
+   * A rebuild that had to **partially read a session** (tail truncation) is
+   * **not** persisted, so short rows can never masquerade as complete later.
+   * A rebuild the deadline stopped **between sessions** does persist the
+   * complete rows it read: their `(size, mtime)` stamps make the next query
+   * incremental (only the sessions not reached are re-read), which is how a
+   * cold corpus converges to a full answer instead of truncating forever.
    */
-  private async loadRuns(scan: SessionScan): Promise<RunSnapshot> {
+  private async loadRuns(scan: SessionScan, deadline?: number): Promise<RunSnapshot> {
     const dataDir = this.dataDir as string;
     const signature = sourceSignature(scan.sources);
 
@@ -202,10 +217,19 @@ export class QueryRuntime {
     const fresh =
       memo !== undefined && memo.signature === signature && Date.now() - memo.at < INDEX_MEMO_MS;
     if (fresh && memo !== undefined) {
-      // Answered from memory: this call touched no event byte. The rest of the
-      // coverage is structural (how many sessions the snapshot accounts for), so
-      // it stays true; `bytes_read` does not.
-      return { runs: memo.snapshot.runs, source: { ...memo.snapshot.source, bytes_read: 0 } };
+      // A truncated snapshot is reused ONLY by a caller whose cooperative
+      // budget has already expired (a sibling queued behind the sweep that
+      // produced it — it cannot do better than the rows just read). A caller
+      // with a live budget falls through and retries the sessions not reached,
+      // which is how a cold corpus converges to a full answer.
+      const expiredBudget = deadline !== undefined && Date.now() >= deadline;
+      if (memo.snapshot.source.files_truncated !== true || expiredBudget) {
+        // Answered from memory: this call touched no event byte. The rest of the
+        // coverage is structural (how many sessions the snapshot accounts for),
+        // so it stays true; `bytes_read` does not.
+        this.lastRunCount = memo.snapshot.runs.length;
+        return { runs: memo.snapshot.runs, source: { ...memo.snapshot.source, bytes_read: 0 } };
+      }
     }
 
     const indexed = await readUsageIndex(dataDir);
@@ -229,7 +253,16 @@ export class QueryRuntime {
 
     let bytesRead = 0;
     let partial = 0;
+    let timedOut = false;
     for (const file of stale) {
+      // Cooperative deadline: stop opening sessions at this instant. Everything
+      // merged so far is a set of *complete* units (carried-over index rows plus
+      // whole sessions read); the sessions not reached are reported through
+      // files_truncated below — never half a record, never a silent drop.
+      if (deadline !== undefined && Date.now() >= deadline) {
+        timedOut = true;
+        break;
+      }
       const read = await this.store.readSession(file);
       bytesRead += read.bytes_read;
       if (read.partial) partial += 1;
@@ -244,22 +277,31 @@ export class QueryRuntime {
     for (const session of merged) {
       for (const run of session.runs) runs.push(run);
     }
+    this.lastRunCount = runs.length;
 
-    const complete = partial === 0;
+    const complete = partial === 0 && !timedOut;
     const snapshot: RunSnapshot = {
       runs,
       source: {
         truncated: !complete,
-        files_truncated: false,
+        files_truncated: timedOut,
         partial_files: partial,
-        files_read: scan.files.length,
+        files_read: timedOut ? merged.length : scan.files.length,
         files_in_window: scan.files.length,
         files_total: scan.files.length,
         bytes_read: bytesRead,
         peeked: 0,
       },
     };
-    if (complete && stale.length > 0) {
+    // Persist the *complete session rows* even when the deadline stopped the
+    // sweep early: every persisted row carries its own (size, mtime) stamp, so
+    // the next query reuses these sessions and reads only the ones not reached
+    // — a cold corpus converges to a full answer on the second query instead of
+    // truncating at the same fraction forever. What must NEVER be persisted is
+    // a per-session partial read (tail truncation): those rows are short, and
+    // a stamp would hide that. Missing sessions cannot masquerade as complete:
+    // absent stamps are re-read by the next call.
+    if (partial === 0 && stale.length > 0) {
       try {
         await writeUsageIndex(dataDir, merged, scan.sources);
       } catch (error) {
@@ -271,6 +313,10 @@ export class QueryRuntime {
         }
       }
     }
+    // Memoize even a deadline-truncated snapshot: a sibling query queued behind
+    // this one (its budget already spent) reuses these rows instead of starting
+    // a sweep it cannot finish; a later query with a live budget retries the
+    // sessions not reached (see the memo gate above).
     this.memo = { at: Date.now(), signature, snapshot };
     return snapshot;
   }
