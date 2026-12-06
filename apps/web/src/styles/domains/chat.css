@@ -2316,3 +2316,29 @@ button.tool-image-thumb:focus-visible {
   /* agent 身份两档隐藏已提升为 base 规则（cross-platform-parity B③，三端同隐），
      此处不再重复；不塌行几何（justify-content: center + min-height 70px）不变。 */
 }
+
+/* ── T3 可逆视觉试验（书面豁免·单 commit，revert 即回原态）：会话头像两行大字 ──
+   用户裁定：左侧 cue 16×16 → 32×32，占两行、垂直居中；右侧两行文字（名称＋@team /
+   会话 preview）零改。桌面 rail 与移动列表同一组件同口径（SessionRail 复用 SessionList）。
+   取 B 案 CSS-only：cue markup 逐字不动（仍居 .session-title 内，SessionList.tsx:676-694
+   锚不变 ⇒ design-lab 样例 affected 叶无同步义务）；absolute＋inset-block:0＋margin-block:auto
+   相对 .session-main padding box（整行高）垂直居中，不依赖 transform（pulse 仅 opacity）。
+   :has() 只给有 agent 的行预留左衬＝原 12px 左衬＋32px cue＋--space-2 8px 间距；
+   无 agent（不画 cue）的行不匹配 ⇒ 零预留。monogram 取 --size-base 14px
+   （勿用 --text-xs 别名——其映射 --size-2xs 10px）。环数值零改 ⇒ 环总径＝32＋2×spread：
+   running 35 / completed 34 / waiting 外缘 39 / queued dashed 外缘 37（均 < 桌面行 min-height 44）。
+   放大仅作用 .session-main 上下文：base .session-agent-cue 16px 标本不动（图鉴页口径不变）。
+   置文件尾：与 ≤680 .mobile-page .session-main 同特异性 (0,2,0)，源序胜其 padding 简写。 */
+.session-main:has(.session-agent-cue) {
+  position: relative;
+  padding-left: calc(12px + 32px + var(--space-2));
+}
+.session-main .session-agent-cue {
+  position: absolute;
+  left: 12px;
+  inset-block: 0;
+  margin-block: auto;
+  width: 32px;
+  height: 32px;
+  font-size: var(--size-base);
+}
