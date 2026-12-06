@@ -77,6 +77,21 @@ export {
   requiresPublicOrigin,
 } from './auth-strategies/index.js';
 export {
+  type ConfigKeyClassification,
+  type ConfigPathWriteResult,
+  classifyConfigKey,
+  configValueDiff,
+  deepEqualValues,
+  normalizeConfigKeyPath,
+  omitConfigPath,
+  type RedactedApprovalValue,
+  readConfigValueByPath,
+  redactApprovalValue,
+  removeConfigValueByPath,
+  SUBSCRIPTION_SCRIPTS_KEY,
+  setConfigValueByPath,
+} from './capability-approval.js';
+export {
   backupConfigBytes,
   backupConfigFile,
   CONFIG_BACKUP_DIRNAME,

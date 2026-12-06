@@ -78,6 +78,14 @@ export {
   ClientBackpressure,
 } from './backpressure.js';
 export {
+  type CapabilityAudit,
+  type CapabilityAuditDecision,
+  type CapabilityAuditEntry,
+  type CapabilityAuditOptions,
+  type CapabilityAuditRecord,
+  createCapabilityAudit,
+} from './capability-audit.js';
+export {
   DEFAULT_DURABLE_LIMIT,
   DURABLE_RUN_STATUSES,
   type DurableCheckpointLike,
@@ -185,6 +193,10 @@ export {
   type AttachmentStager,
   createAttachmentMethods,
 } from './gateway/methods/attachments.js';
+export type {
+  ConfigBTierPort,
+  ConfigBTierWriteRequest,
+} from './gateway/methods/config.js';
 export {
   createImageMethods,
   IMAGE_BLOB_MAX_BYTES,

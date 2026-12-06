@@ -10,6 +10,7 @@
  * vessel/agent 注册与 startOwner 先后）仍在主干显式书写。
  */
 
+import * as path from 'node:path';
 import type { VesselConfig } from '../../packages/config/src/index';
 import { buildConfigSnapshot, type loadConfig } from '../../packages/config/src/index';
 import type { LiveMetricsSources, Logger, TenantPaths } from '../../packages/core/src/index';
@@ -24,6 +25,7 @@ import { createLocalRpcDispatcher } from '../../packages/serve/src/index';
 import { createAskAnswerDelivery } from '../agent/ask-answer-delivery';
 import { sanitizeConfigForSnapshot } from '../config/config-snapshot';
 import { withDataLock } from '../data/data-lock';
+import { createCapabilityApprovalPort } from '../gateway/capability-approval-port';
 import { createGatewayConfigSet } from '../gateway/gateway-config-control';
 import { createGatewayMcpSetServer } from '../gateway/gateway-mcp-control';
 import type { resolveGatewayAuth } from '../gateway/serve-auth';
@@ -218,6 +220,12 @@ export function buildLocalRpcSurface(input: LocalRpcSurfaceInput): LocalRpcDispa
         projectConfigPath: loaded.paths.project,
       }),
     },
+    // capability-approval M2：B 档写路径端口（与网络面同一工厂；审计按 dataDir 隔离）。
+    capabilityApproval: createCapabilityApprovalPort({
+      projectConfigPath: loaded.paths.project,
+      ...(agentControl !== undefined ? { agent: agentControl.control } : {}),
+      auditFile: path.join(tenantPaths.root, 'audit', 'capability-approval.jsonl'),
+    }),
     // bootstrap P0：与 cli 网络面同源（createPluginSurface）——child runtime 行 +
     // 显式 disabled 补行 + 活配置口径由工厂统一提供；catalog 首次注入本地面。
     plugins: pluginSurface.entries,

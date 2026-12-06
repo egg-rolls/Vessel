@@ -113,6 +113,7 @@ export type {
 import type { AgentControlLike, ModelRefErrorLike } from './agent-control.js';
 import { type AuthMethodsDeps, createAuthMethods } from './gateway/methods/auth.js';
 import {
+  type ConfigBTierPort,
   createConfigMethods,
   createPluginsMethods,
   createToolMethods,
@@ -424,6 +425,12 @@ export interface GatewayOptions {
    * 缺省 = `agents.create|update|close` 仍进 manifest，但 handler 返回 `not_supported`（q-error-e1 D4）。
    */
   agent?: AgentControlLike;
+  /**
+   * capability-approval M2：B 档写路径端口（config.set 越键表 / plugins.config.set
+   * 值域越界；设计 §2.1/§8）。缺省 ⇒ 越键表写 not_supported（fail-closed，旧装配零回归）；
+   * A 档硬拒不依赖本端口（服务端二次校验恒在）。
+   */
+  capabilityApproval?: ConfigBTierPort;
   /**
    * P3 收紧（两面重构 §11.1）：agents.create/update 的 model 参数未注册 ref 校验
    * （装配层注入 registry 纯校验；缺省不校验，零回归）。
@@ -2700,6 +2707,10 @@ export function startGateway(opts: GatewayOptions): Gateway {
     defaultTenantId,
     version: opts.version,
     config: opts.config,
+    // capability-approval M2：B 档写路径端口（缺省不注入 ⇒ 越键表写 not_supported）。
+    ...(opts.capabilityApproval !== undefined
+      ? { capabilityApproval: opts.capabilityApproval }
+      : {}),
     runtimeSnapshot,
     methodTable: currentMethodTable,
     toolDescriptions,

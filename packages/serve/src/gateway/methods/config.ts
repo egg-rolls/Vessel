@@ -4,9 +4,16 @@
  * @module @vessel-agent/serve
  */
 
+import { createHash } from 'node:crypto';
 import {
+  classifyConfigKey,
+  configValueDiff,
   DEFAULT_ENV_CADENCE,
+  deepEqualValues,
+  omitConfigPath,
   PINNED_REQUEST_SCOPES,
+  readConfigValueByPath,
+  redactApprovalValue,
   redactConfig,
   redactSourcePaths,
   type VesselConfig,
@@ -18,6 +25,8 @@ import {
   type PluginHost,
 } from '@vessel-agent/core';
 import type { AgentControlLike } from '../../agent-control.js';
+import type { CapabilityAuditEntry } from '../../capability-audit.js';
+import { principalAuditKey } from '../../engine-audit.js';
 import type { PluginCatalogItem } from '../../plugin-host/catalog.js';
 import type {
   PluginListMetadata,
@@ -28,6 +37,7 @@ import type { NodeInfo, ProtocolInfo, ToolInfo } from '../../protocol.js';
 import {
   buildCapabilityManifest,
   RpcError,
+  type RpcMethodContext,
   type RpcMethodDefinition,
   type RpcMethodTable,
 } from '../../rpc.js';
@@ -150,6 +160,11 @@ const SETTABLE_KEYS: ReadonlySet<string> = new Set([
   'mobile.bottomNav',
 ]);
 
+/** capability-approval M2：白名单谓词（桥 B 档闸消费；与 SETTABLE_KEYS 同源，零副本）。 */
+export function isWhitelistedConfigKey(key: string): boolean {
+  return SETTABLE_KEYS.has(key);
+}
+
 /** 返回规范化后的值；非法键/值抛 invalid_params。 */
 function normalizeConfigValue(key: string, raw: unknown): string | boolean | number {
   if (!SETTABLE_KEYS.has(key)) {
@@ -230,6 +245,192 @@ function normalizeConfigValue(key: string, raw: unknown): string | boolean | num
   return value;
 }
 
+/**
+ * capability-approval M2：B 档写路径执行器（config.set 越键表 / plugins.config.set
+ * 值域越界共消费；设计 §3/§6/§8）。
+ *
+ * 顺序（fail-closed）：端口在场 → justification 必填（§2.1 防批准疲劳）→ 发起者
+ * 限 main/域 lead → 备份成功才写（port 内部 S1 writer fail-loud）→ 写后复核
+ * （config snapshot 读回深比较）→ 复核失败回滚＋审计 → 全量审计 approve。
+ * 任何一步失败都落审计（deny/write_failed/verify_failed/rollback），绝不静默半态。
+ */
+async function executeBTierWrite(input: {
+  deps: ConfigMethodsDeps;
+  method: 'config.set' | 'plugins.config.set';
+  key: string;
+  value: unknown;
+  scope: 'user' | 'project';
+  params: Record<string, unknown>;
+  ctx: RpcMethodContext;
+}): Promise<{ backupSha8?: string; written: unknown }> {
+  const { deps, method, key, value, scope, params, ctx } = input;
+  const port = deps.capabilityApproval;
+  const principalKey = principalAuditKey(ctx.principal);
+  const agentId = typeof params.agent_id === 'string' ? params.agent_id : ctx.principal.agent_id;
+  const sessionId = typeof params.session_id === 'string' ? params.session_id : undefined;
+  const valueHash = createHash('sha256')
+    .update(JSON.stringify(value ?? null), 'utf-8')
+    .digest('hex');
+  const auditBase = { principalKey, method, key, valueHash, agentId, sessionId };
+  const deny: (reason: string, code: 'invalid_params' | 'forbidden' | 'not_supported') => never = (
+    reason,
+    code,
+  ) => {
+    port?.audit({ ...auditBase, decision: 'deny', reason });
+    throw new RpcError(code, reason, { key });
+  };
+  if (port === undefined) {
+    deny(
+      'B-tier config write is not available (capability approval port not injected)',
+      'not_supported',
+    );
+  }
+  // §2.1：每次请求须附「为何需越白名单＋有无替代路径」（缺则不受理）。
+  const justification = params.justification;
+  const why =
+    typeof justification === 'object' && justification !== null
+      ? (justification as Record<string, unknown>).why
+      : undefined;
+  const alternatives =
+    typeof justification === 'object' && justification !== null
+      ? (justification as Record<string, unknown>).alternatives
+      : undefined;
+  if (
+    typeof why !== 'string' ||
+    why.trim() === '' ||
+    typeof alternatives !== 'string' ||
+    alternatives.trim() === ''
+  ) {
+    deny(
+      'B-tier request requires justification { why, alternatives } (why the whitelist must be crossed + whether an alternative path exists)',
+      'invalid_params',
+    );
+  }
+  // §2.1：发起者限 main/域 lead（forge 一律经其 lead）；人类 principal（无 agent_id）
+  // 本身就是批准主体，放行。解析失败 ⇒ unknown ⇒ 拒（fail-closed）。
+  if (agentId !== undefined) {
+    const role = await port.initiator(agentId);
+    if (role !== 'main' && role !== 'lead') {
+      deny(
+        `B-tier requests may only be initiated by main or a domain lead (initiator "${agentId}" resolved as "${role}"); route through your lead`,
+        'forbidden',
+      );
+    }
+  }
+  // 写前快照（复核基线：§3「确认生效且未误伤既有字段」）。
+  const beforeSnapshot = await Promise.resolve(deps.config?.snapshot(deps.defaultTenantId)).catch(
+    () => undefined,
+  );
+  // 备份成功才写（§8 硬条件 3；port 内部 S1 writer 密文备份 fail-loud 拒写）。
+  let result: { previous: unknown; existed: boolean; backupSha8?: string; written: unknown };
+  try {
+    result = await port.write({
+      key,
+      value,
+      scope,
+      ...(sessionId !== undefined ? { session_id: sessionId } : {}),
+      ...(agentId !== undefined ? { agent_id: agentId } : {}),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'B-tier config write failed';
+    port.audit({ ...auditBase, decision: 'write_failed', reason: message });
+    throw new RpcError('internal', message, { key });
+  }
+  const diff = configValueDiff(
+    redactApprovalValue(key, result.previous),
+    redactApprovalValue(key, result.written),
+  );
+  // 写后复核（§3/§6/§8 读面）：①config snapshot 读回目标键深比较（确认生效）；
+  // ②写前/写后快照各 omit 目标路径后深比较（未误伤既有字段）；③plugins.config.set
+  // 另经 plugins.catalog 复核插件仍在册（未被误伤下线）。任一不符 ⇒ 回滚＋告警。
+  let verified = false;
+  try {
+    const snapshot = await deps.config?.snapshot(deps.defaultTenantId);
+    const afterConfig = (snapshot?.config ?? {}) as Record<string, unknown>;
+    const actual = readConfigValueByPath(afterConfig, key);
+    const targetOk = actual.existed && deepEqualValues(actual.value, result.written);
+    const beforeConfig = beforeSnapshot?.config as Record<string, unknown> | undefined;
+    const collateralOk =
+      beforeConfig !== undefined &&
+      deepEqualValues(omitConfigPath(beforeConfig, key), omitConfigPath(afterConfig, key));
+    let catalogOk = true;
+    if (method === 'plugins.config.set') {
+      const pluginName = key.split('.')[1];
+      const catalog = deps.pluginCatalog?.() ?? [];
+      catalogOk = pluginName !== undefined && catalog.some((item) => item.name === pluginName);
+    }
+    verified = targetOk && collateralOk && catalogOk;
+  } catch {
+    verified = false;
+  }
+  if (!verified) {
+    port.audit({ ...auditBase, decision: 'verify_failed', diff, backupSha8: result.backupSha8 });
+    // 回滚（§6）：写前存在 ⇒ 写回原值；写前不存在 ⇒ 删除该路径。
+    try {
+      await port.write({
+        key,
+        value: result.previous,
+        scope,
+        remove: !result.existed,
+        ...(sessionId !== undefined ? { session_id: sessionId } : {}),
+        ...(agentId !== undefined ? { agent_id: agentId } : {}),
+      });
+      port.audit({ ...auditBase, decision: 'rollback', diff, backupSha8: result.backupSha8 });
+    } catch (rollbackError) {
+      port.audit({
+        ...auditBase,
+        decision: 'rollback_failed',
+        reason: rollbackError instanceof Error ? rollbackError.message : String(rollbackError),
+        diff,
+        backupSha8: result.backupSha8,
+      });
+    }
+    throw new RpcError(
+      'internal',
+      `config write verification failed for "${key}"; rollback attempted (see capability audit)`,
+      { key },
+    );
+  }
+  port.audit({
+    ...auditBase,
+    decision: 'approve',
+    diff,
+    backupSha8: result.backupSha8,
+    verify: 'ok',
+  });
+  return { backupSha8: result.backupSha8, written: result.written };
+}
+
+/**
+ * capability-approval M2（B 档写路径）装配端口（设计 §2.1/§8）。
+ * 未注入 ⇒ 越键表写 not_supported（fail-closed，旧装配零回归）。
+ * 实现：src/gateway/capability-approval-port.ts（两表面共消费同一工厂）。
+ */
+export interface ConfigBTierWriteRequest {
+  key: string;
+  value: unknown;
+  scope: 'user' | 'project';
+  /** 回滚删除语义：true = 删除该路径（写前不存在时的回滚）。 */
+  remove?: boolean;
+  session_id?: string;
+  agent_id?: string;
+}
+
+export interface ConfigBTierPort {
+  /** B 档写回（内部备份成功才写 fail-closed）；返回写前原值＋备份指纹＋实际落盘值。 */
+  write(request: ConfigBTierWriteRequest): Promise<{
+    previous: unknown;
+    existed: boolean;
+    backupSha8?: string;
+    /** 实际落盘值（装配层归一化后；复核以此为预期）。 */
+    written: unknown;
+  }>;
+  /** 发起者解析（§2.1：仅 main/域 lead 可发起；member/unknown 拒）。 */
+  initiator(agentId: string): Promise<'main' | 'lead' | 'member' | 'unknown'>;
+  /** 审计 sink（capability-audit JSONL＋台账摘要行同源）。 */
+  audit(entry: CapabilityAuditEntry): void;
+}
+
 export interface ConfigMethodsDeps {
   defaultTenantId: string;
   version?: string;
@@ -259,6 +460,11 @@ export interface ConfigMethodsDeps {
     value: string | number | boolean,
   ) => Promise<void>;
   pluginHost(): PluginHost | undefined;
+  /**
+   * capability-approval M2：B 档写路径端口（越键表单处开口的写侧）。
+   * 缺省 ⇒ 越键表写 not_supported（fail-closed）；A 档硬拒不依赖本端口。
+   */
+  capabilityApproval?: ConfigBTierPort;
   /**
    * 0.51（additive）：按身体读工具清单的解析口（app 注入 `AgentControlLike`）。
    * 缺省 / 适配器没实现 `toolSurface` ⇒ `tools.list{agent_id}` 退化成节点口径（同一个
@@ -502,6 +708,15 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           // caller 归属（③-e，照 mcp.set-server 先例）：桥注入 session，principal 注入 agent。
           session_id: { type: 'string' },
           agent_id: { type: 'string' },
+          // capability-approval M2（B 档必填，§2.1）：为何需越白名单＋有无替代路径。
+          justification: {
+            type: 'object',
+            required: ['why', 'alternatives'],
+            properties: {
+              why: { type: 'string', minLength: 1 },
+              alternatives: { type: 'string', minLength: 1 },
+            },
+          },
         },
       },
       result_schema: {
@@ -511,20 +726,95 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           ok: { type: 'boolean' },
           key: { type: 'string' },
           value: {},
+          // capability-approval M2 additive：B 档写路径标记＋备份指纹＋复核结果。
+          tier: { type: 'string', enum: ['B'] },
+          backup_sha8: { type: 'string' },
+          verify: { type: 'string', enum: ['ok'] },
         },
       },
       handler: async (params, ctx) => {
         const control = configControl();
+        const key = stringParam(params, 'key');
+        const agentId =
+          typeof params.agent_id === 'string' ? params.agent_id : ctx.principal.agent_id;
+        const scope = params.scope === 'project' ? 'project' : 'user';
+        if (!SETTABLE_KEYS.has(key)) {
+          // A 档服务端二次校验硬拒（§8 硬条件 2）：admin scope 直调同样硬拒；
+          // A 档永不入 B、永不进 permission 通道（桥层另有第一道同源闸）。
+          // 白名单键（C 档）先行判定——既有白名单路径逐字节不变。
+          const classification = classifyConfigKey(key);
+          if (classification.tier === 'A') {
+            deps.capabilityApproval?.audit({
+              principalKey: principalAuditKey(ctx.principal),
+              method: 'config.set',
+              key,
+              valueHash: createHash('sha256')
+                .update(JSON.stringify(params.value ?? null), 'utf-8')
+                .digest('hex'),
+              decision: 'deny',
+              reason: `a_tier_hard_reject: ${classification.reason}`,
+              ...(agentId !== undefined ? { agentId } : {}),
+              ...(typeof params.session_id === 'string' ? { sessionId: params.session_id } : {}),
+            });
+            throw new RpcError(
+              'forbidden',
+              `config key "${key}" is A-tier (hard-rejected, never approvable): ${classification.reason}`,
+              { key, tier: 'A' },
+            );
+          }
+          // B 档单处开口（§8 硬条件 1）：越键表只在本服务端方法表放行；
+          // CLI / ui-settings SettableConfigKey / packages/config validator 白名单零改动。
+          // unknown（validator 未知结构 / 非法路径）fail-closed 拒。
+          if (classification.tier !== 'B') {
+            throw new RpcError('invalid_params', `Unsupported config key: ${key}`, { key });
+          }
+          let value: unknown = params.value;
+          if (classification.kind === 'runtime-key') {
+            if (typeof value === 'string') {
+              value = value.trim();
+              if (value === '') {
+                throw new RpcError('invalid_params', `${key} must not be empty`, { key });
+              }
+            } else if (typeof value === 'number') {
+              if (!Number.isFinite(value)) {
+                throw new RpcError('invalid_params', `${key} must be a finite number`, { key });
+              }
+            } else if (typeof value !== 'boolean') {
+              throw new RpcError(
+                'invalid_params',
+                `${key} must be a string, finite number or boolean`,
+                { key },
+              );
+            }
+          } else if (!Array.isArray(value)) {
+            // subscription-scripts：ScriptSpec[] 形状（语义校验在装配层 parseScriptSpecs 单源）。
+            throw new RpcError('invalid_params', `${key} must be an array of script specs`, {
+              key,
+            });
+          }
+          const written = await executeBTierWrite({
+            deps,
+            method: 'config.set',
+            key,
+            value,
+            scope,
+            params,
+            ctx,
+          });
+          return {
+            ok: true,
+            key,
+            value: written.written,
+            tier: 'B',
+            ...(written.backupSha8 !== undefined ? { backup_sha8: written.backupSha8 } : {}),
+            verify: 'ok',
+          };
+        }
+        // C 档既有白名单路径（逐字节不变）。
         if (typeof control.set !== 'function') {
           throw new RpcError('not_supported', 'Config write is not available');
         }
-        const key = stringParam(params, 'key');
         const value = normalizeConfigValue(key, params.value);
-        const scope = params.scope === 'project' ? 'project' : 'user';
-        // caller 归属（③-e，L-064②）：agent_id 缺省从 RPC principal 注入
-        // （loopback owner 传输携 agent 身份；human/gateway token 缺省 = undefined）。
-        const agentId =
-          typeof params.agent_id === 'string' ? params.agent_id : ctx.principal.agent_id;
         try {
           await control.set({
             tenantId: deps.defaultTenantId,
@@ -822,6 +1112,17 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
           plugin: { type: 'string', minLength: 1 },
           key: { type: 'string', minLength: 1 },
           value: {},
+          // capability-approval M2 additive：B 档（值域越界）必填 justification＋caller 归属。
+          justification: {
+            type: 'object',
+            required: ['why', 'alternatives'],
+            properties: {
+              why: { type: 'string', minLength: 1 },
+              alternatives: { type: 'string', minLength: 1 },
+            },
+          },
+          session_id: { type: 'string' },
+          agent_id: { type: 'string' },
         },
       },
       result_schema: {
@@ -833,11 +1134,38 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
           key: { type: 'string' },
           value: {},
           restartRequired: { type: 'boolean' },
+          // capability-approval M2 additive：B 档标记＋备份指纹＋复核＋值域外告警。
+          tier: { type: 'string', enum: ['B'] },
+          backup_sha8: { type: 'string' },
+          verify: { type: 'string', enum: ['ok'] },
+          warning: { type: 'string' },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const plugin = stringParam(params, 'plugin');
         const key = stringParam(params, 'key');
+        // A 档服务端二次校验硬拒（§8 硬条件 2）：安全插件配置面 / 敏感键段 /
+        // 路径边界键永不入 B（admin 直调同样硬拒）。
+        const configPathKey = `plugins.${plugin}.config.${key}`;
+        const classification = classifyConfigKey(configPathKey);
+        if (classification.tier === 'A') {
+          deps.capabilityApproval?.audit({
+            principalKey: principalAuditKey(ctx.principal),
+            method: 'plugins.config.set',
+            key: configPathKey,
+            valueHash: createHash('sha256')
+              .update(JSON.stringify(params.value ?? null), 'utf-8')
+              .digest('hex'),
+            decision: 'deny',
+            reason: `a_tier_hard_reject: ${classification.reason}`,
+            ...(ctx.principal.agent_id !== undefined ? { agentId: ctx.principal.agent_id } : {}),
+          });
+          throw new RpcError(
+            'forbidden',
+            `plugin setting "${plugin}.${key}" is A-tier (hard-rejected, never approvable): ${classification.reason}`,
+            { plugin, key, tier: 'A' },
+          );
+        }
         const spec = deps.pluginSettingSpec?.(plugin);
         if (spec === undefined) {
           throw new RpcError('not_found', `Plugin "${plugin}" is not registered.`, {
@@ -871,18 +1199,44 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
             `Setting "${key}" expects type "${type ?? 'unknown'}".`,
           );
         }
+        // capability-approval M2（§8 修正）：越限面仅「已声明键的值域越界」入 B；
+        // 未声明键（上方 throw）与类型不符永不入 B。值域外 ⇒ 插件行为未定义（审批提示告知）。
+        let domainOverflow: string | undefined;
         if (Array.isArray(declared.enum) && !declared.enum.includes(value)) {
-          throw new RpcError('invalid_params', `Setting "${key}" is outside the declared enum.`);
+          domainOverflow = `Setting "${key}" is outside the declared enum.`;
         }
         if (typeof value === 'number') {
           const min = typeof declared.minimum === 'number' ? declared.minimum : undefined;
           const max = typeof declared.maximum === 'number' ? declared.maximum : undefined;
           if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
-            throw new RpcError(
-              'invalid_params',
-              `Setting "${key}" is outside [${min ?? '-∞'}, ${max ?? '∞'}].`,
-            );
+            domainOverflow = `Setting "${key}" is outside [${min ?? '-∞'}, ${max ?? '∞'}].`;
           }
+        }
+        if (domainOverflow !== undefined) {
+          // 端口未注入（旧装配）⇒ 保持原 invalid_params 拒（零回归）。
+          if (deps.capabilityApproval === undefined) {
+            throw new RpcError('invalid_params', domainOverflow);
+          }
+          const written = await executeBTierWrite({
+            deps,
+            method: 'plugins.config.set',
+            key: configPathKey,
+            value,
+            scope: 'user',
+            params,
+            ctx,
+          });
+          return {
+            ok: true,
+            plugin,
+            key,
+            value: written.written,
+            restartRequired: false,
+            tier: 'B',
+            ...(written.backupSha8 !== undefined ? { backup_sha8: written.backupSha8 } : {}),
+            verify: 'ok',
+            warning: `${domainOverflow} Value is outside the declared domain ⇒ plugin behavior is undefined.`,
+          };
         }
         if (deps.pluginsConfigSet === undefined) {
           throw new RpcError('not_supported', 'Plugin config write is not available.');

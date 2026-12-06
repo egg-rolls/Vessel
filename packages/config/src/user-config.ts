@@ -22,7 +22,11 @@ import {
   stringify as stringifyYaml,
   type YAMLMap,
 } from 'yaml';
-import { backupConfigFile, type ConfigBackupAttribution } from './config-backup.js';
+import {
+  backupConfigFile,
+  type ConfigBackupAttribution,
+  type ConfigBackupResult,
+} from './config-backup.js';
 import { recordConfigWrite } from './config-write-context.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -155,6 +159,12 @@ export interface WriteUserConfigOptions {
    * `restore <selector>`，恢复动作在快照链可追溯。
    */
   note?: string;
+  /**
+   * capability-approval M2（additive，缺省零回归）：写前备份成功后的回调。
+   * B 档写路径据此把备份指纹（sha8/path）记入审计；备份失败仍抛
+   * config_backup_failed 拒写（fail-loud 语义不变，回调只在成功时触发）。
+   */
+  onBackup?: (result: ConfigBackupResult | undefined) => void;
 }
 
 /** 原子写入（同目录临时文件 + rename）；保留文件其它内容与既有 YAML 注释 */
@@ -173,10 +183,12 @@ export async function writeUserConfigRoot(
   // 锁内读旧字节 → 落 config-backups/ 快照 → 写新，竞态安全；一处覆盖全部
   // RPC 写调用点。新建（ENOENT）无旧可备；备份失败抛 config_backup_failed
   // 拒写（fail-loud，③-a）——绝不静默跳过保护。
-  await backupConfigFile(target, 'writer', {
+  const backupResult = await backupConfigFile(target, 'writer', {
     attribution: options.attribution ?? { kind: 'rpc', confidence: 'authoritative' },
     ...(options.note !== undefined ? { note: options.note } : {}),
   });
+  // capability-approval M2：备份成功回调（additive；失败已上抛拒写，不到这里）。
+  options.onBackup?.(backupResult);
   const body =
     (await renderPreservingComments(target, root)) ?? stringifyYaml(root, { lineWidth: 0 });
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;

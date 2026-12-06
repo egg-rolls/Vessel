@@ -2238,6 +2238,11 @@ async function runWithConfig(result: BootstrapResult) {
       ...(result.agent?.team ? { teams: result.agent.team } : {}),
       // 0.25：canonical agents.create|update|close（同一 AgentService 适配器）。
       ...(result.agent?.control ? { agentControl: result.agent.control } : {}),
+      // capability-approval M2：B 档审计落盘（dataDir 域隔离）＋项目配置写路径。
+      capabilityAuditFile: path.join(dataDir, 'audit', 'capability-approval.jsonl'),
+      ...(gatewayBundle.configPaths?.project !== undefined
+        ? { projectConfigPath: gatewayBundle.configPaths.project }
+        : {}),
     });
     // S7 热应用：入站路由读的就是这个对象；applyFederation 原地更新它。
     liveFederationOptions = controlPlane.federation as FederationRuntimeOptions | undefined;

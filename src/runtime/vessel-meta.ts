@@ -27,6 +27,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { classifyConfigKey } from '../../packages/config/src/index';
 import {
   type Guardrail,
   type GuardrailResult,
@@ -36,7 +37,9 @@ import {
   type ToolCall,
   type ToolDefinition,
 } from '../../packages/core/src/index';
+import { isWhitelistedConfigKey } from '../../packages/serve/src/gateway/methods/config';
 import type { CapabilityManifest, RpcDispatcher, RpcResponse } from '../../packages/serve/src/rpc';
+import { buildConfigApprovalPreview, configWriteTargetOf } from './config-approval-preview';
 
 /** 模型面桥工具名（常驻 tools[]，snake_case 合规；单工具面，无第二执行器）。 */
 export const VESSEL_TOOL_NAME = 'vessel';
@@ -173,11 +176,65 @@ function replace(id: string, name: string, args: Record<string, unknown>): Guard
 }
 
 /**
+ * capability-approval M2：B 档同 key 限频/合并闸（§2.1 防批准疲劳）。
+ * 滑动窗（10 分钟）内同 key 最多 3 次 B 档请求；两次请求间至少 60s cooldown——
+ * cooldown 内重复请求暂拒并提示**合并为一次审批**（同 key 多次变更合并展示）。
+ * 记录发生在 guardrail 放行时（permission 之前）；人类拒绝/超时同样计入窗（防刷屏）。
+ */
+const B_TIER_WINDOW_MS = 10 * 60_000;
+const B_TIER_MAX_PER_WINDOW = 3;
+const B_TIER_COOLDOWN_MS = 60_000;
+
+export type BTierGate = (key: string) => { ok: boolean; reason?: string };
+
+function createBTierGate(): BTierGate {
+  const requests = new Map<string, number[]>();
+  return (key: string) => {
+    const now = Date.now();
+    const stamps = (requests.get(key) ?? []).filter((ts) => now - ts < B_TIER_WINDOW_MS);
+    const last = stamps[stamps.length - 1];
+    if (last !== undefined && now - last < B_TIER_COOLDOWN_MS) {
+      const waitSec = Math.ceil((B_TIER_COOLDOWN_MS - (now - last)) / 1000);
+      requests.set(key, stamps);
+      return {
+        ok: false,
+        reason:
+          `B-tier request for "${key}" is in cooldown (${waitSec}s left). Merge repeated changes ` +
+          'to the same key into ONE approval request (同 key 多次变更请合并为一次审批，防批准疲劳).',
+      };
+    }
+    if (stamps.length >= B_TIER_MAX_PER_WINDOW) {
+      requests.set(key, stamps);
+      return {
+        ok: false,
+        reason:
+          `B-tier requests for "${key}" are rate-limited (${B_TIER_MAX_PER_WINDOW} per ` +
+          `${B_TIER_WINDOW_MS / 60_000}min). Back off and retry later; route through your lead if urgent.`,
+      };
+    }
+    stamps.push(now);
+    requests.set(key, stamps);
+    return { ok: true };
+  };
+}
+
+/**
  * 翻译 vessel 调用：**只改写 op=call_tool**（→ 目标工具）；op=rpc / set_config 校验形状后
  * 原样放行（vessel 自执行，鉴权在 vessel.checkPermission）。非 vessel 的值一律放行。
  * arguments JSON 解析失败也放行——落 loop 的标准 `Invalid JSON in tool arguments` 路径。
+ *
+ * capability-approval M2：config 写面（set_config / rpc config.set / rpc plugins.config.set）
+ * 在桥阶段加三道展示/防疲劳闸（服务端二次校验仍在，桥不是唯一防线）：
+ * - A 档键第一道硬拒（不进 permission 通道，稳定 reason）；
+ * - B 档同 key 限频/合并（cooldown/窗上限暂拒）；
+ * - 审批预览注入 `approval_preview`（精确 key+value+diff，secret redact＋长度/哈希）。
  */
-function translateVesselCall(value: unknown, bridgeDeny: readonly string[]): GuardrailResult {
+async function translateVesselCall(
+  value: unknown,
+  bridgeDeny: readonly string[],
+  rpc: VesselRpcPort | undefined,
+  bTierGate: BTierGate,
+): Promise<GuardrailResult> {
   if (!isRecord(value)) return { allowed: true };
   const fn = value.function;
   if (!isRecord(fn) || fn.name !== VESSEL_TOOL_NAME) return { allowed: true };
@@ -216,19 +273,73 @@ function translateVesselCall(value: unknown, bridgeDeny: readonly string[]): Gua
     if (args.params !== undefined && !isRecord(args.params)) {
       return block('vessel rpc params must be an object');
     }
-    return { allowed: true };
+    return configWriteGuard(args, id, rpc, bTierGate);
   }
   if (op === 'set_config') {
     if (readString(args.key) === undefined)
       return block('vessel set_config requires a non-empty key');
     if (args.value === undefined) return block('vessel set_config requires a value');
-    return { allowed: true };
+    return configWriteGuard(args, id, rpc, bTierGate);
   }
   return block('vessel requires op to be one of: call_tool, rpc, set_config');
 }
 
+/**
+ * config 写面桥闸（M2）：A 档硬拒 → B 档限频/合并 → 审批预览注入。
+ * 非 config 写方法原样放行。预览注入经 replacement（保留原 tool_call.id；
+ * vessel 自执行面不打 bridge 标——via_bridge 语义只属 call_tool 翻译）。
+ */
+async function configWriteGuard(
+  args: Record<string, unknown>,
+  id: string,
+  rpc: VesselRpcPort | undefined,
+  bTierGate: BTierGate,
+): Promise<GuardrailResult> {
+  const target = configWriteTargetOf(args);
+  if (target === undefined) return { allowed: true };
+  // C 档白名单键（config.set）先行放行——既有 permission 流不变（hub.listen.port /
+  // gateway.supervise.enabled 等白名单键与 A 档块前缀同名，分类只对越键表键生效）。
+  const whitelisted = target.method === 'config.set' && isWhitelistedConfigKey(target.key);
+  const classification = classifyConfigKey(target.key);
+  if (!whitelisted && classification.tier === 'A') {
+    return block(
+      `config key "${target.key}" is A-tier (hard-rejected, never approvable): ` +
+        `${classification.reason}. A-tier never enters the permission channel.`,
+    );
+  }
+  // B 档判定：config.set 越键表；plugins.config.set 携 justification（值域越界请求）。
+  const isBTier =
+    target.method === 'config.set'
+      ? !whitelisted
+      : isRecord(args.params) && args.params.justification !== undefined;
+  if (isBTier) {
+    if (target.method === 'config.set' && classification.tier !== 'B') {
+      return block(
+        `config key "${target.key}" is outside the known config structure (fail-closed; ` +
+          'the validator would reject it on load)',
+      );
+    }
+    const gate = bTierGate(target.key);
+    if (!gate.ok) return block(gate.reason ?? 'B-tier request rate-limited');
+  }
+  const preview = await buildConfigApprovalPreview(rpc, args);
+  if (preview === undefined) return { allowed: true };
+  const enriched: Record<string, unknown> =
+    args.op === 'rpc' && isRecord(args.params)
+      ? { ...args, params: { ...args.params, approval_preview: preview } }
+      : { ...args, approval_preview: preview };
+  const replacement: ToolCall = {
+    id,
+    type: 'function',
+    function: { name: VESSEL_TOOL_NAME, arguments: JSON.stringify(enriched) },
+  };
+  return { allowed: true, replacement };
+}
+
 /** 构造 vessel 元工具面（单工具 + 桥 guardrail），由装配层注册进 PluginHost。 */
 export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaSurface {
+  // capability-approval M2：B 档同 key 限频/合并闸（每表面一份，跨 run 存活）。
+  const bTierGate = createBTierGate();
   const vessel: ToolDefinition = {
     name: VESSEL_TOOL_NAME,
     description:
@@ -236,6 +347,9 @@ export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaS
       'callable in this session (tool_name + args). op=rpc: invoke a Vessel RPC method ' +
       '(method + params; discover methods with op=rpc, method=capabilities.list). ' +
       'op=set_config: change a configuration key (key + value; requires approval). ' +
+      'Keys outside the whitelist are B-tier: justification {why, alternatives} required, ' +
+      'main/domain-lead initiators only, human one-shot approval; A-tier keys ' +
+      '(credentials/security/production) are hard-rejected and never approvable. ' +
       'Prefer direct tool calls when the tool is available.',
     inputSchema: {
       type: 'object',
@@ -260,6 +374,19 @@ export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaS
         value: {
           description: 'set_config: new value (boolean for boolean keys, string otherwise).',
         },
+        justification: {
+          type: 'object',
+          description:
+            'set_config B-tier (key outside the whitelist): REQUIRED { why, alternatives } — ' +
+            'why the whitelist must be crossed and whether an alternative path exists. ' +
+            'B-tier requests may only be initiated by main or a domain lead; human one-shot ' +
+            'approval; A-tier keys (credentials/security/production) are hard-rejected.',
+          properties: {
+            why: { type: 'string' },
+            alternatives: { type: 'string' },
+          },
+          required: ['why', 'alternatives'],
+        },
       },
       required: ['op'],
     },
@@ -272,10 +399,26 @@ export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaS
         const method = readString(input.method);
         if (method === undefined) return 'deny';
         if (input.params !== undefined && !isRecord(input.params)) return 'deny';
+        // capability-approval M2：config 写面 A 档第一道闸（直达入口同样硬拒；
+        // 白名单键 C 档先行放行，服务端二次校验仍在——桥不是唯一防线）。
+        const writeTarget = configWriteTargetOf(input);
+        if (
+          writeTarget !== undefined &&
+          !(writeTarget.method === 'config.set' && isWhitelistedConfigKey(writeTarget.key)) &&
+          classifyConfigKey(writeTarget.key).tier === 'A'
+        ) {
+          return 'deny';
+        }
         return rpcMethodDecision(options.getLocalRpc(), method);
       }
       if (op === 'set_config') {
-        if (readString(input.key) === undefined || input.value === undefined) return 'deny';
+        const configKey = readString(input.key);
+        if (configKey === undefined || input.value === undefined) return 'deny';
+        // capability-approval M2：A 档第一道闸（guardrail 之外的直达入口同样硬拒；
+        // 白名单键 C 档先行放行；服务端二次校验仍在——桥不是唯一防线）。
+        if (!isWhitelistedConfigKey(configKey) && classifyConfigKey(configKey).tier === 'A') {
+          return 'deny';
+        }
         // 键白名单 / 值校验在 config.set handler；permission.* 不可写，无自升级路径。
         return rpcMethodDecision(options.getLocalRpc(), 'config.set');
       }
@@ -347,6 +490,8 @@ export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaS
           ...(ctx.session_id !== undefined && ctx.session_id !== ''
             ? { session_id: ctx.session_id }
             : {}),
+          // capability-approval M2：B 档 justification 透传（服务端必填校验）。
+          ...(isRecord(args.justification) ? { justification: args.justification } : {}),
         });
       }
       if (op === 'call_tool') {
@@ -364,7 +509,8 @@ export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaS
     stage: GuardrailStage.ToolCall,
     // 先于 tool-policy（50）：允许/禁止策略落在改写后的最终工具上。
     priority: 40,
-    check: async (value) => translateVesselCall(value, options.getBridgeDeny?.() ?? []),
+    check: async (value) =>
+      translateVesselCall(value, options.getBridgeDeny?.() ?? [], options.getLocalRpc(), bTierGate),
   };
 
   return { vessel, bridgeGuardrail };

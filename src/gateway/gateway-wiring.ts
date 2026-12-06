@@ -18,6 +18,7 @@ import { loadFederationPeerSecrets } from '../federation/federation-secrets';
 import { createLiveMetricsProvider } from '../observability/observability-wiring';
 import { latestEvalReport } from '../plugin/eval-wiring';
 import { PluginLoader } from '../plugin/plugin-loader';
+import { createCapabilityApprovalPort } from './capability-approval-port';
 
 export interface GatewayControlPlaneOptions {
   config: VesselConfig;
@@ -55,6 +56,13 @@ export interface GatewayControlPlaneOptions {
    * 缺省 undefined ⇒ 只解析 env token（与旧行为逐字一致）。
    */
   dataDir?: string;
+  /**
+   * capability-approval M2：B 档审计 JSONL 落盘文件（cli 按 dataDir 注入）；
+   * 缺省 = 仅日志摘要行（端口仍注入，写路径 fail-closed 语义不变）。
+   */
+  capabilityAuditFile?: string;
+  /** capability-approval M2：项目配置路径（scope=project 写；缺省 ⇒ project 写 not_supported）。 */
+  projectConfigPath?: string;
 }
 
 /** 只包含实际启用的控制面；未启用时不出现在对象里 */
@@ -87,6 +95,17 @@ export async function buildGatewayControlPlane(
   }
   // 0.25：canonical `agents.create|update|close`（生产装配始终存在，除 agent 关闭）。
   if (options.agentControl) controlPlane.agent = options.agentControl;
+  // capability-approval M2：B 档写路径端口（与本地面同一工厂；agent 缺省 ⇒
+  // initiator unknown ⇒ agent 发起 fail-closed 拒，人类 principal 不受影响）。
+  controlPlane.capabilityApproval = createCapabilityApprovalPort({
+    ...(options.agentControl !== undefined ? { agent: options.agentControl } : {}),
+    ...(options.capabilityAuditFile !== undefined
+      ? { auditFile: options.capabilityAuditFile }
+      : {}),
+    ...(options.projectConfigPath !== undefined
+      ? { projectConfigPath: options.projectConfigPath }
+      : {}),
+  });
 
   // S7：缺省开启；显式 `federation.enabled: false` 时入站路由仍 404（serve 逐请求
   // 读 enabled）。这里**始终注入**已解析对象（只要有 nodeId）：热应用要原地改同一
