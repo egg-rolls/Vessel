@@ -850,8 +850,17 @@ export function summarizeRuns(runs: RunSummary[], now: number, days?: number): S
   const overall = runTotals();
   // One day grouping feeds both day views: `by_day` folds each group into a
   // `DayBucket`, `by_day_model` splits the same group per model. Day assignment
-  // is the run-level one (`dayKey(run.ts_end)`, see `filterRunsByDays`), so the
-  // cells of one day sum to that day's bucket.
+  // is the run-level one (`dayKey(run.ts_end)`, see `filterRunsByDays`).
+  //
+  // The cells of one day sum to that day's bucket **only for the `requests`,
+  // token and `cost` counters, and only over runs with `requests > 0`**. Two
+  // gaps are deliberate, not bugs:
+  // - `failed_runs` — cells carry no such field, and zero-request / failed runs
+  //   are skipped by `modelTotals`; they stay visible in `by_day.failed_runs`
+  //   and `totals.failed_runs`.
+  // - `unpriced_requests` — a zero-request unpriced run is counted in
+  //   `by_day.unpriced_requests` but enters no cell.
+  // Do not assert "sum of cells == bucket" across every field on that basis.
   const dayRuns = new Map<string, RunSummary[]>();
   for (const run of filtered) {
     addRun(overall, run);
