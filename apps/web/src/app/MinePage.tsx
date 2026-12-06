@@ -93,7 +93,7 @@ export function MinePage({
   });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-4 [padding-top:calc(var(--space-4)+env(safe-area-inset-top))] [padding-bottom:calc(var(--space-4)+env(safe-area-inset-bottom))]">
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-4 [padding-top:calc(var(--space-4)+env(safe-area-inset-top))] [padding-bottom:calc(var(--space-4)+env(safe-area-inset-bottom))] motion-appear">
       <MobileAccountCard />
 
       {/* buildNavModel 单源投射：六分区 + 插件组（含 statuses/counts/i18n）。 */}
