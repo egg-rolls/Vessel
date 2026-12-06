@@ -559,8 +559,8 @@ const Ye = (e) => typeof e == "boolean" ? `${e}` : e === 0 ? "0" : e, Je = vt, k
     }
     let D = !!E, C;
     if (D) {
-      const z = v.substring(0, E);
-      C = o(z);
+      const A = v.substring(0, E);
+      C = o(A);
       const u = C && l[C] ? o(v) : void 0;
       u && u !== C && (C = u, D = !1);
     } else
@@ -576,19 +576,19 @@ const Ye = (e) => typeof e == "boolean" ? `${e}` : e === 0 ? "0" : e, Je = vt, k
       }
       D = !1;
     }
-    const w = R.length === 0 ? "" : R.length === 1 ? R[0] : a(R).join(":"), A = x ? w + $e : w, P = A + C;
+    const w = R.length === 0 ? "" : R.length === 1 ? R[0] : a(R).join(":"), z = x ? w + $e : w, P = z + C;
     if (d.indexOf(P) > -1)
       continue;
     d.push(P);
     const j = n(C, D);
-    for (let z = 0; z < j.length; ++z) {
-      const u = j[z];
-      d.push(A + u);
+    for (let A = 0; A < j.length; ++A) {
+      const u = j[A];
+      d.push(z + u);
     }
     i = h + (i.length > 0 ? " " + i : i);
   }
   return i;
-}, Ar = (...e) => {
+}, zr = (...e) => {
   let t = 0, r, o, n = "";
   for (; t < e.length; )
     (r = e[t++]) && (o = _t(r)) && (n && (n += " "), n += o);
@@ -600,7 +600,7 @@ const Ye = (e) => typeof e == "boolean" ? `${e}` : e === 0 ? "0" : e, Je = vt, k
   for (let o = 0; o < e.length; o++)
     e[o] && (t = _t(e[o])) && (r && (r += " "), r += t);
   return r;
-}, zr = (e, ...t) => {
+}, Ar = (e, ...t) => {
   let r, o, n, a;
   const l = (c) => {
     const i = t.reduce((f, h) => h(f), e());
@@ -612,23 +612,23 @@ const Ye = (e) => typeof e == "boolean" ? `${e}` : e === 0 ? "0" : e, Je = vt, k
     const f = Tr(c, r);
     return n(c, f), f;
   };
-  return a = l, (...c) => a(Ar(...c));
+  return a = l, (...c) => a(zr(...c));
 }, Lr = [], H = (e) => {
   const t = (r) => r[e] || Lr;
   return t.isThemeGetter = !0, t.themeKey = e, t;
-}, Rt = /^\[(?:(\w[\w-]*):)?(.+)\]$/i, Tt = /^\((?:(\w[\w-]*):)?(.+)\)$/i, Er = /^\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/, Pr = /^(\d+(\.\d+)?)?(xs|sm|md|lg|xl)$/, Ir = /\d+(%|px|r?em|[sdl]?v([hwib]|min|max)|pt|pc|in|cm|mm|cap|ch|ex|r?lh|cq(w|h|i|b|min|max))|\b(calc|min|max|clamp)\(.+\)|^0$/, Mr = /^(rgba?|hsla?|hwb|(ok)?(lab|lch)|color-mix|color|light-dark)\(.+\)$/, Dr = /^(inset_)?-?((\d+)?\.?(\d+)[a-z]+|0)_-?((\d+)?\.?(\d+)[a-z]+|0)/, Fr = /^(url|image|image-set|cross-fade|element|(repeating-)?(linear|radial|conic)-gradient)\(.+\)$/, ge = (e) => Er.test(e), S = (e) => !!e && !Number.isNaN(Number(e)), ae = (e) => !!e && Number.isInteger(Number(e)), Oe = (e) => e.endsWith("%") && S(e.slice(0, -1)), de = (e) => Pr.test(e), At = () => !0, Or = (e) => (
+}, Rt = /^\[(?:(\w[\w-]*):)?(.+)\]$/i, Tt = /^\((?:(\w[\w-]*):)?(.+)\)$/i, Er = /^\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/, Pr = /^(\d+(\.\d+)?)?(xs|sm|md|lg|xl)$/, Ir = /\d+(%|px|r?em|[sdl]?v([hwib]|min|max)|pt|pc|in|cm|mm|cap|ch|ex|r?lh|cq(w|h|i|b|min|max))|\b(calc|min|max|clamp)\(.+\)|^0$/, Mr = /^(rgba?|hsla?|hwb|(ok)?(lab|lch)|color-mix|color|light-dark)\(.+\)$/, Dr = /^(inset_)?-?((\d+)?\.?(\d+)[a-z]+|0)_-?((\d+)?\.?(\d+)[a-z]+|0)/, Fr = /^(url|image|image-set|cross-fade|element|(repeating-)?(linear|radial|conic)-gradient)\(.+\)$/, ge = (e) => Er.test(e), S = (e) => !!e && !Number.isNaN(Number(e)), ae = (e) => !!e && Number.isInteger(Number(e)), Oe = (e) => e.endsWith("%") && S(e.slice(0, -1)), de = (e) => Pr.test(e), zt = () => !0, Or = (e) => (
   // `colorFunctionRegex` check is necessary because color functions can have percentages in them which which would be incorrectly classified as lengths.
   // For example, `hsl(0 0% 0%)` would be classified as a length without this check.
   // I could also use lookbehind assertion in `lengthUnitRegex` but that isn't supported widely enough.
   Ir.test(e) && !Mr.test(e)
-), Ve = () => !1, $r = (e) => Dr.test(e), qr = (e) => Fr.test(e), Hr = (e) => !m(e) && !p(e), Gr = (e) => e.startsWith("@container") && (e[10] === "/" && e[11] !== void 0 || e[11] === "s" && e[16] !== void 0 && e.startsWith("-size/", 10) || e[11] === "n" && e[18] !== void 0 && e.startsWith("-normal/", 10)), Ur = (e) => fe(e, Et, Ve), m = (e) => Rt.test(e), ye = (e) => fe(e, Pt, Or), et = (e) => fe(e, Zr, S), Vr = (e) => fe(e, Mt, At), jr = (e) => fe(e, It, Ve), tt = (e) => fe(e, zt, Ve), Br = (e) => fe(e, Lt, qr), _e = (e) => fe(e, Dt, $r), p = (e) => Tt.test(e), ke = (e) => xe(e, Pt), Wr = (e) => xe(e, It), rt = (e) => xe(e, zt), Kr = (e) => xe(e, Et), Yr = (e) => xe(e, Lt), Re = (e) => xe(e, Dt, !0), Jr = (e) => xe(e, Mt, !0), fe = (e, t, r) => {
+), Ve = () => !1, $r = (e) => Dr.test(e), qr = (e) => Fr.test(e), Hr = (e) => !m(e) && !p(e), Gr = (e) => e.startsWith("@container") && (e[10] === "/" && e[11] !== void 0 || e[11] === "s" && e[16] !== void 0 && e.startsWith("-size/", 10) || e[11] === "n" && e[18] !== void 0 && e.startsWith("-normal/", 10)), Ur = (e) => fe(e, Et, Ve), m = (e) => Rt.test(e), ye = (e) => fe(e, Pt, Or), et = (e) => fe(e, Zr, S), Vr = (e) => fe(e, Mt, zt), jr = (e) => fe(e, It, Ve), tt = (e) => fe(e, At, Ve), Br = (e) => fe(e, Lt, qr), _e = (e) => fe(e, Dt, $r), p = (e) => Tt.test(e), ke = (e) => xe(e, Pt), Wr = (e) => xe(e, It), rt = (e) => xe(e, At), Kr = (e) => xe(e, Et), Yr = (e) => xe(e, Lt), Re = (e) => xe(e, Dt, !0), Jr = (e) => xe(e, Mt, !0), fe = (e, t, r) => {
   const o = Rt.exec(e);
   return o ? o[1] ? t(o[1]) : r(o[2]) : !1;
 }, xe = (e, t, r = !1) => {
   const o = Tt.exec(e);
   return o ? o[1] ? t(o[1]) : r : !1;
-}, zt = (e) => e === "position" || e === "percentage", Lt = (e) => e === "image" || e === "url", Et = (e) => e === "length" || e === "size" || e === "bg-size", Pt = (e) => e === "length", Zr = (e) => e === "number", It = (e) => e === "family-name", Mt = (e) => e === "number" || e === "weight", Dt = (e) => e === "shadow", Xr = () => {
-  const e = H("color"), t = H("font"), r = H("text"), o = H("font-weight"), n = H("tracking"), a = H("leading"), l = H("breakpoint"), d = H("container"), c = H("spacing"), i = H("radius"), f = H("shadow"), h = H("inset-shadow"), b = H("text-shadow"), R = H("drop-shadow"), x = H("blur"), v = H("perspective"), E = H("aspect"), D = H("ease"), C = H("animate"), w = () => ["auto", "avoid", "all", "avoid-page", "page", "left", "right", "column"], A = () => [
+}, At = (e) => e === "position" || e === "percentage", Lt = (e) => e === "image" || e === "url", Et = (e) => e === "length" || e === "size" || e === "bg-size", Pt = (e) => e === "length", Zr = (e) => e === "number", It = (e) => e === "family-name", Mt = (e) => e === "number" || e === "weight", Dt = (e) => e === "shadow", Xr = () => {
+  const e = H("color"), t = H("font"), r = H("text"), o = H("font-weight"), n = H("tracking"), a = H("leading"), l = H("breakpoint"), d = H("container"), c = H("spacing"), i = H("radius"), f = H("shadow"), h = H("inset-shadow"), b = H("text-shadow"), R = H("drop-shadow"), x = H("blur"), v = H("perspective"), E = H("aspect"), D = H("ease"), C = H("animate"), w = () => ["auto", "avoid", "all", "avoid-page", "page", "left", "right", "column"], z = () => [
     "center",
     "top",
     "bottom",
@@ -646,9 +646,9 @@ const Ye = (e) => typeof e == "boolean" ? `${e}` : e === 0 ? "0" : e, Je = vt, k
     "bottom-left",
     // Deprecated since Tailwind CSS v4.1.0, see https://github.com/tailwindlabs/tailwindcss/pull/17378
     "left-bottom"
-  ], P = () => [...A(), p, m], j = () => ["auto", "hidden", "clip", "visible", "scroll"], z = () => ["auto", "contain", "none"], u = () => [p, m, c], I = () => [ge, "full", "auto", ...u()], B = () => [ae, "none", "subgrid", p, m], Y = () => ["auto", {
+  ], P = () => [...z(), p, m], j = () => ["auto", "hidden", "clip", "visible", "scroll"], A = () => ["auto", "contain", "none"], u = () => [p, m, c], I = () => [ge, "full", "auto", ...u()], B = () => [ae, "none", "subgrid", p, m], Y = () => ["auto", {
     span: ["full", ae, p, m]
-  }, ae, p, m], k = () => [ae, "auto", p, m], M = () => ["auto", "min", "max", "fr", p, m], Q = () => ["start", "end", "center", "between", "around", "evenly", "stretch", "baseline", "center-safe", "end-safe"], J = () => ["start", "end", "center", "stretch", "center-safe", "end-safe"], W = () => ["auto", ...u()], Z = () => [ge, "auto", "full", "dvw", "dvh", "lvw", "lvh", "svw", "svh", "min", "max", "fit", ...u()], ee = () => [d, ge, "screen", "full", "dvw", "lvw", "svw", "min", "max", "fit", ...u()], re = () => [ge, "screen", "full", "lh", "dvh", "lvh", "svh", "min", "max", "fit", ...u()], g = () => [e, p, m], me = () => [...A(), rt, tt, {
+  }, ae, p, m], k = () => [ae, "auto", p, m], M = () => ["auto", "min", "max", "fr", p, m], Q = () => ["start", "end", "center", "between", "around", "evenly", "stretch", "baseline", "center-safe", "end-safe"], J = () => ["start", "end", "center", "stretch", "center-safe", "end-safe"], W = () => ["auto", ...u()], Z = () => [ge, "auto", "full", "dvw", "dvh", "lvw", "lvh", "svw", "svh", "min", "max", "fit", ...u()], ee = () => [d, ge, "screen", "full", "dvw", "lvw", "svw", "min", "max", "fit", ...u()], re = () => [ge, "screen", "full", "lh", "dvh", "lvh", "svh", "min", "max", "fit", ...u()], g = () => [e, p, m], me = () => [...z(), rt, tt, {
     position: [p, m]
   }], he = () => ["no-repeat", {
     repeat: ["", "x", "y", "space", "round"]
@@ -677,7 +677,7 @@ const Ye = (e) => typeof e == "boolean" ? `${e}` : e === 0 ? "0" : e, Je = vt, k
       aspect: ["video"],
       blur: [de],
       breakpoint: [de],
-      color: [At],
+      color: [zt],
       container: [de],
       "drop-shadow": [de],
       ease: ["in", "out", "in-out"],
@@ -3315,7 +3315,7 @@ const Ye = (e) => typeof e == "boolean" ? `${e}` : e === 0 ? "0" : e, Je = vt, k
     postfixLookupClassGroups: ["container-type"],
     orderSensitiveModifiers: ["*", "**", "after", "backdrop", "before", "details-content", "file", "first-letter", "first-line", "marker", "placeholder", "selection"]
   };
-}, Qr = /* @__PURE__ */ zr(Xr);
+}, Qr = /* @__PURE__ */ Ar(Xr);
 function V(...e) {
   return Qr(vt(e));
 }
@@ -3359,8 +3359,8 @@ const oo = {
   }
 ), ie = ve(function({ variant: t, size: r, type: o = "button", className: n, children: a, ...l }, d) {
   return /* @__PURE__ */ s("button", { ...l, ref: d, type: o, className: V(so({ variant: t, size: r }), n), children: a });
-}), je = "w-full min-w-0 rounded-sm border-0 bg-sunken px-2.75 py-2 text-md text-ink shadow-elev-inset transition-colors placeholder:text-faint focus:outline-none focus:shadow-focus pointer-coarse:min-h-touch disabled:cursor-not-allowed disabled:opacity-45 forced-colors:border", Be = "bg-danger-soft text-danger";
-function ze({
+}), je = "w-full min-w-0 rounded-sm border-0 bg-sunken px-2.75 py-2 text-md max-compact:[font-size:var(--size-lg)] text-ink shadow-elev-inset transition-colors placeholder:text-faint focus:outline-none focus:shadow-focus pointer-coarse:min-h-touch disabled:cursor-not-allowed disabled:opacity-45 forced-colors:border", Be = "bg-danger-soft text-danger";
+function Ae({
   label: e,
   htmlFor: t,
   hint: r,
@@ -3454,9 +3454,9 @@ const ot = typeof window > "u" ? oe : tr, lo = ve(function({
   prefix: v,
   ...E
 }, D) {
-  const C = ao(a), [w, A] = U(
+  const C = ao(a), [w, z] = U(
     () => d != null ? String(d) : ""
-  ), P = l !== void 0 ? String(l) : w, j = C.find((y) => y.value === P), [z, u] = U(!1), [I, B] = U(-1), [Y, k] = U(null), M = $(null), Q = $(null), J = $([]), W = Qt(), Z = (y) => `${W}-option-${y}`;
+  ), P = l !== void 0 ? String(l) : w, j = C.find((y) => y.value === P), [A, u] = U(!1), [I, B] = U(-1), [Y, k] = U(null), M = $(null), Q = $(null), J = $([]), W = Qt(), Z = (y) => `${W}-option-${y}`;
   er(D, () => M.current, []);
   const ee = X((y) => {
     u(!1), B(-1), y && M.current?.focus();
@@ -3481,12 +3481,12 @@ const ot = typeof window > "u" ? oe : tr, lo = ve(function({
     return g(), window.addEventListener("scroll", g, !0), window.addEventListener("resize", g), () => {
       window.removeEventListener("scroll", g, !0), window.removeEventListener("resize", g);
     };
-  }, [z, g]), ot(() => {
-    z && Y !== null && Q.current && g();
-  }, [z, Y, g]), oe(() => {
-    !z || I < 0 || J.current[I]?.scrollIntoView({ block: "nearest" });
-  }, [z, I]), oe(() => {
-    if (!z) return;
+  }, [A, g]), ot(() => {
+    A && Y !== null && Q.current && g();
+  }, [A, Y, g]), oe(() => {
+    !A || I < 0 || J.current[I]?.scrollIntoView({ block: "nearest" });
+  }, [A, I]), oe(() => {
+    if (!A) return;
     const y = (T) => {
       const _ = T.target;
       _ instanceof Node && (M.current?.contains(_) || Q.current?.contains(_) || ee(!1));
@@ -3563,7 +3563,7 @@ const ot = typeof window > "u" ? oe : tr, lo = ve(function({
             {
               "aria-hidden": "true",
               viewBox: "0 0 12 12",
-              className: V("size-3 flex-none text-faint transition-transform", z && "rotate-180"),
+              className: V("size-3 flex-none text-faint transition-transform", A && "rotate-180"),
               fill: "none",
               stroke: "currentColor",
               strokeWidth: "1.5",
@@ -3575,7 +3575,7 @@ const ot = typeof window > "u" ? oe : tr, lo = ve(function({
         ]
       }
     ),
-    z && Y !== null ? nr(
+    A && Y !== null ? nr(
       /* @__PURE__ */ N(
         "div",
         {
@@ -3785,7 +3785,7 @@ const st = ve(function({ value: t, onChange: r, placeholder: o, ariaLabel: n, cl
     {
       ref: l,
       className: V(
-        "h-control w-full min-w-0 rounded-sm border-0 bg-sunken px-3 text-sm text-ink shadow-elev-inset transition-colors placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
+        "h-control w-full min-w-0 rounded-sm border-0 bg-sunken px-3 text-sm max-compact:[font-size:var(--size-lg)] text-ink shadow-elev-inset transition-colors placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
         a
       ),
       type: "search",
@@ -3939,7 +3939,7 @@ function qe({
       (w) => {
         if (!f.current || C !== c.current) return;
         i.current = !1;
-        const A = mo(w);
+        const z = mo(w);
         d(
           (P) => Te(P) ? { status: "stale", data: P.data, updatedAt: P.updatedAt, error: z } : { status: "error", error: z }
         );
@@ -3957,7 +3957,7 @@ function qe({
   }, [o, v]), oe(() => {
     const C = po(), w = go();
     if (!a || r === void 0 || r <= 0 || !C?.setInterval) return;
-    const A = () => {
+    const z = () => {
       C.clearInterval?.(h.current), h.current = C.setInterval?.(v, r);
     }, P = () => {
       C.clearInterval?.(h.current), h.current = void 0;
@@ -4261,8 +4261,8 @@ function To(e) {
     { key: "cost", header: e("logs.th.cost"), cell: (t) => De(t.cost) }
   ];
 }
-const Ao = 15e3;
-function zo({ client: e, refreshKey: t, t: r }) {
+const zo = 15e3;
+function Ao({ client: e, refreshKey: t, t: r }) {
   const [o, n] = U(lt), [a, l] = U(lt), [d, c] = U([]), [i, f] = U(!1), h = d.at(-1) ?? null, b = h !== null, R = $(t);
   b || (R.current = t);
   const x = qe({
@@ -4271,7 +4271,7 @@ function zo({ client: e, refreshKey: t, t: r }) {
       ...h !== null ? { before_ts: h.before_ts, before_id: h.before_id } : {}
     }),
     queryKey: [JSON.stringify(a), No(h)],
-    intervalMs: b ? 0 : Ao,
+    intervalMs: b ? 0 : zo,
     refreshKey: b ? R.current : t
   }), v = x.data, E = v?.items ?? [], D = v?.next_cursor ?? null, C = v?.source ?? null, w = X((k) => {
     c([]), l(k);
@@ -4303,7 +4303,7 @@ function zo({ client: e, refreshKey: t, t: r }) {
   }, [a, w]), Y = a.session.trim() !== "" || a.model.trim() !== "" || a.status !== "" || a.custom !== null || a.range !== Wt;
   return /* @__PURE__ */ N(Ot, { title: r("logs.title"), subtitle: r("logs.description"), children: [
     /* @__PURE__ */ N(qt, { label: r("logs.toolbar"), className: "items-end", children: [
-      o.custom === null ? /* @__PURE__ */ s(Vt, { value: o.range, onChange: z, t: r }) : /* @__PURE__ */ N("div", { className: "flex items-center gap-2", children: [
+      o.custom === null ? /* @__PURE__ */ s(Vt, { value: o.range, onChange: A, t: r }) : /* @__PURE__ */ N("div", { className: "flex items-center gap-2", children: [
         /* @__PURE__ */ s("span", { className: "font-mono text-sm text-muted", children: r("logs.state.custom", {
           from: o.custom.from === "" ? "…" : o.custom.from,
           to: o.custom.to === "" ? "…" : o.custom.to
@@ -4328,7 +4328,7 @@ function zo({ client: e, refreshKey: t, t: r }) {
           ariaLabel: r("logs.model")
         }
       ) }),
-      /* @__PURE__ */ s(ze, { label: r("logs.status"), htmlFor: "logs-status", className: "w-36", children: /* @__PURE__ */ N(
+      /* @__PURE__ */ s(Ae, { label: r("logs.status"), htmlFor: "logs-status", className: "w-36", children: /* @__PURE__ */ N(
         lo,
         {
           id: "logs-status",
@@ -4663,7 +4663,7 @@ function Do({ data: e, t, onRetry: r }) {
     ] })
   ] }) : o.source?.source_retired === !0 ? null : /* @__PURE__ */ s(He, { title: t("usage.empty.title"), description: t("usage.empty.description") });
 }
-const Fo = 15e3, Ae = 8e3, Kt = 3e4, Se = 7;
+const Fo = 15e3, ze = 8e3, Kt = 3e4, Se = 7;
 class Oo extends Error {
   constructor(t) {
     super(`usage ${t} segment exceeded local deadline (${Kt}ms)`), this.name = "UsageDeadlineError";
@@ -4852,18 +4852,18 @@ function Wo({ client: e, refreshKey: t, t: r }) {
     intervalMs: v ? 0 : Fo,
     refreshKey: v ? D.current.key : t,
     pauseWhenHidden: !v
-  }), A = w.data ?? x.data, P = A !== void 0, j = !P && (x.error !== void 0 || w.error !== void 0), z = A !== void 0 && Mo(A), u = j || z;
+  }), z = w.data ?? x.data, P = z !== void 0, j = !P && (x.error !== void 0 || w.error !== void 0), A = z !== void 0 && Mo(z), u = j || A;
   u !== v && E(u), u && !D.current.frozen ? D.current = { frozen: !0, key: C.current } : !u && D.current.frozen && (D.current = { frozen: !1, key: t }), C.current = t;
-  const I = c && x.data === void 0 && x.error === void 0, B = w.isLoading && !I, Y = !P && !u && (x.isLoading || B), k = P && (B || w.isRefreshing), M = P && w.error !== void 0, Q = w.data !== void 0 ? w.updatedAt : x.updatedAt, J = c && A !== void 0 && A === x.data && w.data === void 0 && (B || w.isRefreshing), W = J && A !== void 0 && !A.summary.has_data, [Z, ee] = U(() => Date.now()), re = $(void 0), g = $(void 0), me = $(!1), he = $(!1), y = B || w.isRefreshing;
+  const I = c && x.data === void 0 && x.error === void 0, B = w.isLoading && !I, Y = !P && !u && (x.isLoading || B), k = P && (B || w.isRefreshing), M = P && w.error !== void 0, Q = w.data !== void 0 ? w.updatedAt : x.updatedAt, J = c && z !== void 0 && z === x.data && w.data === void 0 && (B || w.isRefreshing), W = J && z !== void 0 && !z.summary.has_data, [Z, ee] = U(() => Date.now()), re = $(void 0), g = $(void 0), me = $(!1), he = $(!1), y = B || w.isRefreshing;
   x.isLoading && !me.current && (re.current = Date.now()), x.isLoading || (re.current = void 0), me.current = x.isLoading, y && !he.current && (g.current = Date.now()), y || (g.current = void 0), he.current = y;
-  const T = re.current === void 0 ? 0 : Z - re.current, _ = g.current === void 0 ? 0 : Z - g.current, F = T > Ae ? "partial" : _ > Ae ? "full" : void 0, ne = Math.floor((F === "partial" ? T : _) / 1e3);
+  const T = re.current === void 0 ? 0 : Z - re.current, _ = g.current === void 0 ? 0 : Z - g.current, F = T > ze ? "partial" : _ > ze ? "full" : void 0, ne = Math.floor((F === "partial" ? T : _) / 1e3);
   oe(() => {
     if (!x.isLoading && !y) return;
     const O = setInterval(() => ee(Date.now()), 1e3);
     return () => clearInterval(O);
   }, [x.isLoading, y]);
   const le = $(!1);
-  (T >= Ae || _ >= Ae) && (le.current = !0), oe(() => {
+  (T >= ze || _ >= ze) && (le.current = !0), oe(() => {
     le.current = !1;
   }, [o, a]);
   const L = P ? void 0 : x.error ?? w.error, ce = L !== void 0 ? Go(L, le.current) : void 0, pe = { r1: r("range.1"), r7: r("range.7") }, se = W ? o === "0" ? r("loading.partialEmptyAll", { days: Se }) : r("loading.partialEmpty", { days: Se, target: o }) : o === "0" ? r("loading.partialAll", { days: Se }) : r("loading.partialN", { days: Se, target: o });
@@ -4900,7 +4900,7 @@ function Wo({ client: e, refreshKey: t, t: r }) {
         ) : null })
       }
     ),
-    A !== void 0 && !u ? /* @__PURE__ */ s(Gt, { source: A.summary.source, t: r }) : null,
+    z !== void 0 && !u ? /* @__PURE__ */ s(Gt, { source: z.summary.source, t: r }) : null,
     j && L !== void 0 ? ce === "auth" ? /* @__PURE__ */ s(
       Ce,
       {
@@ -4936,14 +4936,14 @@ function Wo({ client: e, refreshKey: t, t: r }) {
         onRetry: d,
         title: r("error.parseEmpty.title"),
         description: r("error.parseEmpty.body", {
-          files: G(A.summary.source?.files_read),
-          size: yo(A.summary.source?.bytes_read)
+          files: G(z.summary.source?.files_read),
+          size: yo(z.summary.source?.bytes_read)
         }),
         retryLabel: r("common.retry")
       }
     ) : null,
     Y ? /* @__PURE__ */ s(jo, { t: r }) : null,
-    A !== void 0 && !u ? /* @__PURE__ */ s(Do, { data: A, t: r, onRetry: d }) : null
+    z !== void 0 && !u ? /* @__PURE__ */ s(Do, { data: z, t: r, onRetry: d }) : null
   ] });
 }
 function Yt(e) {
@@ -4979,7 +4979,7 @@ function Zo({ host: e }) {
 }
 function Xo({ host: e }) {
   const t = Jt(e), r = we(() => xt(t.lang), [t.lang]), o = we(() => Yt(e), [e]), n = Zt(e);
-  return /* @__PURE__ */ s(zo, { client: o, refreshKey: n, t: r });
+  return /* @__PURE__ */ s(Ao, { client: o, refreshKey: n, t: r });
 }
 export {
   Xo as LogsView,
