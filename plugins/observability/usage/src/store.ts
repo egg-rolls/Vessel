@@ -58,7 +58,11 @@
  *   the existing `files_truncated` coverage — never silently dropped.
  * - **Retained memory** is projected usage events only (`EVENT_DATA_FIELDS`),
  *   capped by `maxRetainedBytesTotal` (192 MiB of raw usage-line bytes ~= 0.4-0.6
- *   GiB of heap worst case) with whole-session LRU eviction. Cache entries are
+ *   GiB of heap worst case) with whole-session **oldest-data-first** eviction
+ *   (`evict`): when the caps bite, the session whose timeline is oldest leaves
+ *   first and the newest data stays cached. Eviction only bounds *retention* —
+ *   a call collects each session's events at read time, so a session evicted
+ *   mid-call still contributes every row it was read for. Cache entries are
  *   keyed by `path` and stamp `(size, mtime)`: an unchanged session costs **zero
  *   bytes and zero parse**, which is the steady state for a re-render, pagination
  *   or a second tab.
@@ -731,7 +735,7 @@ interface CachedSession {
   retained: number;
   /** Only the tail of the file was read (`size > maxBytesPerFile`). */
   partial: boolean;
-  /** LRU stamp. */
+  /** Recency-of-use stamp; the tie-break inside one data age, not the eviction key. */
   usedAt: number;
 }
 
@@ -881,7 +885,7 @@ export class EventStore {
     // range (or narrowing to a custom interval) must not throw away bytes that
     // are still on disk, or 7d -> 30d -> 7d would re-read the same sessions
     // twice more. Only a session that vanished (deleted) drops its entry;
-    // `evict()` bounds the rest by LRU.
+    // `evict()` bounds the rest oldest-data-first (newest stays cached).
     const onDisk = new Set(files.map((file) => file.path));
     for (const path of [...this.cache.keys()]) {
       if (!onDisk.has(path)) this.cache.delete(path);
@@ -893,6 +897,21 @@ export class EventStore {
     // Second budget, on bytes actually read: a window can only exceed the
     // billing above when sessions grew since the previous call, and that growth
     // must not become an unbounded read.
+    //
+    // Every session's events are captured **at read time** (`collected`), never
+    // re-fetched from the cache afterwards: retention eviction may drop a
+    // session from the cache mid-call (the candidate set can be larger than
+    // `maxCachedFiles`), and a session this call read must still contribute its
+    // rows — eviction bounds memory, it must never bound the answer. The whole
+    // window is protected against eviction while the call runs, so a cold sweep
+    // larger than the cache does not evict the sessions it just read (the
+    // read-one-evict-one thrash); when the window alone exceeds the caps, the
+    // fallback in `evict` still drops the oldest data first.
+    const windowPaths = new Set(window.map((file) => file.path));
+    const collected = new Map<
+      string,
+      { events: RawEvent[]; partial: boolean; readable: boolean }
+    >();
     let bytesRead = 0;
     const peeks = this.peeks;
     for (const file of window) {
@@ -904,6 +923,7 @@ export class EventStore {
       const entry = this.cache.get(file.path);
       if (entry !== undefined && entry.size === file.size && entry.mtimeMs === file.mtimeMs) {
         entry.usedAt = ++this.clock;
+        collected.set(file.path, { events: entry.events, partial: entry.partial, readable: true });
         continue;
       }
       // Third budget, on wall time (see LOAD_EVENTS_BUDGET_MS) and the caller's
@@ -919,32 +939,29 @@ export class EventStore {
         (deadline !== undefined && now >= deadline)
       )
         break;
-      bytesRead += (await this.readRaw(file, remaining)).bytes_read;
-    }
-    // Sessions that were read and then evicted by the LRU caps are a *partial*
-    // view of a session we did read, not a session we failed to read: the memory
-    // bound is a real limit, so it must show up as `partial_files` instead of
-    // pretending the session never existed. Anything else missing from the cache
-    // was unreadable.
-    const readThisCall = new Set<string>();
-    for (const file of window) {
-      if (this.cache.has(file.path)) readThisCall.add(file.path);
+      const raw = await this.readRaw(file, remaining, windowPaths);
+      bytesRead += raw.bytes_read;
+      collected.set(file.path, { events: raw.events, partial: raw.partial, readable: raw.ok });
     }
 
-    this.evict();
+    this.evict(windowPaths);
 
     const events: RawEvent[] = [];
     let partialFiles = 0;
     let unreadable = 0;
     for (const file of window) {
-      const entry = this.cache.get(file.path);
-      if (entry === undefined) {
-        if (readThisCall.has(file.path)) partialFiles += 1;
-        else unreadable += 1;
+      const got = collected.get(file.path);
+      // Not captured = the budget stopped the loop before this session, or the
+      // read itself failed (permission, vanished mid-call): a session we did
+      // not read, reported through `files_truncated` below. A session that was
+      // read and then evicted is NOT here — its rows were captured at read time
+      // and a complete read is not a partial one.
+      if (got === undefined || !got.readable) {
+        unreadable += 1;
         continue;
       }
-      if (entry.partial) partialFiles += 1;
-      for (const event of selectWindow(entry.events, cutoff, until)) events.push(event);
+      if (got.partial) partialFiles += 1;
+      for (const event of selectWindow(got.events, cutoff, until)) events.push(event);
     }
     const filesTruncated = window.length < inWindow.length || unreadable > 0;
     return {
@@ -1056,11 +1073,19 @@ export class EventStore {
    * byte offset would save a few KiB per append and cost a state machine that can
    * drift out of sync with the writer, which is not worth it for one bounded
    * file.
+   *
+   * `protectedPaths` is the set of sessions the calling sweep still needs
+   * cached (its whole window); eviction skips them. A lone `readSession` caller
+   * protects just the session it read, so the insert-then-evict pass can never
+   * drop the entry it exists to create. `ok` is false only when the file could
+   * not be read at all — the caller tells that apart from a complete or partial
+   * read without inspecting the cache (which eviction may already have changed).
    */
   private async readRaw(
     file: SessionFile,
     budget: number,
-  ): Promise<{ events: RawEvent[]; bytes_read: number; partial: boolean }> {
+    protectedPaths?: ReadonlySet<string>,
+  ): Promise<{ events: RawEvent[]; bytes_read: number; partial: boolean; ok: boolean }> {
     const cached = this.cache.get(file.path);
     if (cached !== undefined) {
       if (file.size < cached.size) {
@@ -1068,7 +1093,7 @@ export class EventStore {
         this.cache.delete(file.path);
       } else if (file.size === cached.size && file.mtimeMs === cached.mtimeMs) {
         cached.usedAt = ++this.clock;
-        return { events: cached.events, bytes_read: 0, partial: cached.partial };
+        return { events: cached.events, bytes_read: 0, partial: cached.partial, ok: true };
       } else {
         this.cache.delete(file.path);
       }
@@ -1090,7 +1115,7 @@ export class EventStore {
         partial: false,
         usedAt: ++this.clock,
       });
-      return { events: [], bytes_read: 0, partial: false };
+      return { events: [], bytes_read: 0, partial: false, ok: true };
     }
 
     let buffer: Buffer;
@@ -1101,7 +1126,7 @@ export class EventStore {
       // the caller neither counts it as an empty session nor persists an index row
       // that would hide it on the next call.
       this.cache.delete(file.path);
-      return { events: [], bytes_read: 0, partial: true };
+      return { events: [], bytes_read: 0, partial: true, ok: false };
     }
 
     let body = buffer;
@@ -1148,29 +1173,64 @@ export class EventStore {
     this.cache.set(file.path, entry);
     // Retention is enforced *here*, not only at the end of a ranged call: the
     // index rebuild walks every session in turn and would otherwise hold them all.
-    this.evict();
-    return { events, bytes_read: buffer.length, partial };
+    // The caller's window (or, for a lone read, the session just read) is
+    // protected: a sweep larger than the cache must not evict the sessions it
+    // is still collecting ("read one, evict one" thrash).
+    this.evict(protectedPaths ?? new Set([file.path]));
+    return { events, bytes_read: buffer.length, partial, ok: true };
   }
 
-  /** Enforce the cache caps by evicting whole sessions, least recently used first. */
-  private evict(): void {
+  /**
+   * Enforce the cache caps by evicting whole sessions, **oldest data first**.
+   *
+   * The eviction key is the timeline's own recency (`mtimeMs`, the last append —
+   * at or after every event `ts` inside it), ascending: the session whose data is
+   * oldest leaves first, and the newest sessions are the last to go. `usedAt`
+   * (recency of use) is only the tie-break inside one mtime, then the path so the
+   * order is stable.
+   *
+   * Why not least-recently-used: a cold sweep visits sessions newest-first, so
+   * under LRU the first sessions read — the newest, the ones the user is looking
+   * at — carry the smallest `usedAt` and are evicted first once the candidate set
+   * exceeds `maxCachedFiles`. The cache then retains the *tail* of the sweep (the
+   * oldest sessions) and every later call re-reads the newest ones only to evict
+   * them again: the UW-6 loss (newest sessions absent from `logs` while their
+   * `wal.log` sits on disk) plus a permanent read-one-evict-one thrash. Ordering
+   * by data age makes retention agree with the visit order: the newest prefix
+   * stays cached, and a repeat call finds it warm (zero bytes, zero eviction).
+   *
+   * `protectedPaths` marks the sessions the running call still needs (its whole
+   * window): they are never evicted while non-protected entries can pay the cap,
+   * so a candidate set larger than the cache does not churn itself. The caps are
+   * still absolute — if the protected set alone exceeds them, the fallback pass
+   * evicts within it, again oldest-data-first, so the newest data survives even
+   * then. Eviction only bounds retention: callers capture events at read time
+   * (`loadEvents`) or receive them directly (`readSession`), so an evicted
+   * session never loses a row of the call that read it.
+   */
+  private evict(protectedPaths?: ReadonlySet<string>): void {
     let retained = 0;
     for (const entry of this.cache.values()) retained += entry.retained;
-    if (
-      this.cache.size <= this.limits.maxCachedFiles &&
-      retained <= this.limits.maxRetainedBytesTotal
-    ) {
-      return;
+    const overCaps = (): boolean =>
+      this.cache.size > this.limits.maxCachedFiles || retained > this.limits.maxRetainedBytesTotal;
+    if (!overCaps()) return;
+    // Cost of an eviction is a full re-read of that session on a later call —
+    // cheapest for the session whose data is oldest, dearest for the newest.
+    const byDataAge = [...this.cache.entries()].sort(
+      (a, b) =>
+        a[1].mtimeMs - b[1].mtimeMs || a[1].usedAt - b[1].usedAt || a[0].localeCompare(b[0]),
+    );
+    for (const [path, entry] of byDataAge) {
+      if (!overCaps()) break;
+      if (protectedPaths?.has(path)) continue;
+      this.cache.delete(path);
+      retained -= entry.retained;
     }
-    // Cost of an eviction is a full re-read of that session on a later call.
-    const byAge = [...this.cache.entries()].sort((a, b) => a[1].usedAt - b[1].usedAt);
-    for (const [path, entry] of byAge) {
-      if (
-        this.cache.size <= this.limits.maxCachedFiles &&
-        retained <= this.limits.maxRetainedBytesTotal
-      ) {
-        break;
-      }
+    // The protected set alone exceeds the caps: the memory bound is absolute, so
+    // evict within it — still oldest-data-first, newest last.
+    for (const [path, entry] of byDataAge) {
+      if (!overCaps()) break;
+      if (!this.cache.has(path)) continue;
       this.cache.delete(path);
       retained -= entry.retained;
     }
