@@ -242,10 +242,11 @@ Composer 槽位同源；类型徽标承接原分区语义（详见
 
 ### view 项与嵌套弹窗
 
-- 视觉分类内「设计实验室」= view 项（懒加载 `DesignLabContent`，可折叠 / 全屏）；
+- 「设计实验室」不再是设置内 view 项（q-design-lab-nav-move：入口搬侧栏「能力」组，
+  旧深链 `#/settings?focus=local.designLab` 由 parseRoute 别名重定向 `#/designLab` 整页）；
   连接摘要 / 高级配置（ConfigView）同为 view 项。
 - 嵌套弹窗 Esc：内层挂 **capture 阶段**监听 + `stopImmediatePropagation`，一次 Esc
-  只关一层（DesignLabSection 先例）；焦点圈由最上层 ModalShell 维护。
+  只关一层（原 DesignLabSection 先例，组件已移除）；焦点圈由最上层 ModalShell 维护。
 
 ### i18n 与分类
 

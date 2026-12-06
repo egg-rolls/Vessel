@@ -100,8 +100,9 @@
 
 设计系统的活样例与验收页，同时是 `PageScaffold` 的参考实现。
 
-- 路由：`#/designLab`，导航挂在「设置」组；label en `Design Lab` /
-  zh `设计实验室`。
+- 路由：`#/designLab`，导航挂在侧栏「能力」组（integrations，capabilities 之后第 2 位，
+  q-design-lab-nav-move）；旧设置内嵌深链 `#/settings?focus=local.designLab` 由 parseRoute
+  别名重定向整页；label en `Design Lab` / zh `设计实验室`。
 - 位置：`apps/web/src/domains/design/**`。
 - **Tokens**：颜色、字号、间距、圆角、阴影、字体。颜色与数值通过
   `getComputedStyle(document.documentElement).getPropertyValue('--...')`
