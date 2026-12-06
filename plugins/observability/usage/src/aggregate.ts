@@ -121,6 +121,22 @@ export interface ModelBucket {
   cost?: number;
 }
 
+/**
+ * One day × model cell of the Summary page: a `ModelBucket` scoped to a single
+ * calendar day, carrying the same `unpriced_requests` caveat as `DayBucket` so
+ * the cost reading stays consistent at every level (`cost` sums priced rows
+ * only; this counts the rows it excludes).
+ *
+ * Failed runs stay out of these cells exactly as they stay out of `by_model`
+ * (a failed run has no counters); they remain visible in `by_day.failed_runs`
+ * and `totals.failed_runs`.
+ */
+export interface DayModelBucket extends ModelBucket {
+  date: string;
+  /** Rows in this bucket whose model has no configured price. */
+  unpriced_requests: number;
+}
+
 export type CacheUnavailableReason =
   | 'no-requests'
   | 'no-cache-fields'
@@ -133,6 +149,13 @@ export interface SummaryResult {
   totals: Totals;
   by_day: DayBucket[];
   by_model: ModelBucket[];
+  /**
+   * Day × model detail: one cell per (day, model) that has requests, sorted by
+   * `date` ascending then `model` lexicographic. Absent when no run in the
+   * range has requests — the same "missing stays absent" rule as `input_share`
+   * and `cache_creation_tokens`.
+   */
+  by_day_model?: DayModelBucket[];
   input_share?: number;
   input_share_unavailable?: CacheUnavailableReason;
   prefix_health?: number;
@@ -695,28 +718,40 @@ export function filterRunsByDays(runs: RunSummary[], now: number, days?: number)
   return runs.filter((run) => run.ts_end >= cutoff);
 }
 
-function runBuckets(runs: RunSummary[]): ModelBucket[] {
+/**
+ * Per-model run accumulators — the single model-bucketing rule, shared by
+ * `by_model`, the leaderboard and the day × model detail. A failed run has no
+ * counters; it is a row in Logs, not a model's usage.
+ */
+function modelTotals(runs: RunSummary[]): Map<string, RunTotals> {
   const totals = new Map<string, RunTotals>();
   for (const run of runs) {
-    // A failed run has no counters; it is a row in Logs, not a model's usage.
     if (run.requests === 0) continue;
     const target = totals.get(run.model) ?? runTotals();
     addRun(target, run);
     totals.set(run.model, target);
   }
+  return totals;
+}
 
+/** The DTO cell for one model accumulator (field order is part of the shape). */
+function modelBucketOf(model: string, target: RunTotals): ModelBucket {
+  const cost = runCostOf(target);
+  return {
+    model,
+    requests: target.requests,
+    prompt_tokens: target.promptTokens,
+    completion_tokens: target.completionTokens,
+    ...(target.cacheReadReported ? { cache_read_tokens: target.cacheRead } : {}),
+    ...(target.cacheWriteReported ? { cache_creation_tokens: target.cacheWrite } : {}),
+    ...(cost !== undefined ? { cost } : {}),
+  };
+}
+
+function runBuckets(runs: RunSummary[]): ModelBucket[] {
   const buckets: ModelBucket[] = [];
-  for (const [model, target] of totals) {
-    const cost = runCostOf(target);
-    buckets.push({
-      model,
-      requests: target.requests,
-      prompt_tokens: target.promptTokens,
-      completion_tokens: target.completionTokens,
-      ...(target.cacheReadReported ? { cache_read_tokens: target.cacheRead } : {}),
-      ...(target.cacheWriteReported ? { cache_creation_tokens: target.cacheWrite } : {}),
-      ...(cost !== undefined ? { cost } : {}),
-    });
+  for (const [model, target] of modelTotals(runs)) {
+    buckets.push(modelBucketOf(model, target));
   }
   buckets.sort(
     (a, b) =>
@@ -813,17 +848,24 @@ function runRatios(runs: RunSummary[]): Ratios {
 export function summarizeRuns(runs: RunSummary[], now: number, days?: number): SummaryResult {
   const filtered = filterRunsByDays(runs, now, days);
   const overall = runTotals();
-  const dayCounters = new Map<string, RunTotals>();
+  // One day grouping feeds both day views: `by_day` folds each group into a
+  // `DayBucket`, `by_day_model` splits the same group per model. Day assignment
+  // is the run-level one (`dayKey(run.ts_end)`, see `filterRunsByDays`), so the
+  // cells of one day sum to that day's bucket.
+  const dayRuns = new Map<string, RunSummary[]>();
   for (const run of filtered) {
     addRun(overall, run);
     const key = dayKey(run.ts_end);
-    const target = dayCounters.get(key) ?? runTotals();
-    addRun(target, run);
-    dayCounters.set(key, target);
+    const group = dayRuns.get(key);
+    if (group === undefined) dayRuns.set(key, [run]);
+    else group.push(run);
   }
 
   const byDay: DayBucket[] = [];
-  for (const [date, target] of dayCounters) {
+  const byDayModel: DayModelBucket[] = [];
+  for (const [date, group] of dayRuns) {
+    const target = runTotals();
+    for (const run of group) addRun(target, run);
     const cost = runCostOf(target);
     byDay.push({
       date,
@@ -831,8 +873,17 @@ export function summarizeRuns(runs: RunSummary[], now: number, days?: number): S
       ...(cost !== undefined ? { cost } : {}),
       unpriced_requests: target.unpricedRequests,
     });
+    for (const [model, modelTarget] of modelTotals(group)) {
+      byDayModel.push({
+        date,
+        ...modelBucketOf(model, modelTarget),
+        unpriced_requests: modelTarget.unpricedRequests,
+      });
+    }
   }
   byDay.sort((a, b) => b.date.localeCompare(a.date));
+  // Detail rows read oldest-first; within a day, models are lexicographic.
+  byDayModel.sort((a, b) => a.date.localeCompare(b.date) || a.model.localeCompare(b.model));
 
   const ratios = runRatios(filtered);
   const cost = runCostOf(overall);
@@ -841,6 +892,7 @@ export function summarizeRuns(runs: RunSummary[], now: number, days?: number): S
     totals: runTotalsOf(overall),
     by_day: byDay,
     by_model: runBuckets(filtered),
+    ...(byDayModel.length > 0 ? { by_day_model: byDayModel } : {}),
     ...ratios,
     ...(cost !== undefined ? { cost } : {}),
     unpriced_requests: overall.unpricedRequests,
