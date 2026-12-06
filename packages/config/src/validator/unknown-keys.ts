@@ -120,6 +120,10 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
   ],
   // M4 P1：引擎控制 web 面开关（值域护栏在 validateEngineWebControlSettings）。
   engineWebControl: ['enabled', 'statusRatePerMinute'],
+  // capability-approval M5：ask 块（值域护栏在 validateAskSettings）。
+  // agent_answer.enabled＝非授权类 ask 上级应答总开关（缺省 false；A 档精确键）。
+  ask: ['agentAnswer'],
+  'ask.agentAnswer': ['enabled'],
   connect: ['token', 'tokenEnv', 'caFile'],
   // 0.61：`http.allowed_origins`（访问控制；缺省回落 auth.public_origins）。
   http: ['allowedOrigins'],
@@ -291,6 +295,17 @@ export function findUnknownNestedKeys(config: Record<string, unknown>): UnknownN
     }
   }
 
+  // ask.agentAnswer 子块（capability-approval M5；与 ui.messageVisibility 同一收口方式）。
+  const askAgentAnswer = isPlainObject(config.ask) ? config.ask.agentAnswer : undefined;
+  if (isPlainObject(askAgentAnswer)) {
+    const knownAa = KNOWN_BLOCK_KEYS['ask.agentAnswer'] ?? [];
+    for (const key of Object.keys(askAgentAnswer)) {
+      if (!knownAa.includes(key)) {
+        unknown.push({ path: `ask.agentAnswer.${key}`, key, block: 'ask.agentAnswer' });
+      }
+    }
+  }
+
   if (isPlainObject(config.hub)) {
     const hubTls = config.hub.tls;
     if (isPlainObject(hubTls)) {
@@ -448,6 +463,8 @@ export const KNOWN_CONFIG_KEYS = [
   'auth',
   // M4 P1：引擎控制 web 面独立开关（YAML engine_web_control；缺省 false）。
   'engineWebControl',
+  // capability-approval M5：ask 块（YAML ask；agent_answer.enabled 缺省 false）。
+  'ask',
   // 0.61：访问控制（浏览器能不能发 RPC），与 `auth.public_origins` 的 redirect_uri 来源分开。
   'http',
   'hub',

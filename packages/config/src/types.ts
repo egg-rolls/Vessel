@@ -6,6 +6,7 @@
  */
 
 export * from './types/agent.js';
+export * from './types/ask.js';
 export * from './types/attention.js';
 export * from './types/auth.js';
 export * from './types/connect.js';

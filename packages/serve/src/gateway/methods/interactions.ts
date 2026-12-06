@@ -57,8 +57,10 @@ export interface InteractionMethodsDeps {
     requestId: string,
     answers: unknown[],
     actor?: {
-      answered_by: 'human' | 'policy';
+      answered_by: 'human' | 'policy' | 'agent';
       answered_via?: 'tui' | 'rpc' | 'cli' | 'policy';
+      /** M5（additive）：服务端权威解析的应答者 agent id（仅 agent 归属）。 */
+      responder_agent_id?: string;
     },
     context?: AskRespondContext,
   ): unknown;
@@ -205,8 +207,11 @@ const interactionItemSchema = {
         batch_id: { type: 'string' },
         delivered_at: { type: 'number' },
         answered_at: { type: 'number' },
-        answered_by: { type: 'string', enum: ['human', 'policy'] },
+        answered_by: { type: 'string', enum: ['human', 'policy', 'agent'] },
         answered_via: { type: 'string', enum: ['tui', 'rpc', 'cli', 'policy'] },
+        // M5（additive）：应答者 agent id（仅 agent 归属）＋逐题归属（人类答案优先）。
+        responder_agent_id: { type: 'string' },
+        question_actors: {},
         policy: { type: 'string', enum: ['deny_after', 'auto_allow'] },
         latency_ms: { type: 'number' },
       },
@@ -503,8 +508,10 @@ export function createInteractionMethods(deps: InteractionMethodsDeps): RpcMetho
         properties: {
           ok: { type: 'boolean' },
           duplicate: { type: 'boolean' },
-          answered_by: { type: 'string', enum: ['human', 'policy'] },
+          answered_by: { type: 'string', enum: ['human', 'policy', 'agent'] },
           answered_via: { type: 'string', enum: ['tui', 'rpc', 'cli', 'policy'] },
+          // M5（additive）：应答者 agent id（仅 agent 归属；服务端权威解析）。
+          responder_agent_id: { type: 'string' },
           latency_ms: { type: 'number' },
           team_id: { type: 'string' },
           // 逐题结果（additive）：本次写进去的题 / 仍没答的题 / 因为已答过被跳过的题。

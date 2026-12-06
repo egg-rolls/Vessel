@@ -29,8 +29,25 @@ export interface StoredInteractionAnswer {
   /** ask 专用 */
   answers?: unknown[];
   answered_at: number;
-  answered_by?: 'human' | 'policy';
+  /**
+   * capability-approval M5（additive）：`'agent'` = 直接上级 agent 应答非授权类 ask
+   * （仅经服务端权威校验路径生产；开关缺省关）。旧记录缺省读侧按 human 理解。
+   */
+  answered_by?: 'human' | 'policy' | 'agent';
   answered_via?: 'tui' | 'rpc' | 'cli' | 'policy';
+  /**
+   * capability-approval M5（additive）：应答者 agent id（仅 `answered_by:'agent'` 生产）。
+   * 来源＝服务端从 responder 会话权威解析出的成员 id（非入参自报）；供读侧溯源。
+   */
+  responder_agent_id?: string;
+  /**
+   * capability-approval M5（additive）：逐题应答归属（question_id → 归属）。
+   *
+   * 「人类答案优先」的事实源：后到人类答案可覆盖 agent 已答的题（覆盖时改写该题
+   * 归属为 human）；agent 答案不得覆盖已落人类答案的题。缺省（旧记录）= 全部按
+   * human 理解（fail-closed：agent 不得覆盖）。仅 ask 记录生产。
+   */
+  question_actors?: Record<string, 'human' | 'policy' | 'agent'>;
   /** policy 专用：deny_after | auto_allow */
   policy?: 'deny_after' | 'auto_allow';
   latency_ms?: number;
@@ -151,9 +168,19 @@ function parseAnswer(value: unknown): StoredInteractionAnswer | undefined {
     answer.scope = value.scope;
   }
   if (Array.isArray(value.answers)) answer.answers = value.answers;
-  if (value.answered_by === 'human' || value.answered_by === 'policy') {
+  if (
+    value.answered_by === 'human' ||
+    value.answered_by === 'policy' ||
+    value.answered_by === 'agent'
+  ) {
     answer.answered_by = value.answered_by;
   }
+  // M5（additive）：应答者 agent id（仅 agent 归属生产；脏值丢弃不阻断整条记录）。
+  const responderAgentId = nonEmptyString(value.responder_agent_id);
+  if (responderAgentId !== undefined) answer.responder_agent_id = responderAgentId;
+  // M5（additive）：逐题归属（人类答案优先的事实源）；非法键值丢弃，缺省读侧按 human。
+  const questionActors = parseQuestionActors(value.question_actors);
+  if (questionActors !== undefined) answer.question_actors = questionActors;
   if (
     value.answered_via === 'tui' ||
     value.answered_via === 'rpc' ||
@@ -180,6 +207,26 @@ function parseQuestionIds(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const ids = value.filter((item): item is string => typeof item === 'string' && item.length > 0);
   return ids.length === 0 ? undefined : ids;
+}
+
+/**
+ * M5（additive）：逐题归属 map 的防御解析——只留「非空字符串键 → 合法归属值」，
+ * 其余丢弃（脏文件不该让整条记录读不出来）；空 map ⇒ undefined（不写该键）。
+ */
+function parseQuestionActors(
+  value: unknown,
+): Record<string, 'human' | 'policy' | 'agent'> | undefined {
+  if (!isRecord(value)) return undefined;
+  const actors: Record<string, 'human' | 'policy' | 'agent'> = {};
+  let count = 0;
+  for (const [key, item] of Object.entries(value)) {
+    if (key.length === 0) continue;
+    if (item === 'human' || item === 'policy' || item === 'agent') {
+      actors[key] = item;
+      count += 1;
+    }
+  }
+  return count === 0 ? undefined : actors;
 }
 
 function nonEmptyString(value: unknown): string | undefined {

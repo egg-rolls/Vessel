@@ -123,6 +123,10 @@ const A_TIER_EXACT_KEYS: ReadonlySet<string> = new Set([
   'agent.ownerId',
   'session.storagePath',
   'durable.path',
+  // capability-approval M5：非授权类 ask 的上级 agent 应答总开关（设计 §5/§8，
+  // main 一七六批裁「入 never_auto_approve（A 档，防自动放行）」）。agent 写路径
+  // 硬拒、永不进审批通道；开启只能由人类直接编辑配置文件（缺省 false＝M4 现态）。
+  'ask.agentAnswer.enabled',
 ]);
 
 /** A 档安全插件名：任何配置/启用面硬拒（redact-secrets / guardrail-pii / tool-policy）。 */

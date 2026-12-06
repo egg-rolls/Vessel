@@ -14,6 +14,7 @@ import type {
   UpdateConfig,
   VisionConfig,
 } from './agent.js';
+import type { AskConfig } from './ask.js';
 import type { AttentionConfig } from './attention.js';
 import type { AuthConfig } from './auth.js';
 import type { ConnectConfig, TransportConfig } from './connect.js';
@@ -96,6 +97,12 @@ export interface VesselConfig {
   emptyResponse?: EmptyResponseConfig;
   /** 0.6.1：工具权限免确认规则 */
   permission?: PermissionConfig;
+  /**
+   * capability-approval M5：ask 块（YAML `ask:`）。目前唯一键
+   * `ask.agent_answer.enabled`＝非授权类 ask 的直接上级 agent 应答总开关，
+   * **缺省 false（关）**；A 档精确键＋never_auto_approve 安全地板（见 types/ask.ts 头注）。
+   */
+  ask?: AskConfig;
   plugins?: PluginConfig[];
   update?: UpdateConfig;
   host?: HostConfig;

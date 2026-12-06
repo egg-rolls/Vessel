@@ -33,6 +33,10 @@
  *   高危，方法级永远人批（q-mcp-config-write-surface，architect/steward 双会签）。
  *   scoped 键经 vessel op=rpc 的 method 派生（permission-policy hitsNeverScoped），
  *   与 `agent.close` 同机制——即便 vessel 被 auto_approve/remember，本方法仍强制 ask。
+ * - `ask.agent_answer.enabled`：capability-approval M5 总开关（非授权类 ask 的上级
+ *   agent 应答）。main 一七六批裁「该键入 never_auto_approve（A 档，防自动放行）」：
+ *   声明为安全地板键（显式配置只增不删）；agent 写路径的实际硬拒由 capability-approval
+ *   A 档精确键分类承载（classifyConfigKey，桥＋服务端同源），开启只能人类直接编辑配置。
  */
 export const DEFAULT_NEVER_AUTO_APPROVE: readonly string[] = [
   'agent.close',
@@ -44,6 +48,8 @@ export const DEFAULT_NEVER_AUTO_APPROVE: readonly string[] = [
   'agent.update',
   'pii_reveal',
   'vessel.mcp.set-server',
+  // capability-approval M5（main 一七六批裁）：ask 上级应答总开关＝安全地板键。
+  'ask.agent_answer.enabled',
 ];
 
 /**

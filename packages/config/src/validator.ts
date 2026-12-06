@@ -34,6 +34,7 @@ import {
   validateUi,
 } from './validator/models.js';
 import {
+  validateAskSettings,
   validateEngineWebControlSettings,
   validateGatewaySettings,
   validateHttpSettings,
@@ -1058,6 +1059,10 @@ export function validateConfig(config: VesselConfig): ConfigValidationResult {
 
   // M4 P1：engine_web_control 块值域（开关布尔 / 限速 1..600；未知键由 KNOWN_BLOCK_KEYS 收口）。
   validateEngineWebControlSettings(config.engineWebControl, errors);
+
+  // capability-approval M5：ask 块值域（agent_answer.enabled 布尔，缺省 false；
+  // 未知键由 KNOWN_BLOCK_KEYS 收口）。
+  validateAskSettings(config.ask, errors);
 
   // 校验 auth（0.56；WebUI 登录：多 provider，见 auth-strategies）
   if (config.auth !== undefined) {

@@ -553,6 +553,38 @@ export function validateEngineWebControlSettings(
 }
 
 /**
+ * capability-approval M5：校验 `ask` 块（非授权类 ask 的上级 agent 应答开关）。
+ * agent_answer.enabled 布尔（缺省 false＝关，行为＝M4 现态全部人类）。
+ * 未知键由 KNOWN_BLOCK_KEYS 收口；该键为 A 档精确键（agent 写路径硬拒）。
+ */
+export function validateAskSettings(
+  ask: unknown,
+  errors: ConfigValidationError[] = [],
+): ConfigValidationError[] {
+  if (ask === undefined) return errors;
+  if (!isPlainObject(ask)) {
+    errors.push({ path: 'ask', message: 'ask must be an object' });
+    return errors;
+  }
+  const agentAnswer = ask.agentAnswer;
+  if (agentAnswer !== undefined && !isPlainObject(agentAnswer)) {
+    errors.push({ path: 'ask.agentAnswer', message: 'ask.agentAnswer must be an object' });
+    return errors;
+  }
+  if (isPlainObject(agentAnswer)) {
+    const enabled = agentAnswer.enabled;
+    if (enabled !== undefined && typeof enabled !== 'boolean') {
+      errors.push({
+        path: 'ask.agentAnswer.enabled',
+        message: 'ask.agentAnswer.enabled must be a boolean (default false)',
+        value: enabled,
+      });
+    }
+  }
+  return errors;
+}
+
+/**
  * tools-engine P1 加固：双开关一致性交叉校验（fail-loud，不静默）。
  *
  * 双开关：`gateway.engine_pool.size>0`（gateway 建池）+ `tools_engine.mode=pool`（node 直连池）。

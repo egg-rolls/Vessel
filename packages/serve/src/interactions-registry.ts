@@ -43,10 +43,23 @@ export interface PendingPermission {
   source?: string;
 }
 
-/** 应答者归属；agent 不是合法值（only-human）。 */
+/**
+ * 应答者归属。
+ *
+ * capability-approval M5（additive）：`'agent'` 成为合法值，但**仅**经服务端权威
+ * 校验路径生产（直接上级 agent 应答非授权类 ask；开关缺省关）。M4 的 only-human
+ * 语义对 human 档 ask 不变：`isHumanOnlyAsk` 闸在 registry API 层与流上回声层
+ * 都照旧丢弃非人类归属的非空答案。缺省 / 旧装配仍恒 `'human'`。
+ */
 export interface InteractionActor {
-  answered_by: 'human' | 'policy';
+  answered_by: 'human' | 'policy' | 'agent';
   answered_via?: 'tui' | 'rpc' | 'cli' | 'policy';
+  /**
+   * M5（additive）：应答者 agent id（仅 `answered_by:'agent'` 携带）。
+   * 来源＝服务端从应答者会话权威解析出的成员 id（agent service record），
+   * **不是入参自报**；装配层不得从 params 直接取。
+   */
+  responder_agent_id?: string;
 }
 
 /**
@@ -77,8 +90,10 @@ export interface PermissionRespondResult {
 export interface AskRespondResult {
   ok: true;
   duplicate?: true;
-  answered_by: 'human' | 'policy';
+  answered_by: 'human' | 'policy' | 'agent';
   answered_via?: 'tui' | 'rpc' | 'cli' | 'policy';
+  /** M5（additive）：应答者 agent id（仅 agent 归属；服务端权威解析）。 */
+  responder_agent_id?: string;
   latency_ms?: number;
   team_id?: string;
   /** 这次真正写进去的题 id（additive：分批提交时只含本批）。 */
@@ -229,10 +244,22 @@ function jsonEqual(left: unknown, right: unknown): boolean {
   return false;
 }
 
-/** `answered_by` 缺省视为 human；非法值（含伪造的 agent）返回 undefined。 */
-function readAnsweredBy(value: unknown): 'human' | 'policy' | undefined {
+/**
+ * `answered_by` 缺省视为 human；非法值返回 undefined。
+ * M5（additive）：`'agent'` 是合法读值（仅经权威校验路径生产）；调用方各自守闸
+ * （permission 永不接受 agent；ask 的 human 档由 isHumanOnlyAsk 闸丢弃）。
+ */
+function readAnsweredBy(value: unknown): 'human' | 'policy' | 'agent' | undefined {
   if (value === undefined) return 'human';
-  return value === 'human' || value === 'policy' ? value : undefined;
+  return value === 'human' || value === 'policy' || value === 'agent' ? value : undefined;
+}
+
+/**
+ * M5：permission/notify 记录永不产 agent 归属（写侧各闸已拒）；读侧脏值一律按
+ * human 理解（fail-closed），且类型上收窄回 only-human/policy 的结果契约。
+ */
+function readHumanPolicyAnsweredBy(value: unknown): 'human' | 'policy' {
+  return value === 'policy' ? 'policy' : 'human';
 }
 
 /**
@@ -338,6 +365,12 @@ export interface AskAnswerPlan {
   fresh: unknown[];
   /** 已答过、本次被跳过的题 id（幂等，不覆盖）。 */
   skipped: string[];
+  /**
+   * M5（additive）：本批**人类答案覆盖 agent 已答案**的题 id（「人类答案优先」）。
+   * 这些题的答案行在收口时被替换（不是追加），归属改写为 human。
+   * 仅 `actor='human'` 且该题既有归属确为 `'agent'` 时产生；agent/policy 批恒空。
+   */
+  overrides: string[];
   /** 合并后已答的题 id（旧 + 本批）。 */
   answered: string[];
   /** 仍未答的题 id。 */
@@ -352,6 +385,9 @@ export interface AskAnswerPlan {
  * 四条不变量：
  * - **未答的题不会因为别人被答而被带走**：`answered` 只加不减，`remaining` 只减不增；
  * - **同一题不得被答两次**：已答过的题进 `skipped`，不覆盖、不重投；
+ *   **M5 唯一例外（人类答案优先）**：`actor='human'` 且该题既有归属确为 `'agent'`
+ *   时，人类答案**替换**该题答案行（进 `fresh` + `overrides`，归属改写 human）；
+ *   agent 批永不覆盖（任何已答题一律 skipped），policy 批保持旧语义；
  * - **先归一，再去重**：每条答案先绑到具体题上（缺 question_id 的旧客户端按正文 /
  *   自己的题序位置回退），绑不上题的行不落笔 —— 记录里不允许出现没有题号的答案，
  *   否则重复提交会变成一条独立的新答案（这就是分批提交导致数据漂移的入口）；
@@ -361,12 +397,23 @@ export interface AskAnswerPlan {
 export function planAskAnswers(
   record: StoredInteraction,
   answers: readonly unknown[],
+  actor: 'human' | 'policy' | 'agent' = 'human',
 ): AskAnswerPlan {
   const slots = askQuestionSlots(record.input);
   const answeredBefore = record.answered_questions ?? [];
   const taken = new Set(answeredBefore);
   const fresh: unknown[] = [];
   const skipped: string[] = [];
+  const overrides: string[] = [];
+  const overridden = new Set<string>();
+  // M5「人类答案优先」：只有人类批可以覆盖「确由 agent 答过」的题；既有归属缺省
+  // （旧记录无 question_actors）一律按 human 理解 ⇒ 不覆盖（fail-closed）。
+  const questionActors = record.answer?.question_actors ?? {};
+  const canOverride = (questionId: string, answer: unknown): boolean =>
+    actor === 'human' &&
+    questionActors[questionId] === 'agent' &&
+    !overridden.has(questionId) &&
+    isRecord(answer);
 
   // 没有可枚举的题时只能整批收下，但**已经记过的同一份答案不能再记一遍**：这条路径
   // 同时被 RPC 和流上回声调用（echo 先落盘、RPC 兜底再来一次），不判等就是一份答案
@@ -380,15 +427,31 @@ export function planAskAnswers(
     }
     const explicit = isRecord(answer) ? nonEmptyString(answer.question_id) : undefined;
     // 自报题号且这题已答过：这就是重复提交，直接抄进 skipped（不要再猜别的题）。
+    // M5 例外：人类批覆盖 agent 已答案（人类答案优先）——替换而非追加。
     if (explicit !== undefined && taken.has(explicit)) {
-      skipped.push(explicit);
+      if (canOverride(explicit, answer)) {
+        overridden.add(explicit);
+        overrides.push(explicit);
+        fresh.push({ ...(answer as Record<string, unknown>), question_id: explicit });
+      } else {
+        skipped.push(explicit);
+      }
       continue;
     }
     if (slots.every((slot) => taken.has(slot.id))) {
       // 题已全被答过：任何还来的一行只能是重复（或对不上题的尾巴）。
       // 绝不追加成「新答案」—— 那会让一次双击把整条请求再投一遍。
+      // M5 例外同上：人类批对 agent 已答案的覆盖是替换，不是追加。
       const id = explicit ?? identifyQuestion(answer, slots);
-      if (id !== undefined) skipped.push(id);
+      if (id !== undefined) {
+        if (canOverride(id, answer)) {
+          overridden.add(id);
+          overrides.push(id);
+          fresh.push({ ...(answer as Record<string, unknown>), question_id: id });
+        } else {
+          skipped.push(id);
+        }
+      }
       continue;
     }
     // 先归一（补上题号）再按题号去重，顺序不能反：先判重就得先知道「这是哪题」，
@@ -397,7 +460,13 @@ export function planAskAnswers(
     const questionId = questionIdForAnswer(answer, slots, index);
     if (questionId === undefined) continue;
     if (taken.has(questionId)) {
-      skipped.push(questionId);
+      if (canOverride(questionId, answer)) {
+        overridden.add(questionId);
+        overrides.push(questionId);
+        fresh.push({ ...(answer as Record<string, unknown>), question_id: questionId });
+      } else {
+        skipped.push(questionId);
+      }
       continue;
     }
     taken.add(questionId);
@@ -409,6 +478,7 @@ export function planAskAnswers(
   return {
     fresh,
     skipped: [...new Set(skipped)],
+    overrides: [...new Set(overrides)],
     answered,
     remaining,
     final: slots.length === 0 ? true : remaining.length === 0,
@@ -597,10 +667,12 @@ export function createInteractionsRegistry(
   interface AnswerBatch {
     answers: unknown[];
     answered_at: number;
-    answered_by: 'human' | 'policy';
+    answered_by: 'human' | 'policy' | 'agent';
     answered_via?: StoredInteractionAnswer['answered_via'];
     latency_ms?: number;
     batch_id?: string;
+    /** M5（additive）：应答者 agent id（仅 agent 归属；服务端权威解析）。 */
+    responder_agent_id?: string;
   }
 
   /** 收口结果：本批真的写进去了什么 + 逐题进度。 */
@@ -633,16 +705,38 @@ export function createInteractionsRegistry(
   function settleAnswer(record: StoredInteraction, batch: AnswerBatch): SettleOutcome {
     const current = interactionRecords.get(record.requestId) ?? record;
     const declined = batch.answers.length === 0;
-    const plan = planAskAnswers(current, batch.answers);
+    const plan = planAskAnswers(current, batch.answers, batch.answered_by);
     const applied = plan.fresh.length > 0 || (declined && current.status === 'pending');
     if (!applied) return { ...plan, applied: false };
 
     // 拒绝回答（`answers: []`）不清空已记录的答案：人先前答过的那几题是事实，抹掉它
     // 等于让答复记录变成「什么都没答」。投递层看的是 `batch_answers`（拒绝时为空）→
     // 模型仍然读到「人类拒绝回答」那句原文。
+    //
+    // M5「人类答案优先」：overrides 里的题是「人类答案替换 agent 已答案」——先把被
+    // 覆盖的旧答案行摘掉再合并本批，否则同一题会在记录里出现两份答案（数据漂移）。
+    const overrideSet = new Set(plan.overrides);
+    const keptAnswers =
+      overrideSet.size === 0
+        ? (current.answer?.answers ?? [])
+        : (current.answer?.answers ?? []).filter((row) => {
+            const qid = isRecord(row) ? nonEmptyString(row.question_id) : undefined;
+            return qid === undefined || !overrideSet.has(qid);
+          });
     const mergedAnswers = declined
       ? (current.answer?.answers ?? [])
-      : sortAnswersByQuestion([...(current.answer?.answers ?? []), ...plan.fresh]);
+      : sortAnswersByQuestion([...keptAnswers, ...plan.fresh]);
+    // M5（additive）：逐题归属累积——本批写入的题归属＝本批 actor（覆盖题改写为
+    // human）。旧记录缺省无此键；空 map 不写（保持旧形状字节级不变）。
+    const questionActors: Record<string, 'human' | 'policy' | 'agent'> = {
+      ...(current.answer?.question_actors ?? {}),
+    };
+    if (!declined) {
+      for (const row of plan.fresh) {
+        const qid = isRecord(row) ? nonEmptyString(row.question_id) : undefined;
+        if (qid !== undefined) questionActors[qid] = batch.answered_by;
+      }
+    }
     const answer: StoredInteractionAnswer = {
       ...(current.answer ?? {}),
       answered_at: batch.answered_at,
@@ -653,7 +747,14 @@ export function createInteractionsRegistry(
       answers: mergedAnswers,
       // 本批新增的那些：投放只该带这一批，否则第二批会重发第一批的答案。
       batch_answers: declined ? [] : plan.fresh,
+      ...(Object.keys(questionActors).length > 0 ? { question_actors: questionActors } : {}),
     };
+    // M5：应答者 agent id 只随 agent 批落；人类批（含覆盖）清掉旧值（顶层归属已改写）。
+    if (batch.answered_by === 'agent' && batch.responder_agent_id !== undefined) {
+      answer.responder_agent_id = batch.responder_agent_id;
+    } else {
+      delete answer.responder_agent_id;
+    }
     const final = declined || plan.final;
     const next: StoredInteraction = {
       ...current,
@@ -685,8 +786,10 @@ export function createInteractionsRegistry(
     const isAsk = event.type === 'ask.user.answered';
     if (((record.kind ?? 'permission') === 'ask') !== isAsk) return;
     const answeredBy = readAnsweredBy(data.answered_by);
-    // 非法归属（含伪造的 agent）不得写进审计。
+    // 非法归属不得写进审计。
     if (answeredBy === undefined) return;
+    // M5：permission 应答面永不接受 agent 归属（only-human/policy 不变）。
+    if (!isAsk && answeredBy === 'agent') return;
     const answers = Array.isArray(data.answers) ? data.answers : undefined;
     const decision =
       data.decision === 'allow' || data.decision === 'deny' ? data.decision : undefined;
@@ -703,6 +806,15 @@ export function createInteractionsRegistry(
         return;
       }
     } else if (decision === undefined) {
+      return;
+    }
+    // M5：agent 归属必须携带服务端权威解析的应答者 id（respondAsk 发布时写入）；
+    // 缺省 ⇒ 丢弃（fail-closed：流上不得出现无主的 agent 答案）。
+    const responderAgentId = nonEmptyString(data.responder_agent_id);
+    if (isAsk && answeredBy === 'agent' && responderAgentId === undefined) {
+      logEvent('warn', 'interactions.ask.agent_answer_missing_responder', {
+        request_id: requestId,
+      });
       return;
     }
 
@@ -741,6 +853,9 @@ export function createInteractionsRegistry(
       latency_ms: latency,
       ...(answeredVia !== undefined ? { answered_via: answeredVia } : {}),
       ...(batchId !== undefined ? { batch_id: batchId } : {}),
+      ...(answeredBy === 'agent' && responderAgentId !== undefined
+        ? { responder_agent_id: responderAgentId }
+        : {}),
     });
   }
 
@@ -939,6 +1054,8 @@ export function createInteractionsRegistry(
         const record = interactionRecords.get(requestId);
         if (record !== undefined && record.kind === 'notify' && record.status === 'pending') {
           const answeredBy = readAnsweredBy(data.answered_by) ?? 'human';
+          // M5：notify 是人类侧记账，永不接受 agent 归属（fail-closed 丢弃）。
+          if (answeredBy === 'agent') return;
           settleNotify(record, {
             answered_at: eventTs(event),
             answered_by: answeredBy,
@@ -1015,6 +1132,10 @@ export function createInteractionsRegistry(
     // scope 优先；remember 是旧客户端的兼容写法（等价 always）。
     const resolvedScope: PermissionScope = scope ?? (remember ? 'always' : 'once');
     const attribution: InteractionActor = actor ?? { answered_by: 'human' };
+    // M5：permission 应答面永不接受 agent 归属（only-human/policy 不变；fail-closed）。
+    if (attribution.answered_by === 'agent') {
+      throw new RpcError('forbidden', 'Permission response requires a human or policy actor');
+    }
     const pending = pendingPermissions.get(requestId);
     if (pending !== undefined) {
       const record = interactionRecords.get(requestId);
@@ -1099,7 +1220,7 @@ export function createInteractionsRegistry(
           duplicate: true,
           ...(actor !== undefined
             ? {
-                answered_by: record.answer.answered_by ?? 'human',
+                answered_by: readHumanPolicyAnsweredBy(record.answer.answered_by),
                 ...(record.answer.answered_via !== undefined
                   ? { answered_via: record.answer.answered_via }
                   : {}),
@@ -1147,13 +1268,21 @@ export function createInteractionsRegistry(
         'Ask requires a human answer (authority-class or unclassified; fail-closed)',
       );
     }
+    // M5 结构闸：agent 归属必须携带服务端权威解析出的应答者 id（装配层义务，
+    // 非入参自报）；缺省 ⇒ fail-closed 拒。开关 / 直接上级 / member 校验在装配层。
+    if (
+      attribution.answered_by === 'agent' &&
+      nonEmptyString(attribution.responder_agent_id) === undefined
+    ) {
+      throw new RpcError('forbidden', 'Agent answer requires a server-resolved responder identity');
+    }
     const batchId =
       context?.batch_id !== undefined && context.batch_id !== '' ? context.batch_id : undefined;
     if (record.status === 'pending') {
       const now = Date.now();
       const latency = Math.max(0, now - record.created_at);
       const declined = answers.length === 0;
-      const plan = planAskAnswers(record, answers);
+      const plan = planAskAnswers(record, answers, attribution.answered_by);
       if (!declined && plan.fresh.length === 0) {
         // 每一题都已经答过：这是幂等重放（双击 / 多端重复提交）。
         // 不发事件、不落盘、不投放 —— 只把「跳过了哪些题」明确回给调用方，
@@ -1162,6 +1291,9 @@ export function createInteractionsRegistry(
           ok: true,
           duplicate: true,
           answered_by: attribution.answered_by,
+          ...(attribution.answered_by === 'agent' && attribution.responder_agent_id !== undefined
+            ? { responder_agent_id: attribution.responder_agent_id }
+            : {}),
           ...(attribution.answered_via !== undefined
             ? { answered_via: attribution.answered_via }
             : {}),
@@ -1195,6 +1327,9 @@ export function createInteractionsRegistry(
           ...(batchId !== undefined ? { batch_id: batchId } : {}),
           ...(record.session_id !== undefined ? { session_id: record.session_id } : {}),
           answered_by: attribution.answered_by,
+          ...(attribution.answered_by === 'agent' && attribution.responder_agent_id !== undefined
+            ? { responder_agent_id: attribution.responder_agent_id }
+            : {}),
           ...(attribution.answered_via !== undefined
             ? { answered_via: attribution.answered_via }
             : {}),
@@ -1209,6 +1344,9 @@ export function createInteractionsRegistry(
         answers: declined ? [] : plan.fresh,
         answered_at: now,
         answered_by: attribution.answered_by,
+        ...(attribution.answered_by === 'agent' && attribution.responder_agent_id !== undefined
+          ? { responder_agent_id: attribution.responder_agent_id }
+          : {}),
         ...(attribution.answered_via !== undefined
           ? { answered_via: attribution.answered_via }
           : {}),
@@ -1217,11 +1355,18 @@ export function createInteractionsRegistry(
       });
       // 返回体描述的是**这次提交**写成了什么（不是上面那次空转）：题号来自本批的规划，
       // 其余字段以落定后的记录为准。客户端据此决定「卡片还能不能收」。
+      // M5：人类覆盖 agent 已答案的题（overrides）也算「这次写成了」（替换写入）。
       const answeredBefore = new Set(record.answered_questions ?? []);
-      const writtenNow = declined ? [] : plan.answered.filter((id) => !answeredBefore.has(id));
+      const overrideSet = new Set(plan.overrides);
+      const writtenNow = declined
+        ? []
+        : plan.answered.filter((id) => !answeredBefore.has(id) || overrideSet.has(id));
       return {
         ok: true,
         answered_by: attribution.answered_by,
+        ...(attribution.answered_by === 'agent' && attribution.responder_agent_id !== undefined
+          ? { responder_agent_id: attribution.responder_agent_id }
+          : {}),
         ...(attribution.answered_via !== undefined
           ? { answered_via: attribution.answered_via }
           : {}),
@@ -1235,7 +1380,58 @@ export function createInteractionsRegistry(
     }
     if (record.status === 'answered') {
       // 已收口的请求：同题再来 = 幂等（duplicate + skipped）；不同答案仍是冲突。
-      const plan = planAskAnswers(record, answers);
+      const plan = planAskAnswers(record, answers, attribution.answered_by);
+      // M5「人类答案优先」：后到的人类答案可以覆盖 agent 已落的答案——即使请求已
+      // 收口。覆盖批走与 pending 相同的 publish + settle 出口（替换而非追加）；
+      // 投放按既有分批语义把人类批作为新消息送达（wasAnsweredBefore=true）。
+      // agent 批到不了这里（overrides 恒空）：agent 答案不得覆盖已落人类答案。
+      if (attribution.answered_by === 'human' && plan.overrides.length > 0) {
+        const now = Date.now();
+        const latency = Math.max(0, now - record.created_at);
+        answerStream().publish({
+          type: 'ask.user.answered',
+          run_id: record.run_id,
+          data: {
+            requestId,
+            answers: plan.fresh,
+            final: true,
+            ...(batchId !== undefined ? { batch_id: batchId } : {}),
+            ...(record.session_id !== undefined ? { session_id: record.session_id } : {}),
+            answered_by: 'human',
+            ...(attribution.answered_via !== undefined
+              ? { answered_via: attribution.answered_via }
+              : {}),
+            latency_ms: latency,
+            ...(record.team_id !== undefined ? { team_id: record.team_id } : {}),
+          },
+          ts: now,
+        });
+        // 已收口记录的流上回声被 recordStreamResponse 的 pending 闸挡住（设计如此：
+        // 回声只落 pending 迁移），覆盖的落盘由这一句兜底完成——与离线装配同一路径。
+        settleAnswer(record, {
+          answers: plan.fresh,
+          answered_at: now,
+          answered_by: 'human',
+          ...(attribution.answered_via !== undefined
+            ? { answered_via: attribution.answered_via }
+            : {}),
+          latency_ms: latency,
+          ...(batchId !== undefined ? { batch_id: batchId } : {}),
+        });
+        return {
+          ok: true,
+          answered_by: 'human',
+          ...(attribution.answered_via !== undefined
+            ? { answered_via: attribution.answered_via }
+            : {}),
+          latency_ms: latency,
+          ...(record.team_id !== undefined ? { team_id: record.team_id } : {}),
+          answered_questions: plan.overrides,
+          remaining_questions: [],
+          ...(plan.skipped.length > 0 ? { skipped_questions: plan.skipped } : {}),
+          final: true,
+        };
+      }
       const recordedAnswers = record.answer?.answers ?? [];
       const sameAnswers = jsonEqual(recordedAnswers, answers);
       // 逐题幂等：这一批里一题都没新增，且至少认出了一题是「已答过」的。
@@ -1272,6 +1468,10 @@ export function createInteractionsRegistry(
 
   function ackNotify(requestId: string, actor?: InteractionActor): NotifyAckResult {
     const attribution: InteractionActor = actor ?? { answered_by: 'human' };
+    // M5：notify 是人类侧记账，永不接受 agent 归属（fail-closed）。
+    if (attribution.answered_by === 'agent') {
+      throw new RpcError('forbidden', 'Notify ack requires a human or policy actor');
+    }
     const record = interactionRecords.get(requestId);
     if (record === undefined || record.kind !== 'notify') {
       throw new RpcError('not_found', `Notify request not found: ${requestId}`);
@@ -1281,7 +1481,7 @@ export function createInteractionsRegistry(
       return {
         ok: true,
         duplicate: true,
-        answered_by: record.answer?.answered_by ?? 'human',
+        answered_by: readHumanPolicyAnsweredBy(record.answer?.answered_by),
         ...(record.answer?.answered_via !== undefined
           ? { answered_via: record.answer.answered_via }
           : {}),
