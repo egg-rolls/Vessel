@@ -18,8 +18,11 @@ import type { BasicToolsConfig } from './config.js';
  * 做过多限制，他们有自觉」）。它不再是"不可放行"的敏感路径——agent 可以读写自己的配置。
  * 保留 `~/.ssh` / `~/.aws` / `~/.gnupg`：那不是我们自己的配置，是**第三方凭据**，误改影响别人。
  * 若要进一步放开，改这里即可（只此一处，read/edit 路径边界与 bash 命令文本匹配同源）。
+ *
+ * capability-approval M4：additive 导出——ask authority 分类（core/runtime/ask-authority.ts
+ * 经装配层注入）消费**同一份**凭据路径清单，禁止另立副本（设计 §8「分类清单与 A 档同源」）。
  */
-const DEFAULT_DENY_PATHS: readonly string[] = ['~/.ssh', '~/.aws', '~/.gnupg'];
+export const DEFAULT_DENY_PATHS: readonly string[] = ['~/.ssh', '~/.aws', '~/.gnupg'];
 
 /** 只展开开头的 `~`，不解析相对路径 */
 function expandHomePrefix(entry: string): string {

@@ -26,6 +26,7 @@ import {
   DEFAULT_TIMELINE_OPTIONS,
   type DefaultModelIdentity,
   type EnvInjectionConfig,
+  isSensitiveKey,
   resolveEnvCadence,
   resolveEnvChannel,
   type VesselConfig,
@@ -84,7 +85,7 @@ import { ownerSelfCard } from '../agent/self-card';
 import type { FeishuChannelLike, MetricsControlLike } from '../cli/control-plane-types';
 import { emptyResponsePolicyOf } from '../config/empty-response-settings';
 import { normalizeLegacyToolName } from '../config/legacy-tool-names';
-import { mergeNeverAutoApprove } from '../config/permission-defaults';
+import { DEFAULT_NEVER_AUTO_APPROVE, mergeNeverAutoApprove } from '../config/permission-defaults';
 import { visionSettingsOf } from '../config/vision-settings';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
@@ -1023,12 +1024,27 @@ export async function buildTenantRuntime(
   // 0.15：ui.askUser=false 按 tenant 关闭（overlay 生效）；无客户端入口不会传 true。
   if (options.registerAskUser === true && config.ui?.askUser !== false) {
     const { createAskUserTool } = await import('../../packages/tui/src/renderer/ask-user');
+    // capability-approval M4：ask authority 分类的 A 档**同源引用**（单源注入，禁第二份清单）：
+    // - credentialPaths ← basic-tools DEFAULT_DENY_PATHS + 配置 deny_paths（read/edit/bash 同一份边界）；
+    // - neverAutoApprove ← DEFAULT_NEVER_AUTO_APPROVE（perm-F1 单一真源）；
+    // - isSensitiveKey ← packages/config/secrets.ts（redact-secrets 写面自守同源）。
+    // 与 basic-tools 边界同口径：install 期快照（热更 deny_paths 不追溯已装工具）。
+    const { DEFAULT_DENY_PATHS } = await import(
+      '../../plugins/tools/basic-tools/src/path-boundary'
+    );
+    const { parseBasicToolsConfig } = await import('../../plugins/tools/basic-tools/src/config');
+    const basicToolsConfig = parseBasicToolsConfig(pluginConfigs['basic-tools']);
+    const askAuthorityRefs = {
+      credentialPaths: [...DEFAULT_DENY_PATHS, ...(basicToolsConfig.denyPaths ?? [])],
+      neverAutoApprove: DEFAULT_NEVER_AUTO_APPROVE,
+      isSensitiveKey,
+    };
     plugins.push({
       name: 'ask-user',
       version: '0.1.0',
       description: 'Ask-user interactive tool (ADR-029)',
       install(host) {
-        host.registerTool(createAskUserTool());
+        host.registerTool(createAskUserTool({ authorityRefs: askAuthorityRefs }));
       },
     });
   }
