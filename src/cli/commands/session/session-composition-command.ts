@@ -3,8 +3,9 @@
  * （AX 自服务 · 自观组 · O8 AI-first parity G3）。
  *
  * 只读包装既有 RPC `sessions.composition`（permission read）：请求视图 token
- * 按成分分解（固定 11 键，键集复用 core `context/composition.ts` 的
- * `COMPOSITION_COMPONENT_KEYS`，勿本地另抄），回答「窗口被什么占据」。
+ * 按成分分解（固定键集复用 core `context/composition.ts` 的
+ * `COMPOSITION_COMPONENT_KEYS`，勿本地另抄；composition-assistant-split 起 14 键，
+ * 旧快照缺新键显示 `—`），回答「窗口被什么占据」。
  * 顺序新 → 旧；无数据 = 空数组（exit 0，非错误）；端口缺省 ⇒ not_supported
  * （可读错误 exit 1，提示旧装配，不谎报空数据）。
  *
@@ -61,8 +62,8 @@ function formatShare(share: number | undefined): string {
 }
 
 /**
- * 成分表：固定 11 键缺键显示 `—`；未知键 additive 容忍（一并渲染不崩）。
- * 排序按 tokens 降序（缺值排尾）；share 渲染为百分比。
+ * 成分表：固定键集（core `COMPOSITION_COMPONENT_KEYS`）缺键显示 `—`；未知键
+ * additive 容忍（一并渲染不崩）。排序按 tokens 降序（缺值排尾）；share 渲染为百分比。
  */
 function componentRows(components: Record<string, unknown>): string[] {
   const entries = new Map<string, Record<string, unknown> | undefined>();
