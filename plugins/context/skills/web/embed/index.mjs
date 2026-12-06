@@ -3219,7 +3219,7 @@ const Tr = {
   }
 ), ie = we(function({ variant: r, size: t, type: n = "button", className: s, children: a, ...l }, u) {
   return /* @__PURE__ */ o("button", { ...l, ref: u, type: n, className: re(Pr({ variant: r, size: t }), s), children: a });
-}), _e = "w-full min-w-0 rounded-sm border-0 bg-sunken px-2.75 py-2 text-md text-ink shadow-elev-inset transition-colors placeholder:text-faint focus:outline-none focus:shadow-focus pointer-coarse:min-h-touch disabled:cursor-not-allowed disabled:opacity-45 forced-colors:border", He = "bg-danger-soft text-danger";
+}), _e = "w-full min-w-0 rounded-sm border-0 bg-sunken px-2.75 py-2 text-md max-compact:[font-size:var(--size-lg)] text-ink shadow-elev-inset transition-colors placeholder:text-faint focus:outline-none focus:shadow-focus pointer-coarse:min-h-touch disabled:cursor-not-allowed disabled:opacity-45 forced-colors:border", He = "bg-danger-soft text-danger";
 we(function({ invalid: r, className: t, "aria-invalid": n, ...s }, a) {
   return /* @__PURE__ */ o(
     "input",
@@ -3504,7 +3504,7 @@ function Br({ title: e, subtitle: r, children: t, className: n }) {
     "div",
     {
       className: re(
-        "mx-auto flex w-full max-w-[var(--content-max)] flex-col p-6 pb-10 max-compact:px-3 max-compact:pt-4 max-compact:pb-7",
+        "mx-auto flex w-full max-w-[var(--content-max)] shrink-0 flex-col p-6 pb-10 max-compact:px-3 max-compact:pt-4 max-compact:pb-7",
         n
       ),
       children: [
@@ -3523,7 +3523,7 @@ const jr = we(function({ value: r, onChange: t, placeholder: n, ariaLabel: s, cl
     {
       ref: l,
       className: re(
-        "h-control w-full min-w-0 rounded-sm border-0 bg-sunken px-3 text-sm text-ink shadow-elev-inset transition-colors placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
+        "h-control w-full min-w-0 rounded-sm border-0 bg-sunken px-3 text-sm max-compact:[font-size:var(--size-lg)] text-ink shadow-elev-inset transition-colors placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
         a
       ),
       type: "search",

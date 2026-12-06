@@ -3076,7 +3076,7 @@ const eo = {
   }
 ), G = Ae(function({ variant: o, size: t, type: r = "button", className: l, children: i, ...s }, m) {
   return /* @__PURE__ */ n("button", { ...s, ref: m, type: r, className: Z(ro({ variant: o, size: t }), l), children: i });
-}), Qe = "w-full min-w-0 rounded-sm border-0 bg-sunken px-2.75 py-2 text-md text-ink shadow-elev-inset transition-colors placeholder:text-faint focus:outline-none focus:shadow-focus pointer-coarse:min-h-touch disabled:cursor-not-allowed disabled:opacity-45 forced-colors:border", Xe = "bg-danger-soft text-danger";
+}), Qe = "w-full min-w-0 rounded-sm border-0 bg-sunken px-2.75 py-2 text-md max-compact:[font-size:var(--size-lg)] text-ink shadow-elev-inset transition-colors placeholder:text-faint focus:outline-none focus:shadow-focus pointer-coarse:min-h-touch disabled:cursor-not-allowed disabled:opacity-45 forced-colors:border", Xe = "bg-danger-soft text-danger";
 function H({
   label: e,
   htmlFor: o,
@@ -3474,7 +3474,7 @@ Ae(function({ value: o, onChange: t, placeholder: r, ariaLabel: l, className: i 
     {
       ref: s,
       className: Z(
-        "h-control w-full min-w-0 rounded-sm border-0 bg-sunken px-3 text-sm text-ink shadow-elev-inset transition-colors placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
+        "h-control w-full min-w-0 rounded-sm border-0 bg-sunken px-3 text-sm max-compact:[font-size:var(--size-lg)] text-ink shadow-elev-inset transition-colors placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
         i
       ),
       type: "search",
