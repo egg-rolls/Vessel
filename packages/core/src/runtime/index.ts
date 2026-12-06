@@ -15,6 +15,18 @@ export type {
   ToolNameEntry,
   ToolNameViolation,
 } from '../types/tool-name.js';
+// capability-approval M4：ask authority 分类（入口 fail-closed；A 档清单经 refs 同源注入）。
+export {
+  type AskAuthorityClass,
+  type AskAuthorityDecision,
+  type AskAuthorityQuestion,
+  type AskAuthorityRefs,
+  classifyAskAuthority,
+  isNonAuthorityCategory,
+  NON_AUTHORITY_ASK_CATEGORIES,
+  type NonAuthorityAskCategory,
+  readAskAuthority,
+} from './ask-authority.js';
 export { toErrorEnvelope } from './error-envelope.js';
 export {
   type ErrorSummary,
