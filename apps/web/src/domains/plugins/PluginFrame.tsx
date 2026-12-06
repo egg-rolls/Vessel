@@ -6,7 +6,8 @@
  * - 只接受来自本 iframe `contentWindow` 的消息；opaque sandbox 的 `event.origin`
  *   为字符串 `"null"`，因此按 source 做硬校验，origin 只做允许值校验。
  * - plugin id 来自已渲染的 contributions；方法名必须在该 plugin 的 rpc/commands 白名单。
- * - 未知消息静默丢弃，不抛错、不回显。
+ * - 未知/畸形/来源不符的消息仍静默丢弃；合法 id 的 RPC 请求被拒时回
+ *   `plugin_rpc_denied` 错误帧，保证插件侧 promise 必 settle。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorState, LoadingState } from '../../components/States';
@@ -149,8 +150,35 @@ export function PluginFrame({
       const id = message.id;
       const method = message.method;
       if (typeof id !== 'string' || id === '' || id.length > MAX_MESSAGE_ID) return;
-      if (typeof method !== 'string' || !methods.has(method)) return;
-      if (inFlight.has(id)) return;
+      // 合法 id 的请求被拒必回错误帧（不转发 gateway、不进 inFlight），
+      // 否则插件侧按 id 等待的 promise 永不 settle（无限 loading）。
+      if (typeof method !== 'string' || method === '') {
+        postToFrame({
+          type: RPC_RESULT,
+          id,
+          error: { code: 'plugin_rpc_denied', message: 'method is required' },
+        });
+        return;
+      }
+      if (!methods.has(method)) {
+        postToFrame({
+          type: RPC_RESULT,
+          id,
+          error: {
+            code: 'plugin_rpc_denied',
+            message: `"${method}" is not declared in contributes.rpc`,
+          },
+        });
+        return;
+      }
+      if (inFlight.has(id)) {
+        postToFrame({
+          type: RPC_RESULT,
+          id,
+          error: { code: 'plugin_rpc_denied', message: 'duplicate in-flight request id' },
+        });
+        return;
+      }
       inFlight.add(id);
       void client
         .rpc<unknown>(`plugin.${pluginId}.${method}`, message.params)
