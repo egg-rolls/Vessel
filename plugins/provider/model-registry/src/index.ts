@@ -19,6 +19,8 @@
 import type { ModelEntry, ModelRegistrySnapshot } from '@vessel-agent/config';
 import {
   CREDENTIAL_ID_RE,
+  PROTOCOL_DEFAULT_BASE_URLS,
+  PROVIDER_DEFAULT_MODELS,
   readMigrationReport,
   resolveEffectiveApiKey,
   resolveModelRef,
@@ -193,6 +195,21 @@ async function credentialDtos(
   });
 }
 
+/**
+ * 厂商预设（onboarding B3a，additive）：list 响应附带的公开静态预设——
+ * 协议默认 baseUrl（PROTOCOL_DEFAULT_BASE_URLS）＋ provider 默认 model
+ * （PROVIDER_DEFAULT_MODELS）。单源 = packages/config defaults.ts，经服务端
+ * import 透传（web-src 不 import packages/config——defaults.ts 运行时依赖
+ * @vessel-agent/core，直接 import 会拖 core 进 iframe 单 chunk）。
+ * 只含公开端点与模型名，无任何密钥/敏感值；不读配置、不触凭证库、无副作用。
+ */
+function vendorPresets(): Record<string, unknown> {
+  return {
+    baseUrls: { ...PROTOCOL_DEFAULT_BASE_URLS },
+    defaultModels: { ...PROVIDER_DEFAULT_MODELS },
+  };
+}
+
 async function handleList(): Promise<Record<string, unknown>> {
   const { config, snapshot, legacyPresent } = await readRegistry();
   const entries = Object.values(snapshot.entries).map((entry) => ({
@@ -217,6 +234,8 @@ async function handleList(): Promise<Record<string, unknown>> {
     ...(snapshot.defaultRef !== undefined ? { default: snapshot.defaultRef } : {}),
     ...(effective !== undefined ? { effective } : {}),
     legacyPresent,
+    // B3a additive：既有字段语义不变，仅新增 presets 键（旧客户端忽略未知键）。
+    presets: vendorPresets(),
     ...(migration !== undefined ? { migration } : {}),
   };
 }

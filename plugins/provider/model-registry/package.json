@@ -111,7 +111,7 @@
       "rpc": [
         {
           "name": "list",
-          "description": "Registry snapshot: credentials / entries / default / effective / legacyPresent",
+          "description": "Registry snapshot: credentials / entries / default / effective / legacyPresent / presets (public vendor default baseUrls + default models; no secrets)",
           "permission": "read"
         },
         {
