@@ -65,7 +65,7 @@ export function GatewayView({ navigate }: { navigate: (route: Route) => void }) 
   const uptime = uptimeParts(healthData?.node.started_at);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain">
+    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain motion-appear">
       <PageScaffold title={t('gateway.title')} subtitle={t('gateway.subtitle')}>
         {/* 连接表单唯一入口（0.45 IA）；无 token 时也要可编辑。 */}
         <ConnectionForm />
