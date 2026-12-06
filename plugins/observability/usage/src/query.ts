@@ -204,10 +204,15 @@ export class QueryRuntime {
    *
    * A rebuild that had to **partially read a session** (tail truncation) is
    * **not** persisted, so short rows can never masquerade as complete later.
-   * A rebuild the deadline stopped **between sessions** does persist the
-   * complete rows it read: their `(size, mtime)` stamps make the next query
-   * incremental (only the sessions not reached are re-read), which is how a
-   * cold corpus converges to a full answer instead of truncating forever.
+   * A rebuild the deadline stopped **between sessions** persists a **merge**:
+   * the complete rows it read, the carried-over rows whose stamps still match,
+   * **and the previous index's rows for every on-disk session it did not reach**
+   * (kept at their old stamps, so the next query re-reads the ones that moved).
+   * A truncated sweep therefore never regresses the persisted index — it can
+   * only add to it — and an empty sweep can never overwrite a `runs > 0` index
+   * (the empty-index → empty-cache → empty-again loop). That is how a cold
+   * corpus converges to a full answer instead of truncating forever *or*
+   * starving the pages with a confident zero.
    */
   private async loadRuns(scan: SessionScan, deadline?: number): Promise<RunSnapshot> {
     const dataDir = this.dataDir as string;
@@ -254,6 +259,7 @@ export class QueryRuntime {
     let bytesRead = 0;
     let partial = 0;
     let timedOut = false;
+    const refreshed = new Set<string>();
     for (const file of stale) {
       // Cooperative deadline: stop opening sessions at this instant. Everything
       // merged so far is a set of *complete* units (carried-over index rows plus
@@ -271,6 +277,26 @@ export class QueryRuntime {
         this.settings,
       );
       merged.push({ id: file.id, size: file.size, mtime: Math.floor(file.mtimeMs), runs });
+      refreshed.add(file.id);
+    }
+
+    // A deadline that stopped the sweep must not drop what the previous index
+    // already knew about sessions still on disk: every stale session the sweep
+    // did not reach keeps its old rows **at their old (size, mtime) stamps**.
+    // An unchanged file's rows are still exact; a changed file's old stamps do
+    // not match, so the next query with a live budget re-reads it. The persisted
+    // index is then a merge that never regresses over the previous one for
+    // on-disk sessions — a truncated sweep can only add coverage, never empty it.
+    let carriedForward = 0;
+    if (timedOut) {
+      for (const file of stale) {
+        if (refreshed.has(file.id)) continue;
+        const old = previous.get(file.id);
+        if (old !== undefined) {
+          merged.push(old);
+          carriedForward += 1;
+        }
+      }
     }
 
     const runs: RunSummary[] = [];
@@ -280,13 +306,17 @@ export class QueryRuntime {
     this.lastRunCount = runs.length;
 
     const complete = partial === 0 && !timedOut;
+    // Coverage stays honest about what is *fresh*: carried-forward rows describe
+    // the previous index's stamps, not this call's read, so they do not count
+    // toward files_read (they are still served, and files_truncated says so).
+    const freshFiles = merged.length - carriedForward;
     const snapshot: RunSnapshot = {
       runs,
       source: {
         truncated: !complete,
         files_truncated: timedOut,
         partial_files: partial,
-        files_read: timedOut ? merged.length : scan.files.length,
+        files_read: timedOut ? freshFiles : scan.files.length,
         files_in_window: scan.files.length,
         files_total: scan.files.length,
         bytes_read: bytesRead,
@@ -301,7 +331,17 @@ export class QueryRuntime {
     // a per-session partial read (tail truncation): those rows are short, and
     // a stamp would hide that. Missing sessions cannot masquerade as complete:
     // absent stamps are re-read by the next call.
-    if (partial === 0 && stale.length > 0) {
+    //
+    // Hard guard: an empty result must never overwrite an index that has runs.
+    // The carry-forward above already makes a truncated sweep a merge, but this
+    // is the belt-and-braces floor against the production incident (a budget-
+    // exhausted sweep persisted runs:0 over runs:7682, and every later query
+    // then read the empty index as its cache and stayed empty): with no rows to
+    // write and rows on disk, keep the file — the next query re-reads the
+    // sessions from the timelines, which are the source of truth.
+    const previousRuns = indexed?.header.runs ?? 0;
+    const wouldEmptyExisting = runs.length === 0 && previousRuns > 0;
+    if (partial === 0 && stale.length > 0 && !wouldEmptyExisting) {
       try {
         await writeUsageIndex(dataDir, merged, scan.sources);
       } catch (error) {
@@ -312,6 +352,11 @@ export class QueryRuntime {
           process.stderr.write(`[usage] usage index not written: ${reason}\n`);
         }
       }
+    } else if (wouldEmptyExisting && !this.indexWarningLogged) {
+      this.indexWarningLogged = true;
+      process.stderr.write(
+        `[usage] usage index kept: an empty sweep must not overwrite ${previousRuns} indexed runs\n`,
+      );
     }
     // Memoize even a deadline-truncated snapshot: a sibling query queued behind
     // this one (its budget already spent) reuses these rows instead of starting

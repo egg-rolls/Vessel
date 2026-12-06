@@ -34,24 +34,28 @@
  * A query never reads a whole session timeline into memory, and never reads an
  * unbounded amount of disk:
  *
- * - **One session** is read into at most `maxBytesPerFile` (32 MiB) of raw
+ * - **One session** is read into at most `maxBytesPerFile` (64 MiB) of raw
  *   `wal.log` — the tail when the file is bigger, and then the session is
  *   reported as `partial_files`, never silently shortened. The biggest real
  *   session today is 8.0 MiB of `wal.log` (20万 seq session: the seq space is
- *   dominated by chunk frames, which live in blocks), i.e. 4x headroom.
- * - **One call** is capped by `maxBytesPerCall` (128 MiB) and
+ *   dominated by chunk frames, which live in blocks), i.e. 8x headroom.
+ * - **One call** is capped by `maxBytesPerCall` (512 MiB) and
  *   `maxFilesPerCall` (4096 sessions). The reference corpus is 327 timelines /
  *   417 MiB and a full sweep measures ~6.9 s end to end (read + `JSON.parse`, a
- *   Windows filesystem, one core) => ~60 MB/s, so the byte ceiling is ~2.2 s of
- *   worker time there (and the wall-clock budget below bounds slower disks).
- *   A *range* query opens only the sessions whose mtime is inside the
- *   range, which is a handful.
- * - **One call is also bounded in wall time** (`LOAD_EVENTS_BUDGET_MS`, 6 s):
- *   the byte ceiling alone can still mean ~9 s of cold reading on a big corpus,
- *   and the host SIGTERMs the plugin at 10 s. The read loop stops opening new
- *   sessions once the budget is spent; cached sessions are always collected
- *   (they cost zero bytes), and everything the budget did not reach is reported
- *   through the existing `files_truncated` coverage — never silently dropped.
+ *   Windows filesystem, one core) => ~60 MB/s. The byte caps are memory/IO
+ *   ceilings, **not** timing devices: what keeps a call inside the host's 10 s
+ *   kill window is the caller's cooperative deadline (worker-client.ts) and the
+ *   wall-clock budget below, which stop the sweep at a session boundary no
+ *   matter how many bytes the caps would still allow. A *range* query opens
+ *   only the sessions whose mtime is inside the range, which is a handful.
+ * - **One call is also bounded in wall time** (`LOAD_EVENTS_BUDGET_MS`, 30 s):
+ *   a ceiling for calls with no caller deadline (direct embedders, probes),
+ *   sized for a production-scale cold sweep (~1 GiB of `wal.log` at 30-60 MB/s).
+ *   On the RPC path the caller's cooperative deadline (7.5 s) always cuts earlier.
+ *   The read loop stops opening new sessions once the budget is spent; cached
+ *   sessions are always collected (they cost zero bytes and are never cut by
+ *   any budget), and everything the budget did not reach is reported through
+ *   the existing `files_truncated` coverage — never silently dropped.
  * - **Retained memory** is projected usage events only (`EVENT_DATA_FIELDS`),
  *   capped by `maxRetainedBytesTotal` (192 MiB of raw usage-line bytes ~= 0.4-0.6
  *   GiB of heap worst case) with whole-session LRU eviction. Cache entries are
@@ -208,7 +212,7 @@ export interface LoadResult {
   files_total: number;
   /** Timelines the range actually covers, after the lower-bound filter and, with an `until` bound, the authoritative first-line judgement. */
   files_in_window: number;
-  /** Timelines this call covered (a newest-first prefix of the window). */
+  /** Timelines this call covered (all warm sessions, then a newest-first cold prefix under the byte caps). */
   files_covered: number;
   /** Bytes read from `wal.log` files by this call. */
   bytes_read: number;
@@ -305,12 +309,15 @@ const EVENT_DATA_FIELDS: Record<string, readonly string[]> = {
  * 327 timelines, 417 MiB, 282k lines, one Windows filesystem, ~60 MB/s end to
  * end including `JSON.parse`):
  *
- * - `maxBytesPerFile` 32 MiB — biggest real `wal.log` is 8.0 MiB, so 4x headroom;
+ * - `maxBytesPerFile` 64 MiB — biggest real `wal.log` is 8.0 MiB, so 8x headroom;
  *   beyond it the tail is scanned and the session is counted in `partial_files`;
- * - `maxBytesPerCall` 128 MiB — ~2.2 s of cold reading at the reference ~60 MB/s;
- *   tightened from 512 MiB, whose ~9 s ceiling could reach the host's 10 s kill
- *   on a slow filesystem. The wall-clock budget (`LOAD_EVENTS_BUDGET_MS`) and
- *   the caller's cooperative deadline bound what the byte cap cannot;
+ * - `maxBytesPerCall` 512 MiB — one full sweep of the reference corpus (an index
+ *   rebuild) fits with room to spare. Restored from the 128 MiB tightening: a
+ *   byte cap that cuts a production-scale cold sweep (~1 GiB of `wal.log`) down
+ *   to a handful of sessions starves the run index, and the timing job it was
+ *   tightened for already belongs to the wall-clock budget
+ *   (`LOAD_EVENTS_BUDGET_MS`) and the caller's cooperative deadline, which stop
+ *   the sweep at a session boundary regardless of the byte caps;
  * - `maxFilesPerCall` 4096 — far above any real directory, there to stop a
  *   pathological one from turning into an unbounded loop;
  * - retained bytes are raw *usage-line* bytes only (every other event type and
@@ -327,15 +334,17 @@ export interface ReadLimits {
 }
 
 export const DEFAULT_LIMITS: ReadLimits = {
-  // 128 MiB per call: at the reference ~60 MB/s end-to-end that is ~2.2 s of
-  // cold reading, and even a 20 MB/s disk stays near ~6.5 s — inside the
-  // worker's cooperative deadline. The old 512 MiB ceiling could mean ~9 s+
-  // on a slow filesystem, close enough to the host's 10 s kill to loop.
-  // What the cap cuts is reported (files_truncated), never silently dropped.
-  maxBytesPerCall: 128 * 1024 * 1024,
-  // 32 MiB per file: the biggest real wal.log is 8.0 MiB, so still 4x headroom;
+  // 512 MiB per call: a memory/IO ceiling, not a timing device. The 128 MiB
+  // tightening starved production-scale cold sweeps (a ~1 GiB wal.log corpus
+  // fit only a handful of sessions per call, so the run index converged to an
+  // empty answer); what keeps a call inside the host's 10 s kill window is the
+  // caller's cooperative deadline plus LOAD_EVENTS_BUDGET_MS, which stop the
+  // sweep at a session boundary no matter how many bytes these caps allow.
+  // What the caps cut is reported (files_truncated), never silently dropped.
+  maxBytesPerCall: 512 * 1024 * 1024,
+  // 64 MiB per file: the biggest real wal.log is 8.0 MiB, so 8x headroom;
   // beyond it the tail is scanned and the session is counted in partial_files.
-  maxBytesPerFile: 32 * 1024 * 1024,
+  maxBytesPerFile: 64 * 1024 * 1024,
   maxFilesPerCall: 4096,
   // 192 MiB of retained usage-line bytes (~0.4-0.6 GiB heap at 2-3x), 32 MiB per
   // session so one runaway session cannot take the whole cap.
@@ -347,15 +356,21 @@ export const DEFAULT_LIMITS: ReadLimits = {
 /**
  * Wall-clock budget for the disk-reading phase of one `loadEvents()` call.
  *
- * The byte caps bound *how much* is read, not *how long* it takes: a cold
- * all-time sweep of a large corpus can sit near the host's 10 s `plugin.rpc`
- * kill window even inside 512 MiB. 6 s leaves the worker's active deadline
- * (QUERY_TIMEOUT_MS, 8 s) room for the record fold, the page sort and the IPC
- * hop. Sessions the budget did not reach are reported as `files_truncated`
- * (the same honest coverage the byte budget already produces); a warm cache
- * answers in zero bytes and is never cut by this budget.
+ * The byte caps bound *how much* is read, not *how long* it takes. This budget
+ * is the ceiling for calls that carry **no caller deadline** (direct embedders,
+ * probes): 30 s covers a production-scale cold sweep — ~1 GiB of `wal.log` at a
+ * measured 30-60 MB/s end to end is ~17-34 s, and the 6 s ceiling this replaces
+ * cut such a sweep after a handful of sessions, starving the totals.
+ *
+ * It is deliberately **not** sized against the host's 10 s `plugin.rpc` kill:
+ * on the RPC path the caller's cooperative deadline (QUERY_DEADLINE_MS, 7.5 s,
+ * worker-client.ts) always cuts earlier, at a session boundary, and the client
+ * backstop (QUERY_TIMEOUT_MS, 8.5 s) answers before the host's timer. Sessions
+ * a budget did not reach are reported as `files_truncated` (the same honest
+ * coverage the byte budget already produces); a warm cache answers in zero
+ * bytes and is never cut by any budget.
  */
-export const LOAD_EVENTS_BUDGET_MS = 6_000;
+export const LOAD_EVENTS_BUDGET_MS = 30_000;
 
 /** The timeline fact file inside `<dataDir>/sessions/<sessionId>/`. */
 const WAL_LOG = 'wal.log';
@@ -830,19 +845,36 @@ export class EventStore {
     // Visit order decides which sessions fit the budget; it never changes an
     // aggregate (they are summed per `ts`). Normally newest first, so the budget
     // lands on the sessions the user is looking at. With an explicit `until` the
-    // interesting sessions are the ones *around* that end bound. A session is
-    // billed by `min(size, maxBytesPerFile)` — the part of it any call can ever
-    // read — so the window is a function of what is on disk rather than of what
-    // happens to be cached.
+    // interesting sessions are the ones *around* that end bound. A cold session
+    // is billed by `min(size, maxBytesPerFile)` — the part of it any call can
+    // ever read. **Warm (cached, unchanged) sessions are never billed and never
+    // capped**: they cost zero bytes, so every one of them in the window joins
+    // the call — that is the "cached sessions are always collected" promise,
+    // and it is what keeps a warm cache answering with runs even when every
+    // cold budget is already spent.
     const candidates = until === undefined ? inWindow : nearestFirst(inWindow, until);
+    const isWarm = (file: SessionFile): boolean => {
+      const entry = this.cache.get(file.path);
+      return entry !== undefined && entry.size === file.size && entry.mtimeMs === file.mtimeMs;
+    };
     const window: SessionFile[] = [];
-    let billed = 0;
+    const warmPaths = new Set<string>();
     for (const file of candidates) {
-      if (window.length >= this.limits.maxFilesPerCall) break;
+      if (isWarm(file)) {
+        window.push(file);
+        warmPaths.add(file.path);
+      }
+    }
+    let billed = 0;
+    let cold = 0;
+    for (const file of candidates) {
+      if (warmPaths.has(file.path)) continue;
+      if (cold >= this.limits.maxFilesPerCall) break;
       const cost = Math.min(file.size, this.limits.maxBytesPerFile);
       if (billed + cost > this.limits.maxBytesPerCall) break;
       window.push(file);
       billed += cost;
+      cold += 1;
     }
 
     // Cache retention follows the *directory*, not the range: switching the day
@@ -864,22 +896,27 @@ export class EventStore {
     let bytesRead = 0;
     const peeks = this.peeks;
     for (const file of window) {
-      const remaining = this.limits.maxBytesPerCall - bytesRead;
-      if (remaining <= 0) break;
+      // Warm sessions sit at the front of the window and cost zero bytes and
+      // zero parse: they are collected before any cold budget can cut the loop
+      // ("cached sessions are always collected" — a non-empty warm cache must
+      // answer with its runs, never with an empty result, even when every cold
+      // budget is already spent).
+      const entry = this.cache.get(file.path);
+      if (entry !== undefined && entry.size === file.size && entry.mtimeMs === file.mtimeMs) {
+        entry.usedAt = ++this.clock;
+        continue;
+      }
       // Third budget, on wall time (see LOAD_EVENTS_BUDGET_MS) and the caller's
       // cooperative deadline: stop opening new sessions before the cold sweep
-      // can reach the host's kill window. A warm session costs zero bytes and
-      // zero parse, so it is collected even when the budget is spent; a cold one
-      // the budget did not reach falls out of the cache and is reported as
-      // files_truncated below — the same honest coverage the byte budget
-      // produces, never a silent drop.
-      const entry = this.cache.get(file.path);
-      const warm =
-        entry !== undefined && entry.size === file.size && entry.mtimeMs === file.mtimeMs;
+      // can reach the host's kill window. A cold session the budget did not
+      // reach is reported as files_truncated below — the same honest coverage
+      // the byte budget produces, never a silent drop.
+      const remaining = this.limits.maxBytesPerCall - bytesRead;
       const now = Date.now();
       if (
-        !warm &&
-        (now - startedAt >= this.loadBudgetMs || (deadline !== undefined && now >= deadline))
+        remaining <= 0 ||
+        now - startedAt >= this.loadBudgetMs ||
+        (deadline !== undefined && now >= deadline)
       )
         break;
       bytesRead += (await this.readRaw(file, remaining)).bytes_read;
@@ -1327,10 +1364,12 @@ async function writeFileAtomic(path: string, text: string): Promise<void> {
  * Callers must **not** persist rows from a *per-session partial read* (tail
  * truncation): those rows are short, and a stamp would hide that on every later
  * call. Rows of *complete* sessions are safe to persist even when a deadline
- * stopped the sweep before other sessions were read — a session absent from the
- * index is simply re-read next call. The per-session `(size, mtime)` is what
- * makes the next call incremental: only sessions that moved (or were never
- * reached) are re-read.
+ * stopped the sweep before other sessions were read — provided the write is a
+ * **merge** that keeps the previous index's rows for every on-disk session the
+ * sweep did not reach (see `QueryRuntime.loadRuns`), and provided an empty
+ * result never overwrites an index that has runs. The per-session
+ * `(size, mtime)` is what makes the next call incremental: only sessions that
+ * moved (or were never reached) are re-read.
  */
 export async function writeUsageIndex(
   dataDir: string,
