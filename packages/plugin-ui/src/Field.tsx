@@ -19,9 +19,11 @@ import {
 import { createPortal } from 'react-dom';
 import { cn } from './cn';
 
-/** 输入控件：sunken 底 + inset 阴影 + focus ring。 */
+/** 输入控件：sunken 底 + inset 阴影 + focus ring。
+ *  ≤680 字号 16px（mobile-2 V12·R3.3）：防 iOS 聚焦缩放；只覆盖 font-size，
+ *  行高/桌面 text-md 不变。共用此类的 Select trigger 移动档随之 16px（同档合规）。 */
 const CONTROL_CLASS =
-  'w-full min-w-0 rounded-sm border-0 bg-sunken px-2.75 py-2 text-md text-ink shadow-elev-inset transition-colors placeholder:text-faint focus:outline-none focus:shadow-focus pointer-coarse:min-h-touch disabled:cursor-not-allowed disabled:opacity-45 forced-colors:border';
+  'w-full min-w-0 rounded-sm border-0 bg-sunken px-2.75 py-2 text-md max-compact:[font-size:var(--size-lg)] text-ink shadow-elev-inset transition-colors placeholder:text-faint focus:outline-none focus:shadow-focus pointer-coarse:min-h-touch disabled:cursor-not-allowed disabled:opacity-45 forced-colors:border';
 
 const INVALID_CLASS = 'bg-danger-soft text-danger';
 
