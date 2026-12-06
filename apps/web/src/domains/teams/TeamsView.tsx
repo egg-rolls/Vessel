@@ -31,7 +31,7 @@ export function TeamsView({
   const mobileRoot = mobile && !state.isDetail;
 
   return (
-    <div className="teams-workspace">
+    <div className="teams-workspace motion-appear">
       {(!mobile || mobileRoot) && (
         <TeamsListColumn state={state} panes={panes} mobile={mobile} searchSignal={searchSignal} />
       )}
