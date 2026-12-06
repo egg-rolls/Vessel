@@ -229,7 +229,9 @@ export function TeamComposer({
           {targetLabel}
         </span>
         <span className="flex flex-none items-center gap-2.5">
-          <span className="flex-none font-mono text-xs">{t('team.composer.hint')}</span>
+          <span className="flex-none font-mono text-xs max-compact:hidden">
+            {t('team.composer.hint')}
+          </span>
         </span>
       </div>
 

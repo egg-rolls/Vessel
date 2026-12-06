@@ -486,14 +486,14 @@ export function Composer({
               <Button
                 type="button"
                 variant="link"
-                className="text-danger hover:text-danger disabled:opacity-60"
+                className="text-danger hover:text-danger disabled:opacity-60 pointer-coarse:min-w-touch"
                 onClick={onStop}
                 disabled={stopping}
               >
                 {stopping ? t('chat.run.stopping') : t('chat.run.stop')}
               </Button>
             )}
-            <span className="flex-none font-mono text-xs text-muted">
+            <span className="flex-none font-mono text-xs text-muted max-compact:hidden">
               {t('chat.composer.hint')}
             </span>
           </span>
