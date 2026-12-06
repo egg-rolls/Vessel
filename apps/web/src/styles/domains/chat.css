@@ -1989,6 +1989,18 @@ button.tool-image-thumb:focus-visible {
   overflow-y: auto;
 }
 
+/* mobile-2 V9（R3.3）：≤680 可聚焦输入 ≥16px，防 iOS 聚焦自动缩放（viewport 无
+   maximum-scale；MasterKeyForm 既有先例）。只改 font-size，line-height 1.6 保留
+   （R3.4）；桌面 14px 逐字不变（C8）。同规则覆盖 TeamComposer 的同名
+   `.composer-input`；元素 class 只有 rich-composer/composer-input、无字号
+   utility，legacy 层内同特异性后写胜，无层序冲突。自增高按 scrollHeight 实算，
+   16px 行盒（25.6px）由 RichComposer.resize 自适应，无裁切。 */
+@media (max-width: 680px) {
+  .composer-input {
+    font-size: var(--size-lg);
+  }
+}
+
 .composer-input:focus,
 .composer-input:focus-visible {
   outline: none;
