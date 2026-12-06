@@ -31,7 +31,7 @@
 - **usage 读侧收紧**：读预算恢复 512/64MiB＋墙钟 30s＋截断扫禁空覆盖既有索引；冷启动 newest 最小读取保证（K>=1）＋零读取禁写索引。
 - **web 设置内嵌设计实验室移除（q-design-lab-nav-move C2）**：registry 项 / view 联合 / DesignLabSection / 3 i18n 键移除（入口迁独立导航）。
 - **mobile 底导配置化（q-mobile-ui-restructure M3）**：底导由配置驱动＋picker；More 入口退役。
-- 版本线 2.3.0-beta.5 → **3.0.0**（31 manifest 统一 + 4 插件 `vessel.version` 同步；plugin-sdk 独立线 1.0.0 不动）。
+- 版本线 2.3.0-beta.5 → **3.0.0**（31 manifest 统一 + 8 插件 `vessel.version` 同步：skills／thinking-intensity／compose／marketplace／usage／model-registry／file-refs／web-tools；plugin-sdk 独立线 1.0.0 不动）。
 
 ### Added
 - **`vessel hub restart`**（独立重启 hub；stop 释放 8643 bind＋条件回收 hub.lock，start spawn 非 adopt；判据 pid/started_at；未运行 ⇒ skipped:not-running additive exit 0）。
