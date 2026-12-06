@@ -130,7 +130,7 @@ function NodesList({
     );
   } else {
     body = (
-      <ul className="entity-card-grid">
+      <ul className="entity-card-grid motion-appear">
         {visible.map((node) => (
           <NodeRow
             key={nodeKeyOf(node)}
