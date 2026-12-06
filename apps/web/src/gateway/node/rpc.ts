@@ -16,20 +16,60 @@ const RPC_TIMEOUT_MS = 90_000;
 /** 白名单方法在调用方等待窗口之上再留的余量（ms）。 */
 const RPC_TIMEOUT_EXTRA_MS = 30_000;
 /**
- * 携带 `wait_timeout_ms` 的 admin 族方法：等待窗口由调用方显式传参，客户端兜底取
- * `max(RPC_TIMEOUT_MS, wait_timeout_ms + RPC_TIMEOUT_EXTRA_MS)`（非有限数回退 RPC_TIMEOUT_MS）——
- * **不纯豁免**（纯豁免＝这些方法永不被中断，正是本次要修的缺陷本身）。
+ * 长任务固定放宽值（ms）。这些方法**后端未声明 `wait_timeout_ms`**，
+ * 因此白名单的 `max(90s, wait+30s)` 规则对它们**不生效**（只加白名单会造成
+ * 「以为覆盖了其实没有」）⇒ 必须走固定值。
  */
-const WAIT_TIMEOUT_METHODS: ReadonlySet<string> = new Set([
+const RPC_LONG_TIMEOUT_MS = 600_000;
+/**
+ * 客户端超时放宽表：`'param'` = 用调用方声明的 `wait_timeout_ms`（取
+ * `max(RPC_TIMEOUT_MS, wait_timeout_ms + RPC_TIMEOUT_EXTRA_MS)`，非有限数回退 RPC_TIMEOUT_MS）；
+ * 数字 = **固定放宽值**（ms），用于客户端可达但后端未声明 `wait_timeout_ms` 的长耗时方法。
+ *
+ * 不纯豁免：白名单内方法仍有兜底超时（纯豁免＝永不被中断，正是本次要修的缺陷本身）。
+ *
+ * **R2**：后端今天**仅** `gateway.restart`（`admin.ts:483`）与 `node.restart.self`（`admin.ts:385`）
+ * 支持 `wait_timeout_ms`；`drain.abort` **为预留（恒 90s）**。
+ * **对无该参数的方法，白名单不生效**（见 `LONG_TIMEOUT_METHODS`）。
+ *
+ * **R3 — 客户端超时 ≠ 服务端取消**：abort 只中断 fetch，**服务端继续**
+ * （并发/合并语义未核）⇒ UI 须把 `rpc_timeout` 呈现为
+ * 「仍在进行／结果未知」而非「失败」。
+ */
+const RPC_TIMEOUT_OVERRIDES: ReadonlyMap<string, number | 'param'> = new Map<
+  string,
+  number | 'param'
+>([
+  ['gateway.restart', 'param'],
+  ['drain.abort', 'param'],
+  ['node.restart.self', 'param'],
+]);
+
+/**
+ * 长任务固定放宽集合（R1）：无 `wait_timeout_ms`、web 可达或前瞻纳入，可能合法超 90s。
+ * - `sessions.compact`／`sessions.restart`：会话压缩/重启。
+ * - `plugins.reload`：串行 N 缩放，单插件病态最坏 ≈21s ⇒ N≥5 可超 90s。
+ * - `gateway.reload`：后端无 `wait_timeout_ms`（`'param'` 为 no-op）⇒ 固定放宽；
+ *   scopes applier 构成未核但 web 可达，保守放宽（判件注明未核）。
+ *
+ * 未纳入（记 follow-up）：`agents.create`（web 侧 `AgentCreateInput` 类型面无
+ * `seed`／`from_session_id`／`startup_prompt` ⇒ 不可传，`createAgent` 只透传该形状）、
+ * `teams.spawnFrozen`（冻结/解冻语义，handler 仅参数校验）、`sessions.activate`
+ * （handler 仅一行委托 service）、durable `resume`（gateway 侧薄适配器，202 queued，
+ * adapter 若阻塞才需放宽）、批 C 四方法（`DENIED_RPC_METHODS` 客户端不可达）。
+ */
+const LONG_TIMEOUT_METHODS: ReadonlySet<string> = new Set([
+  'sessions.compact',
+  'sessions.restart',
+  'plugins.reload',
   'gateway.reload',
-  'gateway.shutdown',
-  'gateway.restart',
-  'drain.abort',
-  'node.restart.self',
 ]);
 
 function rpcTimeoutMs(method: string, params: unknown): number {
-  if (!WAIT_TIMEOUT_METHODS.has(method)) return RPC_TIMEOUT_MS;
+  if (LONG_TIMEOUT_METHODS.has(method)) return RPC_LONG_TIMEOUT_MS;
+  const override = RPC_TIMEOUT_OVERRIDES.get(method);
+  if (override === undefined) return RPC_TIMEOUT_MS;
+  if (typeof override === 'number') return override;
   const raw = (params as { wait_timeout_ms?: unknown } | undefined)?.wait_timeout_ms;
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return RPC_TIMEOUT_MS;
   return Math.max(RPC_TIMEOUT_MS, raw + RPC_TIMEOUT_EXTRA_MS);
