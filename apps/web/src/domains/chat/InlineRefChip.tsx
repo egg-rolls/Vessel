@@ -10,6 +10,7 @@
  * 承重验收点：useInView 懒加载门 —— 进入视口（含预热带）才探预览 / 取字节；
  * 同 path 重复请求由 attachment-preview-cache / image-blob-cache 去重。
  */
+import { useState } from 'react';
 import { t } from '../../i18n';
 import type { FileTokenCard } from './file-token';
 import { ImageLightbox } from './image-preview';
@@ -22,6 +23,10 @@ export function InlineRefChip({ card, titleMeta }: { card: FileTokenCard; titleM
   const { ref, inView } = useInView<HTMLSpanElement>();
   const preview = useRefPreview(card, inView);
   const { kind, name, url, loading, expired, staging, deliveryText, isPdf, onClick } = preview;
+  // 缩略图淡入（照 AccountAvatar 范式）：按 src 记 loaded，换图自动复位重播；
+  // 只动透明度，不加位移（chip 在滚动容器里，位移会抑制滚动锚定）。
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const thumbShown = url !== undefined && loadedSrc === url;
   const title =
     titleMeta !== undefined && titleMeta !== '' ? `${card.path}\n${titleMeta}` : card.path;
 
@@ -46,7 +51,16 @@ export function InlineRefChip({ card, titleMeta }: { card: FileTokenCard; titleM
         onClick={onClick}
       >
         {url !== undefined ? (
-          <img className="inline-ref-thumb" src={url} alt="" loading="lazy" decoding="async" />
+          <img
+            key={url}
+            className={`inline-ref-thumb transition-opacity duration-[var(--motion-base)] ease-[var(--ease)] ${thumbShown ? 'opacity-100' : 'opacity-0'}`}
+            src={url}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onLoad={() => setLoadedSrc(url)}
+            onError={() => setLoadedSrc(url)}
+          />
         ) : loading ? (
           <span
             className="inline-ref-thumb inline-ref-thumb-loading animate-pulse"
