@@ -20,7 +20,7 @@ export function HubView() {
   const origin = window.location.origin;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain">
+    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain motion-appear">
       <PageScaffold title={t('hub.title')} subtitle={t('hub.subtitle')}>
         {hub.status === 'loading' ? (
           <LoadingState label={t('hub.directory.loading')} />
