@@ -9,8 +9,9 @@ import {
   TableToolbar,
   useStaleWhileRevalidate,
 } from '@vessel-agent/plugin-ui';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { DayBucket, LeaderboardResult, SummaryResult } from '../src/aggregate.js';
+import { ChartFrame, RatioMeter } from './charts';
 import { costHint, fmtBytes, fmtCost, fmtInt, fmtPct, fmtTimeLocal, ratioHint } from './format';
 import type { Translator } from './i18n';
 import { ModelTable } from './ModelTable';
@@ -56,7 +57,8 @@ interface StatEntry {
   key: string;
   label: string;
   value: string;
-  hint?: string;
+  /** C1 细条经此槽注入（q-usage-charts §12.2 M1）：ReactNode 以容纳 RatioMeter。 */
+  hint?: ReactNode;
 }
 
 function summaryStats(data: SummaryResult, t: Translator): StatEntry[] {
@@ -93,13 +95,24 @@ function summaryStats(data: SummaryResult, t: Translator): StatEntry[] {
       key: 'input_share',
       label: t('usage.inputShare'),
       value: fmtPct(data.input_share),
-      hint: ratioHint(data.input_share_unavailable, t('usage.inputShareHint'), t),
+      // C1：服务端直出比率才画条（R6 不自算）；缺失＝不画条，保留既有原因 hint（§5.3）。
+      hint:
+        data.input_share === undefined ? (
+          ratioHint(data.input_share_unavailable, t('usage.inputShareHint'), t)
+        ) : (
+          <RatioMeter value={data.input_share} />
+        ),
     },
     {
       key: 'prefix_health',
       label: t('usage.prefixHealth'),
       value: fmtPct(data.prefix_health),
-      hint: ratioHint(data.prefix_health_unavailable, t('usage.prefixHealthHint'), t),
+      hint:
+        data.prefix_health === undefined ? (
+          ratioHint(data.prefix_health_unavailable, t('usage.prefixHealthHint'), t)
+        ) : (
+          <RatioMeter value={data.prefix_health} />
+        ),
     },
     {
       key: 'cost',
@@ -368,13 +381,14 @@ function SkeletonTable({
   headers,
   rows,
 }: {
-  heading: string;
+  /** 图框骨架（ChartFrame）自带图头时省略，避免双重标题（q-usage-charts §5.2 S1）。 */
+  heading?: string;
   headers: readonly string[];
   rows: number;
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <TableHeading>{heading}</TableHeading>
+      {heading !== undefined ? <TableHeading>{heading}</TableHeading> : null}
       <TableFrame>
         <table className="w-full border-collapse">
           <thead>
@@ -423,35 +437,46 @@ function UsageSkeleton({ t }: { t: Translator }) {
           >
             <SkeletonBar className="h-5 w-[60%]" />
             <SkeletonBar className="h-2.5 w-[40%]" />
-            <SkeletonBar className="h-2.5 w-[55%]" />
+            {/* 比率两卡的 hint 占位与 C1 细条同高（h-1.5），数据到达不跳动（§5.2 S1）。 */}
+            <SkeletonBar
+              className={
+                key === 'input_share' || key === 'prefix_health' ? 'h-1.5 w-full' : 'h-2.5 w-[55%]'
+              }
+            />
           </div>
         ))}
       </div>
-      <SkeletonTable
-        heading={t('usage.byDay')}
-        headers={[
-          t('usage.th.day'),
-          t('usage.th.requests'),
-          t('usage.th.prompt'),
-          t('usage.th.completion'),
-          t('usage.th.cacheRead'),
-          t('usage.th.failed'),
-          t('usage.th.unpriced'),
-          t('usage.th.cost'),
-        ]}
-        rows={6}
-      />
-      <SkeletonTable
-        heading={t('usage.byModel')}
-        headers={[
-          t('leaderboard.th.model'),
-          t('leaderboard.th.requests'),
-          t('leaderboard.th.tokens'),
-          t('leaderboard.th.cacheRead'),
-          t('leaderboard.th.cost'),
-        ]}
-        rows={4}
-      />
+      {/* S1 图框骨架：绘图区 sunken 占位，不画假柱（§5.2）；图头即区块标题。
+          图与表间距 8px（区块内 gap-2，§3.3）。 */}
+      <div className="flex flex-col gap-2">
+        <ChartFrame title={t('usage.byDay')} skeleton />
+        <SkeletonTable
+          headers={[
+            t('usage.th.day'),
+            t('usage.th.requests'),
+            t('usage.th.prompt'),
+            t('usage.th.completion'),
+            t('usage.th.cacheRead'),
+            t('usage.th.failed'),
+            t('usage.th.unpriced'),
+            t('usage.th.cost'),
+          ]}
+          rows={6}
+        />
+      </div>
+      <div className="flex flex-col gap-2">
+        <ChartFrame title={t('usage.byModel')} skeleton />
+        <SkeletonTable
+          headers={[
+            t('leaderboard.th.model'),
+            t('leaderboard.th.requests'),
+            t('leaderboard.th.tokens'),
+            t('leaderboard.th.cacheRead'),
+            t('leaderboard.th.cost'),
+          ]}
+          rows={4}
+        />
+      </div>
     </div>
   );
 }
