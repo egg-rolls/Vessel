@@ -94,3 +94,27 @@
   --container-search: var(--search-max-w);
   --container-prose: 72ch;
 }
+
+/* Onboarding B2：步骤切换动效（与 iframe 档同源；--motion-ui 200ms · 位移≤4px）。 */
+@layer plugin.model-registry {
+  .guide-step-enter {
+    animation: guide-step-in var(--motion-ui, 200ms) var(--ease);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .guide-step-enter {
+      animation: none;
+    }
+  }
+}
+
+@keyframes guide-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

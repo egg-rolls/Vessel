@@ -1,6 +1,7 @@
 import {
   Badge,
   Button,
+  CARD_SURFACE_CLASS,
   DataTable,
   type DataTableColumn,
   Field,
@@ -10,6 +11,7 @@ import {
   useStaleWhileRevalidate,
 } from '@vessel-agent/plugin-ui';
 import { useEffect, useRef, useState } from 'react';
+import type { GuidedIntent } from './GuidedSetup';
 import { ModelForm } from './ModelForm';
 import {
   ConfirmDelete,
@@ -45,9 +47,12 @@ export function ModelsView({ client, refreshKey, t }: ViewProps) {
   });
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState<{ mode: 'add' } | { mode: 'edit'; entry: ModelEntryDto } | null>(
-    null,
-  );
+  const [form, setForm] = useState<
+    | { mode: 'add' }
+    | { mode: 'edit'; entry: ModelEntryDto }
+    | { mode: 'guided'; intent: GuidedIntent }
+    | null
+  >(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [defaultRef, setDefaultRef] = useState('');
   const [testing, setTesting] = useState<string | null>(null);
@@ -132,6 +137,61 @@ export function ModelsView({ client, refreshKey, t }: ViewProps) {
   const { entries, credentials, effective, migration } = data;
   // default 下拉 options = ids only（alias 已合并入条目键，无第二 vessel 侧 ref）。
   const refOptions = entries.filter((entry) => !entry.legacy).map((entry) => entry.id);
+
+  // Onboarding B2 引导态判定（onboarding-spec §4）：无注册模型且无 legacy 配置 ⇒ 未配置。
+  // 已配置用户（含 legacy）零变化：引导面板不出现，现态逐字保留。
+  const needsGuide = !data.legacyPresent && entries.every((entry) => entry.legacy);
+  if (needsGuide && form === null) {
+    const guideEntries: { intent: GuidedIntent; title: string; description: string }[] = [
+      {
+        intent: 'have-key',
+        title: t('guide.haveKey.title'),
+        description: t('guide.haveKey.description'),
+      },
+      {
+        intent: 'apply',
+        title: t('guide.apply.title'),
+        description: t('guide.apply.description'),
+      },
+      {
+        intent: 'local',
+        title: t('guide.local.title'),
+        description: t('guide.local.description'),
+      },
+    ];
+    return (
+      <PageScaffold title={t('models.title')} subtitle={t('models.subtitle')}>
+        <NoticeLine notice={notice} t={t} />
+        {swr.error !== undefined ? (
+          <StaleNotice
+            message={t('common.stale', { time: fmtStaleTime(swr.updatedAt) })}
+            onRetry={swr.reload}
+            retryLabel={t('common.retry')}
+          />
+        ) : null}
+        <Section title={t('guide.title')} description={t('guide.description')}>
+          <div className="grid gap-3 compact:grid-cols-3">
+            {guideEntries.map((entry) => (
+              <button
+                key={entry.intent}
+                type="button"
+                className={CARD_SURFACE_CLASS}
+                onClick={() => setForm({ mode: 'guided', intent: entry.intent })}
+              >
+                <span className="text-sm font-medium text-ink">{entry.title}</span>
+                <span className="text-xs text-muted">{entry.description}</span>
+              </button>
+            ))}
+          </div>
+          <div className="mt-3">
+            <Button size="small" variant="link" onClick={() => setForm({ mode: 'add' })}>
+              {t('guide.advanced')}
+            </Button>
+          </div>
+        </Section>
+      </PageScaffold>
+    );
+  }
 
   const columns: readonly DataTableColumn<ModelEntryDto>[] = [
     {
@@ -240,6 +300,10 @@ export function ModelsView({ client, refreshKey, t }: ViewProps) {
           t={t}
           onSave={(id, entry) => void saveModel(id, entry)}
           onCancel={() => setForm(null)}
+          guided={form.mode === 'guided' ? form.intent : undefined}
+          client={client}
+          onFinished={() => setForm(null)}
+          onChanged={swr.reload}
         />
       ) : null}
 

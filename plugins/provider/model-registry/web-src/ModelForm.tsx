@@ -1,6 +1,8 @@
 import { Button, Field, Input, Section, Select } from '@vessel-agent/plugin-ui';
 import { useState } from 'react';
+import { type GuidedIntent, GuidedSetup } from './GuidedSetup';
 import type { Translator } from './i18n';
+import type { RpcCaller } from './shared';
 import {
   CANONICAL_PROVIDERS,
   type CredentialDto,
@@ -28,6 +30,14 @@ export interface ModelFormProps {
   t: Translator;
   onSave: (id: string, entry: ModelSetEntry) => void;
   onCancel: () => void;
+  /** 引导模式（onboarding B2）：设置后渲染 C1 五步/C2 本地引导；高级模式保留可切换。 */
+  guided?: GuidedIntent;
+  /** 引导模式 RPC 面（iframe PluginRpcClient / embed host.rpc 适配器）。 */
+  client?: RpcCaller;
+  /** 引导完成态「完成」回调（缺省 = onCancel）。 */
+  onFinished?: () => void;
+  /** 引导写后通知视图 revalidate。 */
+  onChanged?: () => void;
 }
 
 function numOrUndefined(raw: string): number | undefined {
@@ -37,8 +47,21 @@ function numOrUndefined(raw: string): number | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
-export function ModelForm({ initial, credentials, busy, t, onSave, onCancel }: ModelFormProps) {
+export function ModelForm({
+  initial,
+  credentials,
+  busy,
+  t,
+  onSave,
+  onCancel,
+  guided,
+  client,
+  onFinished,
+  onChanged,
+}: ModelFormProps) {
   const editing = initial !== undefined;
+  // 引导模式 → 高级模式切换（本地态；工程师面全字段保留，onboarding B2）。
+  const [advanced, setAdvanced] = useState(false);
   const [id, setId] = useState(initial?.id ?? '');
   const [provider, setProvider] = useState(initial?.provider ?? 'openai');
   const [name, setName] = useState(
@@ -91,6 +114,22 @@ export function ModelForm({ initial, credentials, busy, t, onSave, onCancel }: M
   const [infoJson, setInfoJson] = useState(
     Object.keys(extraInfo).length > 0 ? JSON.stringify(extraInfo, null, 2) : '',
   );
+
+  // 引导模式（additive 简化视图）：全部既有 hook 之后早退，高级模式渲染逐字保留。
+  if (guided !== undefined && client !== undefined && !advanced) {
+    return (
+      <GuidedSetup
+        intent={guided}
+        client={client}
+        credentials={credentials}
+        t={t}
+        onAdvanced={() => setAdvanced(true)}
+        onCancel={onCancel}
+        onFinished={onFinished ?? onCancel}
+        onChanged={onChanged ?? (() => {})}
+      />
+    );
+  }
 
   const providerOptions = [...CANONICAL_PROVIDERS];
   if (!providerOptions.includes(provider as (typeof CANONICAL_PROVIDERS)[number])) {

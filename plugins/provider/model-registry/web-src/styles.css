@@ -20,3 +20,25 @@ body {
 #root {
   min-height: 100dvh;
 }
+
+/* Onboarding B2：步骤切换动效（--motion-ui 200ms · 位移≤4px · reduced-motion 静止）。 */
+.guide-step-enter {
+  animation: guide-step-in var(--motion-ui, 200ms) var(--ease);
+}
+
+@keyframes guide-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-step-enter {
+    animation: none;
+  }
+}
