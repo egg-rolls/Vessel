@@ -2329,12 +2329,19 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
           events_deleted: { type: 'integer' },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
+        const sessionId = stringParam(params, 'session_id');
+        // 批1（sessions-write-methods-authz）：写方法共用读面 canonical 谓词（与 sessions.get 逐字同源）。
+        // 语义锚（5 写方法共用）：① 前置于任何副作用/存储读取；② deps.sessionAuthz 缺省 ⇒ 不拦
+        // （fail-open，与读面同语义 ⇒ 零回归；封闭手段＝不入 scope 白名单）；③ 拒绝一律由
+        // canReadSession 内部抛 not_found（不泄露「存在但无权」）；授权基础设施失败
+        // （not_supported/internal）原样上抛，不得吞成 not_found。
+        await deps.sessionAuthz?.canReadSession(ctx.principal, sessionId);
         if (!sessionData) {
           throw new RpcError('internal', 'deleteSessionData is not configured');
         }
         try {
-          return await sessionData.deleteSessionData(stringParam(params, 'session_id'));
+          return await sessionData.deleteSessionData(sessionId);
         } catch (error) {
           mapTenantError(error);
         }
@@ -2359,10 +2366,12 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
           title: { type: 'string' },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const backend = requireSession();
         const sessionId = stringParam(params, 'session_id');
         const title = stringParam(params, 'title');
+        // 写面 authz（批1）：语义锚见 sessions.delete；前置于 backend.load/save。
+        await deps.sessionAuthz?.canReadSession(ctx.principal, sessionId);
         const state = await backend.load(sessionId);
         if (!state) {
           throw new RpcError('not_found', 'Session not found', {
@@ -2400,9 +2409,13 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
           reason: { type: 'string', enum: ['manual'] },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const backend = requireSession();
         const sessionId = stringParam(params, 'session_id');
+        // 写面 authz（批1）：语义锚见 sessions.delete；前置于 sessionExists/compactContext。
+        // 两码并存（裁②）：not_found＝鉴权拒绝（canReadSession 内部抛）；session_not_found＝
+        // 存储层不存在（authz 已过但存储无此会话，理论不可达）⇒ 保留不动。
+        await deps.sessionAuthz?.canReadSession(ctx.principal, sessionId);
         // 0.56：这条路径拿到的 `state` 只用来判存在，压缩本身按 session id 干活
         // ⇒ 不再 parse 整份壳（一次 stat 就够）。
         const exists = await sessionExists(backend, sessionId);
@@ -2618,9 +2631,11 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
         },
       },
       result_schema: sessionRestartResultSchema,
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const control = requireSessionAgentControl(agent);
         const sessionId = stringParam(params, 'session_id');
+        // 写面 authz（批1）：语义锚见 sessions.delete；前置于 control.restartSession（换 binding）。
+        await deps.sessionAuthz?.canReadSession(ctx.principal, sessionId);
         const startupPrompt = optionalString(params.startup_prompt);
         const input: SessionRestartLikeInput = {
           session_id: sessionId,
@@ -2652,6 +2667,8 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
       handler: async (params, ctx) => {
         const control = requireSessionAgentControl(agent);
         const sessionId = stringParam(params, 'session_id');
+        // 写面 authz（批1）：语义锚见 sessions.delete；前置于 control.activateSession（切 primary）。
+        await deps.sessionAuthz?.canReadSession(ctx.principal, sessionId);
         const startupPrompt = optionalString(params.startup_prompt);
         const input: SessionActivateLikeInput = {
           session_id: sessionId,
