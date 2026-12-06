@@ -1,0 +1,6813 @@
+{
+  "source_head": "00967378d219f81336dc41937cc3f52a99179c59",
+  "generated_at": "2026-12-06T03:06:56.063Z",
+  "schema_hash": "659a0056f8f64d2e4b4730a94900586db356277b6599df10dd7a1be357ea6561",
+  "command_count": 152,
+  "commands": [
+    {
+      "path": ["demo"],
+      "surface": "entry",
+      "summary_key": "help.cmd.demo",
+      "summary": {
+        "zh-CN": "无 Key 演示（真实工具调用与权限确认）",
+        "en": "no-key demo (real tool call and permission prompt)"
+      },
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["completion"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.completion",
+      "summary": {
+        "zh-CN": "打印 shell 补全脚本（bash / zsh / fish / powershell）",
+        "en": "print a shell completion script (bash / zsh / fish / powershell)"
+      },
+      "positionals": "[<shell>]",
+      "help_args": "<bash|zsh|fish|powershell>",
+      "positional_candidates": ["bash", "zsh", "fish", "powershell"],
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["update"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.update",
+      "summary": {
+        "zh-CN": "自更新（npm/bun 全局安装；--yes 跳过确认）",
+        "en": "self-update (npm/bun global installs; --yes skips confirmation)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--check",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.check"
+        },
+        {
+          "name": "--channel",
+          "type": "enum",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<latest|beta>",
+          "help_key": "flag.channel",
+          "candidates": ["latest", "beta"]
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        }
+      ],
+      "exclusive": [["--check", "--yes"]],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["doctor"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.doctor",
+      "summary": {
+        "zh-CN": "本机配置/环境+舰队自检（env 卫生/锁/端口/peer token/node 健康；--deep 查询 gateway；--errors 错误巡检）",
+        "en": "local config/environment + fleet self-check (env hygiene, locks, ports, peers, node; --deep queries the gateway; --errors error audit)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--deep",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.deep"
+        },
+        {
+          "name": "--errors",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.errors"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["status"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.status",
+      "summary": {
+        "zh-CN": "一屏查看本地运行态 / attach / gateway 实例",
+        "en": "local runtime / attach / gateway instances at a glance"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["agents"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.agents",
+      "summary": {
+        "zh-CN": "经 agents.list 列出 agent（本地 gateway 或 --connect）",
+        "en": "list agents via agents.list (local gateway or --connect)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["errors"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.errors",
+      "summary": {
+        "zh-CN": "最近 run/tool 错误（errorLevel: all 时含诊断；--id 下钻 / --run 按 seq）",
+        "en": "recent run/tool errors (diagnostics in errorLevel: all; --id drill-down / --run by seq)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--limit",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.limit"
+        },
+        {
+          "name": "--id",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<error_id>",
+          "help_key": "flag.id"
+        },
+        {
+          "name": "--run",
+          "type": "string",
+          "aliases": ["-p", "--print"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<run_id>",
+          "help_key": "flag.run"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["session", "status"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.sessionStatus",
+      "summary": {
+        "zh-CN": "会话实时态（state/run/用量/上下文/队列/最后活动；缺省=VESSEL_SESSION_ID 或调用者自身）",
+        "en": "session live state (state/run/usage/context/queue/last activity; default = VESSEL_SESSION_ID or caller itself)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--id",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.sessionId"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["session", "composition"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.sessionComposition",
+      "summary": {
+        "zh-CN": "请求组成快照（token 按成分分解；缺省=VESSEL_SESSION_ID 或调用者自身最近 1 次）",
+        "en": "request composition snapshots (tokens broken down by component; default = VESSEL_SESSION_ID or caller itself, latest 1)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--id",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<session_id>",
+          "help_key": "flag.sessionId"
+        },
+        {
+          "name": "--limit",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.limit"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["permission", "show"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.permissionShow",
+      "summary": {
+        "zh-CN": "有效权限矩阵（工具×auto/ask/never + scoped 键 + 规则来源；缺省=调用者自身）",
+        "en": "effective permission matrix (tools × auto/ask/never + scoped keys + rule sources; default = caller itself)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--member",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.member"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["prune"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.prune",
+      "summary": {
+        "zh-CN": "数据清理：已归档 team / 已停用 agent 及其会话与记录（缺省 dry-run，需 --yes 才删）",
+        "en": "data cleanup: archived teams / closed agents with their sessions and records (dry-run unless --yes)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--older-than",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<dur>",
+          "help_key": "flag.olderThan"
+        },
+        {
+          "name": "--dry-run",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.dryRun"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["trace"],
+      "surface": "one-shot",
+      "summary_key": "help.group.trace",
+      "summary": {
+        "zh-CN": "trace 维护",
+        "en": "trace maintenance"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["trace", "prune"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.tracePrune",
+      "summary": {
+        "zh-CN": "清理 trace（默认 dry-run）",
+        "en": "prune trace (dry-run by default)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--dry-run",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.dryRun"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["dev"],
+      "surface": "one-shot",
+      "summary_key": "help.group.dev",
+      "summary": {
+        "zh-CN": "开发期维护命令（dev-only）",
+        "en": "development-only maintenance commands"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["dev", "reset"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.devReset",
+      "summary": {
+        "zh-CN": "开发期重置：清空数据目录内容（dev-only；需 --yes）",
+        "en": "dev-only: wipe the data directory contents (requires --yes)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--dry-run",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.dryRun"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["fleet", "status"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.fleetStatus",
+      "summary": {
+        "zh-CN": "一屏显示本舰队身份 / peers / nodes / gateway（只读）",
+        "en": "this fleet at a glance: identity / peers / nodes / gateway (read-only)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["ps"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.ps",
+      "summary": {
+        "zh-CN": "列出本舰队进程（gateway/node/hub），docker ps 式",
+        "en": "list fleet processes (gateway/node/hub), docker ps style"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all.ps"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["auth"],
+      "surface": "one-shot",
+      "summary_key": "help.group.auth",
+      "summary": {
+        "zh-CN": "部署者紧急登录凭据（master key）",
+        "en": "deployer emergency login credential (master key)"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["auth", "master-key"],
+      "surface": "one-shot",
+      "summary_key": "help.group.authMasterKey",
+      "summary": {
+        "zh-CN": "设定 / 轮换 / 撤销 / 恢复 master key",
+        "en": "set / rotate / revoke / reset the master key"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["auth", "master-key", "set"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.authMasterKeySet",
+      "summary": {
+        "zh-CN": "设定 master key（明文只回显一次，只落 scrypt 密文）",
+        "en": "provision the master key (shown once; only the scrypt hash is stored)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["auth", "master-key", "rotate"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.authMasterKeyRotate",
+      "summary": {
+        "zh-CN": "轮换 master key：旧 key 与它签发的 session 全部失效",
+        "en": "rotate the master key: the old key and its sessions stop working"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["auth", "master-key", "revoke"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.authMasterKeyRevoke",
+      "summary": {
+        "zh-CN": "撤销 master key：密文删除，旧 session 全部失效",
+        "en": "revoke the master key: hash removed, its sessions stop working"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["auth", "master-key", "reset"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.authMasterKeyReset",
+      "summary": {
+        "zh-CN": "丢失恢复：清掉 master key，随后可重新 set",
+        "en": "lost-key recovery: clear the master key so you can set a new one"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["credential"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.credential",
+      "summary": {
+        "zh-CN": "管理 agent/team-scoped 凭据（独立 secret；issue|show|rotate|revoke|list）",
+        "en": "manage agent/team-scoped credentials (independent secret; issue|show|rotate|revoke|list)"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["credential", "issue"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.credentialIssue",
+      "summary": {
+        "zh-CN": "签发 agent/team 凭据（明文只回显一次；由独立 agent root secret 派生）",
+        "en": "issue an agent/team credential (shown once; derived from the independent agent root secret)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--purpose",
+          "type": "string",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<platform|hub|node|proxy>",
+          "help_key": "flag.purpose"
+        },
+        {
+          "name": "--team",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<team_id>",
+          "help_key": "flag.team"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "required_flags": ["--purpose"],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["credential", "revoke"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.credentialRevoke",
+      "summary": {
+        "zh-CN": "吊销 agent/team 凭据：立即失效、无需重启（deny-list）",
+        "en": "revoke an agent/team credential: invalid immediately, no restart (deny-list)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--purpose",
+          "type": "string",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<platform|hub|node|proxy>",
+          "help_key": "flag.purpose"
+        },
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "required_flags": ["--purpose"],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["credential", "rotate"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.credentialRotate",
+      "summary": {
+        "zh-CN": "轮换独立 agent root secret：所有 agent/team 凭据一起换（舰队 token 不受影响）",
+        "en": "rotate the independent agent root secret: every agent/team credential changes (fleet tokens unaffected)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["credential", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.credentialList",
+      "summary": {
+        "zh-CN": "列出 agent/team 凭据（只给指纹，永不打印值）",
+        "en": "list agent/team credentials with fingerprints only (never prints values)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["credential", "show"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.credentialShow",
+      "summary": {
+        "zh-CN": "打印某个凭据的值（只交互式终端；轮换后取回新值供分发）",
+        "en": "print one credential value (interactive terminal only; retrieve new value after rotate)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--purpose",
+          "type": "string",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<platform|hub|node|proxy>",
+          "help_key": "flag.purpose"
+        },
+        {
+          "name": "--allow-non-interactive",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.allowNonInteractive"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "required_flags": ["--purpose"],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["config"],
+      "surface": "one-shot",
+      "summary_key": "help.group.config",
+      "summary": {
+        "zh-CN": "查看 / 写入用户配置",
+        "en": "read / write user configuration"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["config", "path"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.configPath",
+      "summary": {
+        "zh-CN": "打印用户/项目配置路径",
+        "en": "print user/project config paths"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--sources",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.sources"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["config", "init"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.configInit",
+      "summary": {
+        "zh-CN": "生成用户配置模板",
+        "en": "generate a user config template"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--sources",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.sources"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["config", "show"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.configShow",
+      "summary": {
+        "zh-CN": "查看脱敏配置与来源",
+        "en": "show redacted config and sources"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--sources",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.sources"
+        },
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["config", "set"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.configSet",
+      "summary": {
+        "zh-CN": "写入用户配置（ui.language / ui.showReasoning / ui.statusBars / ui.verbosity / ui.showInternalEvents / ui.errorLevel / ui.askUser / observability.showProcessErrors / agent.cwd）",
+        "en": "write a user setting (ui.language, ui.showReasoning, ui.statusBars, ui.verbosity, ui.showInternalEvents, ui.errorLevel, ui.askUser, observability.showProcessErrors, agent.cwd)"
+      },
+      "positionals": "<key> <value>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["config", "explain"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.configExplain",
+      "summary": {
+        "zh-CN": "解释单个配置键：逐层值与谁赢（配置溯源）",
+        "en": "explain one key: per-layer values and which layer wins"
+      },
+      "positionals": "<key>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["config", "restore"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.configRestore",
+      "summary": {
+        "zh-CN": "列出/恢复配置备份快照（密文信封 + git 全历史；--list 查看，--at 选版写回）",
+        "en": "list/restore config backup snapshots (encrypted envelopes + full git history; --list to view, --at to write back)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--list",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.list"
+        },
+        {
+          "name": "--at",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<timestamp-prefix|sha8>",
+          "help_key": "flag.at"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["config", "migrate-secrets"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.configMigrateSecrets",
+      "summary": {
+        "zh-CN": "明文 api_key 链迁信封（注册形；--dry-run 只读盘点，TTY 确认或 --yes，值零回显）",
+        "en": "migrate plaintext api_key chain into the credential envelope (registered form; --dry-run read-only inventory, TTY confirm or --yes, zero value echo)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--dry-run",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.dryRun"
+        },
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--credential-id",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.credentialId"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["migrate"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.migrate",
+      "summary": {
+        "zh-CN": "迁移（默认 dry-run）",
+        "en": "migrate (dry-run by default)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--from",
+          "type": "enum",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<sqlite|file-v1>",
+          "help_key": "flag.from.migrate",
+          "candidates": ["sqlite", "file-v1"]
+        },
+        {
+          "name": "--to",
+          "type": "enum",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<file-v2>",
+          "help_key": "flag.to.migrate",
+          "candidates": ["file-v2"]
+        },
+        {
+          "name": "--apply",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.apply"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--source",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.source"
+        }
+      ],
+      "required_flags": ["--from", "--to"],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["eval"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.eval",
+      "summary": {
+        "zh-CN": "离线评测",
+        "en": "offline evaluation"
+      },
+      "positionals": "<suite>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--out",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.out"
+        },
+        {
+          "name": "--filter",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "repeatable": true,
+          "placeholder": "<tag>",
+          "help_key": "flag.filter"
+        },
+        {
+          "name": "--allow-network",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.allowNetwork"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["token"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.tokenList",
+      "summary": {
+        "zh-CN": "列出 token 用途与指纹（永不打印值）",
+        "en": "list token purposes with fingerprints only (never prints values)"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["token", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.tokenList",
+      "summary": {
+        "zh-CN": "列出 token 用途与指纹（永不打印值）",
+        "en": "list token purposes with fingerprints only (never prints values)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["token", "rotate"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.tokenRotate",
+      "summary": {
+        "zh-CN": "轮换根密钥：所有派生 token 一起换",
+        "en": "rotate the root secret: every derived token changes"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["token", "show"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.tokenShow",
+      "summary": {
+        "zh-CN": "打印某个 token 的值（只回环 + 交互式终端）",
+        "en": "print one token value (loopback + interactive terminal only)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--purpose",
+          "type": "string",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<platform|hub|node|proxy>",
+          "help_key": "flag.purpose"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--allow-non-interactive",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.allowNonInteractive"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "required_flags": ["--purpose"],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["plugin"],
+      "surface": "one-shot",
+      "summary_key": "help.group.plugin",
+      "summary": {
+        "zh-CN": "插件安装 / 启停",
+        "en": "plugin install / enable / disable"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["plugin", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.pluginList",
+      "summary": {
+        "zh-CN": "列出仓库/用户/项目/node_modules 插件",
+        "en": "list repo/user/project/node_modules plugins"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["plugin", "install"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.pluginInstall",
+      "summary": {
+        "zh-CN": "安装本地插件目录到 ~/.vessel/plugins",
+        "en": "install a local plugin directory into ~/.vessel/plugins"
+      },
+      "positionals": "<path>",
+      "flags": [
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["plugin", "enable"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.pluginEnable",
+      "summary": {
+        "zh-CN": "在 ~/.vessel/config.yaml 启用插件",
+        "en": "enable a plugin in ~/.vessel/config.yaml"
+      },
+      "positionals": "<name>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["plugin", "disable"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.pluginDisable",
+      "summary": {
+        "zh-CN": "在 ~/.vessel/config.yaml 停用插件",
+        "en": "disable a plugin in ~/.vessel/config.yaml"
+      },
+      "positionals": "<name>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["plugin", "remove"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.pluginRemove",
+      "summary": {
+        "zh-CN": "从 ~/.vessel/plugins 移除插件",
+        "en": "remove a plugin from ~/.vessel/plugins"
+      },
+      "positionals": "<name>",
+      "flags": [
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["logs"],
+      "surface": "one-shot",
+      "summary_key": "help.group.logs",
+      "summary": {
+        "zh-CN": "日志读取",
+        "en": "log reading"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["logs", "tail"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.logsTail",
+      "summary": {
+        "zh-CN": "查看 gateway 日志尾部",
+        "en": "tail gateway logs"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--lines",
+          "type": "number",
+          "aliases": ["-n"],
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.lines"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["rpc"],
+      "surface": "one-shot",
+      "summary_key": "help.group.rpc",
+      "summary": {
+        "zh-CN": "RPC 能力发现（capabilities.list 包装）",
+        "en": "RPC capability discovery (capabilities.list wrapper)"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["rpc", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.rpcList",
+      "summary": {
+        "zh-CN": "列出 RPC 方法 + 参数/返回 schema 摘要（--node 经平台代理定向）",
+        "en": "list RPC methods with params/result schema summaries (--node targets via platform proxy)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["kanban"],
+      "surface": "one-shot",
+      "summary_key": "help.group.kanban",
+      "summary": {
+        "zh-CN": "任务看板轻量读面（kanban.list/view 包装）",
+        "en": "task board lightweight read side (kanban.list/view wrappers)"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["kanban", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.kanbanList",
+      "summary": {
+        "zh-CN": "任务看板每卡一行摘要（kanban.list；--column/--owner/--status 过滤）",
+        "en": "task board one-line-per-card summaries (kanban.list; --column/--owner/--status filters)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--column",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<列名>",
+          "help_key": "flag.column"
+        },
+        {
+          "name": "--owner",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<owner>",
+          "help_key": "flag.owner"
+        },
+        {
+          "name": "--status",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<列名>",
+          "help_key": "flag.kanbanStatus"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.node"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["kanban", "view"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.kanbanView",
+      "summary": {
+        "zh-CN": "单卡全字段详情（含全量 progress；kanban.view）",
+        "en": "single task full detail incl. full progress (kanban.view)"
+      },
+      "positionals": "<id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.node"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["model"],
+      "surface": "one-shot",
+      "summary_key": "help.group.model",
+      "summary": {
+        "zh-CN": "模型注册表：凭证 / 模型条目 / 默认 / 连通性测试",
+        "en": "model registry: credentials / model entries / default / connectivity test"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["model", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.modelList",
+      "summary": {
+        "zh-CN": "列出模型注册表（凭证 / 模型条目 / 默认 / 生效模型）",
+        "en": "list the model registry (credentials / entries / default / effective)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["model", "set"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.modelSet",
+      "summary": {
+        "zh-CN": "创建或整体替换模型条目（--entry 为模型 JSON）",
+        "en": "create or replace a model entry (--entry is the model JSON)"
+      },
+      "positionals": "<id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--entry",
+          "type": "dynamic",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<json>",
+          "help_key": "flag.entry"
+        }
+      ],
+      "required_flags": ["--entry"],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["model", "remove"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.modelRemove",
+      "summary": {
+        "zh-CN": "移除模型条目（models.default 仍引用时拒绝）",
+        "en": "remove a model entry (refused while models.default references it)"
+      },
+      "positionals": "<id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["model", "set-default"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.modelSetDefault",
+      "summary": {
+        "zh-CN": "设置默认模型引用（别称或条目键）",
+        "en": "set the default model ref (alias or entry key)"
+      },
+      "positionals": "<ref>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["model", "credential-set"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.modelCredentialSet",
+      "summary": {
+        "zh-CN": "写凭证元数据（baseUrl 必填）并可选写加密值（经 env / stdin / 隐藏输入，绝不回显）",
+        "en": "write credential metadata (baseUrl required) and optionally the encrypted value (via env / stdin / hidden prompt; never echoed)"
+      },
+      "positionals": "<id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--base-url",
+          "type": "string",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<url>",
+          "help_key": "flag.baseUrl"
+        },
+        {
+          "name": "--api-key-env",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<ENV>",
+          "help_key": "flag.apiKeyEnv"
+        },
+        {
+          "name": "--value-env",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<ENV>",
+          "help_key": "flag.valueEnv"
+        },
+        {
+          "name": "--value-stdin",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.valueStdin"
+        }
+      ],
+      "required_flags": ["--base-url"],
+      "usage": "vessel model credential-set <id> --base-url <url> [--api-key-env <ENV>] [--value-env <ENV> | --value-stdin] [options]",
+      "exclusive": [["--value-env", "--value-stdin"]],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["model", "credential-remove"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.modelCredentialRemove",
+      "summary": {
+        "zh-CN": "移除凭证（模型条目仍引用时拒绝）",
+        "en": "remove a credential (refused while entries reference it)"
+      },
+      "positionals": "<id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["model", "credentials-list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.modelCredentialsList",
+      "summary": {
+        "zh-CN": "列出凭证元数据（baseUrl / hasValue / usedBy；不含值）",
+        "en": "list credential metadata (baseUrl / hasValue / usedBy; no values)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["model", "test"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.modelTest",
+      "summary": {
+        "zh-CN": "对已保存模型条目或凭证做连通性测试（发真实请求，可能产生费用）",
+        "en": "connectivity test against a saved entry or credential (sends a real request; may incur cost)"
+      },
+      "positionals": "[<entry>]",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--credential",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.credential"
+        },
+        {
+          "name": "--provider",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.provider"
+        },
+        {
+          "name": "--model",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<model>",
+          "help_key": "flag.model"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["server"],
+      "surface": "one-shot",
+      "summary_key": "help.group.server",
+      "summary": {
+        "zh-CN": "常驻主平台 server（WebUI 宿主 + 平台 RPC + 舰队管理）",
+        "en": "resident main platform server (WebUI host + platform RPC + fleet management)"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["server", "start"],
+      "surface": "foreground",
+      "summary_key": "help.cmd.serverStart",
+      "summary": {
+        "zh-CN": "启动常驻主平台 server（缺省后台分离、就绪即退）；--foreground 保留前台；--instance 命名实例。舰队网关（per-fleet）用 vessel gateway start；舰队级编排用 vessel start",
+        "en": "start the resident main platform server detached and exit once up (default); --foreground keeps it in front; --instance names it. Fleet gateway (per-fleet): vessel gateway start; fleet-level orchestration: vessel start"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--daemon",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.daemon"
+        },
+        {
+          "name": "--foreground",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.foreground"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--host",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<H>",
+          "help_key": "flag.host"
+        },
+        {
+          "name": "--log",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.log"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["server", "stop"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.serverStop",
+      "summary": {
+        "zh-CN": "优雅停止常驻主平台 server（等活跃 run 自然跑完，不限时 + 进度；--force 强杀并审计）。仅 vessel server stop 才停常驻 server——vessel stop / vessel gateway stop 豁免它",
+        "en": "stop the resident main platform server gracefully (waits for active runs to finish, unlimited + progress; --force kills with audit). Only vessel server stop stops the resident server — vessel stop / vessel gateway stop exempt it"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--timeout",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<dur>",
+          "help_key": "flag.timeout"
+        },
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--stop-nodes",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.help"
+        },
+        {
+          "name": "--no-keep-nodes",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.noKeepNodes"
+        },
+        {
+          "name": "--keep-nodes",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.keepNodes"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--wait-runs",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.waitRuns"
+        }
+      ],
+      "exclusive": [["--instance", "--port", "--all"]],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["server", "status"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.serverStatus",
+      "summary": {
+        "zh-CN": "常驻主平台 server 的 PID/端口/运行时长/版本/服务状态",
+        "en": "pid/port/uptime/version/service state of the resident main platform server"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--rpc",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.rpc"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "exclusive": [["--instance", "--port", "--all"]],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["server", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.serverList",
+      "summary": {
+        "zh-CN": "列出常驻主平台 server 实例与 PID 文件",
+        "en": "list resident main platform server instances and PID files"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["server", "ps"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.serverPs",
+      "summary": {
+        "zh-CN": "列出常驻主平台 server 进程，docker ps 式",
+        "en": "list resident main platform server processes, docker ps style"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all.ps"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["server", "restart"],
+      "surface": "foreground",
+      "summary_key": "help.cmd.serverRestart",
+      "summary": {
+        "zh-CN": "重启常驻主平台 server（handoff：node/hub 保活并被 adopt，run 不断）；沿用 --daemon。舰队级冷重启用 vessel restart（豁免常驻 server）",
+        "en": "restart the resident main platform server (handoff: node/hub stay alive and are adopted, runs uninterrupted); keeps --daemon. Use vessel restart for a fleet cold restart (exempts the resident server)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--daemon",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.daemon"
+        },
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--stop-nodes",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.help"
+        },
+        {
+          "name": "--keep-nodes",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.keepNodes"
+        },
+        {
+          "name": "--no-keep-nodes",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.noKeepNodes"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "exclusive": [["--instance", "--port", "--all"]],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["server", "reload"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.serverReload",
+      "summary": {
+        "zh-CN": "热重载常驻主平台 server 的 config / plugins，不重启进程",
+        "en": "hot-reload config/plugins of the resident main platform server without restarting"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--scope",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<config,plugins>",
+          "help_key": "flag.scope"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "exclusive": [["--instance", "--port", "--all"]],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["server", "install-service"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.serverInstall",
+      "summary": {
+        "zh-CN": "注册常驻主平台 server 登录自启（systemd / launchd / schtasks）",
+        "en": "register the resident main platform server for login autostart (systemd / launchd / schtasks)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--systemd",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.systemd"
+        },
+        {
+          "name": "--launchd",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.launchd"
+        },
+        {
+          "name": "--schtasks",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.schtasks"
+        }
+      ],
+      "exclusive": [["--systemd", "--launchd", "--schtasks"]],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["server", "uninstall-service"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.serverUninstall",
+      "summary": {
+        "zh-CN": "移除常驻主平台 server 的系统服务注册",
+        "en": "remove the system service registration of the resident main platform server"
+      },
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["gateway"],
+      "surface": "one-shot",
+      "summary_key": "help.group.gateway",
+      "summary": {
+        "zh-CN": "舰队网关（per-fleet gateway）生命周期与实例管理",
+        "en": "fleet gateway (per-fleet gateway) lifecycle and instance management"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "start"],
+      "surface": "foreground",
+      "summary_key": "help.cmd.gatewayStart",
+      "summary": {
+        "zh-CN": "启动 gateway 平台（缺省后台分离、就绪即退）；--foreground 保留前台；--instance 命名实例。舰队级（平台 + auto_start 节点/hub）用 vessel start",
+        "en": "start the gateway platform detached and exit once up (default); --foreground keeps it in front; --instance names it. Fleet-level (platform + auto_start nodes/hub): vessel start"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--daemon",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.daemon"
+        },
+        {
+          "name": "--foreground",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.foreground"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--host",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<H>",
+          "help_key": "flag.host"
+        },
+        {
+          "name": "--log",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.log"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "stop"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.gatewayStop",
+      "summary": {
+        "zh-CN": "优雅停止平台进程（等活跃 run 自然跑完，不限时 + 进度；--force 强杀并审计）；缺省只停平台层，--stop-nodes 连 node/hub 一起停",
+        "en": "stop the platform process gracefully (waits for active runs to finish, unlimited + progress; --force kills with audit); default keeps node/hub, --stop-nodes stops them too"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--timeout",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<dur>",
+          "help_key": "flag.timeout"
+        },
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--stop-nodes",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.help"
+        },
+        {
+          "name": "--no-keep-nodes",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.noKeepNodes"
+        },
+        {
+          "name": "--keep-nodes",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.keepNodes"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--wait-runs",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.waitRuns"
+        }
+      ],
+      "exclusive": [["--instance", "--port", "--all"]],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "status"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.gatewayStatus",
+      "summary": {
+        "zh-CN": "PID/端口/运行时长/版本/服务状态（--rpc 已弃用，改用 node status --rpc）",
+        "en": "pid/port/uptime/version/service state (--rpc is deprecated; use node status --rpc)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--rpc",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.rpc"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "exclusive": [["--instance", "--port", "--all"]],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.gatewayList",
+      "summary": {
+        "zh-CN": "列出 gateway 实例与 PID 文件",
+        "en": "list gateway instances and PID files"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "ps"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.gatewayPs",
+      "summary": {
+        "zh-CN": "列出 gateway（平台）进程，docker ps 式",
+        "en": "list gateway (platform) processes, docker ps style"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all.ps"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "restart"],
+      "surface": "foreground",
+      "summary_key": "help.cmd.gatewayRestart",
+      "summary": {
+        "zh-CN": "重启平台进程（handoff：node/hub 保活并被 adopt，run 不断）——平台代码更新优先用它；沿用 --daemon；整舰队冷重启用 vessel restart；--stop-nodes 已弃用",
+        "en": "restart the platform process (handoff: node/hub stay alive and are adopted, runs uninterrupted) — preferred for platform code updates; keeps --daemon; use vessel restart for a fleet cold restart; --stop-nodes is deprecated"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--daemon",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.daemon"
+        },
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--stop-nodes",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.help"
+        },
+        {
+          "name": "--keep-nodes",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.keepNodes"
+        },
+        {
+          "name": "--no-keep-nodes",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.noKeepNodes"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "exclusive": [["--instance", "--port", "--all"]],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "reload"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.gatewayReload",
+      "summary": {
+        "zh-CN": "热重载 config / plugins，不重启进程",
+        "en": "hot-reload config/plugins without restarting"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--scope",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<config,plugins>",
+          "help_key": "flag.scope"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "exclusive": [["--instance", "--port", "--all"]],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "install-service"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.serverInstall",
+      "summary": {
+        "zh-CN": "注册常驻主平台 server 登录自启（systemd / launchd / schtasks）",
+        "en": "register the resident main platform server for login autostart (systemd / launchd / schtasks)"
+      },
+      "hidden": true,
+      "removed": "vessel gateway install-service was moved to vessel server install-service",
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "uninstall-service"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.serverUninstall",
+      "summary": {
+        "zh-CN": "移除常驻主平台 server 的系统服务注册",
+        "en": "remove the system service registration of the resident main platform server"
+      },
+      "hidden": true,
+      "removed": "vessel gateway uninstall-service was moved to vessel server uninstall-service",
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "nodes"],
+      "surface": "one-shot",
+      "summary_key": "help.group.gatewayNodes",
+      "summary": {
+        "zh-CN": "nodes.json 里的本地节点",
+        "en": "local nodes in nodes.json"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "nodes", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.gatewayNodesList",
+      "summary": {
+        "zh-CN": "列出 nodes.json 中的本地节点与健康状态（不含 token）",
+        "en": "list local nodes from nodes.json with health (never prints tokens)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "nodes", "add"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.gatewayNodesAdd",
+      "summary": {
+        "zh-CN": "注册本地节点（只登记，不启动）；启动用 vessel start，或下次 gateway start 生效",
+        "en": "register a local node (registration only, does not start it); start with vessel start, or it takes effect on the next gateway start"
+      },
+      "positionals": "<name>",
+      "flags": [
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": true,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--config",
+          "type": "dynamic",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<path>",
+          "help_key": "flag.config"
+        },
+        {
+          "name": "--no-auto-start",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.noAutoStart"
+        }
+      ],
+      "required_flags": ["--data-dir", "--config"],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["gateway", "nodes", "remove"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.gatewayNodesRemove",
+      "summary": {
+        "zh-CN": "从 nodes.json 移除节点；下次 gateway start 生效",
+        "en": "remove a node from nodes.json; takes effect on the next gateway start"
+      },
+      "positionals": "<name>",
+      "flags": [
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["node"],
+      "surface": "one-shot",
+      "summary_key": "help.group.node",
+      "summary": {
+        "zh-CN": "Node API 生命周期",
+        "en": "node API lifecycle"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["node", "start"],
+      "surface": "foreground",
+      "summary_key": "help.cmd.nodeStart",
+      "summary": {
+        "zh-CN": "只启动 Node API（缺省 8644；与 gateway 共用实例锁）",
+        "en": "start only the Node API (default 8644; shares the gateway instance lock)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--daemon",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.daemon"
+        },
+        {
+          "name": "--config",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.config"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["node", "status"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.nodeStatus",
+      "summary": {
+        "zh-CN": "查看 Node API 监听与 health（--rpc 查看 health/queue）",
+        "en": "show the Node API listener and health (--rpc for health/queue)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--rpc",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.rpc"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["node", "ps"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.nodePs",
+      "summary": {
+        "zh-CN": "列出 node 进程，docker ps 式",
+        "en": "list node processes, docker ps style"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all.ps"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["node", "stop"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.nodeStop",
+      "summary": {
+        "zh-CN": "优雅停止 Node API（等活跃 run 自然跑完，不限时 + 进度；--force 强杀并审计）；gateway 托管时提示用 gateway stop",
+        "en": "stop only the Node API gracefully (waits for active runs to finish, unlimited + progress; --force kills with audit); gateway-managed nodes point to gateway stop"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["node", "restart"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.nodeRestart",
+      "summary": {
+        "zh-CN": "docker 式先停后启只重启本 node（[name] 选登记 node）；托管节点提示用 vessel restart",
+        "en": "docker-style stop then start only this node ([name] selects a registered node); managed nodes point to vessel restart"
+      },
+      "positionals": "[<name>]",
+      "flags": [
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["node", "reload"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.nodeReload",
+      "summary": {
+        "zh-CN": "热重载 Node API 配置（等同 gateway reload）",
+        "en": "hot-reload Node API config (same operation as gateway reload)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--scope",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<config,plugins>",
+          "help_key": "flag.scope"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["node", "token"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.nodeToken",
+      "summary": {
+        "zh-CN": "查看本机 node token 的来源；--print 才打印值",
+        "en": "show where this node token comes from; --print prints the value"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--print",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.nodeTokenPrint"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub"],
+      "surface": "one-shot",
+      "summary_key": "help.group.hub",
+      "summary": {
+        "zh-CN": "Hub 服务与节点加入",
+        "en": "hub service and node joining"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "start"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubStart",
+      "summary": {
+        "zh-CN": "前台启动 hub；--allow-remote 需要 TLS 与 tokenEnv",
+        "en": "start the hub in the foreground; --allow-remote needs TLS and tokenEnv"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--host",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<H>",
+          "help_key": "flag.host"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--allow-remote",
+          "type": "boolean",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.allowRemote"
+        },
+        {
+          "name": "--tls-cert",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.tlsCert"
+        },
+        {
+          "name": "--tls-key",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.tlsKey"
+        },
+        {
+          "name": "--daemon",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.daemon"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "restart"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubRestart",
+      "summary": {
+        "zh-CN": "只重启本 hub（停＋spawn；platform 与 node 不碰）",
+        "en": "restart only this hub (stop + spawn; platform and nodes untouched)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--timeout",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<dur>",
+          "help_key": "flag.timeout"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "ps"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubPs",
+      "summary": {
+        "zh-CN": "列出 hub 进程，docker ps 式",
+        "en": "list hub processes, docker ps style"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all.ps"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "directory"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubDirectory",
+      "summary": {
+        "zh-CN": "读取 hub 目录（配对节点与状态）",
+        "en": "read the hub directory (paired nodes and status)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--hub-url",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<URL>",
+          "help_key": "flag.hubUrl"
+        },
+        {
+          "name": "--token-env",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<ENV>",
+          "help_key": "flag.tokenEnv"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "watch"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubWatch",
+      "summary": {
+        "zh-CN": "订阅 hub 目录与指针事件（Ctrl+C 退出）",
+        "en": "subscribe to hub directory and pointer events (Ctrl+C exits)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--hub-url",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<URL>",
+          "help_key": "flag.hubUrl"
+        },
+        {
+          "name": "--token-env",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<ENV>",
+          "help_key": "flag.tokenEnv"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "join-code"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubJoinCode",
+      "summary": {
+        "zh-CN": "生成一次性加入码，供节点主动拨号本 hub",
+        "en": "generate a one-time join code so a node can dial this hub"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--ttl",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<seconds>",
+          "help_key": "flag.ttl"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "join"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubJoin",
+      "summary": {
+        "zh-CN": "用一次性加入码从本节点加入 hub",
+        "en": "join a hub from this node using a one-time join code"
+      },
+      "positionals": "[<hub-url>]",
+      "flags": [
+        {
+          "name": "--code",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<CODE>",
+          "help_key": "flag.code"
+        },
+        {
+          "name": "--code-env",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<ENV>",
+          "help_key": "flag.codeEnv"
+        },
+        {
+          "name": "--public-url",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.publicUrl"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "exclusive": [["--code", "--code-env"]],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "node"],
+      "surface": "one-shot",
+      "summary_key": "help.group.hubNode",
+      "summary": {
+        "zh-CN": "hub 侧节点配对",
+        "en": "hub-side node pairings"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "node", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubNodeList",
+      "summary": {
+        "zh-CN": "列出 hub 已配对节点",
+        "en": "list nodes paired with the hub"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--hub-url",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<URL>",
+          "help_key": "flag.hubUrl"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "node", "remove"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubNodeRemove",
+      "summary": {
+        "zh-CN": "从 hub 移除配对",
+        "en": "remove a pairing from the hub"
+      },
+      "positionals": "<pairing_id>",
+      "flags": [
+        {
+          "name": "--hub-url",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<URL>",
+          "help_key": "flag.hubUrl"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "pair"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubJoin",
+      "summary": {
+        "zh-CN": "用一次性加入码从本节点加入 hub",
+        "en": "join a hub from this node using a one-time join code"
+      },
+      "hidden": true,
+      "removed": "vessel hub pair was removed; use vessel hub join-code on the hub, then vessel hub join on this node",
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "token"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubJoin",
+      "summary": {
+        "zh-CN": "用一次性加入码从本节点加入 hub",
+        "en": "join a hub from this node using a one-time join code"
+      },
+      "hidden": true,
+      "removed": "vessel hub token was removed; use vessel hub join",
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "data-token"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubJoin",
+      "summary": {
+        "zh-CN": "用一次性加入码从本节点加入 hub",
+        "en": "join a hub from this node using a one-time join code"
+      },
+      "hidden": true,
+      "removed": "vessel hub data-token was removed; use vessel hub join",
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["hub", "node", "add"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.hubJoin",
+      "summary": {
+        "zh-CN": "用一次性加入码从本节点加入 hub",
+        "en": "join a hub from this node using a one-time join code"
+      },
+      "hidden": true,
+      "removed": "vessel hub node add was removed; use vessel hub join-code then vessel hub join",
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["start"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.start",
+      "summary": {
+        "zh-CN": "启动本舰队（平台 + auto_start 节点/hub）；已运行跳过，失败如实报告不回滚。三层区分：舰队 vessel start / 组件 vessel gateway|node|hub start / 登记 vessel gateway nodes add（不启动）",
+        "en": "Start this fleet (platform + auto_start nodes/hub); skips running instances, reports failures without rollback. Three layers: fleet vessel start / component vessel gateway|node|hub start / registration vessel gateway nodes add (does not start)"
+      },
+      "positionals": "[<name>]",
+      "flags": [
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--timeout",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<dur>",
+          "help_key": "flag.timeout"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        }
+      ],
+      "exit_codes": [
+        {
+          "code": 0,
+          "summary": "start.exit.ok"
+        },
+        {
+          "code": 1,
+          "summary": "start.exit.failed"
+        },
+        {
+          "code": 2,
+          "summary": "start.exit.usage"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["stop"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.stop",
+      "summary": {
+        "zh-CN": "优雅停止舰队（等活跃 run 自然跑完，不限时 + 进度；--force 切断 run 并审计）；--connect 远程停",
+        "en": "stop the fleet gracefully (waits for active runs to finish, unlimited + progress; --force cuts runs with audit); --connect for remote stop"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--timeout",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<dur>",
+          "help_key": "flag.timeout"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--wait-runs",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.waitRuns"
+        }
+      ],
+      "exclusive": [["--instance", "--port", "--all"]],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["restart"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.restart",
+      "summary": {
+        "zh-CN": "舰队冷重启（停 node，缺省等 run 跑完再停）；平台代码更新优先 vessel gateway restart（保 node、run 不断）；[name] 定向实例或登记 node（缺省整舰队）；--force 传播到 stop 段；--self 预约自重启（立即返回，编排者等触发 run 完成后重启，重启后自动续段 + inbox 重投，--prompt 可选留话）",
+        "en": "fleet cold restart (stops nodes; default waits for runs to finish); for platform code updates prefer vessel gateway restart (keeps nodes, runs uninterrupted); [name] targets an instance or registered node (default: whole fleet); --force propagates to stop; --self reserves a self-restart (returns immediately; orchestrator restarts after the triggering run finishes; interrupted runs auto-resume and unread inbox redelivers; --prompt leaves an optional inbox note)"
+      },
+      "positionals": "[<name>]",
+      "flags": [
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--force",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.force"
+        },
+        {
+          "name": "--timeout",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<dur>",
+          "help_key": "flag.timeout"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--port",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<N>",
+          "help_key": "flag.port"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--self",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.self"
+        },
+        {
+          "name": "--prompt",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<text>",
+          "help_key": "flag.prompt"
+        },
+        {
+          "name": "--session",
+          "type": "dynamic",
+          "aliases": ["-s"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.session"
+        },
+        {
+          "name": "--run",
+          "type": "string",
+          "aliases": ["-p", "--print"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.run"
+        },
+        {
+          "name": "--wait-timeout",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<dur>",
+          "help_key": "flag.waitTimeout"
+        },
+        {
+          "name": "--wait-runs",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.waitRuns"
+        },
+        {
+          "name": "--orchestrate",
+          "type": "boolean",
+          "hidden": true,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.help"
+        },
+        {
+          "name": "--handoff",
+          "type": "string",
+          "hidden": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.help"
+        },
+        {
+          "name": "--keep-platform",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.keepPlatform"
+        }
+      ],
+      "exclusive": [["--instance", "--port", "--all"]],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["agent"],
+      "surface": "one-shot",
+      "summary_key": "help.group.agent",
+      "summary": {
+        "zh-CN": "成员生命周期与消息投递",
+        "en": "member lifecycle and message delivery"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["agent", "create"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.agentCreate",
+      "summary": {
+        "zh-CN": "创建成员（名字/模型/可见性/系统提示词/工作目录）",
+        "en": "create a member (name / model / visibility / system prompt / workspace)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--name",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.name"
+        },
+        {
+          "name": "--model",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<model>",
+          "help_key": "flag.model"
+        },
+        {
+          "name": "--visibility",
+          "type": "enum",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<private|team|tenant>",
+          "help_key": "flag.visibility",
+          "candidates": ["private", "team", "tenant"]
+        },
+        {
+          "name": "--system-prompt",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<text>",
+          "help_key": "flag.systemPrompt"
+        },
+        {
+          "name": "--startup-prompt",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<text>",
+          "help_key": "flag.startupPrompt"
+        },
+        {
+          "name": "--startup-prompt-file",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.startupPromptFile"
+        },
+        {
+          "name": "--workspace",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.workspace"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "exclusive": [["--startup-prompt", "--startup-prompt-file"]],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["agent", "send"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.agentSend",
+      "summary": {
+        "zh-CN": "给成员投递一条消息；--interrupt 打断当前 run 并优先处理",
+        "en": "deliver one message to a member; --interrupt preempts the active run"
+      },
+      "positionals": "<member> <content...>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--interrupt",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.interrupt"
+        },
+        {
+          "name": "--message-id",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.messageId"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["agent", "inbox"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.agentInbox",
+      "summary": {
+        "zh-CN": "查看成员 inbox（未读/待处理计数与消息）",
+        "en": "show a member inbox (unread / pending counts and messages)"
+      },
+      "positionals": "<member>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["agent", "close"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.agentClose",
+      "summary": {
+        "zh-CN": "关闭成员（释放会话与运行态）",
+        "en": "close a member (releases session and run state)"
+      },
+      "positionals": "<member...>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["agent", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.agentList",
+      "summary": {
+        "zh-CN": "列出成员（可按可见性 / 状态过滤）",
+        "en": "list members (filter by visibility / state)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--visibility",
+          "type": "enum",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<private|team|tenant>",
+          "help_key": "flag.visibility",
+          "candidates": ["private", "team", "tenant"]
+        },
+        {
+          "name": "--state",
+          "type": "enum",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<state>",
+          "help_key": "flag.state",
+          "candidates": [
+            "created",
+            "idle",
+            "running",
+            "waiting_permission",
+            "completed",
+            "failed",
+            "cancelled",
+            "closed",
+            "stale"
+          ]
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["agent", "dispatch"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.agentDispatch",
+      "summary": {
+        "zh-CN": "把消息派给目标成员；--allow-auto-create 允许按需新建",
+        "en": "dispatch a message to a target member; --allow-auto-create on demand"
+      },
+      "positionals": "<to> <content...>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--allow-auto-create",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.allowAutoCreate"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team"],
+      "surface": "one-shot",
+      "summary_key": "help.group.team",
+      "summary": {
+        "zh-CN": "Team 消息、成员与预算",
+        "en": "team messages, members and budgets"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["team", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamList",
+      "summary": {
+        "zh-CN": "列出 Team",
+        "en": "list teams"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "create"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamCreate",
+      "summary": {
+        "zh-CN": "在工作目录创建 Team（可带名字/描述/策略）",
+        "en": "create a team in a workspace (optional name / description / policy)"
+      },
+      "positionals": "<workspace>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--name",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.name"
+        },
+        {
+          "name": "--description",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<text>",
+          "help_key": "flag.description"
+        },
+        {
+          "name": "--policy",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<json>",
+          "help_key": "flag.policy"
+        },
+        {
+          "name": "--policy-file",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.policyFile"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "exclusive": [["--policy", "--policy-file"]],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "update"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamUpdate",
+      "summary": {
+        "zh-CN": "改 Team 名字/描述/策略",
+        "en": "update team name / description / policy"
+      },
+      "positionals": "<team_id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--name",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.name"
+        },
+        {
+          "name": "--description",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<text>",
+          "help_key": "flag.description"
+        },
+        {
+          "name": "--clear-description",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.clearDescription"
+        },
+        {
+          "name": "--policy",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<json>",
+          "help_key": "flag.policy"
+        },
+        {
+          "name": "--policy-file",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.policyFile"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "exclusive": [["--policy", "--policy-file"]],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "archive"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamArchive",
+      "summary": {
+        "zh-CN": "归档 Team（不再接受新消息）",
+        "en": "archive a team (no new messages accepted)"
+      },
+      "positionals": "<team_id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "freeze"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamFreeze",
+      "summary": {
+        "zh-CN": "冻结 Team 的 spawn（不再派生新成员）",
+        "en": "freeze spawning new members in a team"
+      },
+      "positionals": "<team_id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "unfreeze"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamUnfreeze",
+      "summary": {
+        "zh-CN": "解冻 Team 的 spawn",
+        "en": "allow spawning new members in a team again"
+      },
+      "positionals": "<team_id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "get"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamGet",
+      "summary": {
+        "zh-CN": "查看 Team 成员与最近消息",
+        "en": "show team members and recent messages"
+      },
+      "positionals": "<team_id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--limit",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.limit"
+        },
+        {
+          "name": "--members",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.members"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "show"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamShow",
+      "summary": {
+        "zh-CN": "查看 Team 基础信息（workspace 绝对路径 / policy / 冻结 / 成员数）",
+        "en": "show team basics (absolute workspace path / policy / frozen / member count)"
+      },
+      "positionals": "<team_id|slug>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "mine"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamMine",
+      "summary": {
+        "zh-CN": "按当前目录反查所属 Team（判定依据一并输出）",
+        "en": "find the team that contains the current directory (with the basis)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "post"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamPost",
+      "summary": {
+        "zh-CN": "发一条团队消息（无 @ 时只记日志，不唤醒 Agent）",
+        "en": "post a team message (without mentions it is logged only)"
+      },
+      "positionals": "<team_id> <content...>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--mention",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "repeatable": true,
+          "placeholder": "<name|id>",
+          "help_key": "flag.mention"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "members"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamMembers",
+      "summary": {
+        "zh-CN": "添加 / 移除 Team 成员",
+        "en": "add or remove a team member"
+      },
+      "positionals": "<team_id> <action> <member>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "budget"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamBudget",
+      "summary": {
+        "zh-CN": "查看 conversation 预算与阻塞状态",
+        "en": "show conversation budget and blocked state"
+      },
+      "positionals": "<team_id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--conversation",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.conversation"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["team", "budget", "override"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.teamBudgetOverride",
+      "summary": {
+        "zh-CN": "人工抬高 / 清除某条 conversation 的预算上限",
+        "en": "raise or clear the budget limit of one conversation"
+      },
+      "positionals": "<team_id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--conversation",
+          "type": "dynamic",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<id>",
+          "help_key": "flag.conversation"
+        },
+        {
+          "name": "--dimension",
+          "type": "enum",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<hops|turns|tokens|wall_clock|cycle>",
+          "help_key": "flag.dimension",
+          "candidates": ["hops", "turns", "tokens", "wall_clock", "cycle"]
+        },
+        {
+          "name": "--max",
+          "type": "dynamic",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<n|unlimited>",
+          "help_key": "flag.max"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "required_flags": ["--conversation", "--dimension", "--max"],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["federation"],
+      "surface": "one-shot",
+      "summary_key": "help.group.federation",
+      "summary": {
+        "zh-CN": "跨节点 Team 投递与目录查询",
+        "en": "cross-node team delivery and directory queries"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["federation", "post"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.federationPost",
+      "summary": {
+        "zh-CN": "向已 allowlist 的对端成员地址投递一条消息（principal@node:team）",
+        "en": "deliver a message to one member address on an allowlisted peer (principal@node:team)"
+      },
+      "positionals": "<content...>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--to",
+          "type": "dynamic",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<value>",
+          "help_key": "flag.to"
+        },
+        {
+          "name": "--from",
+          "type": "dynamic",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<value>",
+          "help_key": "flag.from"
+        },
+        {
+          "name": "--conversation-id",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<id>",
+          "help_key": "flag.conversationId"
+        }
+      ],
+      "required_flags": ["--to", "--from"],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["federation", "team-info"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.federationTeamInfo",
+      "summary": {
+        "zh-CN": "查询已 allowlist 的对端 Team 目录（需对端开启 allowDirectory）",
+        "en": "query an allowlisted peer team directory (requires allowDirectory)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--to",
+          "type": "dynamic",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<value>",
+          "help_key": "flag.to"
+        },
+        {
+          "name": "--members",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.members"
+        }
+      ],
+      "required_flags": ["--to"],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["federation", "peers"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.federationPeers",
+      "summary": {
+        "zh-CN": "列出 federation peer 与 token 是否已设置",
+        "en": "list federation peers and whether their tokens are set"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["federation", "pair-code"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.federationPairCode",
+      "summary": {
+        "zh-CN": "在本节点出一次性 federation 配对码（跨机 join 用；同机回环可免码）",
+        "en": "issue a one-time federation pairing code on this node (for cross-machine join; same-machine loopback needs no code)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--ttl",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<seconds>",
+          "help_key": "flag.ttl"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["federation", "join"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.federationJoin",
+      "summary": {
+        "zh-CN": "与目标节点配对：握手验证身份、自动交换共享 token、两侧自动写 peer 配置并热应用（不重启）",
+        "en": "pair with a node: handshake verifies auth, exchanges the shared token, writes both peer configs and hot-applies (no restart)"
+      },
+      "positionals": "<url|node-id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--allow-directory",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.allowDirectory"
+        },
+        {
+          "name": "--code",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<CODE>",
+          "help_key": "flag.code"
+        },
+        {
+          "name": "--team-id",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<team_id>",
+          "help_key": "flag.teamId"
+        },
+        {
+          "name": "--peer-team-id",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<team_id>",
+          "help_key": "flag.peerTeamId"
+        },
+        {
+          "name": "--url",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<base-url>",
+          "help_key": "flag.url"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["federation", "discover"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.federationDiscover",
+      "summary": {
+        "zh-CN": "从本地 hub 注册表列同机节点（回环入口），附一条命令配对提示",
+        "en": "list same-machine nodes from the local hub registry (loopback entries) with a one-command join hint"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["federation", "peer"],
+      "surface": "one-shot",
+      "summary_key": "help.group.federationPeer",
+      "summary": {
+        "zh-CN": "管理用户配置中的 federation peer（add / list / remove，热重载）",
+        "en": "manage federation peers in user config (add / list / remove, hot-reload)"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["federation", "peer", "add"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.federationPeerAdd",
+      "summary": {
+        "zh-CN": "向用户配置添加 federation peer 并热重载运行中的 gateway（不重启）",
+        "en": "add a federation peer to user config and hot-reload the running gateway (no restart)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--allow-directory",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.allowDirectory"
+        },
+        {
+          "name": "--node-id",
+          "type": "string",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<node_id>",
+          "help_key": "flag.nodeId"
+        },
+        {
+          "name": "--team-id",
+          "type": "string",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<team_id>",
+          "help_key": "flag.teamId"
+        },
+        {
+          "name": "--token-env",
+          "type": "dynamic",
+          "hidden": false,
+          "required": true,
+          "placeholder": "<ENV>",
+          "help_key": "flag.tokenEnv"
+        },
+        {
+          "name": "--url",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<base-url>",
+          "help_key": "flag.url"
+        },
+        {
+          "name": "--direction",
+          "type": "enum",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<in|out|both>",
+          "help_key": "flag.direction",
+          "candidates": ["in", "out", "both"]
+        },
+        {
+          "name": "--local-team-id",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<team_id>",
+          "help_key": "flag.localTeamId"
+        },
+        {
+          "name": "--ca-file",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.caFile"
+        }
+      ],
+      "required_flags": ["--node-id", "--team-id", "--token-env"],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["federation", "peer", "list"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.federationPeerList",
+      "summary": {
+        "zh-CN": "列出已配置的 federation peer（绝不打印 token）",
+        "en": "list configured federation peers (tokens are never printed)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["federation", "peer", "remove"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.federationPeerRemove",
+      "summary": {
+        "zh-CN": "按 label（<nodeId>:<teamId>）或 node id 删除 peer 并热重载",
+        "en": "remove a federation peer by label (<nodeId>:<teamId>) or node id, then hot-reload"
+      },
+      "positionals": "<label|node-id>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["attention"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.attention",
+      "summary": {
+        "zh-CN": "列出 pending/orphaned 交互（--to 的 principal 不参与过滤；用 --team/--agent）",
+        "en": "list pending/orphaned interactions (--to principal is not a filter; use --team/--agent)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--interactive",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.interactive"
+        },
+        {
+          "name": "--all-nodes",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.allNodes"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        },
+        {
+          "name": "--to",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<value>",
+          "help_key": "flag.to"
+        },
+        {
+          "name": "--team",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<team_id>",
+          "help_key": "flag.team"
+        },
+        {
+          "name": "--agent",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.agent"
+        },
+        {
+          "name": "--status",
+          "type": "enum",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<pending|orphaned>",
+          "help_key": "flag.status",
+          "candidates": ["pending", "orphaned"]
+        },
+        {
+          "name": "--order",
+          "type": "enum",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<oldest|newest>",
+          "help_key": "flag.order",
+          "candidates": ["oldest", "newest"]
+        },
+        {
+          "name": "--limit",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.limit"
+        },
+        {
+          "name": "--cursor",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<cursor>",
+          "help_key": "flag.cursor"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["attention", "respond"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.attentionRespond",
+      "summary": {
+        "zh-CN": "应答：单条 / --select（当前页）/ --all（需 --yes）；--answers 只配 request_id",
+        "en": "respond to one / --select (current page) / --all (needs --yes); --answers only with a request_id"
+      },
+      "positionals": "[<request_id>]",
+      "flags": [
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        },
+        {
+          "name": "--select",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<ids>",
+          "help_key": "flag.select"
+        },
+        {
+          "name": "--allow",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.allow"
+        },
+        {
+          "name": "--deny",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.deny"
+        },
+        {
+          "name": "--remember",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.remember"
+        },
+        {
+          "name": "--yes",
+          "type": "boolean",
+          "aliases": ["-y"],
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.yes"
+        },
+        {
+          "name": "--answers",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<json>",
+          "help_key": "flag.answers"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        },
+        {
+          "name": "--to",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<value>",
+          "help_key": "flag.to"
+        },
+        {
+          "name": "--team",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<team_id>",
+          "help_key": "flag.team"
+        },
+        {
+          "name": "--agent",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.agent"
+        },
+        {
+          "name": "--status",
+          "type": "enum",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<pending|orphaned>",
+          "help_key": "flag.status",
+          "candidates": ["pending", "orphaned"]
+        },
+        {
+          "name": "--order",
+          "type": "enum",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<oldest|newest>",
+          "help_key": "flag.order",
+          "candidates": ["oldest", "newest"]
+        },
+        {
+          "name": "--limit",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.limit"
+        },
+        {
+          "name": "--cursor",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<cursor>",
+          "help_key": "flag.cursor"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        }
+      ],
+      "exclusive": [["--allow", "--deny"]],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["help"],
+      "surface": "entry",
+      "summary_key": "help.cmd.helpCommand",
+      "summary": {
+        "zh-CN": "按位置查看某个命令的用法（等价 `vessel <command> -h`）",
+        "en": "show one command in place (same as `vessel <command> -h`)"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--search",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<query>",
+          "help_key": "flag.help"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["tools"],
+      "surface": "entry",
+      "summary_key": "help.cmd.tools",
+      "summary": {
+        "zh-CN": "列出已注册工具（不需要 API Key）",
+        "en": "list registered tools (no API key needed)"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["resume-run-list"],
+      "surface": "entry",
+      "summary_key": "help.cmd.resumeRunList",
+      "summary": {
+        "zh-CN": "列出可恢复的 interrupted run",
+        "en": "list resumable interrupted runs"
+      },
+      "hidden": true,
+      "positionals": null,
+      "flags": [],
+      "has_validate": false,
+      "has_load": true
+    }
+  ]
+}
