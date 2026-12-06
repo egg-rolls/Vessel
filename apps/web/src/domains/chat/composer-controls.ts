@@ -25,9 +25,10 @@
  * 盒子同尺寸 + 图标同占地，这一行里的圆才读成一对。
  */
 
-/** 形状层：32px 正圆 + 灰底 + 描边（发送键与次要图标键共用这一份）。 */
+/** 形状层：32px 正圆 + 灰底 + 描边（发送键与次要图标键共用这一份）。
+ *  coarse 命中 44×44：min-w/min-h-touch 成对（mobile-2 V1，iconButtonClass 同模板）。 */
 export const composerIconControlClass =
-  'size-control flex-none rounded-full border border-line-strong p-0 bg-sunken pointer-coarse:min-w-touch disabled:opacity-100';
+  'size-control flex-none rounded-full border border-line-strong p-0 bg-sunken pointer-coarse:min-w-touch pointer-coarse:min-h-touch disabled:opacity-100';
 
 /**
  * 色调档名：**运行时数组 = 唯一事实源**（类型由它派生）。
