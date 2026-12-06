@@ -11,7 +11,7 @@
  * @module @vessel-agent/serve/interactions-registry
  */
 
-import { type EventStream, getPiiVault, type RunEvent } from '@vessel-agent/core';
+import { type EventStream, getPiiVault, type RunEvent, readAskAuthority } from '@vessel-agent/core';
 import {
   InteractionsStore,
   type StoredInteraction,
@@ -233,6 +233,17 @@ function jsonEqual(left: unknown, right: unknown): boolean {
 function readAnsweredBy(value: unknown): 'human' | 'policy' | undefined {
   if (value === undefined) return 'human';
   return value === 'human' || value === 'policy' ? value : undefined;
+}
+
+/**
+ * capability-approval M4：这条 ask 是否「只能人类答」。
+ *
+ * **入口 fail-closed**：authority 缺省 / 非法（旧记录 / 旧事件 / 脏文件）一律按
+ * `human` 处理——与「只能人类答」的旧行为一致，绝不因缺字段而放宽应答归属。
+ * 只有分类器显式判 `non_authority`（白名单枚举内且零 A 档命中）才放宽。
+ */
+function isHumanOnlyAsk(record: StoredInteraction): boolean {
+  return (record.kind ?? 'permission') === 'ask' && record.authority?.authority !== 'non_authority';
 }
 
 // ── 逐题（问题是一等公民） ────────────────────────────
@@ -681,6 +692,16 @@ export function createInteractionsRegistry(
       data.decision === 'allow' || data.decision === 'deny' ? data.decision : undefined;
     if (isAsk) {
       if (answers === undefined) return;
+      // M4 人类闸：human 档 ask（含缺 authority 的旧记录）收到非人类归属的
+      // **非空答案**一律丢弃（不落记录、不投放）。拒绝（answers:[]）是 fail-closed
+      // 语义，不受此闸——policy deny_after 的拒绝照旧收口。
+      if (answers.length > 0 && answeredBy !== 'human' && isHumanOnlyAsk(record)) {
+        logEvent('warn', 'interactions.ask.non_human_answer_dropped', {
+          request_id: requestId,
+          answered_by: answeredBy,
+        });
+        return;
+      }
     } else if (decision === undefined) {
       return;
     }
@@ -835,6 +856,9 @@ export function createInteractionsRegistry(
         const agentId = nonEmptyString(data.agent_id);
         const teamId = nonEmptyString(data.team_id);
         const toolCallId = nonEmptyString(data.tool_call_id);
+        // M4：authority 分类随请求落记录（core readAskAuthority 单源校验）；
+        // 缺省 / 非法 ⇒ 不写该键 ⇒ isHumanOnlyAsk 按 human 守闸（fail-closed）。
+        const authority = readAskAuthority(data.authority);
         rememberRecord({
           requestId,
           run_id: event.run_id,
@@ -846,6 +870,7 @@ export function createInteractionsRegistry(
           ...(toolCallId !== undefined ? { tool_call_id: toolCallId } : {}),
           // 0.52：投递语义跟着请求走；缺省不写该键 = sync（旧事件逐字节不变）。
           ...(data.mode === 'async' ? { mode: 'async' as const } : {}),
+          ...(authority !== undefined ? { authority } : {}),
           // 读侧兜底：事件没带 tool 时按现行工具名写；历史事件里该字段是 `ask_user`，
           // 原样保留（记录只被读、不被比较）。
           tool: typeof data.tool === 'string' && data.tool.length > 0 ? data.tool : 'ask',
@@ -1111,6 +1136,16 @@ export function createInteractionsRegistry(
     const record = interactionRecords.get(requestId);
     if (record === undefined || (record.kind ?? 'permission') !== 'ask') {
       throw new RpcError('not_found', `Ask request not found: ${requestId}`);
+    }
+    // M4 人类闸（registry API 层）：human 档 ask（含缺 authority 的旧记录）不接受
+    // 非人类归属的非空答案。RPC 装配层恒传 answered_by:'human'（服务端无法验证
+    // 「确已人类批准」——设计 §8 诚实界）；此闸在 API 层挡住非人类 actor
+    // （离线 attention / 未来装配），不新增任何旁路。拒绝（answers:[]）不受影响。
+    if (answers.length > 0 && attribution.answered_by !== 'human' && isHumanOnlyAsk(record)) {
+      throw new RpcError(
+        'forbidden',
+        'Ask requires a human answer (authority-class or unclassified; fail-closed)',
+      );
     }
     const batchId =
       context?.batch_id !== undefined && context.batch_id !== '' ? context.batch_id : undefined;

@@ -4,6 +4,7 @@
  * @module @vessel-agent/serve
  */
 
+import { type AskAuthorityDecision, NON_AUTHORITY_ASK_CATEGORIES } from '@vessel-agent/core';
 import type { HubTeamScopeLike } from '../../hub-control.js';
 import type {
   AskRespondContext,
@@ -141,6 +142,13 @@ export interface ListedInteraction {
    * 待批页据此把已答的题标出来、把未答的留着。缺省 = 一道题都还没答（旧记录天然如此）。
    */
   answered_questions?: string[];
+  /**
+   * capability-approval M4（additive）：ask authority 分类。
+   *
+   * `human` = 授权类 / 无法判定（必须人类应答）；`non_authority` = 白名单非授权类。
+   * 缺省键 = 旧记录 / 未分类，客户端与注册表一律按 `human` 理解（fail-closed）。
+   */
+  authority?: AskAuthorityDecision;
   answer?: StoredInteractionAnswer;
 }
 
@@ -175,6 +183,16 @@ const interactionItemSchema = {
     mode: { type: 'string', enum: ['sync', 'async'] },
     // 逐题进度（additive）：部分已答的 pending 请求靠它告诉待批页还剩哪几题。
     answered_questions: { type: 'array', items: { type: 'string' } },
+    // M4（additive）：authority 分类；category enum 与 core 白名单同源（禁第二份清单）。
+    authority: {
+      type: 'object',
+      required: ['authority', 'reasons'],
+      properties: {
+        authority: { type: 'string', enum: ['human', 'non_authority'] },
+        reasons: { type: 'array', items: { type: 'string' } },
+        category: { type: 'string', enum: [...NON_AUTHORITY_ASK_CATEGORIES] },
+      },
+    },
     answer: {
       type: 'object',
       required: ['answered_at'],
@@ -224,6 +242,8 @@ function collectInteractions(sources: InteractionSources): ListedInteraction[] {
       ...(record.answered_questions !== undefined && record.answered_questions.length > 0
         ? { answered_questions: record.answered_questions }
         : {}),
+      // M4（additive）：分类随记录投影；缺省键 = 旧记录，读侧按 human 理解（fail-closed）。
+      ...(record.authority !== undefined ? { authority: record.authority } : {}),
       ...(record.answer !== undefined ? { answer: record.answer } : {}),
     });
   }

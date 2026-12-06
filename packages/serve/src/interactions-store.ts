@@ -11,7 +11,7 @@
 
 import { mkdirSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { atomicWrite } from '@vessel-agent/core';
+import { type AskAuthorityDecision, atomicWrite, readAskAuthority } from '@vessel-agent/core';
 import { logEvent } from './log-event.js';
 
 /** 持久化状态；`orphaned` = run 已终止/进程重启后找不到 run。 */
@@ -121,6 +121,14 @@ export interface StoredInteraction {
    * 留在队列里。**缺省 = 一道题都还没答**（旧记录天然如此，读侧不用迁移）。
    */
   answered_questions?: string[];
+  /**
+   * capability-approval M4（additive）：ask authority 分类（入口 fail-closed）。
+   *
+   * 来自 `ask.user.requested` 事件的 `authority` 字段（core 分类器单源）。
+   * **缺省 / 非法（旧记录 / 脏文件）= 读侧按 `human` 处理**——只能人类答，
+   * 与旧行为一致；绝不因缺字段而放宽应答归属。仅 ask 记录生产该字段。
+   */
+  authority?: AskAuthorityDecision;
   answer?: StoredInteractionAnswer;
 }
 
@@ -216,6 +224,8 @@ function parseRecord(value: unknown): StoredInteraction | null {
   const parentAgentId = nonEmptyString(parent_agent_id);
   const toolCallId = nonEmptyString(tool_call_id);
   const orphanReason = nonEmptyString(value.orphan_reason);
+  // M4：authority 形状校验走 core 单源（readAskAuthority）；非法 ⇒ undefined ⇒ 读侧按 human。
+  const authority = readAskAuthority(value.authority);
   return {
     requestId,
     run_id,
@@ -234,6 +244,7 @@ function parseRecord(value: unknown): StoredInteraction | null {
     ...(value.suspended === true ? { suspended: true } : {}),
     ...(value.mode === 'async' ? { mode: 'async' as const } : {}),
     ...(answeredQuestions !== undefined ? { answered_questions: answeredQuestions } : {}),
+    ...(authority !== undefined ? { authority } : {}),
     ...(parsedAnswer !== undefined ? { answer: parsedAnswer } : {}),
   };
 }
