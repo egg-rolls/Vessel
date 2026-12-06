@@ -193,6 +193,9 @@ export function readAskAuthority(value: unknown): AskAuthorityDecision | undefin
   if (!isRecord(value)) return undefined;
   const authority = value.authority;
   if (authority !== 'human' && authority !== 'non_authority') return undefined;
+  // fail-closed：`non_authority` 必须携带白名单内的类别——缺类别 / 非法类别的
+  // 「非授权」声明（伪造 / 脏数据）一律不认，读侧回落 human（只能人类答）。
+  if (authority === 'non_authority' && !isNonAuthorityCategory(value.category)) return undefined;
   const reasons = Array.isArray(value.reasons)
     ? value.reasons.filter((item): item is string => typeof item === 'string')
     : [];
@@ -200,6 +203,6 @@ export function readAskAuthority(value: unknown): AskAuthorityDecision | undefin
   return {
     authority,
     reasons,
-    ...(authority === 'non_authority' && category !== undefined ? { category } : {}),
+    ...(category !== undefined ? { category } : {}),
   };
 }
