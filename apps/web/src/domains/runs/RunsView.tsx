@@ -94,7 +94,7 @@ export function RunsView({
   const runId = route.runId;
   if (runId) {
     return (
-      <div ref={scrollRef} className={SCROLL_CLASS}>
+      <div ref={scrollRef} className={`${SCROLL_CLASS} motion-appear`}>
         <RunDetailPage
           runId={runId}
           tab={route.tab}
@@ -118,7 +118,7 @@ export function RunsView({
   }
 
   return (
-    <div ref={scrollRef} className={SCROLL_CLASS}>
+    <div ref={scrollRef} className={`${SCROLL_CLASS} motion-appear`}>
       <PageScaffold title={t('runs.title')} subtitle={t('runs.subtitle')}>
         <RunsFilters
           query={query}
