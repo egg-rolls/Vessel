@@ -109,6 +109,10 @@ export function MobileAppBar({
   const isRoot =
     !isEntity && (route.domain === 'chat' || route.domain === 'teams' || route.domain === 'mine');
 
+  // T3 mobile（用户裁示）：「我的」页无顶栏。安全区顶衬由 MinePage 根
+  // padding-top 承接；副作用：根页中央 toast 轨随头栏消失（弹出式属 mobile-3）。
+  if (route.domain === 'mine') return null;
+
   return (
     <header className="flex-none bg-surface shadow-elev-1 [padding-top:env(safe-area-inset-top)]">
       <div className="flex h-12 items-center gap-1 px-2">

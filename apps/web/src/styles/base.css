@@ -18,6 +18,9 @@ body,
      单处根抑制，禁各组件散加。q-mobile-ui-restructure M1 / E-R3） */
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* 去掉移动浏览器点按时的默认方形高亮框（可继承，根上单处抑制；
+     按压反馈由下方 pointer:coarse 的 press-tint 规则接管。T3 mobile） */
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -50,6 +53,18 @@ button {
 
 button:disabled {
   cursor: not-allowed;
+}
+
+/* 触屏按压反馈：与 @utility tint-press 同语义（index.css），复用 --press-tint
+   token，不新造色值。只覆盖交互元素，不含 input/textarea/contenteditable；
+   无 transition/位移，天然 prefers-reduced-motion 兼容。（T3 mobile） */
+@media (pointer: coarse) {
+  button:active:not(:disabled),
+  a:active,
+  [role="button"]:active:not(:disabled),
+  summary:active {
+    background-image: linear-gradient(var(--press-tint), var(--press-tint));
+  }
 }
 
 h1,

@@ -108,6 +108,17 @@
   }
 }
 
+/* T3 mobile：会话列表 / 团队列表根页 Row1（MobileAppBar）已是顶栏，隐藏 Row2
+   的信息性标题（页身份由底导 active tab 承接；用户裁示 Row2 冗余）。
+   「新建/待批/刷新/创建」等交互元素与 Row1 搜索钮触发的过滤面 Row1 不具备，
+   一律保留、不补功能（lead 护栏，待 main 裁）。 */
+@media (max-width: 680px) {
+  .chat-session-column.mobile-page .sidebar-title,
+  #teams-column.mobile-page .sidebar-title {
+    display: none;
+  }
+}
+
 /* ── 面板 / 列表 / 表格 ───────────────────────────────── */
 
 .panel {

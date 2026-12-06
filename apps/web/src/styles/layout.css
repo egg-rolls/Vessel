@@ -299,6 +299,18 @@
     flex-direction: column;
   }
 
+  /* T3 mobile：MobileAppBar 已是唯一顶栏（含返回＋会话名），隐藏重复的会话
+     标题行；保留面包屑与子代理树入口。draft-head（ChatHeader 草稿态）无
+     title-row 且须照旧显示，故两条规则均排除它。 */
+  .conversation-head:not(.draft-head) .conversation-title-row {
+    display: none;
+  }
+
+  /* 标题行隐藏后若无面包屑/子代理树（无子代理会话），整头折叠不占空白。 */
+  .conversation-head:not(.draft-head):not(:has(.subagent-breadcrumb, .subagent-tree)) {
+    display: none;
+  }
+
   /* 移动标题级≤16px（22px 仅桌面）；serif 族/semibold 守（M1 type scale） */
   .conversation-title {
     font-size: var(--size-lg);
