@@ -13,6 +13,7 @@ import {
   type ModelEntryDto,
   type ModelSetEntry,
   modesFor,
+  type VendorPresetsDto,
 } from './types';
 
 /**
@@ -34,6 +35,8 @@ export interface ModelFormProps {
   guided?: GuidedIntent;
   /** 引导模式 RPC 面（iframe PluginRpcClient / embed host.rpc 适配器）。 */
   client?: RpcCaller;
+  /** B3a presets（list additive）：引导模式自动填 baseUrl／预填默认模型；缺省容忍。 */
+  presets?: VendorPresetsDto;
   /** 引导完成态「完成」回调（缺省 = onCancel）。 */
   onFinished?: () => void;
   /** 引导写后通知视图 revalidate。 */
@@ -56,6 +59,7 @@ export function ModelForm({
   onCancel,
   guided,
   client,
+  presets,
   onFinished,
   onChanged,
 }: ModelFormProps) {
@@ -122,6 +126,7 @@ export function ModelForm({
         intent={guided}
         client={client}
         credentials={credentials}
+        presets={presets}
         t={t}
         onAdvanced={() => setAdvanced(true)}
         onCancel={onCancel}

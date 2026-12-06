@@ -302,6 +302,7 @@ export function ModelsView({ client, refreshKey, t }: ViewProps) {
           onCancel={() => setForm(null)}
           guided={form.mode === 'guided' ? form.intent : undefined}
           client={client}
+          presets={data.presets}
           onFinished={() => setForm(null)}
           onChanged={swr.reload}
         />

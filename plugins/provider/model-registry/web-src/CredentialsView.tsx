@@ -19,6 +19,7 @@ import {
   type Notice,
   NoticeLine,
   RefreshingHint,
+  SecretInput,
   StaleNotice,
   toError,
   type ViewProps,
@@ -28,7 +29,8 @@ import type { CredentialDto } from './types';
 /**
  * 凭证面（两面重构 §9.1）。明文纪律不变：
  * - 列表只有 id / baseUrl / apiKeyEnv / hasValue / updatedAt / usedBy，无值、无片段；
- * - API key = write-only 输入（type=password + autocomplete=off），提交后立即清空本地值；
+ * - API key = write-only 输入（SecretInput：password＋Show/Hide，放开密码管理器），
+ *   提交后立即清空本地值；
  *   编辑态留空 = 不改值；credential_set 一次写两处（先加密库值、后 yaml 元数据）；
  * - 删除两步确认；被模型条目引用时后端拒绝，错误原文（含引用清单）展示。
  */
@@ -280,15 +282,14 @@ export function CredentialsView({ client, refreshKey, t }: ViewProps) {
                 hint={t('credentials.form.valueHint')}
                 required={!form.editing}
               >
-                <Input
-                  type="password"
-                  autoComplete="off"
+                <SecretInput
                   value={value}
                   onChange={(event) => setValue(event.target.value)}
                   disabled={busy}
                   placeholder={
                     form.editing ? t('credentials.form.valuePlaceholderEdit') : undefined
                   }
+                  t={t}
                 />
               </Field>
               <Field

@@ -7,8 +7,10 @@
  * credentials_list），零新组件实体、零新 RPC、零新凭据机制。
  * 步骤指示器＝plugin-local ol/li + 字形组合（F1 §4 arch 会签口径，非 design-system 新组件）。
  *
- * 边界（本批不做，候后续批）：预设自动填 baseUrl/推荐模型（B3a/B3b）、Show/Hide·
- * autocomplete 放开（B3b）、「保存并测试」合并＋清单导入＋显式获取模型列表（B4）。
+ * B3b（本批）：消费 list presets（B3a additive）——选协议自动填 baseUrl＋
+ * defaultModels 存在则预填模型名（缺失留空＋必填校验不变，不假设全 provider 有默认）；
+ * 步2 取 key 前缀提示（仅已知前缀）；key 字段 Show/Hide＋放开密码管理器（SecretInput）。
+ * 边界（候后续批）：「保存并测试」合并＋清单导入＋显式获取模型列表（B4）。
  * 明文纪律：key 只在 credential_set 写入瞬间存在，提交时即清空本地态；
  * 保存后仅显示元数据来源（hasValue / apiKeyEnv），值永不回显；零日志/遥测。
  * 禁破图：仓内无 provider 品牌 logo 资产 ⇒ monogram 从人类名单源派生，零 <img>。
@@ -24,31 +26,38 @@ import {
 } from '@vessel-agent/plugin-ui';
 import { useState } from 'react';
 import type { MessageKey, Translator } from './i18n';
-import { type Notice, NoticeLine, type RpcCaller, toError } from './shared';
-import type { CANONICAL_PROVIDERS, CredentialDto, TestResult } from './types';
+import { type Notice, NoticeLine, type RpcCaller, SecretInput, toError } from './shared';
+import type { CANONICAL_PROVIDERS, CredentialDto, TestResult, VendorPresetsDto } from './types';
 
 export type GuidedIntent = 'have-key' | 'apply' | 'local';
 
 type CanonicalProvider = (typeof CANONICAL_PROVIDERS)[number];
 
-/** 人类名卡片元数据：名称/说明走 i18n；申请页外链为静态官方控制台（不内嵌 iframe）。 */
+/** 人类名卡片元数据：名称/说明走 i18n；申请页外链为静态官方控制台（不内嵌 iframe）。
+ * keyPrefix＝已知 key 前缀（B3b；证据＝仓内 redact-secrets／pii 规则＋研究报告 R2）；
+ * 未知一律省略，不臆造。 */
 interface ProviderMeta {
   id: CanonicalProvider;
   consoleUrl?: string;
+  keyPrefix?: string;
 }
 
 const PROVIDER_META: readonly ProviderMeta[] = [
-  { id: 'openai', consoleUrl: 'https://platform.openai.com/api-keys' },
-  { id: 'anthropic', consoleUrl: 'https://console.anthropic.com/settings/keys' },
-  { id: 'gemini', consoleUrl: 'https://aistudio.google.com/apikey' },
+  { id: 'openai', consoleUrl: 'https://platform.openai.com/api-keys', keyPrefix: 'sk-…' },
+  {
+    id: 'anthropic',
+    consoleUrl: 'https://console.anthropic.com/settings/keys',
+    keyPrefix: 'sk-ant-…',
+  },
+  { id: 'gemini', consoleUrl: 'https://aistudio.google.com/apikey', keyPrefix: 'AIza…' },
   { id: 'openai-compatible' },
 ];
 
 /** openai-compatible 无单一控制台：给常见服务官方控制台例（诚实指引，非预设）。 */
-const COMPAT_CONSOLES: readonly { name: string; url: string }[] = [
-  { name: 'DeepSeek', url: 'https://platform.deepseek.com/api_keys' },
-  { name: 'Qwen (Bailian)', url: 'https://bailian.console.aliyun.com/' },
-  { name: 'Moonshot', url: 'https://platform.moonshot.cn/console/api-keys' },
+const COMPAT_CONSOLES: readonly { name: string; url: string; keyPrefix?: string }[] = [
+  { name: 'DeepSeek', url: 'https://platform.deepseek.com/api_keys', keyPrefix: 'sk-…' },
+  { name: 'Qwen (Bailian)', url: 'https://bailian.console.aliyun.com/', keyPrefix: 'sk-…' },
+  { name: 'Moonshot', url: 'https://platform.moonshot.cn/console/api-keys', keyPrefix: 'sk-…' },
 ];
 
 const CRED_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$/;
@@ -291,6 +300,8 @@ export interface GuidedSetupProps {
   intent: GuidedIntent;
   client: RpcCaller;
   credentials: CredentialDto[];
+  /** B3a presets（list additive）；旧服务端缺省 ⇒ 不自动填、不预填（留空＋必填）。 */
+  presets?: VendorPresetsDto;
   t: Translator;
   /** 切换高级模式（现 ModelForm 全字段，工程师面保留）。 */
   onAdvanced: () => void;
@@ -309,6 +320,7 @@ export function GuidedSetup({
   intent,
   client,
   credentials,
+  presets,
   t,
   onAdvanced,
   onCancel,
@@ -359,6 +371,11 @@ export function GuidedSetup({
 
   function pickProvider(id: CanonicalProvider): void {
     setProvider(id);
+    // B3b：presets 自动填（协议键匹配；可改）。baseUrl 缺失留空＋必填不变；
+    // 凭证已保存时字段 disabled 且值已入库，不覆盖显示。defaultModels 缺失留空
+    // （不假设全 provider 有默认模型）；必填校验与 B2 一致。
+    if (!credSaved) setBaseUrl(presets?.baseUrls[id] ?? '');
+    setModelName(presets?.defaultModels[id] ?? '');
     // 「我有 key」直达粘贴步（步2 可回看；指示器标跳过）。
     goto(intent === 'have-key' ? 3 : 2);
   }
@@ -471,7 +488,13 @@ export function GuidedSetup({
     const name = t(providerNameKey(provider));
     const consoles =
       meta?.consoleUrl !== undefined
-        ? [{ name: t('guide.step2.open', { provider: name }), url: meta.consoleUrl }]
+        ? [
+            {
+              name: t('guide.step2.open', { provider: name }),
+              url: meta.consoleUrl,
+              keyPrefix: meta.keyPrefix,
+            },
+          ]
         : COMPAT_CONSOLES;
     return (
       <div className="flex flex-col gap-3">
@@ -491,6 +514,11 @@ export function GuidedSetup({
                 {console.name} <span aria-hidden="true">↗</span>
               </a>
               <code className="font-mono text-2xs text-muted wrap-anywhere">{console.url}</code>
+              {console.keyPrefix !== undefined ? (
+                <span className="text-2xs text-muted">
+                  {t('guide.step2.keyPrefix', { prefix: console.keyPrefix })}
+                </span>
+              ) : null}
             </span>
           ))}
         </div>
@@ -547,10 +575,18 @@ export function GuidedSetup({
     goto(4);
   }
 
-  /** 步3：粘贴 key（type=password；不加再输一遍；Show/Hide 候 B3b）＋模型名。 */
+  /** 步3：粘贴 key（SecretInput：password＋Show/Hide；不加再输一遍）＋模型名。 */
   function renderKeyStep() {
     const usingExisting = existingId !== '';
     const saved = credSaved || usingExisting;
+    // 模型 hint：anthropic 无清单恒提示手填；值仍等于 presets 默认 ⇒ 明示「预填可改」
+    // （不暗示每个 provider 都有推荐模型）；其余走通用 hint。
+    const modelHint =
+      provider === 'anthropic'
+        ? t('guide.step3.modelRequired')
+        : modelName !== '' && modelName === presets?.defaultModels[provider]
+          ? t('guide.step3.modelPrefill')
+          : t('guide.step3.modelHint');
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted">{t('guide.step3.description')}</p>
@@ -604,23 +640,16 @@ export function GuidedSetup({
               />
             </Field>
             <Field label={t('guide.step3.key')} hint={t('guide.step3.keyHint')} required>
-              <Input
-                type="password"
+              <SecretInput
                 value={keyValue}
                 onChange={(event) => setKeyValue(event.target.value)}
                 disabled={busy || credSaved}
-                autoComplete="off"
+                t={t}
               />
             </Field>
           </div>
         )}
-        <Field
-          label={t('guide.step3.model')}
-          hint={
-            provider === 'anthropic' ? t('guide.step3.modelRequired') : t('guide.step3.modelHint')
-          }
-          required
-        >
+        <Field label={t('guide.step3.model')} hint={modelHint} required>
           <Input
             value={modelName}
             onChange={(event) => setModelName(event.target.value)}
@@ -849,12 +878,11 @@ export function GuidedSetup({
             />
           </Field>
           <Field label={t('guide.local.key')} hint={t('guide.local.keyHint')}>
-            <Input
-              type="password"
+            <SecretInput
               value={keyValue}
               onChange={(event) => setKeyValue(event.target.value)}
               disabled={busy || credSaved}
-              autoComplete="off"
+              t={t}
             />
           </Field>
         </div>

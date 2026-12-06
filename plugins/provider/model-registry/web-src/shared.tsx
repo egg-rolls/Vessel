@@ -1,4 +1,5 @@
-import { Button, Section } from '@vessel-agent/plugin-ui';
+import { Button, Input, Section } from '@vessel-agent/plugin-ui';
+import { type ChangeEvent, useEffect, useState } from 'react';
 import type { Translator } from './i18n';
 
 /**
@@ -141,6 +142,57 @@ export function ConfirmDelete({
       </Button>
       <Button size="small" disabled={busy} onClick={onCancel}>
         {t('common.cancel')}
+      </Button>
+    </span>
+  );
+}
+
+/**
+ * key 输入（onboarding B3b，R5／S1／S2）：type=password＋Show/Hide 本地切换
+ * （按钮 aria-pressed＋aria-label，键盘可达）；无 autoComplete=off（放开密码
+ * 管理器）；spellCheck=false＋autoCapitalize=none；不加「再输一遍」确认字段。
+ * 保存成功（value 清空）后自动回 password（S2）；可见态仅本地、不持久化、不日志。
+ * 值只存在于输入面，永不回显到任何非输入面（明文纪律与 B2 一致）。
+ * plugin-local 组合（Input＋Button），非 design-system 新组件（同 B2 StepIndicator 先例）。
+ */
+export function SecretInput({
+  value,
+  onChange,
+  disabled,
+  placeholder,
+  t,
+}: {
+  value: string;
+  onChange: (event: ChangeEvent<HTMLInputElement>) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  t: Translator;
+}) {
+  const [visible, setVisible] = useState(false);
+  // 提交后（值清空）type 回 password；手动清空同样复位（不残留可见态）。
+  useEffect(() => {
+    if (value === '') setVisible(false);
+  }, [value]);
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <Input
+        type={visible ? 'text' : 'password'}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        placeholder={placeholder}
+        spellCheck={false}
+        autoCapitalize="none"
+        className="min-w-0 flex-1"
+      />
+      <Button
+        size="small"
+        aria-pressed={visible}
+        aria-label={t(visible ? 'common.hideKey' : 'common.showKey')}
+        disabled={disabled}
+        onClick={() => setVisible((prev) => !prev)}
+      >
+        {t(visible ? 'common.hide' : 'common.show')}
       </Button>
     </span>
   );

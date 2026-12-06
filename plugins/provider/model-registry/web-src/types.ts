@@ -70,6 +70,17 @@ export interface MigrationReportDto {
   errors: string[];
 }
 
+/**
+ * 厂商预设（onboarding B3a additive，B3b 消费）：公开静态 baseUrl（按协议键）
+ * ＋ provider 默认模型（仅覆盖部分 provider）。单源 = 服务端 packages/config
+ * defaults，经 list 响应透传；web-src 不 import packages/config。
+ * 旧服务端无该键 ⇒ presets 缺省，UI 留空＋必填校验（不假设全 provider 有默认）。
+ */
+export interface VendorPresetsDto {
+  baseUrls: Record<string, string>;
+  defaultModels: Record<string, string>;
+}
+
 export interface ListResult {
   credentials: CredentialDto[];
   entries: ModelEntryDto[];
@@ -77,6 +88,8 @@ export interface ListResult {
   effective?: { entryId: string; wireModel: string };
   legacyPresent: boolean;
   migration?: MigrationReportDto;
+  /** B3a additive：旧服务端缺省容忍。 */
+  presets?: VendorPresetsDto;
 }
 
 /** test 结果：error 已经 redactor，不含 key / 完整请求头。 */
