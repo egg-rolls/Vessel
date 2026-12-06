@@ -191,6 +191,22 @@ export interface SubscriptionEntry {
    * 缺省/false 不落字段（旧状态序列化字节不变）。
    */
   muted?: boolean;
+  /**
+   * 一次性订阅（feat/subscribe-once，additive）：true = 首次变化通知成功投递后，
+   * 自动经既有 remove 路径（removeSubscriptionEntry 单源）移除本条目。
+   * 缺省/false 不落字段（旧状态序列化字节不变，muted 先例）；不迁移不回填。
+   * 只经显式 add 创建（origin manual/implicit ⇒ tierOf 天然 persistent ⇒ 收养携带跨 rotate，
+   * 未触发不丢）；隐式固定推送源（inbox/bash-job/bus）add 时显式拒绝 once。
+   * 无变化保持订阅直至首次变化（不设 TTL）；muted/自改抑制/空抑制等不出卡路径不触发。
+   */
+  once?: boolean;
+  /**
+   * once 触发标记（feat/subscribe-once，additive）：true = 变化通知素材已产出并随本 run
+   * save 落盘，待自动移除。移除失败时下个 run 凭此标记幂等补移除（不重发变化通知）。
+   * 仅 true 落字段；显式 re-add 清除（新意图重置契约）。**不可用 rev===notified_rev 派生**：
+   * 基线抑制（auto-sub/read 订阅）/自改抑制/inspect 推进游标均不出卡，派生会误判已触发。
+   */
+  once_fired?: boolean;
   /** 好友边标记（q-sub-unify-p1，additive）：仅 agent 源条目用；非法整块丢弃 */
   friend?: FriendEdge;
   /**
@@ -433,6 +449,10 @@ function normalizeState(sessionId: string, parsed: unknown): SessionSubscription
     };
     // muted / friend（q-sub-unify-p1，additive）：有值才落字段，旧状态字节不变。
     if (value.muted === true) entry.muted = true;
+    // once / once_fired（feat/subscribe-once，additive）：只认 true，缺省 ⇒ false（旧状态
+    // 无字段零回归）；不迁移不回填。once_fired 独立容忍（消费方按 once && once_fired 双闸）。
+    if (value.once === true) entry.once = true;
+    if (value.once_fired === true) entry.once_fired = true;
     const friend = normalizeFriendEdge(value.friend);
     if (friend !== undefined) entry.friend = friend;
     if (typeof value.snapshot === 'string') entry.snapshot = value.snapshot;

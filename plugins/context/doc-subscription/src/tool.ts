@@ -219,6 +219,10 @@ export async function prepareEntry(
       ...(existing?.snapshot !== undefined ? { snapshot: existing.snapshot } : {}),
       // last_writer 像 snapshot 一样携带 existing：重复订阅 / read 追加不丢来源归因。
       ...(existing?.last_writer !== undefined ? { last_writer: existing.last_writer } : {}),
+      // once / once_fired 携带 existing（feat/subscribe-once）：隐式路径（auto-sub / RPC add）
+      // 复订不剥标；显式 add 的重断言在 handler（reassertOnce），不在本纯函数。
+      ...(existing?.once === true ? { once: true } : {}),
+      ...(existing?.once_fired === true ? { once_fired: true } : {}),
     },
   };
 }
@@ -579,6 +583,8 @@ function formatList(state: SessionSubscriptionState): string {
       entry.rev === '' ? 'pending' : entry.rev !== entry.notified_rev ? 'changed' : 'notified';
     // tier 分账标注（B2，设计 §2/§5）：每条 additive tier=auto|persistent（origin 派生单源）。
     const tierLabel = `tier=${tierOf(entry)}`;
+    // feat/subscribe-once：once 标记仅 true 时输出（缺省输出逐字节不变，零回归）。
+    const onceLabel = entry.once === true ? ' once' : '';
     // 隐式源条目（q-sub-unify-p2 M5，additive）：只在 muted 时物化，独立展示行。
     if (entry.source === 'inbox' || entry.source === 'bash-job' || entry.source === 'bus') {
       lines.push(`  ${entry.path} id=${entry.id} source=${entry.source} muted ${tierLabel}`);
@@ -587,13 +593,13 @@ function formatList(state: SessionSubscriptionState): string {
     // health 条目（additive）：独立展示行（B2 起各源行尾 additive tier 标注）。
     if (entry.source === 'health') {
       lines.push(
-        `  ${entry.path} id=${entry.id} source=health rev=${describeHealthRev(entry.rev)} ${changeLabel} ${tierLabel}`,
+        `  ${entry.path} id=${entry.id} source=health rev=${describeHealthRev(entry.rev)} ${changeLabel} ${tierLabel}${onceLabel}`,
       );
       continue;
     }
     // agent 条目（q-sub-unify-p1，additive）：活动签名展示行；muted/friend 标记 additive。
     if (entry.source === 'agent') {
-      const marks = `${entry.muted === true ? ' muted' : ''}${entry.friend !== undefined ? ` friend=${entry.friend.origin}` : ''}`;
+      const marks = `${entry.muted === true ? ' muted' : ''}${entry.friend !== undefined ? ` friend=${entry.friend.origin}` : ''}${onceLabel}`;
       lines.push(
         `  ${entry.path} id=${entry.id} source=agent rev=${describeAgentRev(entry.rev)}${marks} ${changeLabel} ${tierLabel}`,
       );
@@ -601,7 +607,7 @@ function formatList(state: SessionSubscriptionState): string {
     }
     // team-log 条目（q-sub-unify-p2 M6，additive）：offset 游标展示行。
     if (entry.source === 'team-log') {
-      const marks = entry.muted === true ? ' muted' : '';
+      const marks = `${entry.muted === true ? ' muted' : ''}${onceLabel}`;
       lines.push(
         `  ${entry.path} id=${entry.id} source=team-log rev=${describeTeamLogRev(entry.rev)}${marks} ${changeLabel} ${tierLabel}`,
       );
@@ -609,7 +615,7 @@ function formatList(state: SessionSubscriptionState): string {
     }
     // directory 条目（F3 D1，additive）：signature 游标 + 成员集基准计数展示行。
     if (entry.source === 'directory') {
-      const marks = entry.muted === true ? ' muted' : '';
+      const marks = `${entry.muted === true ? ' muted' : ''}${onceLabel}`;
       const memberCount = entry.members?.length ?? 0;
       lines.push(
         `  ${entry.path} id=${entry.id} source=directory rev=${describeDirectoryRev(entry.rev)} members=${memberCount}${marks} ${changeLabel} ${tierLabel}`,
@@ -633,7 +639,7 @@ function formatList(state: SessionSubscriptionState): string {
           : 'never';
       lines.push(
         `  ${entry.path} id=${entry.id} source=script rev=${describeRev(entry.rev)} ` +
-          `last_exit=${exitLabel} last_run=${lastRun} ${changeLabel} ${tierLabel}`,
+          `last_exit=${exitLabel} last_run=${lastRun} ${changeLabel} ${tierLabel}${onceLabel}`,
       );
       continue;
     }
@@ -641,7 +647,7 @@ function formatList(state: SessionSubscriptionState): string {
     lines.push(
       `  ${entry.path} id=${entry.id} rev=${describeRev(entry.rev)} ` +
         `seen=${describeRev(entry.seen_rev)} bytes=${entry.size} ` +
-        `${changeLabel} ${unread ? 'unread' : 'read'} ${tierLabel}`,
+        `${changeLabel} ${unread ? 'unread' : 'read'} ${tierLabel}${onceLabel}`,
     );
   }
   // q-sub-unify-p2 M5（§8 P2 项 3）：隐式源默认开/已静音投影（纯读注册表，不物化）。
@@ -931,6 +937,9 @@ export async function prepareTeamLogEntry(
       origin: existing?.origin ?? 'manual',
       reads: [],
       ...(existing?.friend !== undefined ? { friend: existing.friend } : {}),
+      // once / once_fired 携带 existing（feat/subscribe-once，隐式路径不剥标）。
+      ...(existing?.once === true ? { once: true } : {}),
+      ...(existing?.once_fired === true ? { once_fired: true } : {}),
     },
   };
 }
@@ -972,6 +981,9 @@ export async function prepareDirectoryEntry(
       origin: existing?.origin ?? 'manual',
       reads: [],
       members: existing?.members ?? members,
+      // once / once_fired 携带 existing（feat/subscribe-once，隐式路径不剥标）。
+      ...(existing?.once === true ? { once: true } : {}),
+      ...(existing?.once_fired === true ? { once_fired: true } : {}),
     },
   };
 }
@@ -1024,6 +1036,9 @@ export async function prepareHealthEntry(
       seen_at: existing?.seen_at ?? 0,
       origin: 'manual',
       reads: [],
+      // once / once_fired 携带 existing（feat/subscribe-once，隐式路径不剥标）。
+      ...(existing?.once === true ? { once: true } : {}),
+      ...(existing?.once_fired === true ? { once_fired: true } : {}),
     },
   };
 }
@@ -1163,6 +1178,9 @@ export async function prepareAgentEntry(
       // q-sub-unify-p2 M5（D-4）：add = 复订 ⇒ 清 muted（取关的逆操作；
       // friend 边保留——取关≠删好友，复订≠重建好友）。
       ...(existing?.friend !== undefined ? { friend: existing.friend } : {}),
+      // once / once_fired 携带 existing（feat/subscribe-once，隐式路径不剥标）。
+      ...(existing?.once === true ? { once: true } : {}),
+      ...(existing?.once_fired === true ? { once_fired: true } : {}),
     },
   };
 }
@@ -1419,6 +1437,9 @@ export function prepareScriptEntry(
       reads: [],
       ...(existing?.snapshot !== undefined ? { snapshot: existing.snapshot } : {}),
       ...(existing?.script !== undefined ? { script: existing.script } : {}),
+      // once / once_fired 携带 existing（feat/subscribe-once，隐式路径不剥标）。
+      ...(existing?.once === true ? { once: true } : {}),
+      ...(existing?.once_fired === true ? { once_fired: true } : {}),
     },
   };
 }
@@ -1529,6 +1550,23 @@ function inspectScript(
   };
 }
 
+/** feat/subscribe-once：add 结果一次性提示（仅 once:true 时输出；缺省输出逐字节不变）。 */
+const ONCE_ADD_HINT =
+  'once=true: one-shot — the first change notice is followed by automatic removal.';
+
+/**
+ * 显式 add 的 once 意图重断言（feat/subscribe-once 裁点①）：once 是每次显式 add 的
+ * 显式意图断言——传 once:true ⇒ 置位；不传 ⇒ 清 once 升 persistent（先例：file add 恒置
+ * origin='manual'、agent add 清 muted）。once_fired 一并清除（re-add = 新契约，已触发
+ * 未移除的残留不再补移除）。**只有显式 add 重断言**；隐式路径（auto-sub edit/write/read、
+ * RPC add）经 prepare* 携带 existing.once / once_fired 不剥标。
+ */
+function reassertOnce(entry: SubscriptionEntry, onceRequested: boolean): void {
+  if (onceRequested) entry.once = true;
+  else delete entry.once;
+  delete entry.once_fired;
+}
+
 /** 构造 subscribe 工具 */
 export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
   return {
@@ -1541,6 +1579,10 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
       "Entries carry a tier derived from origin: auto (read/edit, the current body's working set — " +
       'dropped on rotate, re-attached on the next edit/write) vs persistent (manual/implicit — ' +
       'kept across rotate). list shows tier per entry. ' +
+      'once:true on add makes a one-shot subscription (explicit sources only): it waits for the ' +
+      'first change notice, then auto-removes itself via the normal remove path (a removal notice ' +
+      'follows the change notice); it persists across rotate until fired, and re-adding without ' +
+      'once upgrades it to persistent. Implicit fixed-push sources reject once. ' +
       'source:"health" subscribes a node\'s health instead of a file: node is a local node_id ' +
       'or a federation address <principal>@<node_id>:<team_id> (for a node in another fleet, ' +
       'prefer the federation address form); reachability flips, version ' +
@@ -1593,6 +1635,16 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
             'directory = local membership/topology (single target "*", the default): nodes ' +
             'registry / member roster / federation peers config; added/removed ids produce a ' +
             'directory notice (no liveness — that is the health source).',
+        },
+        once: {
+          type: 'boolean',
+          description:
+            'One-shot subscription (add only; explicit sources file/health/script/agent/team-log/' +
+            'directory): keep the subscription until the first change notice, then auto-remove it ' +
+            'via the normal remove path (a removal notice follows the change notice). Default ' +
+            'false = existing behavior. Persists across rotate until fired; no TTL. Re-add ' +
+            'without once upgrades to a persistent subscription. Not applicable to implicit ' +
+            'fixed-push sources (inbox/bash-job/bus) — passing once:true there is an error.',
         },
         path: { type: 'string', description: 'Single file path (add / remove / inspect)' },
         paths: {
@@ -1839,6 +1891,14 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         return '错误：source 必须是 file / health / script / agent / inbox / bash-job / bus / team-log / directory。';
       }
 
+      // feat/subscribe-once：once 只适用显式源 add；隐式固定推送源（inbox/bash-job/bus）
+      // 默认开、remove=静音，无一次性语义 ⇒ 显式报错（不得静默忽略，避免误解为「会一次性」）。
+      // 缺省/false ⇒ 既有行为逐字不变（含隐式源 add=unmute）。
+      const onceRequested = args.once === true;
+      if (onceRequested && (source === 'inbox' || source === 'bash-job' || source === 'bus')) {
+        return '错误：once 不适用于隐式固定推送源（inbox/bash-job/bus）——它们默认开、remove=静音，无一次性语义。';
+      }
+
       // q-sub-unify-p2 M6：team-log 活动订阅（显式条目，offset 游标；canRead fail-closed
       // 只订本 team；端口缺省 ⇒ 不可订）。add 设基线 = 当前文件 size（不补历史）。
       if (source === 'team-log') {
@@ -1864,6 +1924,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
             rejected.push({ input: outcome.input, reason: outcome.reason ?? 'invalid' });
             continue;
           }
+          reassertOnce(outcome.entry, onceRequested);
           state.subscriptions[key] = outcome.entry;
           added.push(outcome.entry);
         }
@@ -1882,6 +1943,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
             'New team log entries will produce a short notice; ' +
               'use action "inspect" to view recent entries.',
           );
+          if (onceRequested) lines.push(ONCE_ADD_HINT);
         }
         if (rejected.length > 0) {
           lines.push(`rejected ${rejected.length}:`);
@@ -1902,6 +1964,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         if (outcome.entry === undefined) {
           return `rejected: ${outcome.reason ?? 'invalid'}: ${outcome.input}`;
         }
+        reassertOnce(outcome.entry, onceRequested);
         state.subscriptions[key] = outcome.entry;
         try {
           await deps.store.save(state);
@@ -1911,7 +1974,8 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         return (
           `added 1:\n  ${outcome.entry.path} (directory)\n` +
           'Membership changes (nodes / members / federation peers) will produce a short notice; ' +
-          'use action "inspect" to view the membership snapshot.'
+          'use action "inspect" to view the membership snapshot.' +
+          (onceRequested ? `\n${ONCE_ADD_HINT}` : '')
         );
       }
 
@@ -1937,6 +2001,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
             rejected.push({ input: outcome.input, reason: outcome.reason ?? 'invalid' });
             continue;
           }
+          reassertOnce(outcome.entry, onceRequested);
           state.subscriptions[key] = outcome.entry;
           added.push(outcome.entry);
         }
@@ -1958,6 +2023,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
             'Activity changes (state / presence / role / run completion) will produce a short notice; ' +
               'use action "inspect" to view the activity snapshot.',
           );
+          if (onceRequested) lines.push(ONCE_ADD_HINT);
         }
         if (rejected.length > 0) {
           lines.push(`rejected ${rejected.length}:`);
@@ -1982,6 +2048,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
             rejected.push({ input: outcome.input, reason: outcome.reason ?? 'invalid' });
             continue;
           }
+          reassertOnce(outcome.entry, onceRequested);
           state.subscriptions[key] = outcome.entry;
           added.push(outcome.entry);
         }
@@ -2000,6 +2067,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
             'Script output changes will produce a short notice (empty output = no notice); ' +
               'use action "inspect" to view the latest full output.',
           );
+          if (onceRequested) lines.push(ONCE_ADD_HINT);
         }
         if (rejected.length > 0) {
           lines.push(`rejected ${rejected.length}:`);
@@ -2029,6 +2097,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
             rejected.push({ input: outcome.input, reason: outcome.reason ?? 'invalid' });
             continue;
           }
+          reassertOnce(outcome.entry, onceRequested);
           state.subscriptions[key] = outcome.entry;
           added.push(outcome.entry);
         }
@@ -2047,6 +2116,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
             'Health changes (reachability / version / restart) will produce a short notice; ' +
               'use action "inspect" to view the snapshot.',
           );
+          if (onceRequested) lines.push(ONCE_ADD_HINT);
         }
         if (rejected.length > 0) {
           lines.push(`rejected ${rejected.length}:`);
@@ -2081,6 +2151,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         }
         // manual add 恒置 'manual'（升级梯顶端：永不自过期）；reads 引用计数保留。
         outcome.entry.origin = 'manual';
+        reassertOnce(outcome.entry, onceRequested);
         state.subscriptions[outcome.entry.path] = outcome.entry;
         added.push(outcome.entry);
       }
@@ -2098,6 +2169,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
         lines.push(`added ${added.length}:`);
         for (const entry of added) lines.push(`  ${entry.path}`);
         lines.push('Changes will produce a short notice; use action "inspect" to view them.');
+        if (onceRequested) lines.push(ONCE_ADD_HINT);
       }
       if (rejected.length > 0) {
         lines.push(`rejected ${rejected.length}:`);

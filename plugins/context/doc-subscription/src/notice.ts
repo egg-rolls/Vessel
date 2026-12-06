@@ -381,3 +381,49 @@ export function formatScriptNotice(
       : `${total} subscribed scripts reported`;
   return [`${scope}: ${summary}`, ...details].join('\n');
 }
+
+/** 一条 once 自动移除的通知素材（hook 组装；线格式交给 formatOnceRemovedNotice）。 */
+export interface OnceRemovedEntry {
+  /** 元数据行（hook 组装：`<file … once="fired" />` / `<agent … once="consumed" />` 等） */
+  metaLine: string;
+  /**
+   * true = friend/implicit agent 条目按 D-4 保留为 muted 账本（契约消费标记已清，
+   * 裁点②：取关≠删好友，once 消费不是关系删除）；false/缺省 = 条目已真删。
+   */
+  consumed?: boolean;
+}
+
+/**
+ * 一批 once 订阅触发后的自动移除 → 一条移除通知正文（feat/subscribe-once，additive）。
+ *
+ * 首行 `<scope>: N one-shot subscriptions fired and removed`，之后每行 `  · …`。
+ * **复用各源既有 scope 词**（files/health/agent/script/doc-lag/code-heaviness/team-log/
+ * directory），零新 scope 词 ⇒ agent ENV_INFO_SCOPES / config DEFAULT_ENV_CADENCE /
+ * Web / i18n 零改动（新词须四方同步，超出最小 additive 面）。
+ *
+ * 措辞区分「已触发并移除」vs「订阅丢失」（main 补 a）：首行 fired and removed ＋
+ * 明细行 once fired — auto-removed ＋ 末行显式 NOT a lost subscription ＋ 重订指引。
+ * 现状无「订阅丢失」通知（rotate 丢弃/prune/过期均静默），自描述措辞即可诊断。
+ *
+ * 行预算同口径：元数据 ≤8 + 溢出概括 + 说明行 + 首行 ≤ 11 行。
+ * `scope` 由调用方传入（该源变化通知所用的同一 scope 词）；`entries` 已按源分组。
+ */
+export function formatOnceRemovedNotice(
+  entries: readonly OnceRemovedEntry[],
+  total: number,
+  scope: string,
+): string {
+  const kept = entries.slice(0, SUBSCRIPTION_NOTICE_DETAILS_MAX);
+  const dropped = total - kept.length;
+  const details = kept.map((entry) => `${SUBSCRIPTION_NOTICE_DETAIL_MARK}${entry.metaLine}`);
+  if (dropped > 0) {
+    details.push(`${SUBSCRIPTION_NOTICE_DETAIL_MARK}… and ${dropped} more`);
+  }
+  const anyConsumed = kept.some((entry) => entry.consumed === true);
+  details.push(
+    `${SUBSCRIPTION_NOTICE_DETAIL_MARK}Expected one-shot (once:true) removal, NOT a lost subscription. ` +
+      (anyConsumed ? 'Friend entries stay muted (unfollow ≠ unfriend). ' : '') +
+      'Re-add to subscribe again.',
+  );
+  return [`${scope}: ${total} one-shot subscriptions fired and removed`, ...details].join('\n');
+}

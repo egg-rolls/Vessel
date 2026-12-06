@@ -61,9 +61,11 @@ import {
   formatAgentNotice,
   formatDirectoryNotice,
   formatHealthNotice,
+  formatOnceRemovedNotice,
   formatScriptNotice,
   formatSubscriptionNotice,
   formatTeamLogNotice,
+  type OnceRemovedEntry,
   type ScriptNoticeEntry,
   SUBSCRIPTION_NOTICE_DETAILS_MAX,
   SUBSCRIPTION_NOTICE_MESSAGE_NAME,
@@ -78,6 +80,9 @@ import type {
   SubscriptionStore,
 } from './store.js';
 import { observeTeamLogEntry, type TeamLogPort } from './team-log.js';
+// once 自动移除复用既有 remove 纯决策单源（feat/subscribe-once；不造第二删除链）。
+// 与 tool.ts 的 import 互为函数级引用（双方顶层均无对方求值依赖），ESM 循环安全。
+import { removeSubscriptionEntry } from './tool.js';
 
 /** 与 read 工具同口径的单文件上限 */
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -370,6 +375,57 @@ export async function evaluateTargetDeath(
     return deps.config.scripts.some((spec) => spec.name === entry.path) ? undefined : 'delisted';
   }
   return undefined;
+}
+
+/**
+ * 条目 → 注册表键（feat/subscribe-once）：与 store.normalizeState 同一键空间，
+ * once 自动移除段链内定位用。file 源键 = entry.path（canonical path）；其余源各键
+ * 函数单源，不造第二套键空间。隐式源（inbox/bash-job/bus）add 拒绝 once，不会到达。
+ */
+function subscriptionKeyOf(entry: SubscriptionEntry): string {
+  const source = entry.source ?? 'file';
+  if (source === 'health') return healthSubscriptionKey(entry.path);
+  if (source === 'script') return scriptSubscriptionKey(entry.path);
+  if (source === 'agent') return agentSubscriptionKey(entry.path);
+  if (source === 'team-log') return teamLogSubscriptionKey(entry.path);
+  if (source === 'directory') return directorySubscriptionKey();
+  return entry.path;
+}
+
+/** 一条 once 自动移除记录（feat/subscribe-once）：键 + 通知素材 + 通道 scope 词。 */
+interface OnceRemovalRecord {
+  key: string;
+  scope: string;
+  metaLine: string;
+  /** true = friend/implicit agent 按 D-4 保留 muted（消费标记已清，裁点②） */
+  consumed: boolean;
+}
+
+/**
+ * once 移除通知元数据行（feat/subscribe-once）：与各源变化通知行同族
+ * （<file …/> / <node …/> / <agent …/> / <script …/> / <entry …/> / directory 目标），
+ * additive once="fired"（真删）/ once="consumed"（friend D-4 保留 muted，裁点②）。
+ * 只报元数据不报正文（与变化通知同口径）。
+ */
+function onceRemovalMetaLine(entry: SubscriptionEntry, consumed: boolean): string {
+  const mark = consumed ? 'consumed' : 'fired';
+  const source = entry.source ?? 'file';
+  if (source === 'health') {
+    return `<node target="${escapeXmlAttr(entry.path)}" id="${escapeXmlAttr(entry.id)}" once="${mark}" />`;
+  }
+  if (source === 'agent') {
+    return `<agent target="${escapeXmlAttr(entry.path)}" id="${escapeXmlAttr(entry.id)}" once="${mark}" />`;
+  }
+  if (source === 'script') {
+    return `<script name="${escapeXmlAttr(entry.path)}" id="${escapeXmlAttr(entry.id)}" once="${mark}" />`;
+  }
+  if (source === 'team-log') {
+    return `<entry team="${escapeXmlAttr(entry.path)}" id="${escapeXmlAttr(entry.id)}" once="${mark}" />`;
+  }
+  if (source === 'directory') {
+    return `<directory target="${escapeXmlAttr(entry.path)}" id="${escapeXmlAttr(entry.id)}" once="${mark}" />`;
+  }
+  return `<file path="${escapeXmlAttr(entry.path)}" id="${escapeXmlAttr(entry.id)}" once="${mark}" />`;
 }
 
 /**
@@ -809,6 +865,8 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             notified_rev: healthObservation.rev,
             notified_at: now,
             mtime_ms: healthObservation.snapshot.checked_at,
+            // once 触发标记（feat/subscribe-once）：实际产出通知素材才置位，随游标同写落盘。
+            ...(entry.once === true ? { once_fired: true } : {}),
           };
           dirty = true;
           continue;
@@ -830,7 +888,11 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
           if (
             agentObservation !== undefined &&
             agentObservation.snapshot.state === 'closed' &&
-            entry.origin !== 'manual'
+            entry.origin !== 'manual' &&
+            // once 守护（feat/subscribe-once）：once 条目（含 implicit friend 上显式 add）
+            // 不走静默 prune——走下方通知路径触发 once，移除段同口径 evaluateTargetDeath
+            // 判死真删（含 friend，S3 既有）；否则「等到发生」语义被静默退场破坏。
+            entry.once !== true
           ) {
             if (entry.notified_rev !== agentObservation.rev && entry.muted !== true) {
               agentChangedCount += 1;
@@ -853,7 +915,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             } catch {
               death = undefined; // 判据求值失败 ⇒ 不判死（fail-closed）
             }
-            if (death === 'missing' && entry.origin !== 'manual') {
+            if (death === 'missing' && entry.origin !== 'manual' && entry.once !== true) {
               delete state.subscriptions[agentSubscriptionKey(entry.path)];
               dirty = true;
               continue;
@@ -874,6 +936,8 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             notified_rev: agentObservation.rev,
             notified_at: now,
             mtime_ms: agentObservation.snapshot.checked_at,
+            // once 触发标记（feat/subscribe-once）：出卡才置位（muted 不出卡不触发），随游标同写。
+            ...(entry.once === true && entry.muted !== true ? { once_fired: true } : {}),
           };
           dirty = true;
           continue;
@@ -921,6 +985,8 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             notified_rev: teamLogObservation.rev,
             notified_at: now,
             mtime_ms: now,
+            // once 触发标记（feat/subscribe-once）：出卡才置位（muted 不出卡不触发），随游标同写。
+            ...(entry.once === true && entry.muted !== true ? { once_fired: true } : {}),
           };
           dirty = true;
           continue;
@@ -959,6 +1025,8 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             notified_at: now,
             mtime_ms: now,
             members: directoryObservation.members,
+            // once 触发标记（feat/subscribe-once）：出卡才置位（muted 不出卡不触发），随游标同写。
+            ...(entry.once === true && entry.muted !== true ? { once_fired: true } : {}),
           };
           dirty = true;
           continue;
@@ -1007,6 +1075,13 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             dirty = true;
           }
           if (outcome.notice !== undefined) {
+            // once 触发标记（feat/subscribe-once）：空抑制 / diff 空 / 非零 exit 无 notice 不触发。
+            if (outcome.entry.once === true) {
+              state.subscriptions[scriptSubscriptionKey(entry.path)] = {
+                ...outcome.entry,
+                once_fired: true,
+              };
+            }
             const group = scriptNoticeGroups.get(scope) ?? { entries: [], total: 0 };
             group.total += 1;
             if (group.entries.length < MAX_NOTICE_ENTRIES) group.entries.push(outcome.notice);
@@ -1028,7 +1103,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
         // manual 死目标通知一次+保留（S1 分层消解：显式意图神圣，文件可重建）；
         // auto 层（read/edit）通知一次后退场；已通知过 deleted ⇒ 直接删（存量脱痂）。
         // 删条目在通知行入 lines 后同一 dirty/save 链原子（线格式素材已提取，不依赖条目存活）。
-        if (observation.rev === 'deleted' && entry.origin !== 'manual') {
+        if (observation.rev === 'deleted' && entry.origin !== 'manual' && entry.once !== true) {
           if (entry.notified_rev !== 'deleted') {
             changedCount += 1;
             if (lines.length < MAX_NOTICE_ENTRIES) lines.push(noticeLine(entry, observation));
@@ -1126,17 +1201,42 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
           notified_rev: observation.rev,
           notified_at: now,
           ...(lineLevel !== undefined ? { reads: lineLevel.reads } : {}),
+          // once 触发标记（feat/subscribe-once）：实际产出通知素材才置位（超 8 条上限被
+          // 「… and N more」概括的也算已通知），随游标同写落盘；自改抑制 / line-level
+          // unchanged 不触达此处（不出卡不触发）。
+          ...(entry.once === true ? { once_fired: true } : {}),
         };
         dirty = true;
       }
 
-      if (!dirty) return;
+      // once 待移除清单（feat/subscribe-once）：once_fired=true 的条目 = 本 run 刚触发
+      // （观察循环置位）或上 run 已触发但 remove 失败的残留（凭盘上标记幂等补移除，
+      // 不重发变化通知——游标已推进）。无 once 订阅 ⇒ 空数组，下方各段零开销零回归。
+      const oncePending: Array<{ key: string; scope: string }> = [];
+      for (const entry of Object.values(state.subscriptions)) {
+        if (entry.once !== true || entry.once_fired !== true) continue;
+        const source = entry.source ?? 'file';
+        oncePending.push({
+          key: subscriptionKeyOf(entry),
+          // scope 词 = 该源变化通知所用词（file 源通知词是 'files' 复数，非源名 'file'）。
+          scope:
+            source === 'file'
+              ? 'files'
+              : source === 'script'
+                ? (config.scripts.find((s) => s.name === entry.path)?.scope ?? 'script')
+                : source,
+        });
+      }
 
-      try {
-        // 成员指针（§2.6）：观察落盘同步更新，指向本成员当前 session（agent_id 可得时）。
-        await deps.store.save(state, ctx.agent_id);
-      } catch {
-        // 保存失败时通知仍返回；下个 run 可能重复一次（at-most-once 风险）。
+      if (!dirty && oncePending.length === 0) return;
+
+      if (dirty) {
+        try {
+          // 成员指针（§2.6）：观察落盘同步更新，指向本成员当前 session（agent_id 可得时）。
+          await deps.store.save(state, ctx.agent_id);
+        } catch {
+          // 保存失败时通知仍返回；下个 run 可能重复一次（at-most-once 风险）。
+        }
       }
 
       if (changedCount > 0) {
@@ -1292,6 +1392,112 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
           });
         } else {
           ctx.messages = [...(ctx.messages ?? []), message];
+        }
+      }
+
+      // once 自动移除段（feat/subscribe-once）：变化通知成功投递后，经既有 remove 路径
+      // （evaluateTargetDeath 单源求值 + removeSubscriptionEntry 纯决策，不造第二删除链）
+      // 移除已触发条目。链内重读 fresh state 重核（main 补 b / 裁点③共同落点，不得省）：
+      // - 条目已被手动 remove / bulk / prune ⇒ 跳过且不发移除通知；
+      // - re-add 清掉 once / once_fired ⇒ 跳过（尊重最新意图）；
+      // - muted ⇒ 仍移除但移除通知静音（裁点③：mute=不要卡，不是不要移除）。
+      // 移除失败 ⇒ 吞掉留痕：once_fired 已落盘 ⇒ 下 run 幂等补移除（判据①）。
+      if (oncePending.length > 0) {
+        const removals: OnceRemovalRecord[] = [];
+        try {
+          await deps.store.mutate(
+            sessionId,
+            async (fresh) => {
+              let changed = false;
+              for (const pending of oncePending) {
+                const entry = fresh.subscriptions[pending.key];
+                if (entry === undefined) continue;
+                if (entry.once !== true || entry.once_fired !== true) continue;
+                const wasMuted = entry.muted === true;
+                let death: TargetDeathKind | undefined;
+                try {
+                  death = await evaluateTargetDeath(entry, effectiveDeps);
+                } catch {
+                  death = undefined; // 判据求值失败 ⇒ 不判死（fail-closed，与 formatRemove 同口径）
+                }
+                const outcome = removeSubscriptionEntry(fresh, pending.key, death);
+                if (outcome === 'removed') {
+                  changed = true;
+                  // script 源移除 ⇒ disarm interval 真 timer（与工具面 remove 同口径）。
+                  if ((entry.source ?? 'file') === 'script') {
+                    runner.disarmInterval(scriptFlightKey(sessionId, entry.path));
+                  }
+                  if (!wasMuted) {
+                    removals.push({
+                      key: pending.key,
+                      scope: pending.scope,
+                      metaLine: onceRemovalMetaLine(entry, false),
+                      consumed: false,
+                    });
+                  }
+                } else if (outcome === 'muted' || outcome === 'already_muted') {
+                  // 裁点②（保 D-4）：活 agent friend/implicit ⇒ muted 账本保留（取关≠删好友）；
+                  // 追加清 once 消费标记（契约已消费；非第二删除链，只是标记清除）。
+                  const kept = fresh.subscriptions[pending.key];
+                  if (kept !== undefined && (kept.once === true || kept.once_fired === true)) {
+                    const { once: _once, once_fired: _onceFired, ...rest } = kept;
+                    fresh.subscriptions[pending.key] = rest;
+                    changed = true;
+                  }
+                  if (!wasMuted) {
+                    removals.push({
+                      key: pending.key,
+                      scope: pending.scope,
+                      metaLine: onceRemovalMetaLine(entry, true),
+                      consumed: true,
+                    });
+                  }
+                }
+                // not_found ⇒ 条目已不在（并发手动 remove 等）⇒ 跳过，不发通知。
+              }
+              return changed ? fresh : undefined;
+            },
+            ctx.agent_id,
+          );
+          // 移除通知仅在落盘成功后发（mutate 失败 ⇒ 不发，下 run 补移除时补发，不重复）。
+          // 按 scope 分组各一条（同 vessel:notice 通道、同 envChannels 档位，裁点④：
+          // ui-only 算触发，移除通知同走 ui-only）；措辞区分「已触发并移除」vs「订阅丢失」。
+          const removalGroups = new Map<string, OnceRemovedEntry[]>();
+          for (const record of removals) {
+            const group = removalGroups.get(record.scope) ?? [];
+            group.push({
+              metaLine: record.metaLine,
+              ...(record.consumed ? { consumed: true } : {}),
+            });
+            removalGroups.set(record.scope, group);
+          }
+          for (const [scope, group] of removalGroups) {
+            const message = {
+              role: 'user' as const,
+              name: SUBSCRIPTION_NOTICE_MESSAGE_NAME,
+              content: formatOnceRemovedNotice(group, group.length, scope),
+              timestamp: now,
+            };
+            if (config.envChannels?.[scope] === 'ui-only' && ctx.emitFact !== undefined) {
+              ctx.emitFact({
+                type: 'message.injected',
+                run_id: runId,
+                data: {
+                  run_id: runId,
+                  session_id: ctx.session_id,
+                  message: {
+                    ...message,
+                    message_id: `${runId}:once-removed:${scope}:${String(now)}`,
+                  },
+                },
+                ts: now,
+              });
+            } else {
+              ctx.messages = [...(ctx.messages ?? []), message];
+            }
+          }
+        } catch {
+          // remove 失败：once_fired 已落盘 ⇒ 下 run 凭标记幂等补移除（判据①）。
         }
       }
       return;
