@@ -255,8 +255,8 @@
   box-shadow: none;
   outline: none;
 }
-/* 闪烁护栏：仅 running/waiting 消费 sct-ring-pulse；reduce 档静止（base.css 全局护栏之外
-   再显式压一道，与原型断言同口径）。 */
+/* 闪烁护栏：仅 running 消费 sct-ring-pulse（waiting=双环无闪烁，见 SESSION_RING_CLASS）；
+   reduce 档静止（base.css 全局护栏之外再显式压一道，与原型断言同口径）。 */
 @media (prefers-reduced-motion: reduce) {
   .session-agent-cue.sct-ring-pulse {
     animation: none;

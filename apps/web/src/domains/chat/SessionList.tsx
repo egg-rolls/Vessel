@@ -42,7 +42,7 @@ export { closedAgentSessionIds };
  * 退役不叠环（JSX 侧 cueLive 门＋CSS retired 护栏双保险）；闪烁仅 running 消费，
  * reduced-motion 护栏在 chat.css。状态文本通道 = cue aria-label（不丢原 StatusGlyph 语义）。
  */
-const SESSION_RING_CLASS: Record<StatusKind, string> = {
+export const SESSION_RING_CLASS: Record<StatusKind, string> = {
   running: 'sct-ring-amber sct-ring-15 sct-ring-pulse',
   queued: 'sct-ring-amber sct-ring-dashed',
   waiting: 'sct-ring-amber sct-ring-double',
