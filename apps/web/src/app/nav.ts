@@ -45,12 +45,12 @@ export const NAV_GROUPS: readonly {
   { id: 'items', domains: ['pending', 'kanban'] },
   { id: 'network', domains: ['agents', 'nodes'] },
   { id: 'runs', domains: ['runs'] },
-  { id: 'integrations', domains: ['capabilities', 'tools', 'mcp', 'channels'] },
+  { id: 'integrations', domains: ['capabilities', 'designLab', 'tools', 'mcp', 'channels'] },
   { id: 'core', domains: ['hub', 'gateway', 'pluginHost'] },
   // 裁定③④⑤：settings 分组三个导航点全部移除——设置入口 = 右上角齿轮 / Ctrl+, /
   // AccountMenu / 命令面板 / 移动端 More；visual 由路由别名进弹窗（S2）。
-  // designLab 恢复整页（q-design-lab-restore）：入口 = 命令面板 + 移动端 More，
-  // 侧栏不加组（沿用 settings 组移除裁定）；DOMAINS 保留 visual id 供图标/文案复用。
+  // designLab 入能力组（q-design-lab-nav-move 裁 a/D-A3，取代 q-design-lab-restore
+  // 「侧栏不加组」旧注）：capabilities 之后第 2 位；DOMAINS 保留 visual id 供图标/文案复用。
 ];
 
 /** 主导航项的默认落点（不改路由；供 NavModel / 命令面板 / 移动端共用）。 */

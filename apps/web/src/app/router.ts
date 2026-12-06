@@ -46,7 +46,8 @@ export type Route =
   | { domain: 'capabilities' }
   /**
    * 设计实验室整页（q-design-lab-restore 恢复）：token + 组件预览 + 组件清单。
-   * 页面壳懒加载 DesignLabContent（不进首屏 chunk）；设置弹窗视觉分区仍保留内嵌副本。
+   * 页面壳懒加载 DesignLabContent（不进首屏 chunk）；入口 = 侧栏能力组
+   * （q-design-lab-nav-move，设置内嵌副本已移除，旧 focus 深链由 parseRoute 别名重定向）。
    */
   | { domain: 'designLab' }
   /**
@@ -240,6 +241,9 @@ export function parseRoute(hash: string): Route {
         return { domain: 'settings', category: 'visual' };
       }
       const focusKey = queryText(query, 'focus');
+      // q-design-lab-nav-move：旧设置内嵌深链 → 整页（入口已搬侧栏能力组；契约见
+      // restore-report:16）。别名优先级：tab 别名（上方）＞ focus 别名；tab+focus 复合进弹窗。
+      if (focusKey === 'local.designLab') return { domain: 'designLab' };
       const search = queryText(query, 'q');
       const category = queryText(query, 'category');
       return {
