@@ -35,6 +35,20 @@ export interface LegacyRunSnapshot {
 }
 
 /**
+ * 会话级占位压缩开关（ADR-108 ①，additive）：两个独立布尔键，**键级独立回落**。
+ *
+ * 缺省／`{}`／任意键缺省 ⇒ 该键回落现状默认（工具结果开／思考块关）；仅显式
+ * `true`/`false` 改该键行为。不套用 `toolResultWhitelist` 的「显式 `[]`⇒关闭」
+ * （列表语义，不适用布尔键）。
+ */
+export interface SessionPlaceholder {
+  /** 工具结果占位开关（键缺省 ⇒ 回落默认：开）。 */
+  toolResults?: boolean;
+  /** 思考块占位开关（键缺省 ⇒ 回落默认：关）。 */
+  thinking?: boolean;
+}
+
+/**
  * 会话壳（元数据 + messages 投影缓存）。
  *
  * `messages` / `projection_cache_seq`（旧名 `derived_upto_seq`）/ `status` / `last_run_id`
@@ -152,6 +166,15 @@ export interface SessionState {
    * 还没压缩过 —— 读侧据此说「这段会话没有压缩索引」，不编。
    */
   compactions?: CompactionIndexEntry[];
+  /**
+   * 会话级占位压缩开关（ADR-108 ①，additive）。
+   *
+   * 缺省 = 旧会话 / 从未设置 ⇒ 读侧**不物化默认对象**（不补 0、不猜），行为与
+   * 现状逐字一致。写者 = `sessions.update`（对象 = 整体替换、键缺省回落默认；
+   * `null` = 清除整字段）；运行期请求视图在 run 启动读取（接线归 ADR-108 实施批，
+   * 本字段先落存储与读面）。落盘 append-only 不变：占位只改请求视图，原文留事件日志。
+   */
+  placeholder?: SessionPlaceholder;
 }
 
 /**

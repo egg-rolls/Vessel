@@ -18,6 +18,7 @@ import {
   projectedKeepCount,
   resolveProjection,
   resolveProjectionMode,
+  type SessionPlaceholder,
   type SessionState,
   type SessionStore,
 } from '@vessel-agent/core';
@@ -1525,6 +1526,32 @@ const sessionActivateResultSchema = {
 };
 
 /**
+ * `sessions.update` 的 result（ADR-108 批 1）：回读生效值免二次请求。
+ * **不含 `placeholder_supported`**（能力位只在 `sessions.get` 顶层，单源不变量）。
+ * `placeholder` 缺省 = 从未设置 / 已清除（不物化默认对象）；`placeholder_locked`
+ * 缺省 = 未锁定。两字段 additive 非 required。
+ */
+const sessionUpdateResultSchema = {
+  type: 'object',
+  required: ['session_id'],
+  properties: {
+    session_id: { type: 'string' },
+    placeholder: {
+      type: 'object',
+      properties: {
+        toolResults: { type: 'boolean' },
+        thinking: { type: 'boolean' },
+      },
+    },
+    placeholder_locked: {
+      type: 'object',
+      required: ['reason'],
+      properties: { reason: { type: 'string' } },
+    },
+  },
+};
+
+/**
  * `sessions.get` 的线上投影：SessionState 元数据 + 最近 RunRecord（或 `legacy_run`）。
  *
  * 形状保持既有 `runStateSchema`：run 字段来自 RunRecord，session 字段来自 SessionState。
@@ -1566,6 +1593,32 @@ export function toSessionView(state: SessionState, latestRaw: unknown): Record<s
     projection_mode: projection.mode,
     projection_locked: projection.locked,
   };
+}
+
+/**
+ * placeholder 批 1 的**单源硬不变量**（ADR-108 / sessions.update）：
+ * **`placeholder_supported` 出现 ⟺ `sessions.update` 已注册** —— 下方方法表的注册
+ * 与 `sessions.get` 返回的顶层能力位共用这**同一个模块级常量**；**只发 `true`
+ * 不发 `false`**（缺省 = 不支持，前端不画入口行）。将来若按配置关闭，须**同时
+ * 注销方法**（把本常量置 false 即同时生效两处）；禁止只发 false 或只注销方法
+ * 造成不变量破缺。判件 = 与 `capabilities.list` 双向交叉核（manifest 与分发
+ * 同源同一张方法表，`buildCapabilityManifest`）。
+ */
+const SESSIONS_UPDATE_REGISTERED = true;
+
+/**
+ * placeholder 锁定判定（读侧单源，`sessions.get` 与 `sessions.update` 共用）。
+ *
+ * 批 1 只实现 main 已裁的锁定事实：投射模式 `passthrough`（语义 = 不占位，写
+ * placeholder 会造矛盾态 ⇒ 写侧拒绝、读侧显式锁定，单一真相源在写侧）。
+ * `session_closed` / `parent_constraint` 是契约词表的预留码，批 1 无已裁判定
+ * 事实 ⇒ 不发射（缺省 = 未锁定；前端对未知码回落通用文案）。
+ */
+function placeholderLockOf(state: SessionState): { reason: string } | undefined {
+  if (resolveProjection(state).mode === 'passthrough') {
+    return { reason: 'projection_mode_passthrough' };
+  }
+  return undefined;
 }
 
 /**
@@ -1961,6 +2014,28 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
           // Additive (0.52)：会话归属，与 `sessions.list` 每项的 `agent` 同一个形状。
           // 老 gateway 不返回 ⇒ 前端回落到反查三份名单（见 `SessionAgentBinding`）。
           agent: sessionInfoSchema.properties.agent,
+          // Additive（ADR-108 批 1）：占位压缩开关**能力位**（顶层信封字段，不进
+          // session/runStateSchema）。只发 true 不发 false；缺省 = 不支持（前端不画
+          // 入口行）。单源硬不变量：字段出现 ⟺ sessions.update 已注册
+          //（SESSIONS_UPDATE_REGISTERED，同一模块级常量）。additive 非 required。
+          placeholder_supported: { type: 'boolean' },
+          // Additive（ADR-108 批 1）：存储的占位开关（SessionState.placeholder 原样
+          // 回读；缺省 = 从未设置，不物化默认对象、不补 0 不猜）。
+          placeholder: {
+            type: 'object',
+            properties: {
+              toolResults: { type: 'boolean' },
+              thinking: { type: 'boolean' },
+            },
+          },
+          // Additive（ADR-108 批 1）：锁定态（后端显式，客户端不推断）。reason 词表 =
+          // projection_mode_passthrough / session_closed / parent_constraint（批 1 只发
+          // 第一码）；声明为 string 留 additive 演进余地，前端对未知码回落通用文案。
+          placeholder_locked: {
+            type: 'object',
+            required: ['reason'],
+            properties: { reason: { type: 'string' } },
+          },
         },
       },
       handler: async (params, ctx) => {
@@ -2060,8 +2135,16 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
         const lastMessage = deriveLastMessage(all);
         const withImages =
           imageDelivery === undefined ? projected : attachImageDelivery(projected, imageDelivery);
+        // ADR-108 批 1：锁定态读侧单源（与 sessions.update 写拒绝同一判定）。
+        const placeholderLocked = placeholderLockOf(state);
         return {
           ...(owner === undefined ? {} : { agent: owner }),
+          // ADR-108 批 1（additive，顶层信封）：能力位只发 true 不发 false；单源 =
+          // SESSIONS_UPDATE_REGISTERED（⟺ sessions.update 已注册）。缺省 = 不支持。
+          ...(SESSIONS_UPDATE_REGISTERED ? { placeholder_supported: true } : {}),
+          // 存储值原样回读：缺省 = 从未设置（不物化默认对象）；锁定态缺省 = 未锁定。
+          ...(state.placeholder !== undefined ? { placeholder: state.placeholder } : {}),
+          ...(placeholderLocked !== undefined ? { placeholder_locked: placeholderLocked } : {}),
           session: {
             ...toSessionView(state, latest),
             ...(lastMessage !== undefined ? { last_message: lastMessage } : {}),
@@ -2690,5 +2773,115 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
         }
       },
     },
+    // ADR-108 批 1：占位压缩开关写方法。**注册与 `sessions.get` 的
+    // `placeholder_supported` 共用 SESSIONS_UPDATE_REGISTERED 单源常量**（字段出现
+    // ⟺ 本方法已注册；将来按配置关闭须同时注销）。**暂不入任何 scope 白名单**
+    //（rpc.ts 零改动）：team/view/exchange/control-scoped 调用方一律 forbidden
+    //（dispatcher 门），仅 role-only 走 rank；治理硬规则 = 入白名单前必先落
+    // sessionAuthz（本方法已同批带 canReadSession）。
+    ...(SESSIONS_UPDATE_REGISTERED
+      ? ([
+          {
+            name: 'sessions.update',
+            permission: 'write',
+            params_schema: {
+              type: 'object',
+              required: ['session_id'],
+              properties: {
+                session_id: { type: 'string', minLength: 1 },
+                // 三态（main 裁）：缺省 = 不改 / 对象 = 整体替换（键缺省回落 core
+                // 默认）/ null = 清除整字段。dispatcher 的 schema 词表没有 nullable
+                // 联合（type:['object','null'] 不被 validateValue 识别）⇒ 此处不声明
+                // type（properties 仅目录形状），形状校验在 handler（placeholder_invalid）。
+                placeholder: {
+                  properties: {
+                    toolResults: { type: 'boolean' },
+                    thinking: { type: 'boolean' },
+                  },
+                },
+              },
+            },
+            result_schema: sessionUpdateResultSchema,
+            handler: async (params, ctx) => {
+              const backend = requireSession();
+              const sessionId = stringParam(params, 'session_id');
+              // 治理硬规则：授权**前置于任何副作用与存储读取**，与读面逐字同源。
+              // 拒绝一律 not_found（不泄露存在性）；`?.` fail-open = 未装配 authz 的
+              // 部署行为与今日等价；not_supported / internal（授权基础设施失败）
+              // 原样上抛，不得吞成 not_found。
+              await deps.sessionAuthz?.canReadSession(ctx.principal, sessionId);
+              const raw = params.placeholder;
+              let next: SessionPlaceholder | null | undefined;
+              if (raw === undefined) {
+                next = undefined;
+              } else if (raw === null) {
+                next = null;
+              } else if (isRecord(raw)) {
+                // 未知键 / 非布尔值 ⇒ placeholder_invalid（fail-loud，不静默忽略）。
+                for (const key of Object.keys(raw)) {
+                  if (key !== 'toolResults' && key !== 'thinking') {
+                    throw new RpcError('placeholder_invalid', `Unknown placeholder key: ${key}`);
+                  }
+                }
+                if (raw.toolResults !== undefined && typeof raw.toolResults !== 'boolean') {
+                  throw new RpcError(
+                    'placeholder_invalid',
+                    'placeholder.toolResults must be a boolean',
+                  );
+                }
+                if (raw.thinking !== undefined && typeof raw.thinking !== 'boolean') {
+                  throw new RpcError(
+                    'placeholder_invalid',
+                    'placeholder.thinking must be a boolean',
+                  );
+                }
+                next = {
+                  ...(typeof raw.toolResults === 'boolean' ? { toolResults: raw.toolResults } : {}),
+                  ...(typeof raw.thinking === 'boolean' ? { thinking: raw.thinking } : {}),
+                };
+              } else {
+                throw new RpcError('placeholder_invalid', 'placeholder must be an object or null');
+              }
+              const state = await backend.load(sessionId);
+              if (!state) {
+                // 存储层「不存在」与 authz 拒绝统一 not_found（判件⑦，不泄露存在性）。
+                // 注：compact 的存储层码 session_not_found 保留不改，两码并存。
+                throw new RpcError('not_found', 'Session not found', {
+                  resource: 'session',
+                  id: sessionId,
+                });
+              }
+              const locked = placeholderLockOf(state);
+              // passthrough 冲突 = 写拒绝（main 裁②）：只在真有写入（对象 / null）时拒；
+              // 缺省 = 不改 ⇒ 无写入，幂等回读现状。错误码与读面锁定态同一词表。
+              if (next !== undefined && locked !== undefined) {
+                throw new RpcError(
+                  'placeholder_locked',
+                  'Session placeholder settings are locked',
+                  {
+                    reason: locked.reason,
+                  },
+                );
+              }
+              if (next !== undefined) {
+                // 整体替换天然幂等；并发 last-write-wins（判件⑥，不加乐观锁）。
+                // null = 清除整字段（键不落盘）；对象 = 整体替换（键缺省回落默认）。
+                const { placeholder: _cleared, ...rest } = state;
+                const updated: SessionState = next === null ? rest : { ...rest, placeholder: next };
+                await backend.save(updated);
+              }
+              // 回读生效值（免二次请求）：缺省 = 不改 ⇒ 回读存储值；null = 清除 ⇒
+              // placeholder 缺省；对象 = 整体替换 ⇒ 回读新值。锁定态与读面同源。
+              const effective =
+                next === undefined ? state.placeholder : next === null ? undefined : next;
+              return {
+                session_id: sessionId,
+                ...(effective !== undefined ? { placeholder: effective } : {}),
+                ...(locked !== undefined ? { placeholder_locked: locked } : {}),
+              };
+            },
+          },
+        ] as RpcMethodDefinition[])
+      : []),
   ];
 }

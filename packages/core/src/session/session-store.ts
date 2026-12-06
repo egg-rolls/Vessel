@@ -9,6 +9,7 @@ import type {
   SafePointBoundary,
   SessionInfo,
   SessionLastMessage,
+  SessionPlaceholder,
   SessionState,
   SessionStore,
   SessionTitleSource,
@@ -97,6 +98,23 @@ export function projectionCacheKeysOf(
  */
 export function normalizeTitleSource(value: unknown): SessionTitleSource | undefined {
   return value === 'manual' || value === 'generated' ? value : undefined;
+}
+
+/**
+ * 占位压缩开关的读取归一化（ADR-108 ①，additive）：file / sqlite 两个后端共用。
+ *
+ * 只认对象形状；只收 `toolResults` / `thinking` 两个**布尔**键（其余键丢弃，不猜）。
+ * `{}` 是合法存储态（显式设置过、两键都回落默认），原样保留——读侧不物化默认对象。
+ * 旧壳 / 旧行没有这个键、或形状脏（null / 数组 / 标量）⇒ undefined ⇒ 行为与现状
+ * 逐字一致（不补 0、不猜）。
+ */
+export function normalizeSessionPlaceholder(value: unknown): SessionPlaceholder | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  return {
+    ...(typeof raw.toolResults === 'boolean' ? { toolResults: raw.toolResults } : {}),
+    ...(typeof raw.thinking === 'boolean' ? { thinking: raw.thinking } : {}),
+  };
 }
 
 /**

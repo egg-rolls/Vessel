@@ -71,6 +71,14 @@ export const FROZEN_RPC_ERROR_CODES = [
   // （0.34 session_not_found / 0.52 gateway_restarting / 0.54 legacy_session_unsupported）。
   // details.method 保留方法名。WS legacy 面同场景仍用 method_not_allowed（冻结协议不动）。
   'method_not_found',
+  // ADR-108（sessions.update，q-session-placeholder 批 1）：占位压缩开关的两个稳定码。
+  // - `placeholder_locked`：会话处于不可改占位开关的状态（details.reason 携锁定原因，
+  //   批 1 = projection_mode_passthrough；与 sessions.get/update result 的
+  //   placeholder_locked.reason 同一词表）。写拒绝专用，读面不受影响。
+  // - `placeholder_invalid`：placeholder 参数形状错误（非 object|null / 键非布尔 /
+  //   未知键）。dispatcher 的 schema 词表没有 nullable 联合，形状校验在 handler。
+  'placeholder_locked',
+  'placeholder_invalid',
 ] as const;
 
 /** 冻结 RPC 错误码联合（从单源清单派生） */
@@ -175,6 +183,15 @@ const ENTRIES: Readonly<Record<string, Omit<ErrorCodeMeta, 'code'>>> = {
   method_not_found: meta('gateway', 'gateway', false, {
     rpcCode: 'method_not_found',
     since: 'q-error-e1',
+  }),
+  placeholder_locked: meta('session', 'internal', false, {
+    phase: 'input',
+    rpcCode: 'placeholder_locked',
+    since: 'ADR-108',
+  }),
+  placeholder_invalid: meta('session', 'gateway', false, {
+    rpcCode: 'placeholder_invalid',
+    since: 'ADR-108',
   }),
 
   // ── CODE_META 既有 14 码（error-envelope.ts:48-70 逐字冻结；conflict 见上） ──

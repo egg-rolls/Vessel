@@ -46,6 +46,7 @@ import {
   deriveSessionMeta,
   isPlaceholderTitle,
   normalizeResumeAfterRestart,
+  normalizeSessionPlaceholder,
   normalizeTitleSource,
   projectionCacheKeysOf,
   toSessionInfo,
@@ -707,6 +708,8 @@ function toSessionState(value: unknown): SessionState {
     context_projection: normalizeProjectionDeclaration(raw.context_projection),
     // 0.53 U1：审计行（U2 才写；旧文件 / 脏数据 ⇒ undefined）。
     context_projection_audit: normalizeContextProjectionAudit(raw.context_projection_audit),
+    // ADR-108 ①：占位压缩开关（旧文件没有 ⇒ undefined ⇒ 行为与现状逐字一致）。
+    placeholder: normalizeSessionPlaceholder(raw.placeholder),
   };
 }
 
@@ -1290,6 +1293,9 @@ export class FileSessionStore implements SessionStore {
       ...(state.context_projection_audit !== undefined && state.context_projection_audit !== null
         ? { context_projection_audit: state.context_projection_audit }
         : {}),
+      // ADR-108 ①：占位压缩开关。只在有值时写（additive）：旧壳形状不变，
+      // 旧读者忽略此键；清除（sessions.update placeholder:null）后键不再落盘。
+      ...(state.placeholder !== undefined ? { placeholder: state.placeholder } : {}),
     };
 
     await atomicWrite(this.filePath(sessionId), JSON.stringify(disk, null, 2));
