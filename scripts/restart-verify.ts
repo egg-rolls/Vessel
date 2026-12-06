@@ -498,7 +498,7 @@ function collectCoreChecks(
     pass: authPass,
     detail: authUnknown
       ? `auth-state-unknown=[before=${String(before.config.auth_enabled)},after=${String(after.config.auth_enabled)}]` +
-        ' (auth.enabled 读数缺失: config 缺失或无显式 auth 块; 无法判定一致性, 非确认漂移)'
+        ' (auth.enabled 读数缺失: config 缺失或无显式 auth.enabled 字面量; 无法判定一致性, 非确认漂移)'
       : `before=${String(before.config.auth_enabled)} after=${String(after.config.auth_enabled)}`,
   });
   return checks;
