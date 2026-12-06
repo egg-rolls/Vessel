@@ -83,7 +83,7 @@ export function PluginPageView({ route }: { route: PluginsRoute }) {
   // 带 padding 的容器。
   if (plugin !== undefined && page !== undefined) {
     return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-none">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-none motion-appear">
         {renderMount('min-h-0 w-full flex-1')}
       </div>
     );
