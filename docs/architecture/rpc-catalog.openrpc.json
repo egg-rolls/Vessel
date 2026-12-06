@@ -468,6 +468,50 @@
       "x-denied": false
     },
     {
+      "name": "engine.status",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": ["phase"],
+          "properties": {
+            "phase": {
+              "type": "string",
+              "enum": ["ready", "degraded", "unknown"]
+            },
+            "version": {
+              "type": "string"
+            },
+            "error": {
+              "type": "object",
+              "required": ["code", "message"],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              }
+            }
+          }
+        }
+      },
+      "x-permission": "admin",
+      "x-declared": true,
+      "x-denied": false
+    },
+    {
       "name": "sessions.list",
       "params": [
         {
@@ -8797,30 +8841,226 @@
       "x-permission": "read",
       "x-declared": true,
       "x-denied": false
+    },
+    {
+      "name": "node.shutdown",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "node_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9._-]+$"
+              },
+              "at": {
+                "type": "string",
+                "enum": ["boundary", "run-end"]
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": ["accepted", "node_id", "pid_before", "step"],
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            },
+            "node_id": {
+              "type": "string"
+            },
+            "pid_before": {
+              "type": "integer"
+            },
+            "step": {
+              "type": "string",
+              "enum": ["drain", "exit"]
+            }
+          }
+        }
+      },
+      "x-permission": "admin",
+      "x-declared": true,
+      "x-denied": true
+    },
+    {
+      "name": "node.restart",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "node_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9._-]+$"
+              },
+              "at": {
+                "type": "string",
+                "enum": ["boundary", "run-end"]
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": ["accepted", "node_id", "pid_before"],
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            },
+            "node_id": {
+              "type": "string"
+            },
+            "pid_before": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "x-permission": "admin",
+      "x-declared": true,
+      "x-denied": true
+    },
+    {
+      "name": "node.update",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$"
+              },
+              "allow_downgrade": {
+                "type": "boolean"
+              },
+              "confirm": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": ["accepted", "from", "to"],
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "x-permission": "admin",
+      "x-declared": true,
+      "x-denied": true
+    },
+    {
+      "name": "gateway.install-service",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "string",
+                "enum": ["systemd", "launchd", "schtasks"]
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": ["accepted", "unit", "target"],
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            },
+            "unit": {
+              "type": "string"
+            },
+            "target": {
+              "type": "string",
+              "enum": ["systemd", "launchd", "schtasks"]
+            }
+          }
+        }
+      },
+      "x-permission": "admin",
+      "x-declared": true,
+      "x-denied": true
+    },
+    {
+      "name": "auth.whoami",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-permission": "read",
+      "x-declared": true,
+      "x-denied": false
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:3202312b349464ce1161b1672fe017714206901932ec8ea7d2b1ed64462aa36a",
+  "x-schema-hash": "sha256:b46c761ddd7c6f697bade62ccdbf614b763a5f7f95bec6fa831cd9a7b49057f4",
   "x-config-schema-version": 1,
   "x-ghosts": [
     {
-      "name": "gateway.install-service",
+      "name": "engine.restart",
+      "sources": ["denied"]
+    },
+    {
+      "name": "engine.start",
+      "sources": ["denied"]
+    },
+    {
+      "name": "engine.stop",
       "sources": ["denied"]
     },
     {
       "name": "gateway.install.service",
-      "sources": ["denied"]
-    },
-    {
-      "name": "node.restart",
-      "sources": ["denied"]
-    },
-    {
-      "name": "node.shutdown",
-      "sources": ["denied"]
-    },
-    {
-      "name": "node.update",
       "sources": ["denied"]
     }
   ],

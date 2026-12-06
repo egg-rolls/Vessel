@@ -35,11 +35,88 @@ export async function collectMethodTable(repoRoot: string): Promise<RpcMethodTab
     skipTrivia(cursor);
     const el = raw.slice(cursor.pos).trim();
     if (el.length === 0) continue;
-    if (el.startsWith('...')) defs.push(...(await callFactory(el, imports, gatewayFile)));
-    else if (el.startsWith('{')) defs.push(parseInline(el));
+    if (el.startsWith('...')) {
+      // `...X`（无调用括号）＝数组变量 spread：须在 gateway.ts 内静态 resolve 其声明。
+      if (/^\.\.\.\s*[A-Za-z0-9_$]+\s*$/.test(el)) {
+        defs.push(...(await spreadVariable(el, source, imports, gatewayFile)));
+      } else {
+        defs.push(...(await callFactory(el, imports, gatewayFile)));
+      }
+    } else if (el.startsWith('{')) defs.push(parseInline(el));
     else throw new Error(`collect: unsupported rpcMethods element: ${el.slice(0, 48)}`);
   }
   return defineMethods(defs);
+}
+
+/**
+ * 数组变量 spread（`...engineMethods`）的静态 resolve。
+ *
+ * 只接受两种可静态判定形态，其余一律报错停手（**不得猜**）：
+ * 1. `const X = <cond> ? createY({...}) : [];` —— 取 consequent 分支的工厂调用；
+ *    alternate 必须是 `[]`（条件关闭时零暴露），静态目录按「代码确实实现」计入 implemented。
+ * 2. `const X = createY({...});` —— 直接工厂调用。
+ * `const X = [];` 亦可（真·空数组）。
+ */
+async function spreadVariable(
+  el: string,
+  source: string,
+  imports: Map<string, string>,
+  gatewayFile: string,
+): Promise<RpcMethodDefinition[]> {
+  const variable = /^\.\.\.\s*([A-Za-z0-9_$]+)\s*$/.exec(el)?.[1];
+  if (variable === undefined) throw new Error(`collect: unsupported spread: ${el.slice(0, 48)}`);
+  const decl = new RegExp(`(?:const|let)\\s+${variable}\\s*=`).exec(source);
+  if (decl === null) {
+    throw new Error(
+      `collect: spread variable ${variable} has no const/let declaration in gateway.ts`,
+    );
+  }
+  const from = decl.index + decl[0].length;
+  const end = source.indexOf(';', from);
+  if (end < 0) throw new Error(`collect: declaration of ${variable} is unterminated`);
+  const expr = source.slice(from, end).trim();
+  if (expr === '[]') return [];
+  const call = ternaryConsequent(expr) ?? expr;
+  if (!/^[A-Za-z0-9_$]+\s*\(/.test(call)) {
+    throw new Error(
+      `collect: spread variable ${variable} is not statically resolvable (refusing to guess): ${expr.slice(0, 80)}`,
+    );
+  }
+  return callFactory(`...${call}`, imports, gatewayFile);
+}
+
+/** `<cond> ? <consequent> : <alternate>` ⇒ consequent；非三元返回 undefined。alternate 必须是 `[]`。 */
+function ternaryConsequent(expr: string): string | undefined {
+  const q = topLevelIndex(expr, '?');
+  if (q < 0 || expr[q + 1] === '.' || expr[q + 1] === '?') return undefined;
+  const c = topLevelIndex(expr, ':', q + 1);
+  if (c < 0) return undefined;
+  const alternate = expr.slice(c + 1).trim();
+  if (alternate !== '[]') {
+    throw new Error(
+      `collect: ternary spread alternate must be [] (zero-exposure branch), got: ${alternate.slice(0, 48)}`,
+    );
+  }
+  return expr.slice(q + 1, c).trim();
+}
+
+/** 在括号/引号之外找首个 ch（from 起）。 */
+function topLevelIndex(text: string, ch: string, from = 0): number {
+  let depth = 0;
+  let quote: string | undefined;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (quote !== undefined) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = undefined;
+      continue;
+    }
+    if (c === "'" || c === '"' || c === '`') quote = c;
+    else if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') depth--;
+    else if (depth === 0 && c === ch) return i;
+  }
+  return -1;
 }
 
 async function callFactory(
@@ -55,7 +132,16 @@ async function callFactory(
   const mod = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
   const fn = mod[name];
   if (typeof fn !== 'function') throw new Error(`collect: ${name} is not a function`);
-  const deps = name === 'createInteractionMethods' ? { ackNotify: () => {} } : {};
+  // 条件登记方法（gateway.ts 恒注入但需 deps 满足才返回方法表）：
+  // - createInteractionMethods 需要 ackNotify；
+  // - createAuthMethods 的 `enabled !== true` 时**零注册**（auth.enabled 闸）——
+  //   静态目录按「代码确实实现」计入 implemented，条件性（含未启用时零暴露）入判件诚实界。
+  const deps =
+    name === 'createInteractionMethods'
+      ? { ackNotify: () => {} }
+      : name === 'createAuthMethods'
+        ? { enabled: true, node: () => ({ id: 'catalog-stub', name: 'catalog-stub', state: 'up' }) }
+        : {};
   const out = fn(deps) as RpcMethodDefinition[];
   if (!Array.isArray(out)) throw new Error(`collect: ${name} did not return an array`);
   return out;
