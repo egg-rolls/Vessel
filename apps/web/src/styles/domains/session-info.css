@@ -1,7 +1,8 @@
 /* ── 会话信息整页（q-session-detail-card S5）─────────────────
    靶 = docs/dev/prototypes/session-detail-card/（v3 FINAL）；
    结构尺寸沿原型探索值（段高 10px / 缝 1px / 格宽 6px / 格高 26px / 行细条 2px /
-   联动其余段 0.35），组件内常量落地，不新增 token（家族灰阶 7 档例外见 tokens.css）。
+   联动其余段 0.35），组件内常量落地，不新增 token（家族灰阶 7 档回落例外见 tokens.css；
+   S1 家族语义色运行时派生 oklch，与头像 depth-color 同源）。
    桌面主区整页（≥1180 两栏：左 340px 基础信息 / 右上下文组成）；
    移动整页（mobile-page 范式，非弹层）。 */
 
@@ -271,9 +272,9 @@
     height: var(--touch-target);
     transform: translate(-50%, -50%);
   }
-} /* ── 上下文组成（D7/D8 · A2 家族灰阶 / A3 纯文字 chip / A1 新→旧 / A5 紧凑左对齐）──
+} /* ── 上下文组成（D7/D8 · A2 家族语义色（S1）/ A3 纯文字 chip / A1 新→旧 / A5 紧凑左对齐）──
    结构尺寸 = 原型探索值组件内常量落地：段高 10px / 缝 1px / 格宽 6px / 格高 26px /
-   行细条 2px / 联动其余段 0.35（不新增 token；家族色走 --ctx-fam-*）。 */
+   行细条 2px / 联动其余段 0.35（不新增 token；家族色运行时派生 oklch，--ctx-fam-* 灰阶回落）。 */
 
 .si-usage {
   display: flex;
@@ -325,7 +326,7 @@
   font-size: var(--size-2xs);
 }
 
-/* A2 窗口条：家族灰阶分段 + 1px 缝（缝 = 轨道底色，结构不是色值）；未用段 = 轨道底色。 */
+/* A2 窗口条：家族语义色分段（灰阶回落 --ctx-fam-*）+ 1px 缝（缝 = 轨道底色，结构不是色值）；未用段 = 轨道底色。 */
 .si-winbar {
   display: flex;
   gap: 1px;
@@ -361,6 +362,10 @@
 .si-seg.f-overhead {
   background: var(--ctx-fam-overhead);
 }
+/* 受限选择（回落态已知同色，lead 批准）：灰阶档 agents 借 user 档（无第 8 灰阶 token，零新 token 约束）。 */
+.si-seg.f-agents {
+  background: var(--ctx-fam-user);
+}
 .si-seg.is-hi {
   background: var(--ink);
 }
@@ -370,14 +375,19 @@
 .si-seg-free {
   flex: 1 1 0;
 }
-.si-seg:focus-visible,
+/* S8 顺修：seg 外焦点环溢出 10px 条（overflow:hidden 裁尽）⇒ inset 环（仅焦点态）；
+   tick/成分行仍 var(--focus-ring) 外环式。 */
+.si-seg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .si-tick:focus-visible,
 .si-comp:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 
-/* 图例 = swatch + 家族名（无数值；7 类全列含零值家族）。 */
+/* 图例 = swatch + 家族名（无数值；8 类全列含零值家族）。 */
 .si-fam-legend {
   display: flex;
   flex-wrap: wrap;
@@ -415,6 +425,10 @@
 }
 .si-fam-chip.f-overhead::before {
   background: var(--ctx-fam-overhead);
+}
+/* 受限选择（同上：灰阶档 agents 借 user 档）。 */
+.si-fam-chip.f-agents::before {
+  background: var(--ctx-fam-user);
 }
 
 /* 历史条带（A1 新→旧 = RPC 序原样；A5 紧凑左对齐 inline-flex）。 */
@@ -553,6 +567,92 @@
 .si-comp.is-hi .si-comp-bar i {
   background: var(--ink);
 }
+/* S1 家族语义色（设计稿 §4）：与头像同式同源 oklch(var(--depth-l) var(--depth-c) var(--fam-h-*))，
+   --fam-h-* 由组件读 live depth-color params 内联于 .si-sec 根（单写者）；L/C 走 tokens 主题级联。
+   .is-gray（disabled／hueStep=0）与 @supports 护栏外 ⇒ 上方 --ctx-fam-* 灰阶逐字回落。
+   is-hi 特异性坑（§8）：家族色规则 (0,4,0)/(0,5,1) 压 .si-seg.is-hi (0,2,0)/
+   .si-comp.is-hi .si-comp-bar i (0,3,1) ⇒ 同前缀补 is-hi 覆盖（状态语义优先，仍 ink）。 */
+@supports (color: oklch(0.5 0.1 180)) {
+  .si-sec:not(.is-gray) .si-seg.f-system {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-system));
+  }
+  .si-sec:not(.is-gray) .si-seg.f-user {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-user));
+  }
+  .si-sec:not(.is-gray) .si-seg.f-agents {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-agents));
+  }
+  .si-sec:not(.is-gray) .si-seg.f-assistant {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-assistant));
+  }
+  .si-sec:not(.is-gray) .si-seg.f-tools {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-tools));
+  }
+  .si-sec:not(.is-gray) .si-seg.f-env {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-env));
+  }
+  .si-sec:not(.is-gray) .si-seg.f-media {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-media));
+  }
+  .si-sec:not(.is-gray) .si-seg.f-overhead {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-overhead));
+  }
+  .si-sec:not(.is-gray) .si-seg.is-hi {
+    background: var(--ink);
+  }
+  .si-sec:not(.is-gray) .si-fam-chip.f-system::before {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-system));
+  }
+  .si-sec:not(.is-gray) .si-fam-chip.f-user::before {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-user));
+  }
+  .si-sec:not(.is-gray) .si-fam-chip.f-agents::before {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-agents));
+  }
+  .si-sec:not(.is-gray) .si-fam-chip.f-assistant::before {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-assistant));
+  }
+  .si-sec:not(.is-gray) .si-fam-chip.f-tools::before {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-tools));
+  }
+  .si-sec:not(.is-gray) .si-fam-chip.f-env::before {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-env));
+  }
+  .si-sec:not(.is-gray) .si-fam-chip.f-media::before {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-media));
+  }
+  .si-sec:not(.is-gray) .si-fam-chip.f-overhead::before {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-overhead));
+  }
+  /* D5 行细条同家族色（行↔段↔图例同色闭环）；is-hi 仍 ink（同前缀补覆盖）。 */
+  .si-sec:not(.is-gray) .si-comp.f-system .si-comp-bar i {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-system));
+  }
+  .si-sec:not(.is-gray) .si-comp.f-user .si-comp-bar i {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-user));
+  }
+  .si-sec:not(.is-gray) .si-comp.f-agents .si-comp-bar i {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-agents));
+  }
+  .si-sec:not(.is-gray) .si-comp.f-assistant .si-comp-bar i {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-assistant));
+  }
+  .si-sec:not(.is-gray) .si-comp.f-tools .si-comp-bar i {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-tools));
+  }
+  .si-sec:not(.is-gray) .si-comp.f-env .si-comp-bar i {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-env));
+  }
+  .si-sec:not(.is-gray) .si-comp.f-media .si-comp-bar i {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-media));
+  }
+  .si-sec:not(.is-gray) .si-comp.f-overhead .si-comp-bar i {
+    background: oklch(var(--depth-l) var(--depth-c) var(--fam-h-overhead));
+  }
+  .si-sec:not(.is-gray) .si-comp.is-hi .si-comp-bar i {
+    background: var(--ink);
+  }
+}
 .si-comps.has-hi .si-comp:not(.is-hi) {
   opacity: 0.35;
 }
@@ -638,6 +738,12 @@
    其余向下扩（下方 foot 为非交互脚注）；重试居中 44×44（错误带内唯一交互件）；
    stepper 直接 44×44（行内唯一交互件，互不吞）。 */
 @media (pointer: coarse) {
+  /* B1（lead 裁①）：成分行 coarse 扩靶 ≥44（min-height；桌面零回归 C8，行 gap 2px 保持 R1.2）。
+     窗口条分段/历史 tick = R1.3 Essential（呈现即信息：10px/26px 细密条带，扩靶即毁占比读数）
+     ＋ Equivalent（等效控件 = ≥44 成分行：行↔段联动高亮、行内承载全部读数）。 */
+  .si-comp {
+    min-height: var(--touch-target);
+  }
   .si-zero-toggle,
   .si-retry {
     position: relative;

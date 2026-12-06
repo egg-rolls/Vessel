@@ -1,27 +1,36 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: 组成快照没有稳定 id（at 可缺省可重复），RPC 序即语义
 /**
- * 上下文组成区块（q-session-detail-card S5 · 设计稿 D7-D9）：
- * 读数 + 纯文字类别 chips（A3）+ 家族灰阶窗口条（A2）+ 图例 + 历史条带（A1 新→旧）
- * + 11 键成分行 + 零值折叠（A6 ▸▾）+ 脚注；态 = loading/error/empty/unsupported。
+ * 上下文组成区块（q-session-detail-card S5 · 设计稿 D7-D9；comp-panel S1 家族语义色）：
+ * 读数 + 纯文字类别 chips（A3）+ 家族语义色窗口条（A2／S1 黄金角同源）+ 图例 +
+ * 历史条带（A1 新→旧）+ 成分行（新快照 13 行／旧快照 11 行）+ 零值折叠（A6 ▸▾）+
+ * 脚注；态 = loading/error/empty/unsupported。
  *
  * 事实单源 = `sessions.composition` RPC（新→旧，index 0 = 最新）；
- * 7 类归类 / chips / 条带 / 折叠全是前端派生（S11：overhead 独立成类）。
+ * 8 类归类 / chips / 条带 / 折叠全是前端派生（S11：overhead 独立成类；S1：agents 第 8 类）。
  * 占比 = 服务端 share，前端不重算；缺省 ≠ 0（缺字段不画，不写 0 充数）。
+ * 家族色相 = 与头像同一份 live depth-color params（useDepthColor／hueOfDepth，禁硬编码）；
+ * disabled／hueStep=0／不支持 oklch ⇒ --ctx-fam-* 灰阶回落（agents 借 user 档）。
  */
 
-import { useState } from 'react';
+import { type CSSProperties, useState } from 'react';
+import { Tooltip } from '../../components/Tooltip';
 import { formatTimestamp, formatTokenCount, relativeTime } from '../../format';
 import type { SessionCompositionSnapshot, SessionDetail } from '../../gateway/types';
 import { t } from '../../i18n';
+import { hueOfDepth, useDepthColor } from '../../state/depth-color';
 import type { SessionInfoData } from './useSessionInfo';
 
-/** core 固定键序（COMPOSITION_COMPONENT_KEYS，顺序即展示顺序，零值也写）。 */
+/** core 固定键序（COMPOSITION_COMPONENT_KEYS 14 键，顺序即展示顺序，零值也写）。
+ * 新快照隐藏 assistant 全量键（防双计：thinking+body=assistant）；旧快照滤三新键回 11 键序。 */
 const COMPONENTS = [
   { key: 'system_prompt', unit: 'message', family: 'system' },
   { key: 'compaction_summary', unit: 'message', family: 'system' },
   { key: 'user_history', unit: 'message', family: 'user' },
   { key: 'current_input', unit: 'message', family: 'user' },
+  { key: 'from_other_agents', unit: 'message', family: 'agents' },
   { key: 'assistant', unit: 'message', family: 'assistant' },
+  { key: 'assistant_thinking', unit: 'message', family: 'assistant' },
+  { key: 'assistant_body', unit: 'message', family: 'assistant' },
   { key: 'tool_results', unit: 'message', family: 'tools' },
   { key: 'tool_placeholders', unit: 'message', family: 'tools' },
   { key: 'notices', unit: 'message', family: 'env' },
@@ -32,16 +41,29 @@ const COMPONENTS = [
 
 type Family = (typeof COMPONENTS)[number]['family'];
 
-/** 图例 / chips 展示序（原型 FAMILY_ZH 同序）；灰阶档映射见 tokens.css --ctx-fam-*。 */
+/** 图例 / chips 展示序（S4 钉死；原型 FAM_ORDER 同序）；灰阶档映射见 tokens.css --ctx-fam-*。 */
 const FAMILIES: readonly Family[] = [
   'system',
   'user',
+  'agents',
   'assistant',
   'tools',
   'env',
   'media',
   'overhead',
 ];
+
+/** family → 会话色 depth 索引（S1 D1：与头像 hueOfDepth 同式同源；组件内常量不落 token）。 */
+const FAMILY_DEPTH: Record<Family, number> = {
+  system: 0,
+  user: 1,
+  assistant: 2,
+  tools: 3,
+  env: 4,
+  media: 5,
+  overhead: 6,
+  agents: 7,
+};
 
 const compName = (key: string): string => t(`chat.sessionInfo.comp.${key}`);
 const familyName = (family: Family): string => t(`chat.sessionInfo.family.${family}`);
@@ -77,6 +99,22 @@ export function SessionCompositionSection({
   mobile?: boolean;
 }) {
   const { snapshots, compState, compError, retryComposition } = data;
+  // S1：家族色相读与头像同一份 live depth-color params（Settings 调 ui.depthColor.* 即联动）；
+  // disabled／hueStep=0 ⇒ 根挂 .is-gray 回落 --ctx-fam-* 灰阶（不支持 oklch 由 @supports 护栏兜底）。
+  const { params } = useDepthColor();
+  const gray = !params.enabled || params.hueStep === 0;
+  const famStyle = gray
+    ? undefined
+    : ({
+        '--fam-h-system': String(hueOfDepth(FAMILY_DEPTH.system, params)),
+        '--fam-h-user': String(hueOfDepth(FAMILY_DEPTH.user, params)),
+        '--fam-h-agents': String(hueOfDepth(FAMILY_DEPTH.agents, params)),
+        '--fam-h-assistant': String(hueOfDepth(FAMILY_DEPTH.assistant, params)),
+        '--fam-h-tools': String(hueOfDepth(FAMILY_DEPTH.tools, params)),
+        '--fam-h-env': String(hueOfDepth(FAMILY_DEPTH.env, params)),
+        '--fam-h-media': String(hueOfDepth(FAMILY_DEPTH.media, params)),
+        '--fam-h-overhead': String(hueOfDepth(FAMILY_DEPTH.overhead, params)),
+      } as CSSProperties);
   // sel = RPC 序下标（0 = 最新，A1 新→旧）；请求序号从最旧数起（第 N 次 = 时间序）。
   const [selRaw, setSel] = useState(0);
   const [hi, setHi] = useState<string | null>(null);
@@ -100,7 +138,7 @@ export function SessionCompositionSection({
               : '';
 
   return (
-    <section className="si-sec si-comp-sec">
+    <section className={`si-sec si-comp-sec${gray ? ' is-gray' : ''}`} style={famStyle}>
       <div className="si-sec-head">
         <h2 className="si-sec-title">{t('chat.sessionInfo.composition')}</h2>
         <span className="si-sec-meta">{meta}</span>
@@ -208,18 +246,30 @@ function CompositionBody({
     notes.push(t('chat.sessionInfo.attemptN', { n: snap.attempt }));
   }
 
-  // A3 纯文字类别 chip（7 类汇总，零值家族滤除 ⇒ 常态 6 枚）；share 前端派生（汇总口径）。
+  // S1 三新键：存在性即版本信号（新快照零值也写 ⇒ 恒 true；旧快照/旧网关恒 false）。
+  // 新快照隐藏 assistant 全量键防双计（thinking+body=assistant）；旧快照滤三新键回 11 键序。
+  const split = 'assistant_body' in snap.components;
+  const rows = COMPONENTS.filter((meta) =>
+    split
+      ? meta.key !== 'assistant'
+      : meta.key !== 'from_other_agents' &&
+        meta.key !== 'assistant_thinking' &&
+        meta.key !== 'assistant_body',
+  );
+
+  // A3 纯文字类别 chip（8 类汇总，零值家族滤除全家族通用；split 态 assistant=拆二之和）；
+  // share 前端派生（汇总口径）。旧快照无 agents 行 ⇒ agents chip 不列（缺键不补 0）。
   const famTokens = new Map<Family, number>();
-  for (const meta of COMPONENTS) {
+  for (const meta of rows) {
     const comp = snap.components[meta.key];
     if (!comp) continue;
     famTokens.set(meta.family, (famTokens.get(meta.family) ?? 0) + comp.tokens);
   }
   const chips = FAMILIES.filter((family) => (famTokens.get(family) ?? 0) > 0);
 
-  // A2 家族灰阶窗口条：整条 = 上限（未知按已用归一化，读数已注明）；段间 1px 缝 = 轨道底色。
+  // A2 家族语义色窗口条：整条 = 上限（未知按已用归一化，读数已注明）；段间 1px 缝 = 轨道底色。
   const barMax = snap.context_max || snap.total_tokens;
-  const segs = COMPONENTS.filter((meta) => (snap.components[meta.key]?.tokens ?? 0) > 0);
+  const segs = rows.filter((meta) => (snap.components[meta.key]?.tokens ?? 0) > 0);
 
   return (
     <>
@@ -245,17 +295,27 @@ function CompositionBody({
           const comp = snap.components[meta.key];
           if (!comp) return null;
           const label = `${compName(meta.key)} ${formatTokenCount(comp.tokens)} ${fmtPct(comp.share)}`;
-          return (
+          const seg = (
             <button
               key={meta.key}
               type="button"
               className={`si-seg f-${meta.family}${hi === meta.key ? ' is-hi' : ''}`}
               style={{ flex: `${(comp.tokens / barMax).toFixed(5)} 1 0` }}
-              title={`${compName(meta.key)}（${meta.key}） ${formatTokenCount(comp.tokens)} · ${fmtPct(comp.share)}`}
               aria-label={label}
               aria-pressed={hi === meta.key}
               onClick={() => onToggleHi(meta.key)}
             />
+          );
+          // S1 D6：桌面统一 Tooltip（title 全移除防双气泡）；移动档不挂（点按即动作，aria-label 承载）。
+          return mobile ? (
+            seg
+          ) : (
+            <Tooltip
+              key={meta.key}
+              label={`${compName(meta.key)}（${meta.key}） ${formatTokenCount(comp.tokens)} · ${fmtPct(comp.share)}`}
+            >
+              {seg}
+            </Tooltip>
           );
         })}
         {snap.context_max !== undefined && snap.total_tokens < snap.context_max && (
@@ -267,7 +327,7 @@ function CompositionBody({
           />
         )}
       </div>
-      {/* 图例 = swatch + 家族名（无数值——数值汇总归 chip 行，防重复；7 类全列含零值家族）。 */}
+      {/* 图例 = swatch + 家族名（无数值——数值汇总归 chip 行，防重复；8 类全列含零值家族）。 */}
       {/* biome-ignore lint/a11y/useSemanticElements: 图例 = 纯展示分组，fieldset 带表单语义 */}
       <div className="si-fam-legend" role="group" aria-label={t('chat.sessionInfo.legendLabel')}>
         {FAMILIES.map((family) => (
@@ -281,8 +341,10 @@ function CompositionBody({
       )}
       <ComponentRows
         snap={snap}
+        rows={rows}
         hi={hi}
         zeroOpen={zeroOpen}
+        mobile={mobile}
         onToggleHi={onToggleHi}
         onToggleZero={onToggleZero}
       />
@@ -382,17 +444,17 @@ function HistoryStrip({
         aria-label={t('chat.sessionInfo.histLabel', { dir: dirText })}
       >
         {snapshots.map((item, index) => (
-          <button
-            key={`${item.at ?? 'na'}-${index}`}
-            type="button"
-            className={`si-tick${index === sel ? ' is-sel' : ''}`}
-            title={tickTitle(item, index)}
-            aria-label={t('chat.sessionInfo.requestN', { n: requestNo(index) })}
-            aria-pressed={index === sel}
-            onClick={() => onSelect(index)}
-          >
-            <i style={{ height: `${tickHeight(item)}%` }} />
-          </button>
+          <Tooltip key={`${item.at ?? 'na'}-${index}`} label={tickTitle(item, index)}>
+            <button
+              type="button"
+              className={`si-tick${index === sel ? ' is-sel' : ''}`}
+              aria-label={t('chat.sessionInfo.requestN', { n: requestNo(index) })}
+              aria-pressed={index === sel}
+              onClick={() => onSelect(index)}
+            >
+              <i style={{ height: `${tickHeight(item)}%` }} />
+            </button>
+          </Tooltip>
         ))}
       </div>
       <div className="si-hist-cap">
@@ -401,51 +463,70 @@ function HistoryStrip({
     </div>
   );
 } /**
- * 11 键成分行（D8：顺序 = core 键序，不按大小重排）：中文名（tooltip=键名）｜条数｜
- * tokens（mono tabular-nums）｜占比（服务端 share）｜行内细条。零值折叠（A6 ▸▾ +
- * 文案并存，aria-expanded）；点按行 ↔ 窗口条段联动高亮，其余段/行降 35%。
+ * 成分行（D8：顺序 = core 键序，不按大小重排；S1 新快照 13 行／旧快照 11 行）：中文名
+ * （桌面 Tooltip=名（key））｜条数｜tokens（mono tabular-nums）｜占比（服务端 share）｜
+ * 行内细条（S1 D5 同家族色，is-hi 仍 ink）。零值折叠（A6 ▸▾ + 文案并存，aria-expanded）；
+ * 点按行 ↔ 窗口条段联动高亮，其余段/行降 35%。
  */
 function ComponentRows({
   snap,
+  rows,
   hi,
   zeroOpen,
+  mobile,
   onToggleHi,
   onToggleZero,
 }: {
   snap: SessionCompositionSnapshot;
+  rows: readonly (typeof COMPONENTS)[number][];
   hi: string | null;
   zeroOpen: boolean;
+  mobile: boolean;
   onToggleHi: (key: string) => void;
   onToggleZero: () => void;
 }) {
-  const nonZero: { key: string; unit: string; tokens: number; count: number; share: number }[] = [];
+  const nonZero: {
+    key: string;
+    unit: string;
+    family: Family;
+    tokens: number;
+    count: number;
+    share: number;
+  }[] = [];
   const zero: typeof nonZero = [];
-  for (const meta of COMPONENTS) {
+  for (const meta of rows) {
     const comp = snap.components[meta.key] ?? { tokens: 0, count: 0, share: 0 };
-    const item = { key: meta.key, unit: meta.unit, ...comp };
+    const item = { key: meta.key, unit: meta.unit, family: meta.family, ...comp };
     (comp.tokens > 0 ? nonZero : zero).push(item);
   }
   const row = (item: (typeof nonZero)[number], isZero: boolean) => {
     const unit = t(`chat.sessionInfo.unit.${item.unit}`);
+    const button = (
+      <button
+        type="button"
+        className={`si-comp f-${item.family}${hi === item.key ? ' is-hi' : ''}${isZero ? ' is-zero' : ''}`}
+        aria-pressed={hi === item.key}
+        onClick={() => onToggleHi(item.key)}
+      >
+        <span className="si-comp-name">
+          {compName(item.key)}
+          <span className="si-comp-count">{unit ? `${item.count} ${unit}` : item.count}</span>
+        </span>
+        <span className="si-comp-tokens">{formatTokenCount(item.tokens)}</span>
+        <span className="si-comp-share">{fmtPct(item.share)}</span>
+        <span className="si-comp-bar">
+          <i style={{ width: `${(item.share * 100).toFixed(2)}%` }} />
+        </span>
+      </button>
+    );
     return (
       <li key={item.key}>
-        <button
-          type="button"
-          className={`si-comp${hi === item.key ? ' is-hi' : ''}${isZero ? ' is-zero' : ''}`}
-          title={item.key}
-          aria-pressed={hi === item.key}
-          onClick={() => onToggleHi(item.key)}
-        >
-          <span className="si-comp-name">
-            {compName(item.key)}
-            <span className="si-comp-count">{unit ? `${item.count} ${unit}` : item.count}</span>
-          </span>
-          <span className="si-comp-tokens">{formatTokenCount(item.tokens)}</span>
-          <span className="si-comp-share">{fmtPct(item.share)}</span>
-          <span className="si-comp-bar">
-            <i style={{ width: `${(item.share * 100).toFixed(2)}%` }} />
-          </span>
-        </button>
+        {/* S1 D6：桌面统一 Tooltip 补「中文名↔机器键」映射；移动档不挂（行内数值全显）。 */}
+        {mobile ? (
+          button
+        ) : (
+          <Tooltip label={`${compName(item.key)}（${item.key}）`}>{button}</Tooltip>
+        )}
       </li>
     );
   };
@@ -502,5 +583,7 @@ function FootNote({
           : ''),
     );
   }
+  // S1 D3：旧快照（无三新键）追加脚注如实注（缺键容忍，不补 0 不猜）。
+  if (!('assistant_body' in snap.components)) lines.push(t('chat.sessionInfo.legacyCompNote'));
   return <p className="si-foot">{lines.join('\n')}</p>;
 }
