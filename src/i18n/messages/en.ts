@@ -451,7 +451,7 @@ export const en: Record<MessageKey, string> = {
 
   // ── gateway (0.12) ──
   'server.exemptFromFleetStop':
-    'The resident main platform server is exempt from fleet stop/restart: vessel stop / vessel gateway stop do not stop it. Use `vessel server stop` to stop the resident server (`vessel server restart` to restart it).',
+    'The resident main platform server is exempt only from the fleet family: `vessel gateway stop` / `vessel gateway restart` do not stop it; the top-level `vessel stop` does stop it. Use `vessel server stop` to stop the resident server (`vessel server restart` to restart it).',
   'gateway.notRunning': 'Gateway is not running.',
   'gateway.running': 'running',
   'gateway.alreadyRunning': 'Gateway is already running (pid {pid}): {url}',

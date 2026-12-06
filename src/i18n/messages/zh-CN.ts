@@ -412,7 +412,7 @@ export const zhCN = {
 
   // ── gateway（0.12）──
   'server.exemptFromFleetStop':
-    '常驻主平台 server 豁免舰队 stop/restart：vessel stop / vessel gateway stop 不停它。停常驻 server 用 `vessel server stop`（重启用 `vessel server restart`）。',
+    '常驻主平台 server 仅豁免舰队族：`vessel gateway stop`／`vessel gateway restart` 不停它；顶层 `vessel stop` 会真停。停常驻 server 用 `vessel server stop`（重启用 `vessel server restart`）。',
   'gateway.notRunning': 'Gateway 未运行。',
   'gateway.running': '运行中',
   'gateway.alreadyRunning': 'Gateway 已在运行（pid {pid}）：{url}',
