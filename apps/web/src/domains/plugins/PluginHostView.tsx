@@ -87,7 +87,7 @@ export function PluginHostView() {
 
   if (!hasToken) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain">
+      <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain motion-appear">
         <PageScaffold title={t('nav.domain.pluginHost')} subtitle={t('pluginHost.subtitle')}>
           <NotEnabledState
             variant="page"
@@ -100,7 +100,7 @@ export function PluginHostView() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain">
+    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain motion-appear">
       <PageScaffold title={t('nav.domain.pluginHost')} subtitle={t('pluginHost.subtitle')}>
         {!connected && plugins.length === 0 ? (
           <NotEnabledState
