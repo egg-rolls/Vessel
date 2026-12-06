@@ -590,7 +590,7 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
         // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: APG Tree 范式 = ul[role=tree]（li[role=treeitem] 子项）
         role="tree"
         aria-label={t('agents.title')}
-        className="roster-tree"
+        className="roster-tree motion-appear"
         onKeyDown={onTreeKeyDown}
         onFocusCapture={onTreeFocusCapture}
       >
