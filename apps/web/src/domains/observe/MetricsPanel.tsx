@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useRefreshSignal } from '../../app/refresh';
 import { ErrorState, LoadingState, NotEnabledState, StaleNotice } from '../../components/States';
 import { SegmentedTabs } from '../../components/Tabs';
-import { Button, Stat } from '../../components/ui';
+import { Button, Stat, useEnteringItemKeys } from '../../components/ui';
 import { formatTimestamp } from '../../format';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import { t } from '../../i18n';
@@ -14,6 +14,9 @@ export function MetricsPanel() {
   const connected = hasToken && connectionState === 'open';
   const available = hasToken && features.includes('metrics');
   const [source, setSource] = useState<'live' | 'trace'>('live');
+  // 入场门（M3）：只有**非首屏**的 source 才播 `.motion-appear`；初始 source 不播，
+  // 免得与 ObserveView 视图根 / 面板容器的淡入叠成两层（组件重挂载自动重认首屏）。
+  const isEntering = useEnteringItemKeys([source], (key) => key, null);
 
   const resource = useResource({
     load: () => client.getMetricsSnapshot(source),
@@ -90,7 +93,13 @@ export function MetricsPanel() {
         </Button>
       </div>
 
-      <div id="metrics-source-panel" role="tabpanel" aria-label={t('observe.metrics.panelLabel')}>
+      <div
+        key={source}
+        id="metrics-source-panel"
+        role="tabpanel"
+        aria-label={t('observe.metrics.panelLabel')}
+        className={isEntering(source) ? 'motion-appear' : ''}
+      >
         {!connected && metrics && (
           <StaleNotice message={t('observe.metrics.stale')} onRetry={resource.reload} />
         )}
