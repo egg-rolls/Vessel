@@ -201,9 +201,6 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'settings.item.local.settingsTab.title': 'Default settings tab',
   'settings.item.local.settingsTab.desc':
     'Scope tab selected when the settings dialog opens (User / Workspace / Browser).',
-  'settings.item.view.designLab.title': 'Design Lab',
-  'settings.item.view.designLab.desc':
-    'Design tokens and component previews (static samples, no gateway needed).',
   'settings.item.view.connection.title': 'Connection summary',
   'settings.item.view.connection.desc':
     'Gateway connection state / node / version (read-only diagnostics).',
@@ -374,7 +371,6 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'settings.dialog.copyKey': 'Copy key path',
   'settings.dialog.loading': 'Loading settings…',
   'settings.dialog.openGateway': 'Open Gateway page',
-  'settings.dialog.openDesignLab': 'Expand Design Lab',
   'settings.dialog.fullscreen': 'Open fullscreen',
   'settings.dialog.collapseTree': 'Collapse category tree',
   'settings.dialog.expandTree': 'Expand category tree',

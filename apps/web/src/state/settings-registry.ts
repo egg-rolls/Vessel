@@ -51,7 +51,7 @@ export interface SettingDef {
   fallback?: string;
   source: SettingSource;
   /** view 型：渲染自定义子视图而非控件。 */
-  view?: 'designLab' | 'connection' | 'advancedConfig' | 'engine' | 'bottomNav';
+  view?: 'connection' | 'advancedConfig' | 'engine' | 'bottomNav';
   /** 只读（环境变量覆盖 / 旧 gateway 无写面 / map 型键 / 说明行）。 */
   readOnly?: boolean;
   /** 只读但可重置（local.nav.groups：[全部展开]）。 */
@@ -380,7 +380,7 @@ const CORE_SETTING_SPECS: readonly CoreSettingSpec[] = [
 
 function coreCategory(key: string): string {
   if (key === 'ui.language' || key === 'ui.statusBars') return 'visual';
-  // depth-color：与 local.theme / designLab 同视觉分类（depthColor 子分组）。
+  // depth-color：与 local.theme 同视觉分类（depthColor 子分组）。
   if (key.startsWith(DEPTH_COLOR_SETTING_PREFIX)) return 'visual';
   if (key.startsWith(LOG_SETTING_PREFIX)) return 'logs';
   if (key.startsWith(EMPTY_RESPONSE_SETTING_PREFIX)) return 'runtime';
@@ -646,18 +646,6 @@ export const LOCAL_SETTINGS: readonly SettingDef[] = [
 
 /** view 型项：渲染自定义子视图而非控件（§5.2 / §6；懒加载）。 */
 export const VIEW_SETTINGS: readonly SettingDef[] = [
-  {
-    id: 'local.designLab',
-    key: 'local.designLab',
-    scope: 'local',
-    type: 'view',
-    view: 'designLab',
-    source: 'core',
-    titleKey: 'settings.item.view.designLab.title',
-    descriptionKey: 'settings.item.view.designLab.desc',
-    category: 'visual',
-    keywords: ['design', '设计实验室', 'token', 'preview', 'lab'],
-  },
   {
     id: 'view.connection',
     key: 'view.connection',

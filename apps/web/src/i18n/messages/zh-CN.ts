@@ -198,8 +198,6 @@ export const messages = {
   'settings.item.local.settingsTab.title': '设置默认层级',
   'settings.item.local.settingsTab.desc':
     '打开设置弹窗时默认选中的层级 tab（用户 / 工作区 / 浏览器）。',
-  'settings.item.view.designLab.title': '设计实验室',
-  'settings.item.view.designLab.desc': '设计 token 与组件预览（纯静态样例，不连 gateway）。',
   'settings.item.view.connection.title': '连接摘要',
   'settings.item.view.connection.desc': 'gateway 连接状态 / 节点 / 版本（只读诊断面）。',
   'settings.item.view.engine.title': '引擎',
@@ -363,7 +361,6 @@ export const messages = {
   'settings.dialog.copyKey': '复制键路径',
   'settings.dialog.loading': '加载设置…',
   'settings.dialog.openGateway': '打开 Gateway 页',
-  'settings.dialog.openDesignLab': '展开设计实验室',
   'settings.dialog.fullscreen': '全屏打开',
   'settings.dialog.collapseTree': '折叠分类树',
   'settings.dialog.expandTree': '展开分类树',

@@ -39,7 +39,6 @@ import { usePluginContributions } from '../../plugins/usePluginContributions';
 import { BottomNavPicker } from './BottomNavPicker';
 import { type CategoryNode, CategoryTree } from './CategoryTree';
 import { ConnectionSection } from './ConnectionSection';
-import { DesignLabSection } from './DesignLabSection';
 import { EngineSection } from './EngineSection';
 import { SettingRow } from './SettingRow';
 import { SettingsSearchBar } from './SettingsSearchBar';
@@ -407,12 +406,9 @@ export function SettingsContent({
         </Suspense>
       );
     }
-    // 移动底导定制 picker（q-mobile-ui-restructure M3）。
-    if (def.view === 'bottomNav') {
-      return <BottomNavPicker />;
-    }
-    // designLab：S2 懒加载内嵌区块（展开/全屏）；深链 focusKey 自动展开。
-    return <DesignLabSection defaultExpanded={focusKey === 'local.designLab'} />;
+    // 移动底导定制 picker（q-mobile-ui-restructure M3）；designLab 移除后 view 联合
+    // 由前三分支＋本尾 return 穷尽（q-design-lab-nav-move）。
+    return <BottomNavPicker />;
   };
 
   const renderRow = (def: SettingDef) => (
