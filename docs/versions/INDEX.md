@@ -8,6 +8,7 @@
 
 | 版本   | 日期       | 主题                                              | 状态       | 链接                |
 | ------ | ---------- | ------------------------------------------------- | ---------- | ------------------- |
+| 3.0.0 | 2026-12-06 | 自 v2.3.0-beta.5 以来 637 提交（feat 302 / fix 127 / docs 108 / style 34 / refactor 17 / motion 13 / 非 conventional「P…」13 / chore 7 / ci 3 / perf 2 / test 1 / revert 1 / merge 9；冻结点 6f0acb13；任务书口径 feat 287 / fix 114 与实测 302 / 127 不一致，以实测为准；13 条 motion(batch1): 非 conventional 前缀在 release.ts advisory 计入 other）。 | merged（基线 `main @ 7387b94f`） | [3.0.0](3.0.0.md) |
 | 2.3.0-beta.1 | 2026-11-30 | 首个公开 beta：对外发布路径全闭（npm 31 包发布管线 + 插件市场上线 + 双语用户文档）+ 五域 UX 修复（canary 20/20 PASS）+ 蜂群 10 域单源治理（19/19 PASS）。自 2.2.10 以来 315 提交 / 50 merge。 | merged（基线 `main @ 08650f75`） | [2.3.0-beta.1](2.3.0-beta.1.md) |
 | 2.2.10 | 2026-11-28 | 修复批 + 错误系统 E3 用户面/订阅统一 P1/file-ref P2-P3（q-error-e3/q-sub-unify-p1/q-file-ref-p2/p3/q-config-edit-bypass）。 | merged（收口 `6f21a337`） | [2.2.10](2.2.10.md) |
 | 2.2.9 | 2026-11-28 | 修复批 + 错误系统 E1/E2（registry 凭证链硬化/Windows 整树停止/config.set 白名单一致/异步作业对账等，18 个合并切片 + 多个独立微修）。 | merged（收口 `beb8ad4c`） | [2.2.9](2.2.9.md) |
