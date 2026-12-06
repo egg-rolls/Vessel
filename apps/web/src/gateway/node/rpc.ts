@@ -11,6 +11,30 @@ import type { GatewayErrorBody, Message, RpcResponseEnvelope } from '../types';
 import { joinBaseUrl } from '../url';
 import { GatewayHttpError, ProtocolClient } from './protocol';
 
+/** 客户端兜底超时（ms）：只做「promise 永不 settle」的兜底，业务级截止由插件自己管。 */
+const RPC_TIMEOUT_MS = 90_000;
+/** 白名单方法在调用方等待窗口之上再留的余量（ms）。 */
+const RPC_TIMEOUT_EXTRA_MS = 30_000;
+/**
+ * 携带 `wait_timeout_ms` 的 admin 族方法：等待窗口由调用方显式传参，客户端兜底取
+ * `max(RPC_TIMEOUT_MS, wait_timeout_ms + RPC_TIMEOUT_EXTRA_MS)`（非有限数回退 RPC_TIMEOUT_MS）——
+ * **不纯豁免**（纯豁免＝这些方法永不被中断，正是本次要修的缺陷本身）。
+ */
+const WAIT_TIMEOUT_METHODS: ReadonlySet<string> = new Set([
+  'gateway.reload',
+  'gateway.shutdown',
+  'gateway.restart',
+  'drain.abort',
+  'node.restart.self',
+]);
+
+function rpcTimeoutMs(method: string, params: unknown): number {
+  if (!WAIT_TIMEOUT_METHODS.has(method)) return RPC_TIMEOUT_MS;
+  const raw = (params as { wait_timeout_ms?: unknown } | undefined)?.wait_timeout_ms;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return RPC_TIMEOUT_MS;
+  return Math.max(RPC_TIMEOUT_MS, raw + RPC_TIMEOUT_EXTRA_MS);
+}
+
 export abstract class RpcClient extends ProtocolClient {
   /** 统一 RPC 入口；失败抛 GatewayHttpError（携带冻结 code） */
   async rpc<T = unknown>(method: string, params?: unknown): Promise<T> {
@@ -28,6 +52,7 @@ export abstract class RpcClient extends ProtocolClient {
       },
       // 方法名进「被拒」状态：顶部提示能说清是哪一类请求被挡住的。
       method,
+      rpcTimeoutMs(method, params),
     );
     if (!response.ok) {
       throw new GatewayHttpError(
@@ -43,6 +68,8 @@ export abstract class RpcClient extends ProtocolClient {
     init: RequestInit = {},
     /** 诊断标签（RPC 方法名）；缺省用路径。 */
     label?: string,
+    /** 客户端兜底超时（ms）；缺省 RPC_TIMEOUT_MS。 */
+    timeoutMs: number = RPC_TIMEOUT_MS,
   ): Promise<T> {
     const token = this.token;
     if (!token && !this.proxyMode) {
@@ -52,15 +79,35 @@ export abstract class RpcClient extends ProtocolClient {
     // 0.58：代理模式下鉴权是平台会话（cookie 同源自动带上）；浏览器不再持有 node token。
     if (token) headers.set('Authorization', `Bearer ${token}`);
 
+    // 兜底超时：中断后 fetch 抛 AbortError ⇒ rpc_timeout（可分类，区别于 network/401）。
+    // 调用方自带 signal 时用 AbortSignal.any 合并，不覆盖其取消语义。
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const signal = init.signal
+      ? AbortSignal.any([init.signal, controller.signal])
+      : controller.signal;
+
     let res: Response;
     try {
       // S4 单实现：与插件资产 URL 同一 joinBaseUrl（保留代理前缀 /nodes/<id>）。
       res = await fetch(joinBaseUrl(this.httpBase(), path), {
         ...init,
         headers,
+        signal,
         ...(this.proxyMode ? { credentials: 'same-origin' as const } : {}),
       });
     } catch (error) {
+      if (timedOut) {
+        // 兜底超时：明确可分类的错误态，**不**计入「连不上」阈值（不走 noteRpcNetworkFailure）。
+        throw new GatewayHttpError(
+          'rpc_timeout',
+          `RPC timed out after ${timeoutMs}ms: ${label ?? path}`,
+        );
+      }
       const failure = new GatewayHttpError(
         'network',
         error instanceof Error ? error.message : String(error),
@@ -70,6 +117,8 @@ export abstract class RpcClient extends ProtocolClient {
       // 攒够阈值且本 epoch 从未成功过 ⇒ 抬一条「连不上」提示（不触发重新登录）。
       noteRpcNetworkFailure(failure, label ?? path);
       throw failure;
+    } finally {
+      clearTimeout(timer);
     }
     if (!res.ok) {
       let code = 'internal';
