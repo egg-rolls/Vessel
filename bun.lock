@@ -34,7 +34,7 @@
     },
     "packages/agent": {
       "name": "@vessel-agent/agent",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/config": "workspace:*",
         "@vessel-agent/core": "workspace:*",
@@ -45,7 +45,7 @@
     },
     "packages/config": {
       "name": "@vessel-agent/config",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
         "yaml": "^2.9.0",
@@ -56,14 +56,14 @@
     },
     "packages/core": {
       "name": "@vessel-agent/core",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "devDependencies": {
         "typescript": "^7.0.2",
       },
     },
     "packages/permission": {
       "name": "@vessel-agent/permission",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
       },
@@ -80,7 +80,7 @@
     },
     "packages/plugin-ui": {
       "name": "@vessel-agent/plugin-ui",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
@@ -98,7 +98,7 @@
     },
     "packages/serve": {
       "name": "@vessel-agent/serve",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/config": "workspace:*",
         "@vessel-agent/core": "workspace:*",
@@ -109,7 +109,7 @@
     },
     "packages/tui": {
       "name": "@vessel-agent/tui",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@types/react": "^19.2.17",
         "@vessel-agent/config": "workspace:*",
@@ -128,7 +128,7 @@
     },
     "plugins/context/doc-subscription": {
       "name": "@vessel-agent/doc-subscription",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/basic-tools": "workspace:*",
         "@vessel-agent/core": "workspace:*",
@@ -139,7 +139,7 @@
     },
     "plugins/context/skills": {
       "name": "@vessel-agent/plugin-skills",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/basic-tools": "workspace:*",
         "@vessel-agent/core": "workspace:*",
@@ -160,7 +160,7 @@
     },
     "plugins/context/thinking-intensity": {
       "name": "@vessel-agent/thinking-intensity",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
       },
@@ -170,7 +170,7 @@
     },
     "plugins/evals/harness": {
       "name": "@vessel-agent/evals",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
         "yaml": "^2.9.0",
@@ -181,7 +181,7 @@
     },
     "plugins/fleet/compose": {
       "name": "@vessel-agent/compose",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/config": "workspace:*",
         "@vessel-agent/core": "workspace:*",
@@ -194,7 +194,7 @@
     },
     "plugins/im/feishu": {
       "name": "@vessel-agent/feishu",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@larksuiteoapi/node-sdk": "^1.76.0",
         "@vessel-agent/agent": "workspace:*",
@@ -206,7 +206,7 @@
     },
     "plugins/marketplace/marketplace": {
       "name": "@vessel-agent/plugin-marketplace",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
         "@vessel-agent/plugin-ui": "workspace:*",
@@ -225,7 +225,7 @@
     },
     "plugins/mcp/client": {
       "name": "@vessel-agent/mcp-client",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
       },
@@ -235,7 +235,7 @@
     },
     "plugins/media/media": {
       "name": "@vessel-agent/media",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/basic-tools": "workspace:*",
         "@vessel-agent/core": "workspace:*",
@@ -246,7 +246,7 @@
     },
     "plugins/observability/hook-logging": {
       "name": "@vessel-agent/hook-logging",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
       },
@@ -256,7 +256,7 @@
     },
     "plugins/observability/usage": {
       "name": "@vessel-agent/plugin-usage",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
         "@vessel-agent/plugin-sdk": "workspace:*",
@@ -275,7 +275,7 @@
     },
     "plugins/provider/anthropic": {
       "name": "@vessel-agent/provider-anthropic",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
       },
@@ -285,7 +285,7 @@
     },
     "plugins/provider/model-registry": {
       "name": "@vessel-agent/model-registry",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/config": "workspace:*",
         "@vessel-agent/core": "workspace:*",
@@ -306,7 +306,7 @@
     },
     "plugins/provider/openai": {
       "name": "@vessel-agent/provider-openai",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
       },
@@ -316,7 +316,7 @@
     },
     "plugins/security/guardrail-pii": {
       "name": "@vessel-agent/guardrail-pii",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
       },
@@ -326,7 +326,7 @@
     },
     "plugins/security/redact-secrets": {
       "name": "@vessel-agent/redact-secrets",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/config": "workspace:*",
         "@vessel-agent/core": "workspace:*",
@@ -337,7 +337,7 @@
     },
     "plugins/security/tool-policy": {
       "name": "@vessel-agent/tool-policy",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
       },
@@ -347,7 +347,7 @@
     },
     "plugins/tools/basic-tools": {
       "name": "@vessel-agent/basic-tools",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
         "@vessel-agent/permission": "workspace:*",
@@ -358,7 +358,7 @@
     },
     "plugins/tools/engine-client": {
       "name": "@vessel-agent/engine-client",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/basic-tools": "workspace:*",
         "@vessel-agent/core": "workspace:*",
@@ -371,7 +371,7 @@
     },
     "plugins/tools/file-refs": {
       "name": "@vessel-agent/file-refs",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
         "@vessel-agent/plugin-sdk": "workspace:*",
@@ -388,7 +388,7 @@
     },
     "plugins/tools/recall": {
       "name": "@vessel-agent/recall",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
       },
@@ -398,7 +398,7 @@
     },
     "plugins/tools/web-tools": {
       "name": "@vessel-agent/web-tools",
-      "version": "2.3.0-beta.5",
+      "version": "3.0.0",
       "dependencies": {
         "@vessel-agent/core": "workspace:*",
       },
