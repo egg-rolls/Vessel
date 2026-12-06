@@ -20,6 +20,26 @@ const EN = {
   'common.status.ok': 'ok',
   'common.status.failed': 'failed',
 
+  'loading.skeleton': 'Loading usage…',
+  'loading.partialN': 'Showing the last {days} days first · filling in the {target}-day totals…',
+  'loading.partialEmpty':
+    'No records in the last {days} days · filling in the {target}-day totals…',
+  'loading.partialEmptyAll': 'No records in the last {days} days · filling in all-time totals…',
+  'loading.partialAll': 'Showing the last {days} days first · filling in all-time totals…',
+  'loading.slow': 'Still counting… {n}s elapsed',
+  'loading.requery': 'Re-query',
+  'loading.trySmaller': 'You can view {r1} / {r7} first.',
+  'error.pluginTimeout.title': 'Statistics timed out',
+  'error.pluginTimeout.body':
+    'The query may be too heavy or the plugin was restarted. Try {r1} / {r7} first, or retry later.',
+  'error.auth.title': 'Session expired',
+  'error.auth.body': 'Your sign-in has expired. Sign in to view usage.',
+  'error.auth.action': 'Sign in again',
+  'error.network.body': 'The node is unreachable or the network failed.',
+  'error.parseEmpty.title': 'Usage stats look wrong',
+  'error.parseEmpty.body':
+    'Read {files} sessions ({size}) but no usage records were parsed — this is not the same as having no usage. Retry, and report this if it persists.',
+
   'range.label': 'Time range',
   'range.1': 'Today',
   'range.7': '7 days',
@@ -121,6 +141,10 @@ const EN = {
   'leaderboard.empty.title': 'No model usage yet',
   'leaderboard.empty.description':
     'Run a request through Vessel. Models appear here once usage records exist.',
+  'leaderboard.empty.incomplete':
+    'Some sessions have not been fully read yet, so model usage may be missing. Still counting — retry in a moment.',
+  'leaderboard.empty.failedOnly':
+    '{n} request(s) failed in this range and produced no model usage.',
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -137,6 +161,24 @@ const ZH: Record<MessageKey, string> = {
   'common.loadError': '无法加载此视图',
   'common.status.ok': '成功',
   'common.status.failed': '失败',
+
+  'loading.skeleton': '正在加载用量…',
+  'loading.partialN': '先显示近 {days} 天 · 正在补齐 {target} 天…',
+  'loading.partialEmpty': '近 {days} 天暂无记录 · 正在补齐 {target} 天…',
+  'loading.partialEmptyAll': '近 {days} 天暂无记录 · 正在补齐全部时间…',
+  'loading.partialAll': '先显示近 {days} 天 · 正在补齐全部时间…',
+  'loading.slow': '仍在统计…已 {n} 秒',
+  'loading.requery': '重新查询',
+  'loading.trySmaller': '可先看「{r1} / {r7}」',
+  'error.pluginTimeout.title': '统计超时',
+  'error.pluginTimeout.body': '查询量过大或插件已重启。可先看 {r1} / {r7}，或稍后重试。',
+  'error.auth.title': '会话已失效',
+  'error.auth.body': '登录状态已过期，重新登录后即可查看用量。',
+  'error.auth.action': '请重新登录',
+  'error.network.body': '节点不可达或网络异常。',
+  'error.parseEmpty.title': '统计异常',
+  'error.parseEmpty.body':
+    '已读取 {files} 个会话（{size}）但未解析出任何用量记录——这不是「没有用量」。请重试；若持续出现请反馈此问题。',
 
   'range.label': '时间范围',
   'range.1': '今天',
@@ -238,6 +280,8 @@ const ZH: Record<MessageKey, string> = {
   'leaderboard.th.cost': '成本',
   'leaderboard.empty.title': '暂无模型用量',
   'leaderboard.empty.description': '在 Vessel 中发起一次请求。有用量记录后模型会显示在这里。',
+  'leaderboard.empty.incomplete': '部分会话尚未读完，模型用量可能缺失；正在补齐，可稍后重试。',
+  'leaderboard.empty.failedOnly': '该范围内 {n} 次请求失败，未产生模型用量。',
 };
 
 export function normalizeLang(raw: string | undefined): Lang {

@@ -52,6 +52,29 @@ export function fmtTimeFull(value: number | undefined): string {
   return date.toISOString();
 }
 
+/** Local-timezone friendly timestamp for stale notices (R9-6): `YYYY-MM-DD HH:mm`. */
+export function fmtTimeLocal(value: number | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return MISSING;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return MISSING;
+  const ymd = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+  const hm = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  return `${ymd} ${hm}`;
+}
+
+/** Human byte size (S5d parse-empty notice): B/KB/MB/GB, one decimal above B. */
+export function fmtBytes(value: number | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return MISSING;
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let size = value;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return unit === 0 ? `${Math.round(size)} B` : `${size.toFixed(1)} ${units[unit]}`;
+}
+
 export function ratioHint(
   reason: CacheUnavailableReason | undefined,
   fallback: string,

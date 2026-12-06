@@ -167,18 +167,22 @@ export function ErrorState({
   onRetry,
   title,
   retryLabel,
+  description,
 }: {
   error: Error;
   onRetry: () => void;
   title: string;
   retryLabel: string;
+  /** additive 接缝（R9-10）：覆盖 raw message；未知类仍传 error.message。 */
+  description?: ReactNode;
 }) {
   return (
     <Section
+      role="alert"
       title={title}
-      description={error.message}
+      description={description ?? error.message}
       actions={
-        <Button variant="primary" onClick={onRetry}>
+        <Button variant="primary" className="ml-auto" onClick={onRetry}>
           {retryLabel}
         </Button>
       }
