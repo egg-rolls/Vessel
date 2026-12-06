@@ -82,10 +82,17 @@ export interface AskUserAnsweredData {
   batch_id?: string;
   /**
    * 应答者归属（additive；serve / policy 生产）。缺省 = legacy human（TUI 旧路径）。
-   * M4：`human` 档 ask 只认 `undefined | 'human'` 的答案；其余归属（含伪造的
-   * `agent`）一律忽略并继续等（入口 fail-closed，授权类不得由 agent 答）。
+   * M4：`human` 档 ask 只认 `undefined | 'human'` 的答案；其余归属一律忽略并继续等
+   * （入口 fail-closed，授权类不得由 agent 答）。
+   * M5：`non_authority` 档另认 `'agent'`（须携带 responder_agent_id；合法性由
+   * serve 权威闸＋成员桥「应答者＝直接上级」校验承载），其余归属仍忽略。
    */
   answered_by?: string;
+  /**
+   * M5（additive）：应答者 agent id（仅 `answered_by:'agent'`；serve 权威解析写入，
+   * 成员桥据此与 member.parent_id 单跳比对后才转发）。缺省 ⇒ 工具层忽略该答案。
+   */
+  responder_agent_id?: string;
   /** policy 专用（additive）：`deny_after` 等；拒绝（answers 为空）不受归属闸限制。 */
   policy?: string;
 }
@@ -349,6 +356,21 @@ async function promptFromEvents(
         return 'Error: ask was cancelled or received no answers.';
       }
       if (humanOnly && data?.answered_by !== undefined && data.answered_by !== 'human') {
+        continue;
+      }
+      // M5：非授权类 ask 只认 human／legacy（缺省）与直接上级 agent 答案——
+      // 'agent' 必须携带 responder_agent_id（serve 权威闸写入；成员桥只转发
+      // 「应答者＝直接上级」的答案）。其余归属仍忽略并继续等（fail-closed）。
+      if (
+        !humanOnly &&
+        data?.answered_by !== undefined &&
+        data.answered_by !== 'human' &&
+        !(
+          data.answered_by === 'agent' &&
+          typeof data.responder_agent_id === 'string' &&
+          data.responder_agent_id !== ''
+        )
+      ) {
         continue;
       }
       return formatAnswers(answers, { remaining: data?.remaining ?? [] });

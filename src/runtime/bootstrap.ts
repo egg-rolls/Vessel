@@ -577,6 +577,9 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
   const vesselMeta = createVesselMetaSurface({
     getLocalRpc: () => vesselRpcPort,
     getBridgeDeny: () => bridgeDenyRef.current,
+    // capability-approval M5：ask 上级应答开关活引用（缺省 false＝M4 现态；
+    // cli 热应用同步 liveConfigRef 后即生效）。serve 权威资格闸恒在。
+    getAskAgentAnswerEnabled: () => liveConfigRef.current.ask?.agentAnswer?.enabled === true,
   });
   finalPluginHost.registerTool(vesselMeta.vessel);
   finalPluginHost.registerGuardrail(vesselMeta.bridgeGuardrail);

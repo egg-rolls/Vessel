@@ -53,10 +53,14 @@ export const VESSEL_BRIDGE_GUARDRAIL_NAME = 'vessel-bridge';
 /**
  * 自审批 / 自改权限策略的方法：只有 human / policy 能答（ADR-077/079/091），
  * 模型经任何通路都不得触碰——否则权限管道形同虚设。
+ *
+ * capability-approval M5：`ask.respond` 从无条件 denylist 移出，改为**开关条件
+ * 放行**（见 rpcMethodDecision）——仅非授权类 ask 的直接上级 agent 应答面；
+ * 安全边界＝serve 权威资格闸（开关＋non_authority＋member＋直接上级＋审计），
+ * 桥放行不是授权。`permission.respond` / `permissions.setToolPolicy` 仍无条件拒。
  */
 const RPC_SELF_SERVICE_DENYLIST: ReadonlySet<string> = new Set([
   'permission.respond',
-  'ask.respond',
   'permissions.setToolPolicy',
 ]);
 
@@ -74,6 +78,12 @@ export interface VesselMetaOptions {
    * 缺省 = []（P1 行为零变化）；只影响桥可达性，不影响新会话直调。
    */
   getBridgeDeny?: () => readonly string[];
+  /**
+   * capability-approval M5：`ask.agent_answer.enabled` 活引用（缺省 = false＝关）。
+   * 开 ⇒ op=rpc ask.respond 桥放行（'allow'，应答不再触发人类权限卡）；关 ⇒ deny
+   * （M4 现态）。**serve 权威资格闸恒在**——桥放行不是授权。
+   */
+  getAskAgentAnswerEnabled?: () => boolean;
 }
 
 /** O2 配置归一：只留非空字符串，去重（别名解析在匹配时做，表唯一真源 core）。 */
@@ -121,7 +131,12 @@ function isBridgeEligible(toolName: string, bridgeDeny: readonly string[]): bool
 function rpcMethodDecision(
   rpc: VesselRpcPort | undefined,
   method: string,
+  askAgentAnswerEnabled = false,
 ): 'allow' | 'deny' | 'ask' {
+  // capability-approval M5：ask.respond 开关条件放行（缺省关＝deny＝M4 现态）。
+  // 放行只解决「可达」；资格（non_authority／member／直接上级／审计）由 serve
+  // 权威闸判定——自答 / 越级 / human 档一律被 serve 拒（桥不是安全边界）。
+  if (method === 'ask.respond') return askAgentAnswerEnabled ? 'allow' : 'deny';
   if (RPC_SELF_SERVICE_DENYLIST.has(method)) return 'deny';
   const entry = rpc?.manifest().methods.find((candidate) => candidate.name === method);
   if (entry === undefined) return 'deny';
@@ -409,7 +424,11 @@ export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaS
         ) {
           return 'deny';
         }
-        return rpcMethodDecision(options.getLocalRpc(), method);
+        return rpcMethodDecision(
+          options.getLocalRpc(),
+          method,
+          options.getAskAgentAnswerEnabled?.() === true,
+        );
       }
       if (op === 'set_config') {
         const configKey = readString(input.key);
@@ -477,6 +496,20 @@ export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaS
             ctx.session_id !== undefined &&
             ctx.session_id !== ''
               ? { session_id: ctx.session_id }
+              : {}),
+          };
+        }
+        // capability-approval M5：ask.respond 应答者身份专项补注——与 gateway.restart
+        // 等「显式传入优先」不同，这里**无条件覆盖** responder_session_id 为调用者
+        // 运行时会话（ctx.session_id 来自执行上下文，模型不可自报 / 冒用上级会话）。
+        // serve 据此权威解析应答者成员 id 并做直接上级校验（M5-2）。additive，
+        // 只影响本方法；ctx.session_id 缺省 ⇒ 不注入 ⇒ serve 按人类路径处理。
+        if (method === 'ask.respond') {
+          const record = isRecord(params) ? params : {};
+          params = {
+            ...record,
+            ...(ctx.session_id !== undefined && ctx.session_id !== ''
+              ? { responder_session_id: ctx.session_id }
               : {}),
           };
         }

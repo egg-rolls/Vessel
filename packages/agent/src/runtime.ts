@@ -2253,12 +2253,27 @@ export class MemberExecutionHost implements MemberExecutionPort {
         if (pending === undefined) return;
 
         // only-human：缺 answered_by 视为 legacy human；policy 只接受 deny_after。
+        // capability-approval M5：ask 的 agent 答案仅当「应答者＝本成员直接上级」
+        // 才放行（parent_id 来自 spawn 快照＝agent service record.parentId 派生；
+        // responder_agent_id 由 serve 权威闸写入事件）。serve 是安全边界，桥是
+        // 纵深防御；permission 应答面永不接受 agent（serve 侧同样硬拒）。
         const data = isRecord(event.data) ? event.data : {};
         const answeredBy = data.answered_by;
+        const responderAgentId =
+          typeof data.responder_agent_id === 'string' && data.responder_agent_id !== ''
+            ? data.responder_agent_id
+            : undefined;
+        const directParentAgentAnswer =
+          event.type === 'ask.user.answered' &&
+          answeredBy === 'agent' &&
+          responderAgentId !== undefined &&
+          member.parent_id !== undefined &&
+          responderAgentId === member.parent_id;
         if (
           answeredBy !== undefined &&
           answeredBy !== 'human' &&
-          !(answeredBy === 'policy' && data.policy === 'deny_after')
+          !(answeredBy === 'policy' && data.policy === 'deny_after') &&
+          !directParentAgentAnswer
         ) {
           this.logger.warn('agent.member.permission_response_dropped', {
             member_id: member.id,
