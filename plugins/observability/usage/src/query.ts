@@ -213,6 +213,15 @@ export class QueryRuntime {
    * (the empty-index → empty-cache → empty-again loop). That is how a cold
    * corpus converges to a full answer instead of truncating forever *or*
    * starving the pages with a confident zero.
+   *
+   * Two cold-start guarantees close the loop's remaining entry point — a first
+   * query with **no usable previous index** on a slow disk:
+   * - the **newest stale session is always read to completion** even when the
+   *   deadline expired before the first read (minimum-read guarantee, K >= 1,
+   *   newest-first), so a first query answers with recent data, not a zero;
+   * - a sweep that completed **no session read** never persists an index,
+   *   whatever the previous index held (an empty write would become the next
+   *   query's cache and restart the loop from scratch).
    */
   private async loadRuns(scan: SessionScan, deadline?: number): Promise<RunSnapshot> {
     const dataDir = this.dataDir as string;
@@ -260,12 +269,28 @@ export class QueryRuntime {
     let partial = 0;
     let timedOut = false;
     const refreshed = new Set<string>();
+    // Cold-start minimum-read guarantee: the **newest** stale session is always
+    // read to completion, even when the deadline already expired before the
+    // sweep opened its first file (queue wait behind an abandoned job, a slow
+    // stat sweep on a big corpus). A first query must answer with the most
+    // recent data — never with a confident zero produced by a budget that ran
+    // out before any read. `stale` is newest-mtime-first (scanSessions order),
+    // so the floor is exactly "the newest K, K >= 1".
+    //
+    // K adapts to the measured throughput in the only direction that is safe:
+    // while the budget is live the loop reads as many newest-first sessions as
+    // fit (bytes read / elapsed time decides naturally, re-checked per session);
+    // once the budget is spent the floor keeps exactly one guaranteed read. The
+    // floor's overshoot is bounded by a single session read — the same bound the
+    // cooperative design already accepts for the in-flight session — so the
+    // 8.5 s client backstop still answers before the host's 10 s kill.
+    const MIN_NEWEST_READS = 1;
     for (const file of stale) {
       // Cooperative deadline: stop opening sessions at this instant. Everything
       // merged so far is a set of *complete* units (carried-over index rows plus
       // whole sessions read); the sessions not reached are reported through
       // files_truncated below — never half a record, never a silent drop.
-      if (deadline !== undefined && Date.now() >= deadline) {
+      if (deadline !== undefined && Date.now() >= deadline && refreshed.size >= MIN_NEWEST_READS) {
         timedOut = true;
         break;
       }
@@ -341,7 +366,15 @@ export class QueryRuntime {
     // sessions from the timelines, which are the source of truth.
     const previousRuns = indexed?.header.runs ?? 0;
     const wouldEmptyExisting = runs.length === 0 && previousRuns > 0;
-    if (partial === 0 && stale.length > 0 && !wouldEmptyExisting) {
+    // Cold-start guard, independent of the previous index: a sweep that
+    // completed **no session read at all** must not persist anything, even when
+    // the previous index is absent or empty (previousRuns === 0). Writing an
+    // empty index here would become the next query's "cache" and restart the
+    // empty-answer loop from a cold start — the production incident's starting
+    // point. The minimum-read guarantee above makes this unreachable in the
+    // normal path; the guard keeps it unreachable by construction.
+    const zeroReads = stale.length > 0 && refreshed.size === 0;
+    if (partial === 0 && stale.length > 0 && !wouldEmptyExisting && !zeroReads) {
       try {
         await writeUsageIndex(dataDir, merged, scan.sources);
       } catch (error) {
@@ -356,6 +389,11 @@ export class QueryRuntime {
       this.indexWarningLogged = true;
       process.stderr.write(
         `[usage] usage index kept: an empty sweep must not overwrite ${previousRuns} indexed runs\n`,
+      );
+    } else if (zeroReads && !this.indexWarningLogged) {
+      this.indexWarningLogged = true;
+      process.stderr.write(
+        '[usage] usage index not written: the sweep completed no session read (budget exhausted before the first file); the existing index is kept\n',
       );
     }
     // Memoize even a deadline-truncated snapshot: a sibling query queued behind
