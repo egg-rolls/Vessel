@@ -23,9 +23,28 @@ export const preview: PreviewMeta = {
 };
 
 const K = 'designLab.preview.sessionAgentCue.';
+/** 16 态表序＝SESSION_RING_CLASS 字面量键序（单源，不维护第二份清单）。 */
+const STATES = Object.keys(SESSION_RING_CLASS) as StatusKind[];
 /** 样例 agent（设计稿 §3）：monogram 走生产 avatarMonogram 双字母规则 ⇒ AL。 */
 const NAME = 'Ada Lovelace';
 const MONOGRAM = avatarMonogram(NAME) ?? '';
+
+/** 环形态 i18n 键：由环类组合派生（判定序同原型 ringShape；-15 先于 -1 防子串误判）。 */
+function ringShapeKey(cls: string): string {
+  if (cls.includes('sct-ring-double')) return `${K}ring.double`;
+  if (cls.includes('sct-ring-dashed')) return `${K}ring.dashed`;
+  if (cls.includes('sct-ring-15')) return `${K}ring.solid15`;
+  if (cls.includes('sct-ring-1')) return `${K}ring.solid1`;
+  return `${K}ring.none`;
+}
+
+/** 颜色 token 名：由 sct-ring-<tone> 派生（全既有 token，零新色值）。 */
+function ringToken(cls: string): string | undefined {
+  for (const tone of ['amber', 'danger', 'ok', 'muted']) {
+    if (cls.includes(`sct-ring-${tone}`)) return `--${tone}`;
+  }
+  return undefined;
+}
 
 interface CueOpts {
   depth?: number;
@@ -107,8 +126,8 @@ function LegendTile({
       className={`flex flex-col gap-2 rounded-sm bg-surface p-3${wide ? ' col-span-full compact:col-span-1' : ''}`}
     >
       <div className="flex min-h-16 items-center gap-3">
-        {samples.map((s, i) => (
-          <div key={`${s.kind}-${i}`} className="flex size-16 items-center justify-center">
+        {samples.map((s) => (
+          <div key={s.kind} className="flex size-16 items-center justify-center">
             <span className="sac-zoom4">
               <Cue kind={s.kind} opts={s.opts} />
             </span>
@@ -163,11 +182,149 @@ function Legend() {
   );
 }
 
+/** 16 态标本格（§3）：双视图＋状态名（复用 status.*）＋kind＋五字段。 */
+function SpecCell({ kind }: { kind: StatusKind }) {
+  const cls = SESSION_RING_CLASS[normalizeStatus(kind)];
+  const token = ringToken(cls);
+  const rows = [
+    { label: t(`${K}field.ring`), value: t(ringShapeKey(cls)) },
+    { label: t(`${K}field.color`), value: token ?? '—', token },
+    {
+      label: t(`${K}field.motion`),
+      value: t(cls.includes('sct-ring-pulse') ? `${K}motion.pulse` : `${K}motion.static`),
+    },
+    { label: t(`${K}field.when`), value: t(`${K}when.${kind}`) },
+    { label: t(`${K}field.a11y`), value: `${statusLabel(kind)}（${NAME}）` },
+  ];
+  return (
+    <article className="flex flex-col gap-2 rounded-sm bg-surface p-3">
+      <div className="flex items-center gap-3">
+        <CuePair kind={kind} />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <strong className="text-md font-semibold text-ink">{statusLabel(kind)}</strong>
+          <code className="font-mono text-2xs text-faint">{kind}</code>
+        </div>
+      </div>
+      <dl className="flex flex-col gap-1">
+        {rows.map((row) => (
+          <div key={row.label} className="flex gap-2 text-xs">
+            <dt className="w-16 shrink-0 text-muted">{row.label}</dt>
+            <dd className="min-w-0 text-ink">
+              {row.token !== undefined && (
+                <span
+                  className="mr-1 inline-block size-2.5 rounded-full align-[-1px]"
+                  style={{ background: `var(${row.token})` }}
+                />
+              )}
+              {row.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </article>
+  );
+}
+
+/** 矩阵格（§4）：标题＋mono 注＋双视图；无 agent 格＝虚线占位（仅标注，非生产样式）。 */
+function MatrixCell({
+  title,
+  note,
+  kind,
+  opts,
+  placeholder = false,
+}: {
+  title: string;
+  note: string;
+  kind: StatusKind;
+  opts?: CueOpts;
+  placeholder?: boolean;
+}) {
+  return (
+    <article className="flex flex-col gap-2 rounded-sm bg-surface p-3">
+      <div className="flex items-center gap-3">
+        {placeholder ? (
+          <div className="flex items-end gap-3">
+            <div className="flex flex-col items-center gap-1">
+              <span className="size-4 rounded-full border border-dashed border-faint" />
+              <span className="font-mono text-2xs text-faint">16px</span>
+            </div>
+            <div className="flex flex-col items-center gap-1">
+              <span className="size-16 rounded-full border border-dashed border-faint" />
+              <span className="font-mono text-2xs text-faint">64px</span>
+            </div>
+          </div>
+        ) : (
+          <CuePair kind={kind} opts={opts} />
+        )}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <strong className="text-md font-semibold text-ink">{title}</strong>
+          <code className="font-mono text-2xs text-faint">{note}</code>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/** 深度/角色/退役/无 agent 矩阵（§4）：样例统一叠 running 环展示色相×环正交。 */
+function Matrix() {
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-md font-semibold text-ink">{t(`${K}matrix.title`)}</h3>
+      <p className="text-xs text-muted">{t(`${K}matrix.depthNote`)}</p>
+      <div
+        className="grid gap-3"
+        style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))' }}
+      >
+        {[0, 1, 2, 3, 4].map((depth) => (
+          <MatrixCell
+            key={depth}
+            title={`depth ${depth}`}
+            note={`hue ${hueOfDepth(depth, DEPTH_COLOR_DEFAULTS)}`}
+            kind="running"
+            opts={{ depth }}
+          />
+        ))}
+        <MatrixCell title={t(`${K}matrix.noDepth`)} note="accent-ink" kind="running" />
+        <MatrixCell
+          title={t(`${K}matrix.temporary`)}
+          note="data-role=temporary"
+          kind="running"
+          opts={{ temporary: true }}
+        />
+        <MatrixCell
+          title={t(`${K}matrix.retired`)}
+          note={t(`${K}matrix.retiredNote`)}
+          kind="running"
+          opts={{ retired: true }}
+        />
+        <MatrixCell
+          title={t(`${K}matrix.noAgent`)}
+          note="cueMonogram=null"
+          kind="pending"
+          placeholder
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function SessionAgentCuePreview() {
   return (
     <div className="flex flex-col gap-5">
       <ZoomStyle />
       <Legend />
+      <div className="flex flex-col gap-3">
+        <h3 className="font-mono text-md font-semibold text-ink">16 × session-agent-cue</h3>
+        <div
+          className="grid gap-3"
+          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))' }}
+        >
+          {STATES.map((kind) => (
+            <SpecCell key={kind} kind={kind} />
+          ))}
+        </div>
+      </div>
+      <Matrix />
     </div>
   );
 }
