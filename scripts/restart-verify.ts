@@ -28,6 +28,11 @@
  *   全部 indeterminate（超时/空输出/spawn 错误等探测失败）⇒ 独立可诊断阻断态
  *   indeterminate=[目标(reason)]（仍 blocking、exit 1；探测失败永不视为存活，方向性 fail-safe 不变）。
  *
+ * auth 判定（fix/restart-verify-auth-null）：auth_enabled 读数 null（config 缺失/无显式
+ *   auth.enabled 字面量）⇒ 独立可诊断阻断态 auth-state-unknown（仍 blocking、exit 1），
+ *   与 before≠after 的确认漂移 FAIL 区分；null 永不静默 PASS（fail-loud 方向不变）。
+ *   两侧均非 null 时判据与读数口径逐字不变（相等 ⇒ PASS，不等 ⇒ 漂移 FAIL）。
+ *
  * 用法：
  *   bun run scripts/restart-verify.ts snapshot [--label L] [--data-dir D] [--config C] [--out FILE]
  *   bun run scripts/restart-verify.ts verify --before FILE [--after FILE] [--scope all|platform|node|hub]
@@ -479,6 +484,10 @@ function collectCoreChecks(
     pass: shaPass,
     detail: `before=${before.config.sha256 ?? 'MISSING'} after=${after.config.sha256 ?? 'MISSING'}`,
   });
+  // auth 三态：两侧非 null 且相等 ⇒ PASS；两侧非 null 且不等 ⇒ 确认漂移 FAIL（口径不变）；
+  // 任一 null（config 缺失/无显式 auth.enabled 字面量）⇒ 独立可诊断阻断态 auth-state-unknown
+  // （仍 blocking、exit 1；null 不得静默 PASS，也不得与确认漂移混同）。
+  const authUnknown = before.config.auth_enabled === null || after.config.auth_enabled === null;
   const authPass =
     before.config.auth_enabled !== null &&
     after.config.auth_enabled !== null &&
@@ -487,7 +496,10 @@ function collectCoreChecks(
     name: 'auth-enabled-unchanged',
     blocking: true,
     pass: authPass,
-    detail: `before=${String(before.config.auth_enabled)} after=${String(after.config.auth_enabled)}`,
+    detail: authUnknown
+      ? `auth-state-unknown=[before=${String(before.config.auth_enabled)},after=${String(after.config.auth_enabled)}]` +
+        ' (auth.enabled 读数缺失: config 缺失或无显式 auth 块; 无法判定一致性, 非确认漂移)'
+      : `before=${String(before.config.auth_enabled)} after=${String(after.config.auth_enabled)}`,
   });
   return checks;
 }
