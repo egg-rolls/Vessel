@@ -180,6 +180,36 @@ export interface PluginRpcClientOptions {
   target?: unknown;
 }
 
+/** Request-id instance prefix length (base36 chars). */
+const ID_TOKEN_LENGTH = 8;
+/** Fallback collision guard when `crypto.getRandomValues` is unavailable. */
+let idFallbackCounter = 0;
+
+/**
+ * Per-instance request-id prefix: multiple PluginRpcClient instances can share
+ * one iframe, and bare per-instance counters would collide on the host's
+ * in-flight id map. 8 base36 chars from 6 random bytes; the fallback mixes in
+ * a module-level counter so concurrent fallback instances still differ.
+ */
+function createIdToken(): string {
+  const cryptoApi = (
+    globalThis as { crypto?: { getRandomValues?: (array: Uint8Array) => Uint8Array } }
+  ).crypto;
+  if (typeof cryptoApi?.getRandomValues === 'function') {
+    const bytes = cryptoApi.getRandomValues(new Uint8Array(6));
+    let value = 0;
+    for (const byte of bytes) value = value * 256 + byte;
+    return value.toString(36).padStart(ID_TOKEN_LENGTH, '0').slice(-ID_TOKEN_LENGTH);
+  }
+  idFallbackCounter += 1;
+  const counter = idFallbackCounter.toString(36);
+  const random = Math.random()
+    .toString(36)
+    .slice(2, 2 + ID_TOKEN_LENGTH)
+    .padEnd(ID_TOKEN_LENGTH, '0');
+  return random.slice(0, ID_TOKEN_LENGTH - counter.length) + counter;
+}
+
 /**
  * iframe → host `vessel.plugin.rpc` bridge with promise correlation.
  * Methods must be within the plugin's declared whitelist on the host side.
@@ -190,6 +220,7 @@ export class PluginRpcClient {
   private readonly pending = new Map<string, PendingCall>();
   private readonly refreshListeners = new Set<() => void>();
   private nextId = 0;
+  private readonly idToken = createIdToken();
   private disposed = false;
 
   constructor(options: PluginRpcClientOptions = {}) {
@@ -203,7 +234,7 @@ export class PluginRpcClient {
     if (typeof method !== 'string' || method.trim() === '') {
       return Promise.reject(new Error('method is required'));
     }
-    const id = String(++this.nextId);
+    const id = `${this.idToken}-${++this.nextId}`;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, {
         resolve: (value) => resolve(value as T),
