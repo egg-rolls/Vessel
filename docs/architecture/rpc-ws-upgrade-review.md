@@ -144,10 +144,11 @@
 
 ### 验收读数
 
-- `tsc --noEmit -p apps/web/tsconfig.json`：worktree 与 main 基线**逐字节一致**（均 18 条，
-  `diff` 空）⇒ 本改动零新增类型错误。基线那 18 条是仓库既有的（`node:child_process`、
-  `ImportMeta.dir` 等），与本改动无关。
-- `biome check`（3 个文件）：`Checked 3 files. No fixes applied.` ⇒ 无格式/ lint 问题。
+- `bun run --cwd apps/web typecheck`（仓库自带门禁）：**exit 0，零错误**。
+- `biome ci`（本改动 3 个文件）：`Checked 3 files. No fixes applied.`
+- `bun run build:web`：**exit 0**，`✓ built in 6.47s`。
+
+（早先一版曾写「基线 18 条」，那是我自己从仓库根用 Windows 路径调 `tsc -p apps/web/tsconfig.json` 造出的假错，两个树都报同样 18 条；差分结论有效，但「仓库有 18 条基线错误」不成立。）
 
 ## 3. 复核记录（为什么 A 类是空的）
 
