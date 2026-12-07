@@ -90,7 +90,14 @@ queryKey 口径。plugin-ui 经源码别名被双方消费（`apps/web/vite.conf
   Nodes 面板（NodePanelView）：仅当前节点 teams.list 接 agent.*/run.* 触发，20s 基线保留；
   当前节点**可达性**由 WS 连接态推导（node-status.ts `link` 参数：open=connected、
   reconnecting/closed/error=unreachable，翻转即时；判据=代理 fail-closed，上游断开一律
-  1011），version/started_at 等实例事实仍 health.get（15s 基线保留）。
+  1011），version/started_at 等实例事实仍 health.get —— NodeProvider 的 health 基线
+  **15s→60s**：会话卡「在飞」只取 `health.get.runtime.scheduler` 账本，事件**只当失效触发**
+  （`health-invalidation.ts` 判据 = run 起止 / `agent.queue.*` / `session.*`；
+  `createHealthReloadCoalescer` = 前沿立即拉 + 最小间隔 1s 合并 + 窗口末尾确认拉）。
+  跨会话信号走 NodeProvider 的专用第二条 WS（`use-health-signal-stream.ts`，types-only
+  订阅：chat 作用域按 `session_id` 过滤，拿不到列表里别的会话）；auth.enabled 下 types-only
+  只放行 human admin，被拒即降级回「路由作用域事件 + 60s 轮询」。WS 由 open 变非 open
+  强制重拉一次（进程被杀时账本随进程消失，这一拍让卡片立刻掉「运行中」）。
   **跨 node 数据无事件源（联邦 WS 缺口），interval 基线是主通道，不得移除**；
   本 node 事件只补即时新鲜度。
 - 轮询只在视图挂载期运行；隐藏暂停（条款 6）。

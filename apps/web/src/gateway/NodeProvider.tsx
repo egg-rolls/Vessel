@@ -15,10 +15,16 @@ import {
   useMemo,
   useRef,
 } from 'react';
+import { useEventRefreshTick } from '../state/useEventRefreshTick';
 import { useNodeStore } from '../stores/nodeStore';
 import { usePolledAction } from '../stores/usePolledAction';
 import { useConnection } from './ConnectionProvider';
 import { GatewayHttpError } from './client';
+import {
+  createHealthReloadCoalescer,
+  type HealthReloadCoalescer,
+  isInflightInvalidationEvent,
+} from './health-invalidation';
 import type { ListedInteractionPage } from './interaction-hydration';
 import {
   fetchNodeAttention,
@@ -41,6 +47,7 @@ import {
 import { createRemoteTeamControl, type TeamControl } from './team-control';
 import type { HealthResponse, TeamSummary } from './types';
 import type { PlatformNodeStatus } from './types/platform';
+import { useHealthSignalStream } from './use-health-signal-stream';
 
 export interface NodeView extends NodeConfig {
   /** 是否为当前 WS 连接节点（只有它能在本页跳转会话）。 */
@@ -80,7 +87,13 @@ function pageProtocol(): string {
   return typeof window === 'undefined' ? 'http:' : window.location.protocol;
 }
 
-const NODE_HEALTH_POLL_MS = 15_000;
+/**
+ * health 轮询的**兜底**间隔：事件驱动是主通道（见下方「事件 → 失效 → 重拉」接线）。
+ *
+ * 事件到不了的范围 —— 信号流被服务端拒（auth.enabled 下非 admin）、别的 node（跨 node 无
+ * 事件源）、旧 gateway —— 最晚 60s 由这条基线收口。
+ */
+const NODE_HEALTH_POLL_MS = 60_000;
 
 export function NodeProvider({ children }: { children: ReactNode }) {
   const {
@@ -93,6 +106,8 @@ export function NodeProvider({ children }: { children: ReactNode }) {
     mode,
     platformNodes,
     selectedNodeId,
+    eventStore,
+    connectionState,
   } = useConnection();
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -151,6 +166,8 @@ export function NodeProvider({ children }: { children: ReactNode }) {
   // （roster / teams / attention）按 node_id 从 sessionStorage 取各自 token。
   const polledNodes = mode === 'platform' ? (current ? [current] : []) : nodes;
   const nodeKeys = polledNodes.map((node) => node.nodeId ?? node.name).join(',');
+  // 轮询只做兜底：连接世代变化（重连 hello）时立即跑一次，回前台立即跑一次（usePolledAction
+  // 既有语义），其余交给 60s 间隔。
   usePolledAction(
     () => {
       if (polledNodes.length > 0) void loadHealth(polledNodes, fetchHealth);
@@ -161,6 +178,49 @@ export function NodeProvider({ children }: { children: ReactNode }) {
       deps: [epoch, hasToken, nodeKeys, mode, selectedNodeId],
     },
   );
+
+  // ── 事件 → 失效 → 重拉 health.get ───────────────────────────────────────────
+  // 「在飞」状态仍**只**取自 `health.get` 的调度器账本（state/sessions.ts#inflightFromScheduler）；
+  // 事件只当触发器。两条来源喂同一个 coalescer（最小间隔 1s）：
+  // ① 专用跨会话信号流（run.* / agent.queue.* / session.*，覆盖列表里任一会话）；
+  // ② 当前路由作用域的事件（信号流被拒时的降级路径，且不必等第二条 WS 建连）。
+  const polledNodesRef = useRef(polledNodes);
+  polledNodesRef.current = polledNodes;
+  const fetchHealthRef = useRef(fetchHealth);
+  fetchHealthRef.current = fetchHealth;
+  const reloadHealth = useCallback(() => {
+    const target = polledNodesRef.current;
+    // 一律走 loadHealth：它自带请求代际 guard，旧响应永远不会覆盖新响应。
+    if (target.length > 0) void loadHealth(target, fetchHealthRef.current);
+  }, [loadHealth]);
+  const coalescerRef = useRef<HealthReloadCoalescer | null>(null);
+  useEffect(() => {
+    const coalescer = createHealthReloadCoalescer(reloadHealth);
+    coalescerRef.current = coalescer;
+    return () => {
+      coalescer.dispose();
+      coalescerRef.current = null;
+    };
+  }, [reloadHealth]);
+  const invalidateHealth = useCallback(() => coalescerRef.current?.invalidate(), []);
+  useHealthSignalStream({ nodeUrl, token, active: hasToken, onInvalidate: invalidateHealth });
+  const healthTick = useEventRefreshTick(
+    eventStore,
+    (entry) => isInflightInvalidationEvent(entry.event),
+    epoch,
+  );
+  useEffect(() => {
+    if (healthTick > 0) invalidateHealth();
+  }, [healthTick, invalidateHealth]);
+
+  // WS 由 open 变非 open：强制重拉一次（不受最小间隔约束）。进程被杀时账本已随进程消失，
+  // 这一拍让当前节点条目立刻转 error ⇒ 卡片不再显示「运行中」，不等下一拍轮询。
+  const previousConnectionState = useRef(connectionState);
+  useEffect(() => {
+    const previous = previousConnectionState.current;
+    previousConnectionState.current = connectionState;
+    if (previous === 'open' && connectionState !== 'open') reloadHealth();
+  }, [connectionState, reloadHealth]);
 
   const refresh = useCallback(() => {
     if (mode === 'platform') return;
