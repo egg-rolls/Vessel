@@ -41,6 +41,7 @@ tags: [agent, body, presence, membership, dispatch, snapshot, node-identity, ses
   - 旧二进制无法读 v2 快照（返回空 registry）。回滚步骤：停进程 → 用 `<tenant>.json.v1.bak` 覆盖 `<tenant>.json` → 回退二进制。
   - `rotating` 分支在 S1 没有 producer，只有单测直接驱动状态；S2 接入 rotate。
   - `agents.tree` 仍读 serve 自己的 registry，不消费 `presence`；`gone` 只能经 CLI / AgentService 观察，展示层留到 S6。
+  - 补注（G4 · `q-lifecycle-autogc-residual`，2026-12-07）：S6 已落地（下文「0.19 S5 / S6 收口」`:96` 的清单**不含** `agents.tree`／org tree），**本限制仍未收口，归属待定**；里程碑＝待 `agents.tree` 语义扩专项（若用户要 org tree 真实数据源）。org tree UI **不消费**本 RPC：其数据源是 roster（`teams.get` 顺序）＋`agents.list` join 的 `parent_id`（`apps/web/src/domains/agents/roster-tree.ts:4-5`），`agents.tree.*` i18n 键与本 RPC 名是**键名巧合、非已修**；本 RPC 的**唯一 UI 消费点**是 chat transcript（`apps/web/src/domains/chat/useChatTranscript.ts:209-218`）。
   - 成员会话会出现在 tenant `sessions.list` 中；S1 接受这一噪声。
   - `node.json` 按 `dataDir` 共享，同一 dataDir 的多个 `--instance` 共用 `node_id`（节点身份 = 机器 / dataDir）；`gateway-command.ts` 仍只检查显式 `host.nodeId` 的跨实例重复。
   - Windows 上 0600 只是 best-effort，不声称强隔离。

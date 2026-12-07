@@ -600,6 +600,10 @@ const agentDispatchEntrySchema = {
  *
  * `agents.tree` **不**走这里：它仍直读事件派生视图（见 ADR-091 已知限制），
  * 因此看不到成员记录里的 private 条目，也不认 viewer 口径。
+ * org tree UI **不**消费本 RPC：它走 roster（`teams.get` 顺序）＋`agents.list` join 的
+ * `parent_id`（`apps/web/src/domains/agents/roster-tree.ts:4-5`）；`agents.tree.*` i18n 键与
+ * 本 RPC 名是**键名巧合、非已修**。本 RPC 的唯一 UI 消费点是 chat transcript
+ * （`apps/web/src/domains/chat/useChatTranscript.ts:209-218`）。
  *
  * `filters.sessionId` 是**逐条**过滤（不是取到结果后整条抹）：同一 id 在注册表与
  * 成员表里的 session 可能不同（rotate 后旧 Binding、stale 快照），整条抹会连带丢掉
