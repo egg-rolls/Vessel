@@ -1160,6 +1160,13 @@ export async function stopGateway(
      */
     restartAuditIntent?: 'stop' | 'restart';
     /**
+     * S1-basic-tools（q-fleet-restart-stop-requested-audit，main 裁 (a)）：**非 marker 型**
+     * `requested` 审计 —— stop 段不写 handoff marker（`keepForHandoff=false`）时，仍按调用方
+     * 显式声明落一条 `phase:'requested'`（`reason` 限 `cli_full_stop`、`intent` **必带**）。
+     * **不改任何停止语义、不写 marker**；缺省不传 = 旧行为零变化。
+     */
+    restartAuditRequested?: { reason: 'cli_full_stop'; intent: 'stop' | 'restart' };
+    /**
      * q-lifecycle-restart（brief §1，闸2 裁点①）：additive 停常驻主旗标。true ⇒
      * 跳过 M1 常驻豁免并经 server_stop:true 过闸7（顶层 vessel restart / 自重启编排者
      * 目标集含常驻主平台）。缺省不传 = 旧停止方（vessel stop / gateway stop）行为零变化。
@@ -1448,6 +1455,23 @@ export async function stopGateway(
         } else {
           await clearHandoffMarker(context.dataDir, entry.instance);
         }
+      }
+      // S1-basic-tools（q-fleet-restart-stop-requested-audit，main 裁 (a)）：**非 marker 型**
+      // `requested` 审计 —— fleet restart 的 stop 段 `keepForHandoff=false`（不写 handoff
+      // marker），但停止方意图必须落审计（每条 `requested` 必带 `intent`；消费者不再用
+      // 「无后续 `started` 的 `requested` ＝ stop」推断）。**不写 marker、不改任何停止语义**。
+      if (!keepForHandoff && options.restartAuditRequested !== undefined) {
+        await recordGatewayRestartAuditToFile(capabilityAuditFilePath(context.dataDir), {
+          phase: 'requested',
+          reason: options.restartAuditRequested.reason,
+          writerRole: isHumanTerminal() ? 'human' : 'unknown',
+          principalKey: CLI_RESTART_PRINCIPAL_KEY,
+          connection: 'local',
+          pidOld: pid,
+          ...(entry.instance !== undefined ? { instance: entry.instance } : {}),
+          kind: stateKind,
+          intent: options.restartAuditRequested.intent,
+        });
       }
       // 用户裁定 #5：force = 显式非正常退出 —— 快照 + 强杀 + 审计，跳过优雅等待。
       // force 仍做归属复核（entry 状态机已在上面确认 running/degraded）与条件清理。

@@ -267,6 +267,8 @@ async function restartChildrenKeepPlatform(
     keepNodes: false,
     keepPlatform: true,
     stopResidentServer: true,
+    // S1-basic-tools（main 裁 (a)）：非 marker 型 requested 审计（不写 handoff marker）。
+    restartAuditRequested: { reason: 'cli_full_stop', intent: 'restart' },
     selector,
     entries: input.entries,
     ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
@@ -384,6 +386,8 @@ async function restartInstances(input: {
       keepNodes: FLEET_RESTART_KEEP_NODES,
       // q-lifecycle-restart：顶层目标集含常驻主（豁免已删）⇒ 携旗标过闸7 真停。
       stopResidentServer: true,
+      // S1-basic-tools（main 裁 (a)）：非 marker 型 requested 审计（不写 handoff marker）。
+      restartAuditRequested: { reason: 'cli_full_stop', intent: 'restart' },
       selector,
       entries,
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
@@ -863,6 +867,8 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
       // ⇒ 各 target node 受理点发 gateway.restart{phase:'draining'}（覆盖 scheduled 摘要）。
       intent: 'restart',
       stopResidentServer: true,
+      // S1-basic-tools（main 裁 (a)）：非 marker 型 requested 审计（不写 handoff marker）。
+      restartAuditRequested: { reason: 'cli_full_stop', intent: 'restart' },
       selector,
       entries,
     });

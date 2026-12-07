@@ -519,10 +519,11 @@ async function runGrep(
   const inputPath = readString(args, 'path');
   const baseCwd = resolveCallCwd(config, ctx.cwd);
   const absolute = resolveToolPath(baseCwd.path, inputPath === '' ? '.' : inputPath);
-  // 路径方言 fail-loud（批①）：win32 宿主收到不可解析的 POSIX 绝对路径必须报错。
+  if (evaluatePath(absolute, boundary) === 'deny') return PATH_DENIED_TEXT;
+  // 路径方言 fail-loud（批①／R1 残口）：**在边界 deny 之后**——先出既有 deny/ask 语义，
+  // 再出方言错误（checkPermission 四处口径：方言是入参错误、不是策略决定）。
   const dialect = posixDialectIssue(inputPath, absolute);
   if (dialect !== undefined) return dialect;
-  if (evaluatePath(absolute, boundary) === 'deny') return PATH_DENIED_TEXT;
   if (inputPath !== '' && dependsOnBaseCwd(inputPath) && baseCwd.issue !== undefined) {
     return baseCwd.issue;
   }

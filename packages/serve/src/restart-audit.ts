@@ -57,6 +57,9 @@ export type GatewayRestartAuditPhase = 'requested' | 'started';
  * - `external_kill_or_crash`：写 pid 时旧记录**仍在**＝旧进程未走优雅退出清理。
  * - `start_without_previous_record`：写 pid 时无旧记录（首次启动 / 旧进程已干净退出）。
  * - `same_process_rewrite`：旧记录就是本进程自己（同进程重写 pid，不是一次重启）。
+ * - `cli_full_stop`（S1-basic-tools，main 裁 (a)）：停止方**不写** handoff marker 的显式
+ *   `requested`（fleet restart 的 stop 段，经 `stopGateway` 的 `restartAuditRequested` 声明）；
+ *   `intent` 必带，消费者按 `intent` 判、不按「有无后续 `started`」推断。
  */
 export type GatewayRestartAuditReason =
   | 'cli_handoff_marker'
@@ -64,7 +67,8 @@ export type GatewayRestartAuditReason =
   | 'supervisor_spawn'
   | 'external_kill_or_crash'
   | 'start_without_previous_record'
-  | 'same_process_rewrite';
+  | 'same_process_rewrite'
+  | 'cli_full_stop';
 
 /** 重启审计输入（缺省字段不落盘）。 */
 export interface GatewayRestartAuditInput {
@@ -78,9 +82,11 @@ export interface GatewayRestartAuditInput {
   instance?: string;
   kind?: string;
   /**
-   * 停止方意图（main 裁，additive）：`requested` 记录必带——`gateway stop`（缺省 keep-nodes）
-   * 与 `gateway restart` 都会写 handoff marker，靠它消歧；消费者**不再**用
-   * 「无后续 `started` 的 `requested` ＝ stop」推断。`started` 记录不带（新进程不知道意图）。
+   * 停止方意图（main 裁，additive）：**`requested` 记录必带**——marker 型（`gateway stop`
+   * 缺省 keep-nodes 与 `gateway restart`，都写 handoff marker）与**非 marker 型**
+   * （fleet restart 的 stop 段，reason `cli_full_stop`，**不写** marker）都落；靠它消歧，
+   * 消费者**不再**用「无后续 `started` 的 `requested` ＝ stop」推断（main 2026-12-07 裁 (a)）。
+   * `started` 记录不带（新进程不知道意图）。
    */
   intent?: 'stop' | 'restart';
   agentId?: string;

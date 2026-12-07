@@ -288,9 +288,6 @@ function writeFileText(
 
   const baseCwd = resolveCallCwd(config, ctx.cwd);
   const absolute = resolveToolPath(baseCwd.path, inputPath);
-  // 路径方言 fail-loud（批①）：win32 宿主收到不可解析的 POSIX 绝对路径必须报错。
-  const dialect = posixDialectIssue(inputPath, absolute);
-  if (dialect !== undefined) return dialect;
   // 防御性检查：与 read / edit 同一条边界；绕过 checkPermission 也不得写敏感路径。
   // symlink 逃逸同样在这里被拦：evaluateWritePath 按 canonicalPath（realpath）判定。
   // 批③：写类判定含受保护根（worker 侧边界已由 host 逐调用注入）。
@@ -299,6 +296,10 @@ function writeFileText(
     return WRITE_CONFINE_ENUMERATION_FAILED_TEXT;
   }
   if (evaluateWritePath(absolute, boundary) === 'deny') return PATH_DENIED_TEXT;
+  // 路径方言 fail-loud（批①／R1 残口）：**在写类 deny（含枚举失败）之后**——先出既有
+  // deny/ask 语义，再出方言错误（checkPermission 四处口径：方言是入参错误、不是策略决定）。
+  const dialect = posixDialectIssue(inputPath, absolute);
+  if (dialect !== undefined) return dialect;
   if (dependsOnBaseCwd(inputPath) && baseCwd.issue !== undefined) return baseCwd.issue;
 
   // 目标现状：只区分「不存在 / 普通文件 / 别的」。硬链接与符号链接的**指向**已由边界判定处理。

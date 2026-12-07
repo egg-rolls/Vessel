@@ -101,26 +101,58 @@ export function resolveToolPath(baseCwd: string, entry: string): string {
 }
 
 /**
- * 路径方言 fail-loud（q-edit-tool-root-ignores-worktree 批①）。
+ * 路径方言 fail-loud（q-edit-tool-root-ignores-worktree 批①；R1 残口确定性化）。
  *
  * 背景：文件工具跑在 **Windows 宿主**（bun.exe），而 bash 工具跑在 WSL —— 同一份
  * `/mnt/d/...` 在两边指不同位置。win32 上 `path.resolve('/mnt/d/x')` 会静默落到
  * 「当前盘根 + \\mnt\\d\\x」（例如 `C:\\mnt\\d\\x`），写出去的文件 bash 侧看不见
- * ＝ **静默丢失**（ws-resume-perf-lead 实证）。因此：win32 宿主 + POSIX 绝对路径 +
- * 按 Windows 语义解析后**不存在** ⇒ 明确报错，绝不落盘。
+ * ＝ **静默丢失**（ws-resume-perf-lead 实证）。因此：win32 宿主 + POSIX 绝对路径
+ * ⇒ 明确报错，绝不落盘。
+ *
+ * R1 残口（q-basic-tools-path-dialect-r1-residual）：
+ * - `/mnt/<letter>/…`（含 `/mnt/<letter>` 本身）**确定性判不匹配**：win32 语义下
+ *   `path.resolve` 永远产出 `<当前盘>:\\mnt\\<letter>\\…`，**不可能**等于
+ *   `<LETTER>:\\…` ⇒ **不看 `existsSync`**（否则 C 盘恰好存在 `C:\mnt\d\x` 时会漏判成合法）。
+ * - WSL-only 根前缀（`/tmp /home /root /dev /proc /etc /usr /var`）**确定性判不匹配**：
+ *   这些根在 Windows 侧常有同名目录（如 `C:\tmp`），按存在性放行等于静默写错位置。
+ * - 其余 POSIX 绝对路径维持原判据（按 Windows 语义解析后**不存在** ⇒ 报错）。
  *
  * 只在 handler 侧调用（read / edit / write / grep）；**bash 工具不适用**（它本来就跑在
- * POSIX 视图）。非 win32 宿主、相对路径、`~` 前缀、解析后确实存在的路径一律不拦。
+ * POSIX 视图）。非 win32 宿主、相对路径、`~` 前缀、UNC（`//` 开头）一律不拦。
+ *
+ * **调用顺序（R1 ③／④）**：handler 侧须在「防御性边界 deny」**之后**调用 —— 先出既有
+ * deny/ask 语义，再出方言错误；框架层 `checkPermission`（read / edit / write / grep 四处）
+ * 已在 handler 之前完成策略判定，方言是**入参错误**、不是策略决定。
  */
-export function posixDialectIssue(entry: string, resolved: string): string | undefined {
-  if (process.platform !== 'win32') return undefined;
-  if (!entry.startsWith('/')) return undefined;
-  if (entry.startsWith('//')) return undefined; // 合法 UNC（//server/share）＝Windows 原生语义，不判方言
-  if (existsSync(resolved)) return undefined;
+const WSL_ONLY_ROOT_PREFIXES: readonly string[] = [
+  'tmp',
+  'home',
+  'root',
+  'dev',
+  'proc',
+  'etc',
+  'usr',
+  'var',
+];
+
+function dialectMismatchText(entry: string, resolved: string): string {
   return (
     `错误：路径方言不匹配——「${entry}」是 POSIX 绝对路径，在 Windows 宿主上不可解析` +
     `（会被当成当前盘根下的路径：${resolved}）。请改用 <盘符>:/... 形式（例如 D:/...）。`
   );
+}
+
+export function posixDialectIssue(entry: string, resolved: string): string | undefined {
+  if (process.platform !== 'win32') return undefined;
+  if (!entry.startsWith('/')) return undefined;
+  if (entry.startsWith('//')) return undefined; // 合法 UNC（//server/share）＝Windows 原生语义，不判方言
+  // R1 ①：/mnt/<letter>/（含 /mnt/<letter> 本身）确定性不匹配 —— 不看 existsSync（大小写不敏感）。
+  if (/^\/mnt\/[A-Za-z](?:\/|$)/i.test(entry)) return dialectMismatchText(entry, resolved);
+  // R1 ②：WSL-only 根前缀确定性不匹配 —— 不看 existsSync（大小写不敏感）。
+  const firstSegment = entry.slice(1).split('/')[0]?.toLowerCase() ?? '';
+  if (WSL_ONLY_ROOT_PREFIXES.includes(firstSegment)) return dialectMismatchText(entry, resolved);
+  if (existsSync(resolved)) return undefined;
+  return dialectMismatchText(entry, resolved);
 }
 
 /** 相对路径（且不是 `~`）才会依赖 baseCwd */
