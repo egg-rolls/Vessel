@@ -482,7 +482,10 @@ Hub 这四档与网关连接点分开：新增的 `accent` / `amber` 只给 Hub 
   MinePage items 分区可达 + 可添加集含 pending。
 - **More sheet 移动退役**（F2）：⋯ 钮 + ModalShell ≤680 移除；非底导域由 **MinePage**
   承接 = **buildNavModel 单源投射**（≡DomainNav，六分区 + 系统分区 designLab/observe
-  方形 grid 3 列 + 页底设置横条→设置整页）；NAV_GROUPS 单源派生 MinePage + 桌面侧栏
+  方形 grid **恒 2 列** + 页底设置横条→设置整页）；**底导已有的 tab 块不在 grid 重复渲染**
+  （判据同 pin：`blockTabId` ∈ 当前底导 tabs ⇒ 滤掉，整组滤空则不渲染，webui-polish-bc
+  2026-12-07，用户反馈「tab 与页面内卡片导航重复 / 栅格列数不一致」）；
+  NAV_GROUPS 单源派生 MinePage + 桌面侧栏
   两形态勿双份维护；mine 路由 = Domain 联合 additive + Route 深链（桌面零渲染）。
   域增长时桌面侧栏与 MinePage 同步演进（同源）。设计稿 = 外层仓
   `docs/dev/design/q-mobile-ui-restructure-design.md`（nav IA  supersede q-mobile-ux-p1）。
@@ -500,6 +503,10 @@ Hub 这四档与网关连接点分开：新增的 `accent` / `amber` 只给 Hub 
 - safe-area：BottomNav 底衬、composer 底衬走
   `--dock-safe-bottom`；MobileAppBar 顶衬 `env(safe-area-inset-top)`；抽屉横屏左衬 `[padding-left:env(safe-area-inset-left)]`；
   `modal-pad` 小屏分支保留左右 env inset（横屏刘海机）。
+  移动档（≤680）底导**在流内**（flex 兄弟，非 fixed）⇒ `--dock-safe-bottom: 0px`、安全区
+  由底导自己承担，composer 与底导的缝由 `--dock-gap`（12px）给；底导顶缘另有
+  `border-t border-line` —— 暗色档 elev-1 是空阴影、底导与页面同底色，没有这条线时
+  折线处滚动的行像被盖住（webui-polish-bc 2026-12-07，复现：390×844 + 安全区 47/34）。
 - composer 键盘：`visualViewport → --vvh → --dock-max-h` 公式链（tokens.css）+
   `interactive-widget=resizes-content`；transcript 贴底跟随由既有
   `useStickyBottom` ResizeObserver 承担（pinned 贴底保持、非 pinned 不强制滚底）。
