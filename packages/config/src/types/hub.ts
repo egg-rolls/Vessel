@@ -11,6 +11,10 @@ export interface HubTlsConfig {
 
 /** S5：hub 监听地址 */
 export interface HubListenConfig {
+  /**
+   * 监听主机名；缺省 `127.0.0.1`。`*` 走 Bun 的通配语义（与 `0.0.0.0`／`::` 同型，绑定
+   * 全部网卡），仍受非回环守卫约束（`allow_remote`＋TLS＋token）；建议显式写 `0.0.0.0` 或 `::`。
+   */
   hostname?: string;
   port?: number;
 }

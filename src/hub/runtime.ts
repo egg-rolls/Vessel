@@ -534,6 +534,14 @@ export async function startHubRuntime(options: StartHubRuntimeOptions): Promise<
   if (!hubDerived.ok) {
     logger?.warn?.(`hub token derivation skipped: ${hubDerived.code} (${hubDerived.message})`);
   }
+  // q-hub-wildcard-hostname-warning（warning-only·不改绑定行为）：`*` 走 Bun 的通配语义
+  // （与 `0.0.0.0`／`::` 同型），建议显式写明；非回环守卫（allow_remote＋TLS＋token）不变。
+  if (config.hub?.listen?.hostname === '*') {
+    logger?.warn('hub.listen.wildcard_hostname', {
+      hostname: '*',
+      hint: 'prefer an explicit 0.0.0.0 or ::',
+    });
+  }
   // `nodeControl` 由 M-I2 的 server 路由消费；此处按扩展选项传递，缺省为 undefined。
   const serverOptions: CreateHubServerOptions & {
     nodeControl?: HubNodeInboundDeps;
