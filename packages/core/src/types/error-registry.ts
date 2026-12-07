@@ -73,7 +73,7 @@ export const FROZEN_RPC_ERROR_CODES = [
   'method_not_found',
   // ADR-108（sessions.update，q-session-placeholder 批 1）：占位压缩开关的两个稳定码。
   // - `placeholder_locked`：会话处于不可改占位开关的状态（details.reason 携锁定原因，
-  //   批 1 = projection_mode_passthrough；与 sessions.get/update result 的
+  //   现 = projection_mode_passthrough / projection_mode_archive_notice；与 sessions.get/update result 的
   //   placeholder_locked.reason 同一词表）。写拒绝专用，读面不受影响。
   // - `placeholder_invalid`：placeholder 参数形状错误（非 object|null / 键非布尔 /
   //   未知键）。dispatcher 的 schema 词表没有 nullable 联合，形状校验在 handler。

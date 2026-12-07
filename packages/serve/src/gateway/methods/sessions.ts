@@ -1609,14 +1609,24 @@ const SESSIONS_UPDATE_REGISTERED = true;
 /**
  * placeholder 锁定判定（读侧单源，`sessions.get` 与 `sessions.update` 共用）。
  *
- * 批 1 只实现 main 已裁的锁定事实：投射模式 `passthrough`（语义 = 不占位，写
- * placeholder 会造矛盾态 ⇒ 写侧拒绝、读侧显式锁定，单一真相源在写侧）。
- * `session_closed` / `parent_constraint` 是契约词表的预留码，批 1 无已裁判定
- * 事实 ⇒ 不发射（缺省 = 未锁定；前端对未知码回落通用文案）。
+ * 已实现的锁定事实（均为 main 已裁）：
+ *
+ * - 投射模式 `passthrough`（语义 = 不占位，写 placeholder 会造矛盾态 ⇒ 写侧拒绝、
+ *   读侧显式锁定，单一真相源在写侧）；
+ * - 投射模式 `archive_notice`（additive 第二码 `projection_mode_archive_notice`）：该模式
+ *   下占位开关**可写但不生效**（请求视图零变化）——写它只造「看似已开启」的假象，且绕过
+ *   投射模式的不可变锁，与 archive_notice「不改写正文、只追加归档卡」的语义冲突 ⇒ 锁定。
+ *
+ * `session_closed` / `parent_constraint` 是契约词表的预留码，无已裁判定事实 ⇒ 不发射
+ * （缺省 = 未锁定；前端对未知码回落通用文案）。
  */
 function placeholderLockOf(state: SessionState): { reason: string } | undefined {
-  if (resolveProjection(state).mode === 'passthrough') {
+  const mode = resolveProjection(state).mode;
+  if (mode === 'passthrough') {
     return { reason: 'projection_mode_passthrough' };
+  }
+  if (mode === 'archive_notice') {
+    return { reason: 'projection_mode_archive_notice' };
   }
   return undefined;
 }
@@ -2029,8 +2039,9 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
             },
           },
           // Additive（ADR-108 批 1）：锁定态（后端显式，客户端不推断）。reason 词表 =
-          // projection_mode_passthrough / session_closed / parent_constraint（批 1 只发
-          // 第一码）；声明为 string 留 additive 演进余地，前端对未知码回落通用文案。
+          // projection_mode_passthrough / projection_mode_archive_notice /
+          // session_closed / parent_constraint（现发射前两码）；声明为 string 留
+          // additive 演进余地，前端对未知码回落通用文案。
           placeholder_locked: {
             type: 'object',
             required: ['reason'],
