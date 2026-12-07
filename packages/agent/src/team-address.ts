@@ -9,9 +9,11 @@
  * | 2 | `alice@vessel` | 本机 Team 内的 agent（**node 恒为本机**） |
  * | 3 | `alice@node-b:vessel` | 跨节点（node 段决定是否出网） |
  *
- * **1 段不越界**（q-send-bare-name-own-team，用户裁定 2026-12-07）：裸 name / 裸 id /
- * session id 只在调用者自己的 Team 内解析，本队没有就是 unknown_member —— 不再隐式
- * 兜底到本机其它 Team / 可访问节点。跨队写 2 段，跨节点写 3 段。
+ * **1 段不越界（成员调用者的 `send` / `read`）**（q-send-bare-name-own-team，用户裁定
+ * 2026-12-07；闸1 G1）：成员调用者发出的裸 name / 裸 id / session id 只在**自己的
+ * Team** 内解析，本队没有就是 unknown_member —— 不再隐式兜底到本机其它 Team / 可访问
+ * 节点。跨队写 2 段，跨节点写 3 段。RPC / CLI / owner 人类面**不在本段范围**（仍按
+ * 可见性全局解析；RPC 面收口另卡，须区分 actor 类型）。
  *
  * **node 段没有默认值**：跨节点必须显式写三段，两段永远只在本机。这是「本机不
  * 冒充远端」的唯一依据，所以放在 `packages/agent` 里，让 `team-service`（判断是否
