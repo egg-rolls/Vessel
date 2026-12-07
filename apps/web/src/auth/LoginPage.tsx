@@ -235,7 +235,9 @@ export function LoginPage({
           </form>
         )}
         {/* Q9 并列入口（非互斥）：「或」分隔 + 全宽中性按钮；点击原地展开同一份
-            master key 表单（零新路由/页面）；附「返回口令登录」文字钮。 */}
+            master key 表单（零新路由/页面）。按钮本身即开合钮（aria-expanded），
+            收起时 mk.reset() 清输入值 —— 展开区不遮蔽口令表单与 OAuth 按钮，
+            所以不再另立重复的 h2 与「返回口令登录」钮（最小必要）。 */}
         {masterKeyBackend && ticket === null && (
           <div className="mt-3 flex flex-col gap-3">
             <div aria-hidden="true" className="flex items-center gap-2.5 text-xs text-faint">
@@ -243,34 +245,20 @@ export function LoginPage({
               {t('auth.login.or')}
               <span className="h-px flex-1 bg-line" />
             </div>
-            {!mkExpanded ? (
-              <Button
-                type="button"
-                variant="plain"
-                className="w-full"
-                onClick={() => setMkExpanded(true)}
-              >
-                {t('auth.login.masterKeyEntry')}
-              </Button>
-            ) : (
-              <div className="flex flex-col gap-3">
-                <h2 className="text-lg font-semibold leading-snug text-ink">
-                  {t('auth.login.masterKeyEntry')}
-                </h2>
-                <MasterKeyForm view={mk} errStyle="box" />
-                <Button
-                  type="button"
-                  variant="plain"
-                  className="w-full"
-                  onClick={() => {
-                    setMkExpanded(false);
-                    mk.reset();
-                  }}
-                >
-                  {t('auth.login.masterKeyBack')}
-                </Button>
-              </div>
-            )}
+            <Button
+              type="button"
+              variant="plain"
+              className="w-full"
+              aria-expanded={mkExpanded}
+              onClick={() => {
+                const next = !mkExpanded;
+                setMkExpanded(next);
+                if (!next) mk.reset();
+              }}
+            >
+              {t('auth.login.masterKeyEntry')}
+            </Button>
+            {mkExpanded && <MasterKeyForm view={mk} errStyle="box" />}
           </div>
         )}
         {totpRequired && ticket !== null && (

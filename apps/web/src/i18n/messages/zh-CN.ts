@@ -2434,16 +2434,10 @@ export const messages = {
   'auth.error.forbidden_origin': '请求来源不被允许。',
   'auth.error.unknown': '登录失败：请重试。',
 
-  // q-mine-login-entry（master key 登录面；hint = G-6 权威文案，勿提启动日志/config/env）
+  // q-mine-login-entry（master key 登录面；显隐入口只有眼睛图标钮）
   'auth.masterKey.title': '用 master key 登录',
   'auth.masterKey.label': 'MASTER KEY',
   'auth.masterKey.placeholder': '粘贴 master key',
-  'auth.masterKey.hint':
-    'master key 由部署者运行 {cmdSet} 生成，只在首次设定时显示一次，请自行保管。丢失后须在本机运行 {cmdReset} 重置，不能远程找回。',
-  'auth.masterKey.cmdSet': 'vessel auth master-key set',
-  'auth.masterKey.cmdReset': 'vessel auth master-key reset',
-  'auth.masterKey.show': '显示',
-  'auth.masterKey.hide': '隐藏',
   'auth.masterKey.showAria': '显示 master key（会明文出现在屏幕上）',
   'auth.masterKey.hideAria': '隐藏 master key',
   'auth.masterKey.verifying': '验证中…',
@@ -2457,7 +2451,6 @@ export const messages = {
   'auth.logoutError': '登出失败：请重试。',
   'auth.login.or': '或',
   'auth.login.masterKeyEntry': '用 master key 登录',
-  'auth.login.masterKeyBack': '返回口令登录',
   // 0.56 P2：一次性引导码换来的设置会话。
   'auth.setup.title': '设置登录凭据',
   'auth.setup.subtitle':

@@ -9,32 +9,10 @@
  * @module web/domains/auth/MasterKeyForm
  */
 import { type FormEvent, useEffect, useId } from 'react';
-import { Button, Field, Input } from '../../components/ui';
+import { Button, Field, Icon, Input } from '../../components/ui';
 import { cn } from '../../components/ui/cn';
 import { t, useLocale } from '../../i18n';
 import { fmtDuration, type MasterKeyError, type MasterKeyLoginView } from './useMasterKeyLogin';
-
-/** G-6 权威 hint：{cmdSet}/{cmdReset} 渲染为 mono <code>（勿提日志/config/env）。 */
-function Hint() {
-  const parts = t('auth.masterKey.hint').split(/(\{cmdSet\}|\{cmdReset\})/);
-  return (
-    <span className="text-sm leading-normal text-muted wrap-anywhere">
-      {parts.map((part, index) =>
-        part === '{cmdSet}' || part === '{cmdReset}' ? (
-          <code
-            key={part}
-            className="rounded-xs bg-sunken px-0.75 font-mono text-xs whitespace-nowrap text-muted"
-          >
-            {t(part === '{cmdSet}' ? 'auth.masterKey.cmdSet' : 'auth.masterKey.cmdReset')}
-          </code>
-        ) : (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 静态 i18n 模板片段，顺序恒定、无重排/增删
-          <span key={index}>{part}</span>
-        ),
-      )}
-    </span>
-  );
-}
 
 /** 错误行：文案（11.5px danger）+ 原始码（mono，aria-hidden 防 TTS 逐字读码）。 */
 function ErrorRow({ error, errId, box }: { error: MasterKeyError; errId: string; box: boolean }) {
@@ -116,24 +94,27 @@ export function MasterKeyForm({ view, errStyle = 'inline', compact = false }: Ma
             disabled={busy}
             onAnimationEnd={view.clearShake}
             className={cn(
-              'pr-15 font-mono text-lg',
+              'mk-input pr-12 font-mono text-lg',
               compact && 'text-md',
               view.shake && 'mk-shake',
             )}
           />
-          {/* 显示/隐藏：只切 type，不改 value 语义、不自动复制（安全约束 4）。 */}
+          {/* 显示/隐藏：只切 type，不改 value 语义、不自动复制（安全约束 4）。
+              唯一的显隐入口 = 这颗眼睛（shown → 斜杠眼）；浏览器原生 password
+              reveal 由 `.mk-input` 压掉（见 overlays.css），任何浏览器、三个载体
+              都只有一颗眼睛，不会出现「文字钮 + 原生眼睛」两颗。 */}
           <button
             type="button"
             className={cn(
-              'absolute top-1/2 right-0 h-touch min-w-13 -translate-y-1/2 rounded-xs px-2.5 text-sm tracking-wide transition-colors',
-              invalid ? 'bg-danger-soft' : 'bg-sunken',
-              'text-accent-ink hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45',
+              'absolute top-1/2 right-0 flex size-touch -translate-y-1/2 items-center justify-center rounded-xs transition-colors',
+              'text-muted hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-45',
+              invalid && 'text-danger',
             )}
             aria-label={t(view.shown ? 'auth.masterKey.hideAria' : 'auth.masterKey.showAria')}
             disabled={busy}
             onClick={view.toggleShown}
           >
-            {t(view.shown ? 'auth.masterKey.hide' : 'auth.masterKey.show')}
+            <Icon name={view.shown ? 'eyeOff' : 'eye'} />
           </button>
         </div>
       </Field>
@@ -143,9 +124,7 @@ export function MasterKeyForm({ view, errStyle = 'inline', compact = false }: Ma
         <span role="status" className="text-sm leading-normal text-muted">
           {t('auth.masterKey.ready')}
         </span>
-      ) : (
-        <Hint />
-      )}
+      ) : null}
       {/* 秒数走视觉隐藏 aria-live=polite（30/10/0 里程碑原地更新，B5①）。
           B（canary 闸 3）：区域延存至 ready——归零瞬间 waiting=false 若立即卸载，
           liveText 的「现在可以重试。」落不进任何 live 区（SR 不播）；可见 ready

@@ -2569,16 +2569,10 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'auth.error.forbidden_origin': 'This request origin is not allowed.',
   'auth.error.unknown': 'Sign-in failed: please retry.',
 
-  // q-mine-login-entry (master key sign-in; hint = authoritative G-6 copy, no logs/config/env)
+  // q-mine-login-entry (master key sign-in; the show/hide control is the eye icon only)
   'auth.masterKey.title': 'Sign in with a master key',
   'auth.masterKey.label': 'MASTER KEY',
   'auth.masterKey.placeholder': 'Paste the master key',
-  'auth.masterKey.hint':
-    'The deployer creates the master key with {cmdSet}; it is shown only once at setup — keep it safe. If lost, reset it on the server machine with {cmdReset}; there is no remote recovery.',
-  'auth.masterKey.cmdSet': 'vessel auth master-key set',
-  'auth.masterKey.cmdReset': 'vessel auth master-key reset',
-  'auth.masterKey.show': 'Show',
-  'auth.masterKey.hide': 'Hide',
   'auth.masterKey.showAria': 'Show the master key as plain text on screen',
   'auth.masterKey.hideAria': 'Hide the master key',
   'auth.masterKey.verifying': 'Verifying…',
@@ -2592,7 +2586,6 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'auth.logoutError': 'Sign-out failed: please retry.',
   'auth.login.or': 'or',
   'auth.login.masterKeyEntry': 'Sign in with a master key',
-  'auth.login.masterKeyBack': 'Back to password',
   // 0.56 P2: setup session opened by a one-time bootstrap code.
   'auth.setup.title': 'Set up sign-in credentials',
   'auth.setup.subtitle':

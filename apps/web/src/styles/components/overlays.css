@@ -74,11 +74,19 @@
   }
 }
 
-/* 揭示态长 key 右缘 8px 渐隐（A8）：提示「还有内容」；既有 token 渐变，零新色值。 */
+/* 应用自绘的眼睛是唯一显隐入口（MasterKeyForm）：压掉浏览器原生 password
+   reveal（Edge / Chromium 的 ::-ms-reveal 眼睛），否则同一字段会出现两颗眼睛。
+   只作用于 master key 输入框（.mk-input），其它页面的密码字段保持浏览器原生行为。 */
+.mk-input::-ms-reveal {
+  display: none;
+}
+
+/* 揭示态长 key 右缘 8px 渐隐（A8）：提示「还有内容」；既有 token 渐变，零新色值。
+   right = 眼睛键宽度（44px = size-touch），渐隐紧贴键左缘。 */
 .mk-revealed::after {
   content: "";
   position: absolute;
-  right: 52px;
+  right: 44px;
   top: 8px;
   bottom: 8px;
   width: 8px;
