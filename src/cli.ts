@@ -190,6 +190,8 @@ import {
 import { FACTORY_PLUGINS } from './plugin/plugin-loader';
 import { createPluginSurface } from './plugin/plugin-surface';
 import { createRunControl } from './run/run-control';
+import { resolveDurableOptions, resolveRunStorePath } from './run/run-record-store-factory';
+import { type StaleRunInspectorHandle, startStaleRunInspector } from './run/stale-run-inspector';
 import { type BootstrapResult, bootstrap } from './runtime/bootstrap';
 import { hasBootRegistryKey, legacyPresentFromSources } from './runtime/model-registry-wiring';
 import { installProcessErrorHandlers } from './runtime/process-handlers';
@@ -876,6 +878,11 @@ async function runWithConfig(result: BootstrapResult) {
    * session 锁）。只记录退出码，统一走公共清理后再退出。
    */
   let headlessExitCode: number | undefined;
+  /**
+   * M-4（q-zombie-runs-finalize-hardening）：run 级只读巡检句柄。
+   * 只读零写（`readdir` + `readFile`）、无 RPC 面、定时器 unref；退出时在 activeCleanup 停。
+   */
+  let staleRunInspector: StaleRunInspectorHandle | undefined;
 
   // 0.6 A4：connect 模式下展示远端 node。headless 写 stderr，避免污染 stdout。
   if (result.remote) {
@@ -1110,6 +1117,18 @@ async function runWithConfig(result: BootstrapResult) {
     noteStartup('sweep.checked', sweep.checked);
     noteStartup('sweep.repaired', sweep.repaired.length);
     markStartup('sweep');
+    // M-4（q-zombie-runs-finalize-hardening）：run 级只读巡检 + 结构化告警，让僵死面可观测。
+    // 零写（只读目录与记录）、不持锁、不阻塞 resume/写入路径；阈值与护栏（N / 超时 / 周期 /
+    // 限频）走 `VESSEL_STALE_RUN_*` env，默认开启，`VESSEL_STALE_RUN_INSPECT=off` 关停。
+    // 只在 durable file 后端装配（memory 后端没有目录可扫；durable 关闭时也没有 run 记录）。
+    {
+      const durable = resolveDurableOptions(config, {
+        tenantRunsDir: gatewayBundle.tenantPaths.runs_dir,
+      });
+      if (durable.enabled && durable.backend === 'file') {
+        staleRunInspector = startStaleRunInspector({ dir: resolveRunStorePath(durable.path) });
+      }
+    }
     // 重启唤醒（runlost-graceful-restart-audit §4.5 / §5.1，补 G1 后半 / G5 / G6 / G7）：
     // 1) sweep 修复过的会话（force/崩溃无标记）发有疤恢复卡——至少「说得清」；
     // 2) 启动 dispatch sweep：重建 noticeDirty + 有界主动投递，有 pending 可直投条目
@@ -2446,6 +2465,10 @@ async function runWithConfig(result: BootstrapResult) {
     await runShutdownStep(shutdownStepEmit, 'cleanup.foregroundLock.release', async () => {
       await foregroundGatewayLock?.release();
     });
+    await runShutdownStep(shutdownStepEmit, 'cleanup.staleRunInspect.stop', async () => {
+      staleRunInspector?.stop();
+      staleRunInspector = undefined;
+    });
   };
 
   let shutdownSignal: 'SIGINT' | 'SIGTERM' | undefined;
@@ -2534,6 +2557,10 @@ async function runWithConfig(result: BootstrapResult) {
     });
     await runShutdownStep(shutdownStepEmit, 'cleanup.foregroundLock.release', async () => {
       await foregroundGatewayLock?.release();
+    });
+    await runShutdownStep(shutdownStepEmit, 'cleanup.staleRunInspect.stop', async () => {
+      staleRunInspector?.stop();
+      staleRunInspector = undefined;
     });
   };
 

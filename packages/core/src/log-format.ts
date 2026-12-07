@@ -459,6 +459,51 @@ export const EVENT_FIELDS: Record<string, readonly FieldSpec[]> = {
     { key: 'us' },
     { key: 'first_token' },
   ],
+  /**
+   * run 级只读巡检的僵死面告警（q-zombie-runs-finalize-hardening M-4）。
+   *
+   * `by_agent` / `by_day` 是对象：JSON 逃生阀给全量结构；pretty 行走 `path` 类只为
+   * 避开 `text` 的 60 字截断（两者在源头已截断到 8 键 + `other`，单行有界）。
+   * 不含 run_id / session_id / token / 凭据；`basis=time` 标注「时间口径仅观测/兜底」。
+   */
+  'run.stale.detected': [
+    { key: 'tier' },
+    { key: 'basis' },
+    { key: 'count', kind: 'value' },
+    { key: 'oldest_age_hours', kind: 'value' },
+    { key: 'by_agent', kind: 'path' },
+    { key: 'by_day', kind: 'path' },
+    { key: 'files', kind: 'value' },
+    { key: 'skipped', kind: 'count' },
+    { key: 'dur', from: ['sweep_ms'], kind: 'ms' },
+  ],
+  /** 僵死面归零迁移（只在「从有到无」时发一次）。 */
+  'run.stale.cleared': [
+    { key: 'tier' },
+    { key: 'basis' },
+    { key: 'count', kind: 'value' },
+    { key: 'files', kind: 'value' },
+    { key: 'skipped', kind: 'count' },
+    { key: 'dur', from: ['sweep_ms'], kind: 'ms' },
+  ],
+  /** 每周期成本 / 覆盖观测（首轮 info，其后 debug）。 */
+  'run.stale.inspect': [
+    { key: 'sweep', kind: 'value' },
+    { key: 'reads', from: ['cycle_reads'], kind: 'count' },
+    { key: 'scanned', kind: 'value' },
+    { key: 'total', kind: 'value' },
+    { key: 'partial', kind: 'flag' },
+    { key: 'skipped', kind: 'count' },
+    { key: 'dur', from: ['duration_ms'], kind: 'ms' },
+    { key: 'interval', from: ['interval_ms'], kind: 'ms' },
+    { key: 'max_records', kind: 'value' },
+    { key: 'timeout', from: ['timeout_ms'], kind: 'ms' },
+  ],
+  /** 巡检整周期失败（列目录失败等）；同 `alertMinIntervalMs` 限频。 */
+  'run.stale.inspect.failed': [
+    { key: 'sweep', kind: 'value' },
+    { key: 'error', kind: 'path' },
+  ],
 };
 
 /** 定义表里没有的事件：字段全留，只按 key 名推断种类。 */
