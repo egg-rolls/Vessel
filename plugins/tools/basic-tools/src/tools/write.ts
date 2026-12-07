@@ -29,6 +29,7 @@ import {
   evaluatePath,
   isDirectory,
   type PathBoundary,
+  posixDialectIssue,
   resolveCallCwd,
   resolveToolPath,
 } from '../path-boundary.js';
@@ -284,6 +285,9 @@ function writeFileText(
 
   const baseCwd = resolveCallCwd(config, ctx.cwd);
   const absolute = resolveToolPath(baseCwd.path, inputPath);
+  // 路径方言 fail-loud（批①）：win32 宿主收到不可解析的 POSIX 绝对路径必须报错。
+  const dialect = posixDialectIssue(inputPath, absolute);
+  if (dialect !== undefined) return dialect;
   // 防御性检查：与 read / edit 同一条边界；绕过 checkPermission 也不得写敏感路径。
   // symlink 逃逸同样在这里被拦：evaluatePath 按 canonicalPath（realpath）判定。
   if (evaluatePath(absolute, boundary) === 'deny') return PATH_DENIED_TEXT;

@@ -13,6 +13,7 @@ import {
   escapeRegExp,
   evaluatePath,
   type PathBoundary,
+  posixDialectIssue,
   resolveCallCwd,
   resolveToolPath,
 } from '../path-boundary.js';
@@ -518,6 +519,9 @@ async function runGrep(
   const inputPath = readString(args, 'path');
   const baseCwd = resolveCallCwd(config, ctx.cwd);
   const absolute = resolveToolPath(baseCwd.path, inputPath === '' ? '.' : inputPath);
+  // 路径方言 fail-loud（批①）：win32 宿主收到不可解析的 POSIX 绝对路径必须报错。
+  const dialect = posixDialectIssue(inputPath, absolute);
+  if (dialect !== undefined) return dialect;
   if (evaluatePath(absolute, boundary) === 'deny') return PATH_DENIED_TEXT;
   if (inputPath !== '' && dependsOnBaseCwd(inputPath) && baseCwd.issue !== undefined) {
     return baseCwd.issue;

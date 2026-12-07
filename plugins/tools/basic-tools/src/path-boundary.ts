@@ -3,7 +3,7 @@
  * baseCwd 解析、realpath 边界判定、bash 命令文本 denylist 匹配。
  */
 
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { attachmentStagingRoot } from '@vessel-agent/core';
@@ -98,6 +98,28 @@ export function resolveCallCwd(config: BasicToolsConfig, ctxCwd: string | undefi
 /** 工具路径解析：`~` 展开；相对路径按 baseCwd；绝对路径不变 */
 export function resolveToolPath(baseCwd: string, entry: string): string {
   return path.resolve(baseCwd, expandHomePrefix(entry));
+}
+
+/**
+ * 路径方言 fail-loud（q-edit-tool-root-ignores-worktree 批①）。
+ *
+ * 背景：文件工具跑在 **Windows 宿主**（bun.exe），而 bash 工具跑在 WSL —— 同一份
+ * `/mnt/d/...` 在两边指不同位置。win32 上 `path.resolve('/mnt/d/x')` 会静默落到
+ * 「当前盘根 + \\mnt\\d\\x」（例如 `C:\\mnt\\d\\x`），写出去的文件 bash 侧看不见
+ * ＝ **静默丢失**（ws-resume-perf-lead 实证）。因此：win32 宿主 + POSIX 绝对路径 +
+ * 按 Windows 语义解析后**不存在** ⇒ 明确报错，绝不落盘。
+ *
+ * 只在 handler 侧调用（read / edit / write / grep）；**bash 工具不适用**（它本来就跑在
+ * POSIX 视图）。非 win32 宿主、相对路径、`~` 前缀、解析后确实存在的路径一律不拦。
+ */
+export function posixDialectIssue(entry: string, resolved: string): string | undefined {
+  if (process.platform !== 'win32') return undefined;
+  if (!entry.startsWith('/')) return undefined;
+  if (existsSync(resolved)) return undefined;
+  return (
+    `错误：路径方言不匹配——「${entry}」是 POSIX 绝对路径，在 Windows 宿主上不可解析` +
+    `（会被当成当前盘根下的路径：${resolved}）。请改用 <盘符>:/... 形式（例如 D:/...）。`
+  );
 }
 
 /** 相对路径（且不是 `~`）才会依赖 baseCwd */

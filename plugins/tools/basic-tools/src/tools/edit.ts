@@ -11,6 +11,7 @@ import {
   dependsOnBaseCwd,
   evaluatePath,
   type PathBoundary,
+  posixDialectIssue,
   resolveCallCwd,
   resolveToolPath,
 } from '../path-boundary.js';
@@ -57,6 +58,9 @@ function editFile(
 
   const baseCwd = resolveCallCwd(config, ctx.cwd);
   const absolute = resolveToolPath(baseCwd.path, inputPath);
+  // 路径方言 fail-loud（批①）：win32 宿主收到不可解析的 POSIX 绝对路径必须报错。
+  const dialect = posixDialectIssue(inputPath, absolute);
+  if (dialect !== undefined) return dialect;
   // 防御性检查：与 read 同一条边界；绕过 checkPermission 也不得改敏感路径
   if (evaluatePath(absolute, boundary) === 'deny') {
     return PATH_DENIED_TEXT;

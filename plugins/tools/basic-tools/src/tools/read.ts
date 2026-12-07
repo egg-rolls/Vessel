@@ -11,6 +11,7 @@ import {
   dependsOnBaseCwd,
   evaluatePath,
   type PathBoundary,
+  posixDialectIssue,
   resolveCallCwd,
   resolveToolPath,
 } from '../path-boundary.js';
@@ -44,6 +45,9 @@ function readFileSlice(
   if (inputPath === '') return '错误：path 不能为空';
   const baseCwd = resolveCallCwd(config, ctx.cwd);
   const absolute = resolveToolPath(baseCwd.path, inputPath);
+  // 路径方言 fail-loud（批①）：win32 宿主收到不可解析的 POSIX 绝对路径必须报错。
+  const dialect = posixDialectIssue(inputPath, absolute);
+  if (dialect !== undefined) return dialect;
   // 防御性检查：即使调用方绕过 checkPermission，也绝不读取敏感路径。
   // 相对路径先按 baseCwd 解析，边界按解析后的绝对路径判定（不因 baseCwd 放宽）。
   if (evaluatePath(absolute, boundary) === 'deny') {
