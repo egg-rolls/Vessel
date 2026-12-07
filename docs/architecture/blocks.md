@@ -198,8 +198,10 @@ scheme（草稿 token 不发送，天然不见）。
 **A2A（agent send，P2 additive）**：工具面暴露 `refs` 参数（与用户 send 同一
 `normalizeRefs` 形状归一），owner 路经 `service.dispatch`、成员路经
 `TeamService.send` 主 dispatch + Team 日志 mention 条目携带引用。边界：refs 是
-node-local 路径，地址（2/3 段）/ human / 裸名跨节点升级路显式拒绝（federation wire
-无 refs 字段，不扩 wire）；`message_id` 重投与 refs 互斥（既有消息自带 refs）。
+node-local 路径，地址（2/3 段）/ human 显式拒绝（federation wire 无 refs 字段，
+不扩 wire）；裸名只在本队解析、不再升级到本机其它 Team / 可访问节点
+（q-send-bare-name-own-team），本队无该成员即 unknown_member；`message_id` 重投与
+refs 互斥（既有消息自带 refs）。
 `inline?` 同形透传（file-ref-ux A1：`normalizeRefs` 只写 `true` 键，缺省 = 不内联；
 入池闸在装配层按它判定，与用户 send 同一口径）。
 

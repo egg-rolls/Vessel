@@ -345,7 +345,8 @@ export interface TeamAgentSendInput {
   /**
    * 块 P2 additive（内部透传，不扩 wire）：附件引用，与 `DispatchInput.refs` 同一形状
    * （只有路径与元信息）。只支持本机成员投递路（主 dispatch + Team 日志 mention）；
-   * 地址 / human / 跨节点升级路无法携带 node-local 路径，显式拒绝（不静默丢）。
+   * 地址 / human 无法携带 node-local 路径，显式拒绝（不静默丢）；裸名只在本队解析
+   * （q-send-bare-name-own-team），不存在跨节点升级路。
    */
   refs?: MessageRef[];
 }

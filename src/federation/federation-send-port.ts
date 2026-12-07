@@ -58,7 +58,10 @@ export interface FederationSendPortOptions {
   secrets?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
-  /** 裸名跨节点查找的**总**预算（缺省 2000ms）；不是每个 peer 各等一次。 */
+  /**
+   * 裸名跨节点查找的**总**预算（缺省 2000ms）；不是每个 peer 各等一次。
+   * q-send-bare-name-own-team 后裸名不再跨节点查找，本项现无调用方（端口保留，清理另卡）。
+   */
   lookupTimeoutMs?: number;
   now?: () => number;
   generateId?: () => string;
