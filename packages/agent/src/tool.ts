@@ -93,8 +93,16 @@ type HireKind = (typeof HIRE_KINDS)[number];
 /**
  * M-5 限期 handler-only 兼容窗口：handler 仍接受 `create`（等价 `hire` + kind:"peer"，仅成员），
  * 但 `create` 不进任何 schema、不进任何描述（不违背「描述动作名 ⊆ 该 schema 的 action.enum」）。
- * 窗口期＝一个 canary 观测周期；移除条件＝窗口内 `create` 命中计数为 0
- * （计数＝结构化日志 `agent.tool.create_compat` 行数）；移除后若再现调用（计数 > 0）即回开窗口并记录。
+ *
+ * 计数：兼容命中＝`agent.tool.create_compat`；拒绝路径＝`agent.tool.create_rejected`
+ * （窗口关闭后的 unknown action、以及窗口内 owner 调用者），两条都落结构化日志。
+ *
+ * 移除条件（main 闸2 裁点①·加严）：**不得在生产 restart 前移除**；须同时满足
+ *   (1) canary 观测周期内 `create_compat` 计数 = 0；
+ *   (2) **生产重启后**再跑一个观测周期，`create_compat` 计数仍 = 0。
+ * 移除后若再现调用（`create_rejected` 计数 > 0）即回开窗口并记录。
+ *
+ * 回滚（裁点③）：先把本开关置 `false`（保留代码路径一个 release 周期），确认无回滚需求后再删除分支。
  */
 const CREATE_COMPAT_WINDOW_ENABLED = true;
 
@@ -1056,6 +1064,15 @@ export function createAgentTool(
           const isCompatCreate = action === 'create';
           if (isCompatCreate) {
             if (isOwnerCaller) {
+              console.warn(
+                JSON.stringify({
+                  event: 'agent.tool.create_rejected',
+                  reason: 'owner_caller',
+                  caller_session: callerSession ?? null,
+                  owner_caller: true,
+                  at: new Date().toISOString(),
+                }),
+              );
               throw invalid(
                 'create is only available to team member callers during the compatibility window; owner should use hire',
               );
@@ -1519,6 +1536,19 @@ export function createAgentTool(
           }
         }
 
+        // 拒绝路径也要可观测：窗口关闭后的 `create`（以及任何绕过 schema 到达 handler 的 create）在此被拒，
+        // 落一条结构化日志，使「移除后若再现调用即回开窗口」可被观测（兼容命中走 agent.tool.create_compat）。
+        if (action === 'create') {
+          console.warn(
+            JSON.stringify({
+              event: 'agent.tool.create_rejected',
+              reason: 'unknown_action',
+              caller_session: callerSession ?? null,
+              owner_caller: isOwnerCaller,
+              at: new Date().toISOString(),
+            }),
+          );
+        }
         throw invalid(`unknown action "${String(action)}" (expected ${ACTIONS.join('|')})`);
       } catch (error) {
         return errorResult(error, ctx?.signal);
