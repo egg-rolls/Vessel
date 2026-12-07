@@ -35,6 +35,7 @@ import { gatewayBaseUrl, shutdownGateway } from '../../../gateway/reload';
 import { resolveConnectToken, resolveGatewayToken } from '../../../gateway/transport-factory';
 import { t } from '../../../i18n';
 import { SAFEPOINT_BUDGET_MS } from '../../../node/node-drain';
+import { modelPriceResolver } from '../../../observability/usage-pricing';
 import {
   createHttpRpcClient,
   type HttpRpcClient,
@@ -97,7 +98,7 @@ export async function stopFleetCommand(options: StopFleetOptions = {}): Promise<
   if (deps.config !== undefined) {
     config = deps.config;
   } else {
-    const loaded = await loadConfig({ env });
+    const loaded = await loadConfig({ env, modelPrices: modelPriceResolver });
     config = loaded.config;
     provenance = { sources: loaded.sources, paths: loaded.paths };
     for (const warning of loaded.validation.warnings) {

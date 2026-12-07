@@ -21,7 +21,7 @@
  * @module vessel/usage-pricing
  */
 
-import type { ModelEntry, PricingConfig } from '@vessel-agent/config';
+import type { ModelEntry, ModelPriceResolver, PricingConfig } from '@vessel-agent/config';
 import type { Usage, UsagePricing } from '@vessel-agent/core';
 
 const PER_MILLION = 1_000_000;
@@ -56,6 +56,14 @@ export function resolveModelPrices(
   }
   return models;
 }
+
+/**
+ * DI 注入面：把合并视图按 config 包声明的 `ModelPriceResolver` 形状导出，供
+ * `validateConfig` 的 `limits.totalCostLimit` 判据同源使用。类型等价由本标注经 tsc
+ * 证明（`NonNullable<ModelEntry['pricing']>` ≡ `ModelPricingConfig`）；本文件不新增
+ * 任何计价语义（签名与语义不变）。
+ */
+export const modelPriceResolver: ModelPriceResolver = resolveModelPrices;
 
 /**
  * 价格四元组 → 实际生效的四项单价。

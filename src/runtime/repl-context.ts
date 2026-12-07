@@ -22,6 +22,7 @@ import {
   removeAutoApproveRule,
 } from '../data/permission-store';
 import { createLiveMetricsProvider } from '../observability/observability-wiring';
+import { modelPriceResolver } from '../observability/usage-pricing';
 import type { createLocalRpcClient } from '../rpc/index';
 import type { DurableRunsControlLike } from '../run/durable-wiring';
 import type { createRunControl } from '../run/run-control';
@@ -211,6 +212,8 @@ export function createReplContext(rc: ReplContextAssemblyContext): {
     rpc: localRpcClient,
     tenant: { data_dir: tenantPaths.root },
     config,
+    // q-validator-totalcost-warning-merged-pricing：/reload 的 totalCostLimit 警告与运行期计价同源。
+    modelPrices: modelPriceResolver,
     version: readPackageVersion(),
     // 0.6.1：TUI "always" 与 /permissions 的用户 YAML 写回面。
     permissions: permissionsControl,

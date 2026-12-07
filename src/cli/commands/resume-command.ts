@@ -12,6 +12,7 @@ import {
   resolveEffectiveTenantId,
   resolveSingleTenantPaths,
 } from '../../data/data-paths';
+import { modelPriceResolver } from '../../observability/usage-pricing';
 import { previewOf } from '../../run/durable-wiring';
 import { closeRunRecordStore, createRunRecordStore } from '../../run/run-record-store-factory';
 
@@ -30,7 +31,15 @@ function clip(value: string, width: number): string {
 }
 
 export async function runResumeList(options: ConfigLoadOptions = {}): Promise<number> {
-  const { config, validation, tenantId: configTenantId, paths } = await loadConfig(options);
+  const {
+    config,
+    validation,
+    tenantId: configTenantId,
+    paths,
+  } = await loadConfig({
+    ...options,
+    modelPrices: modelPriceResolver,
+  });
 
   for (const warning of validation.warnings) console.warn(`⚠ ${warning.message}`);
   if (validation.errors.length > 0) {

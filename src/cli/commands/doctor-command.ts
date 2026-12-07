@@ -56,6 +56,7 @@ import {
   loadRootSecret,
   readKnownNodeId,
 } from '../../node/token-derive';
+import { modelPriceResolver } from '../../observability/usage-pricing';
 import { assertUniqueFeishuAppIds, type FeishuTenantConfig } from '../../plugin/feishu-wiring';
 import { declarativePluginEntries } from '../../plugin/plugin-config';
 import { PluginLoader } from '../../plugin/plugin-loader';
@@ -278,6 +279,7 @@ export async function doctorCommand(options: DoctorOptions): Promise<DoctorComma
   checks.push({ name: 'version', status: 'info', message: version });
 
   const loaded = await loadConfig({
+    modelPrices: modelPriceResolver,
     ...(options.configPath !== undefined ? { configPath: options.configPath } : {}),
     ...(options.userConfigPath !== undefined ? { userConfigPath: options.userConfigPath } : {}),
     env,

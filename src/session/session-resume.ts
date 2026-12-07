@@ -23,6 +23,7 @@ import {
   resolveEffectiveTenantId,
   resolveSingleTenantPaths,
 } from '../data/data-paths';
+import { modelPriceResolver } from '../observability/usage-pricing';
 import { createSessionStore } from './session-factory';
 
 /** 列表展示上限 */
@@ -59,7 +60,7 @@ interface SqliteSessionListRow {
 
 /** 读公共配置并解析根布局；非根布局数据 fail-fast。 */
 async function resolveLocalLayout(options: LocalSessionOptions): Promise<LocalLayout> {
-  const loaded = await loadConfig(options);
+  const loaded = await loadConfig({ ...options, modelPrices: modelPriceResolver });
   if (loaded.validation.errors.length > 0) {
     const details = loaded.validation.errors.map((error) => error.message).join('; ');
     throw new Error(`invalid_config: ${details}`);

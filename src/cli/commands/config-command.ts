@@ -47,6 +47,7 @@ import {
 } from '../../config/ui-settings';
 import { expandHome, resolveDataDir, resolveIsolatedConfigRoot } from '../../data/data-paths';
 import { t } from '../../i18n';
+import { modelPriceResolver } from '../../observability/usage-pricing';
 import { ui } from '../output';
 
 type EnvMap = Record<string, string | undefined>;
@@ -481,6 +482,7 @@ export async function configShowCommand(
   options: ConfigShowOptions = {},
 ): Promise<ConfigCommandResult> {
   const result = await loadConfig({
+    modelPrices: modelPriceResolver,
     configPath: options.configPath,
     userConfigPath: options.userConfigPath,
     env: options.env ?? process.env,
@@ -575,6 +577,7 @@ export async function configExplainCommand(
 ): Promise<ConfigCommandResult> {
   const env = options.env ?? process.env;
   const loaded = await loadConfig({
+    modelPrices: modelPriceResolver,
     configPath: options.configPath,
     userConfigPath: options.userConfigPath,
     env,

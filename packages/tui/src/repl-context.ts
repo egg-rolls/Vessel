@@ -11,7 +11,7 @@
  * ReplContext 类型由 emma 定义，egg-rolls 认可。本文件是 draft proposal。
  */
 
-import type { VesselConfig } from '@vessel-agent/config';
+import type { ModelPriceResolver, VesselConfig } from '@vessel-agent/config';
 import type {
   EventStream,
   FrozenRpcCode,
@@ -341,4 +341,12 @@ export interface ReplContext {
 
   /** 界面语言读写；写入用户配置 ui.language */
   settings?: ReplSettingsControl;
+
+  // ── q-validator-totalcost-warning-merged-pricing（asm 注入） ──
+
+  /**
+   * 合并视图解析器——`/reload` 重新 `loadConfig()` 时注入，使 `totalCostLimit`
+   * 警告判据与运行期计价同源；未注入（第三方嵌入）时回落 legacy 顶层判据。
+   */
+  modelPrices?: ModelPriceResolver;
 }

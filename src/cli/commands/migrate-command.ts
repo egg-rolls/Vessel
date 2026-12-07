@@ -11,6 +11,7 @@ import { loadConfig, type VesselConfig } from '../../../packages/config/src/inde
 import { formatConfigErrors } from '../../config/config-error-format';
 import { resolveDataDir, resolveEffectiveTenantId } from '../../data/data-paths';
 import { MigrateError, type MigrateResult, migrate } from '../../data/migrate';
+import { modelPriceResolver } from '../../observability/usage-pricing';
 
 type EnvMap = Record<string, string | undefined>;
 
@@ -80,6 +81,7 @@ export async function migrateCommand(
     validation,
     paths: configPaths,
   } = await loadConfig({
+    modelPrices: modelPriceResolver,
     configPath: options.configPath,
     userConfigPath: options.userConfigPath,
     env,

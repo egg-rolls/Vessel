@@ -17,6 +17,7 @@ import {
 } from '../../data/data-paths';
 import { createEventStream } from '../../observability/observability-wiring';
 import { installTrace, type TraceControl } from '../../observability/trace-wiring';
+import { modelPriceResolver } from '../../observability/usage-pricing';
 import { executeEvalSuite } from '../../plugin/eval-wiring';
 import { PluginLoader } from '../../plugin/plugin-loader';
 import { createProvider } from '../../runtime/provider-factory';
@@ -70,7 +71,15 @@ export async function runEvalCommand(
     ...(options.configPath !== undefined ? { configPath: options.configPath } : {}),
     ...(options.userConfigPath !== undefined ? { userConfigPath: options.userConfigPath } : {}),
   };
-  const { config, validation, tenantId: configTenantId, paths } = await loadConfig(loadOptions);
+  const {
+    config,
+    validation,
+    tenantId: configTenantId,
+    paths,
+  } = await loadConfig({
+    ...loadOptions,
+    modelPrices: modelPriceResolver,
+  });
   sendWarnings(validation.warnings);
   if (validation.errors.length > 0) {
     console.error(formatConfigErrors(validation.errors, { paths }));

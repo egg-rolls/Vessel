@@ -3,6 +3,7 @@
  * @module @vessel-agent/config
  */
 
+import { resolveModelRef, synthesizeLegacyRegistry } from './model-registry.js';
 import type {
   AttentionConfig,
   AuthConfig,
@@ -11,6 +12,7 @@ import type {
   ConfigValidationWarning,
   GatewayConfig,
   HubConfig,
+  ModelPriceResolver,
   TimelineConfig,
   TraceConfig,
   VesselConfig,
@@ -313,11 +315,45 @@ function validatePluginExpose(path: string, value: unknown, errors: ConfigValida
 }
 
 /**
+ * 解析运行期默认链的有效 wire 名（`models.default ?? provider.model ?? 协议默认`）。
+ *
+ * 纯内存、无副作用、不读 env（`VESSEL_MODEL` 覆盖不在静态校验判据内）；`legacyPresent`
+ * 取缺省 true（与今天 legacy 透传行为等价）。任何解析失败（`ModelRefError` 等）收敛为
+ * `undefined`（不可解析 ⇒ 调用方仍警告）——warning-only 不改控制流。
+ */
+function resolveDefaultModelWire(config: VesselConfig): string | undefined {
+  try {
+    return resolveModelRef(synthesizeLegacyRegistry(config), undefined)?.wireModel;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 有效默认模型是否有价（注入路径的唯一判据；纯函数、无副作用、不读 env）。
+ *
+ * 必须在模块级取 `config.models?.entries`：`validateConfig` 体内 `config.models` 已被
+ * `isPlainObject` 类型守卫收窄为 `ModelsConfig | Record<string, unknown>`（`entries`
+ * 退化为 `unknown`），在体内直接取会触发 TS2345。
+ */
+function defaultModelPriced(config: VesselConfig, modelPrices: ModelPriceResolver): boolean {
+  const wire = resolveDefaultModelWire(config);
+  return (
+    wire !== undefined && modelPrices(config.pricing, config.models?.entries)[wire] !== undefined
+  );
+}
+
+/**
  * 校验 Vessel 配置。所有字段为 camelCase（ADR-019）。
  * @param config 配置对象
+ * @param deps 可选注入：`modelPrices` ＝合并视图解析器（装配层 `modelPriceResolver`）；
+ *   注入后 `limits.totalCostLimit` 判据与运行期计价同源；未注入回落 legacy 顶层判据。
  * @returns 校验结果
  */
-export function validateConfig(config: VesselConfig): ConfigValidationResult {
+export function validateConfig(
+  config: VesselConfig,
+  deps: { modelPrices?: ModelPriceResolver } = {},
+): ConfigValidationResult {
   const errors: ConfigValidationError[] = [];
   const warnings: ConfigValidationWarning[] = [];
 
@@ -654,15 +690,31 @@ export function validateConfig(config: VesselConfig): ConfigValidationResult {
     validatePricing(config.pricing, errors);
   }
   if (config.limits?.totalCostLimit !== undefined) {
-    const model = config.provider?.model;
-    const priced = model !== undefined && config.pricing?.models?.[model] !== undefined;
-    if (!priced) {
-      warnings.push({
-        path: 'limits.totalCostLimit',
-        message:
-          'totalCostLimit has no effect without pricing.models.<provider.model>; ' +
-          'configure a per-model price table to accumulate total_cost.',
-      });
+    if (deps.modelPrices !== undefined) {
+      // q-validator-totalcost-warning-merged-pricing：判据与运行期计价同源（wire 由本包
+      // resolveModelRef/synthesizeLegacyRegistry 解析，价格查注入的合并视图；不内联第二套
+      // 判据，见 defaultModelPriced）。不可解析 / 无价 ⇒ 仍警告；有价 ⇒ 不警告。
+      const priced = defaultModelPriced(config, deps.modelPrices);
+      if (!priced) {
+        warnings.push({
+          path: 'limits.totalCostLimit',
+          message:
+            'totalCostLimit has no effect without a price for the effective default model; ' +
+            'set models.entries.<key>.pricing in the model registry or pricing.models.<wire>.',
+        });
+      }
+    } else {
+      // 未注入（legacy 路径）：保持既有顶层判据与文案，逐字零回归。
+      const model = config.provider?.model;
+      const priced = model !== undefined && config.pricing?.models?.[model] !== undefined;
+      if (!priced) {
+        warnings.push({
+          path: 'limits.totalCostLimit',
+          message:
+            'totalCostLimit has no effect without pricing.models.<provider.model>; ' +
+            'configure a per-model price table to accumulate total_cost.',
+        });
+      }
     }
   }
 

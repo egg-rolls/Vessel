@@ -30,6 +30,7 @@ import {
 } from '../../data/data-paths';
 import { type PruneNote, type PruneReport, pruneTenantData } from '../../data/prune-wiring';
 import { t } from '../../i18n';
+import { modelPriceResolver } from '../../observability/usage-pricing';
 import { pruneFleetIndexDown } from './prune-fleet-index';
 
 type EnvMap = Record<string, string | undefined>;
@@ -180,6 +181,7 @@ export async function pruneCommand(options: PruneCommandOptions = {}): Promise<P
     validation,
     paths: configPaths,
   } = await loadConfig({
+    modelPrices: modelPriceResolver,
     configPath: options.configPath,
     userConfigPath: options.userConfigPath,
     env,

@@ -864,7 +864,7 @@ export async function loadConfig(options: ConfigLoadOptions = {}): Promise<Confi
   }
 
   // 8. 校验配置（含未知键、项目密钥、已删除的 tenant 键 fail-fast）
-  const validation = validateConfig(config);
+  const validation = validateConfig(config, { modelPrices: options.modelPrices });
   if (preErrors.length > 0) {
     validation.errors.push(...preErrors);
     validation.valid = validation.errors.length === 0;

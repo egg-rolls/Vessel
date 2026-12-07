@@ -183,6 +183,7 @@ import { SAFEPOINT_BUDGET_MS } from '../../../node/node-drain';
 import { nodeJsonPath } from '../../../node/node-identity';
 // 0.56：派生 token（显式配置永远优先；未配置时自动派生，绝不再「未配置就挂」）。
 import { effectiveNodeToken, effectivePlatformToken } from '../../../node/token-derive';
+import { modelPriceResolver } from '../../../observability/usage-pricing';
 import { assertUniqueFeishuAppIds } from '../../../plugin/feishu-wiring';
 import { RpcClientError } from '../../../rpc';
 import { createHttpRpcClient } from '../../../rpc/http-client';
@@ -269,7 +270,7 @@ async function resolveContext(deps: GatewayCommandDeps): Promise<ResolvedContext
   if (deps.config !== undefined) {
     config = deps.config;
   } else {
-    const loaded = await loadConfig();
+    const loaded = await loadConfig({ modelPrices: modelPriceResolver });
     config = loaded.config;
     // 0.56：配置层警告（`serve:` 已改名 `node:`、`node:`/`serve:` 同时出现等）
     // 必须在 gateway 上也可见 —— 否则只有 REPL / `config show` 会提示，运维看不到。

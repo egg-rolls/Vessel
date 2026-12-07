@@ -23,6 +23,7 @@ import {
 } from '../../packages/core/src/index';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
+import { modelPriceResolver } from '../observability/usage-pricing';
 import {
   buildPluginConfigMap,
   declarativePluginEntries,
@@ -58,7 +59,7 @@ export interface ToolAliasSummary {
 
 /** 按当前配置加载插件并列出工具（只读，无副作用） */
 export async function listTools(): Promise<ToolsListing> {
-  const { config, validation, tenantId } = await loadConfig();
+  const { config, validation, tenantId } = await loadConfig({ modelPrices: modelPriceResolver });
   const warnings = [
     ...validation.warnings.map((w) => w.message),
     ...validation.errors.map((e) => e.message),

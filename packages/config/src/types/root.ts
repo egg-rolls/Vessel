@@ -23,6 +23,7 @@ import type { MobileConfig } from './mobile.js';
 import type {
   GuardrailConfig,
   HookConfig,
+  ModelPriceResolver,
   ModelsConfig,
   PricingConfig,
   ProviderConfig,
@@ -220,6 +221,12 @@ export interface ConfigLoadOptions {
    * 供 `vessel config explain` 做逐层溯源。缺省 false，不影响既有加载路径。
    */
   captureLayers?: boolean;
+  /**
+   * q-validator-totalcost-warning-merged-pricing（additive）：注入合并视图解析器，供
+   * `validateConfig` 的 `limits.totalCostLimit` 判据与运行期计价同源。缺省不注入 ⇒
+   * 回落 legacy 顶层判据（零回归）；装配层展示 warnings 的入口传 `modelPriceResolver`。
+   */
+  modelPrices?: ModelPriceResolver;
 }
 
 /** 用户级配置（~/.vessel/config.yaml） */

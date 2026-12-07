@@ -18,6 +18,7 @@ import {
   resolveSingleTenantPaths,
 } from '../../data/data-paths';
 import { pruneTenantTrace } from '../../observability/trace-wiring';
+import { modelPriceResolver } from '../../observability/usage-pricing';
 
 type EnvMap = Record<string, string | undefined>;
 
@@ -61,6 +62,7 @@ export async function tracePruneCommand(
     validation,
     paths: configPaths,
   } = await loadConfig({
+    modelPrices: modelPriceResolver,
     configPath: options.configPath,
     userConfigPath: options.userConfigPath,
     env,

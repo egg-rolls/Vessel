@@ -145,6 +145,20 @@ export interface PricingConfig {
   models: Record<string, ModelPricingConfig>;
 }
 
+/**
+ * 合并视图解析器（DI 注入面，additive）：wire 名 → 价格四元组。
+ *
+ * 真值源实现＝装配层 `resolveModelPrices`（`src/observability/usage-pricing.ts`）；
+ * config 包**不 import 实现**（依赖方向单向），只声明形状，由调用方按需注入。
+ * 用途：`validateConfig` 的 `limits.totalCostLimit` 假警告判据须与运行期计价
+ * **同源**（注册条目价格唯一源 = `entry.pricing`，按 wire 名 `entry.name ?? key`
+ * 覆盖顶层 `pricing.models`）；未注入时调用方回落 legacy 顶层判据（零回归）。
+ */
+export type ModelPriceResolver = (
+  pricing: PricingConfig | undefined,
+  entries?: Record<string, ModelEntry>,
+) => Record<string, ModelPricingConfig>;
+
 /** 终止策略配置 */
 export interface TerminationConfig {
   maxIterations?: number;

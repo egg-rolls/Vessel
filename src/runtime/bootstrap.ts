@@ -31,7 +31,6 @@ import {
   type LocalRpcDispatcher,
   type PluginReloadResult,
 } from '../../packages/serve/src/index';
-
 import { resolveAgentWiring } from '../agent/agent-wiring';
 import type { PeerNoticeRouter } from '../agent/peer-notices';
 import { collectFeatures } from '../assembly/collect';
@@ -56,6 +55,7 @@ import { resolveNodeIdentity } from '../node/node-identity';
 import { configureLoggingFromConfig, createCliLogger } from '../observability/logging';
 import { markStartup, timeStartup } from '../observability/startup-timing';
 import { pruneTenantTrace } from '../observability/trace-wiring';
+import { modelPriceResolver } from '../observability/usage-pricing';
 import { declarativePluginEntries } from '../plugin/plugin-config';
 import {
   activateStartupPlugins,
@@ -126,6 +126,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     options.caFile,
   );
   const loaded = await loadConfig({
+    modelPrices: modelPriceResolver,
     ...(options.configPath !== undefined ? { configPath: options.configPath } : {}),
     ...(options.userConfigPath !== undefined ? { userConfigPath: options.userConfigPath } : {}),
     ...(cliOverrides !== undefined ? { cliOverrides } : {}),

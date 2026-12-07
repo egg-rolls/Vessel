@@ -1302,7 +1302,9 @@ function reloadCommand(): CommandEntry {
     run: async (_args, ctx, _state) => {
       try {
         const { loadConfig } = await import('@vessel-agent/config');
-        const { config: newConfig, validation } = await loadConfig();
+        const { config: newConfig, validation } = await loadConfig({
+          modelPrices: ctx.modelPrices,
+        });
         const lines = [''];
 
         if (validation.errors.length > 0) {
