@@ -25,7 +25,11 @@ import {
   type PluginHost,
 } from '@vessel-agent/core';
 import type { AgentControlLike } from '../../agent-control.js';
-import type { CapabilityAuditEntry } from '../../capability-audit.js';
+import type {
+  CapabilityAuditEntry,
+  CapabilityAuditEnvItem,
+  CapabilityAuditWriterRole,
+} from '../../capability-audit.js';
 import { principalAuditKey } from '../../engine-audit.js';
 import type { PluginCatalogItem } from '../../plugin-host/catalog.js';
 import type {
@@ -246,6 +250,68 @@ function normalizeConfigValue(key: string, raw: unknown): string | boolean | num
 }
 
 /**
+ * 归属字段（additive，P0 微批 2）：一次 RPC 调用的 caller 归属，单源派生
+ * （`config.set` / `plugins.config.set` 共用，不各拼一份）。
+ *
+ * - `agent_id` **只信 `ctx.principal.agent_id`**（`params.agent_id` 不参与归属）。
+ * - `writer_role`：principal 带 agent 身份 ⇒ `agent`，否则 `human`（含 auth 关闭下的
+ *   匿名回环 admin —— 诚实记为 human，不伪造 agent）。
+ * - `session_id`：沿用既有口径（桥从 ToolContext 注入，显式传入优先）⇒ **调用方可自报**，
+ *   只作辅助线索，不作身份判据。
+ * - `env_info`：**只给 key + value_hash**（C5 值脱敏，明文绝不落盘）；白名单外的键不记。
+ */
+const ATTRIBUTION_ENV_KEYS: readonly string[] = [
+  'VESSEL_SESSION_ID',
+  'VESSEL_RUN_ID',
+  'VESSEL_AGENT_ID',
+  'VESSEL_TEAM_ID',
+  'VESSEL_DATA_DIR',
+  'VESSEL_USER_CONFIG',
+  'VESSEL_GATEWAY_INSTANCE',
+];
+
+interface CallerAttribution {
+  principalKey: string;
+  connection: RpcMethodContext['connection'];
+  writerRole: CapabilityAuditWriterRole;
+  agentId?: string;
+  sessionId?: string;
+  requestId?: string;
+  envInfo?: CapabilityAuditEnvItem[];
+}
+
+function callerAttribution(
+  ctx: RpcMethodContext,
+  params: Record<string, unknown>,
+  env: Record<string, string | undefined> = process.env,
+): CallerAttribution {
+  const agentId = ctx.principal.agent_id;
+  const sessionId = typeof params.session_id === 'string' ? params.session_id : undefined;
+  const envInfo: CapabilityAuditEnvItem[] = [];
+  for (const key of ATTRIBUTION_ENV_KEYS) {
+    const value = env[key];
+    if (value === undefined || value === '') continue;
+    envInfo.push({ key, value_hash: createHash('sha256').update(value, 'utf-8').digest('hex') });
+  }
+  return {
+    principalKey: principalAuditKey(ctx.principal),
+    connection: ctx.connection,
+    writerRole: agentId !== undefined ? 'agent' : 'human',
+    ...(agentId !== undefined ? { agentId } : {}),
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    ...(ctx.request_id !== undefined ? { requestId: ctx.request_id } : {}),
+    ...(envInfo.length > 0 ? { envInfo } : {}),
+  };
+}
+
+/** 审计 value 哈希（与 B 档同口径：JSON 序列化后 sha256；明文绝不落盘）。 */
+function auditValueHash(value: unknown): string {
+  return createHash('sha256')
+    .update(JSON.stringify(value ?? null), 'utf-8')
+    .digest('hex');
+}
+
+/**
  * capability-approval M2：B 档写路径执行器（config.set 越键表 / plugins.config.set
  * 值域越界共消费；设计 §3/§6/§8）。
  *
@@ -265,14 +331,14 @@ async function executeBTierWrite(input: {
 }): Promise<{ backupSha8?: string; written: unknown }> {
   const { deps, method, key, value, scope, params, ctx } = input;
   const port = deps.capabilityApproval;
-  const principalKey = principalAuditKey(ctx.principal);
   // P0（q-config-write-caller-identity-audit）：归属只信 ctx.principal.agent_id（令牌签发强制绑定、token 派生自 agent secret）；params.agent_id 不参与归属。
-  const agentId = ctx.principal.agent_id;
-  const sessionId = typeof params.session_id === 'string' ? params.session_id : undefined;
+  const attribution = callerAttribution(ctx, params);
+  const { agentId, sessionId } = attribution;
   const valueHash = createHash('sha256')
     .update(JSON.stringify(value ?? null), 'utf-8')
     .digest('hex');
-  const auditBase = { principalKey, method, key, valueHash, agentId, sessionId };
+  // 归属字段 additive（P0 微批 2）：B 档审计记录带上 connection / writer_role / tier / request_id / env_info。
+  const auditBase = { ...attribution, method, key, valueHash, tier: 'B' as const };
   const deny: (reason: string, code: 'invalid_params' | 'forbidden' | 'not_supported') => never = (
     reason,
     code,
@@ -753,16 +819,13 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           const classification = classifyConfigKey(key);
           if (classification.tier === 'A') {
             deps.capabilityApproval?.audit({
-              principalKey: principalAuditKey(ctx.principal),
+              ...callerAttribution(ctx, params),
               method: 'config.set',
               key,
-              valueHash: createHash('sha256')
-                .update(JSON.stringify(params.value ?? null), 'utf-8')
-                .digest('hex'),
+              valueHash: auditValueHash(params.value),
               decision: 'deny',
               reason: `a_tier_hard_reject: ${classification.reason}`,
-              ...(agentId !== undefined ? { agentId } : {}),
-              ...(typeof params.session_id === 'string' ? { sessionId: params.session_id } : {}),
+              tier: 'A',
             });
             throw new RpcError(
               'forbidden',
@@ -774,6 +837,15 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           // CLI / ui-settings SettableConfigKey / packages/config validator 白名单零改动。
           // unknown（validator 未知结构 / 非法路径）fail-closed 拒。
           if (classification.tier !== 'B') {
+            deps.capabilityApproval?.audit({
+              ...callerAttribution(ctx, params),
+              method: 'config.set',
+              key,
+              valueHash: auditValueHash(params.value),
+              decision: 'deny',
+              reason: `unsupported_key: tier=${classification.tier}`,
+              tier: 'unknown',
+            });
             throw new RpcError('invalid_params', `Unsupported config key: ${key}`, { key });
           }
           let value: unknown = params.value;
@@ -818,7 +890,7 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
             verify: 'ok',
           };
         }
-        // C 档既有白名单路径（逐字节不变）。
+        // C 档既有白名单路径（写入语义逐字节不变；仅新增 caller 归属审计记录）。
         if (typeof control.set !== 'function') {
           throw new RpcError('not_supported', 'Config write is not available');
         }
@@ -833,12 +905,29 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
             ...(agentId !== undefined ? { agent_id: agentId } : {}),
           });
         } catch (error) {
+          deps.capabilityApproval?.audit({
+            ...callerAttribution(ctx, params),
+            method: 'config.set',
+            key,
+            valueHash: auditValueHash(value),
+            decision: 'write_failed',
+            reason: error instanceof Error ? error.message : 'Config write failed',
+            tier: 'C',
+          });
           if (error instanceof RpcError) throw error;
           throw new RpcError(
             'internal',
             error instanceof Error ? error.message : 'Config write failed',
           );
         }
+        deps.capabilityApproval?.audit({
+          ...callerAttribution(ctx, params),
+          method: 'config.set',
+          key,
+          valueHash: auditValueHash(value),
+          decision: 'write',
+          tier: 'C',
+        });
         return { ok: true, key, value };
       },
     },
@@ -1159,15 +1248,13 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
         const classification = classifyConfigKey(configPathKey);
         if (classification.tier === 'A') {
           deps.capabilityApproval?.audit({
-            principalKey: principalAuditKey(ctx.principal),
+            ...callerAttribution(ctx, params),
             method: 'plugins.config.set',
             key: configPathKey,
-            valueHash: createHash('sha256')
-              .update(JSON.stringify(params.value ?? null), 'utf-8')
-              .digest('hex'),
+            valueHash: auditValueHash(params.value),
             decision: 'deny',
             reason: `a_tier_hard_reject: ${classification.reason}`,
-            ...(ctx.principal.agent_id !== undefined ? { agentId: ctx.principal.agent_id } : {}),
+            tier: 'A',
           });
           throw new RpcError(
             'forbidden',
@@ -1177,6 +1264,15 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
         }
         const spec = deps.pluginSettingSpec?.(plugin);
         if (spec === undefined) {
+          deps.capabilityApproval?.audit({
+            ...callerAttribution(ctx, params),
+            method: 'plugins.config.set',
+            key: configPathKey,
+            valueHash: auditValueHash(params.value),
+            decision: 'deny',
+            reason: 'plugin_not_registered',
+            tier: 'unknown',
+          });
           throw new RpcError('not_found', `Plugin "${plugin}" is not registered.`, {
             resource: 'plugin',
             id: plugin,
@@ -1184,6 +1280,15 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
         }
         const item = spec.settings[key];
         if (item === null || typeof item !== 'object') {
+          deps.capabilityApproval?.audit({
+            ...callerAttribution(ctx, params),
+            method: 'plugins.config.set',
+            key: configPathKey,
+            valueHash: auditValueHash(params.value),
+            decision: 'deny',
+            reason: 'setting_not_declared',
+            tier: 'unknown',
+          });
           throw new RpcError(
             'invalid_params',
             `Setting "${key}" is not declared by plugin "${plugin}".`,
@@ -1203,6 +1308,15 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
                   ? typeof value === 'number' && Number.isInteger(value)
                   : false; // object/array 只读，不接受写
         if (!typeOk) {
+          deps.capabilityApproval?.audit({
+            ...callerAttribution(ctx, params),
+            method: 'plugins.config.set',
+            key: configPathKey,
+            valueHash: auditValueHash(params.value),
+            decision: 'deny',
+            reason: `type_mismatch: expected ${type ?? 'unknown'}`,
+            tier: 'unknown',
+          });
           throw new RpcError(
             'invalid_params',
             `Setting "${key}" expects type "${type ?? 'unknown'}".`,
@@ -1253,12 +1367,29 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
         try {
           await deps.pluginsConfigSet(plugin, key, value as string | number | boolean);
         } catch (error) {
+          deps.capabilityApproval?.audit({
+            ...callerAttribution(ctx, params),
+            method: 'plugins.config.set',
+            key: configPathKey,
+            valueHash: auditValueHash(value),
+            decision: 'write_failed',
+            reason: error instanceof Error ? error.message : 'Plugin config write failed',
+            tier: 'C',
+          });
           if (error instanceof RpcError) throw error;
           throw new RpcError(
             'internal',
             error instanceof Error ? error.message : 'Plugin config write failed',
           );
         }
+        deps.capabilityApproval?.audit({
+          ...callerAttribution(ctx, params),
+          method: 'plugins.config.set',
+          key: configPathKey,
+          valueHash: auditValueHash(value),
+          decision: 'write',
+          tier: 'C',
+        });
         // q-plugin-lifecycle §6.5 P2：settings 写后两模式都热应用——in-process 走 targetKey
         // 刷新，child 的 settings 值进 reload 指纹 → plugin-watch（盯用户 config）触发
         // manager.reload 重激活子进程（spawn 期 env 注入新值），均无需重启 gateway。

@@ -101,6 +101,7 @@ export function createMcpMethods(deps: McpMethodsDeps): RpcMethodDefinition[] {
           env: { type: 'object' },
           enabled: { type: 'boolean' },
           session_id: { type: 'string' },
+          // params.agent_id 保留仅为兼容旧调用方；不参与归属（归属只信 ctx.principal.agent_id）。
           agent_id: { type: 'string' },
         },
       },
@@ -117,10 +118,10 @@ export function createMcpMethods(deps: McpMethodsDeps): RpcMethodDefinition[] {
         if (!mcp?.setServer) {
           throw new RpcError('not_supported', 'MCP set-server is not available');
         }
-        // caller 归属（provenance journal，L-064）：agent_id 缺省从 RPC principal 注入
+        // caller 归属（provenance journal，L-064）：**只信 `ctx.principal.agent_id`**
         // （loopback owner 传输携 agent 身份；human/gateway token 缺省 = undefined）。
-        const agentId =
-          typeof params.agent_id === 'string' ? params.agent_id : ctx.principal.agent_id;
+        // params.agent_id 不参与归属（调用方可自报 ⇒ 伪造），仅保留为兼容入参。
+        const agentId = ctx.principal.agent_id;
         return await mcp.setServer({
           name: stringParam(params, 'name'),
           command: stringParam(params, 'command'),

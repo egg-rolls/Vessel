@@ -23,14 +23,29 @@ import { dirname } from 'node:path';
 import { hashPrincipalKey } from './engine-audit.js';
 import { logEvent } from './log-event.js';
 
-/** B 档审计决定（§3；timeout/deny 的人类侧决定在 run 事件链，见头注诚实边界）。 */
+/**
+ * 审计决定（§3；timeout/deny 的人类侧决定在 run 事件链，见头注诚实边界）。
+ *
+ * `write`（additive，P0 微批 2）：**非 B 档**的写入成功（白名单 C 档 / 已声明插件设置）——
+ * 只为把 RPC caller 归属落进同一 sink，不改任何写入语义。
+ */
 export type CapabilityAuditDecision =
   | 'approve'
   | 'deny'
   | 'write_failed'
   | 'verify_failed'
   | 'rollback'
-  | 'rollback_failed';
+  | 'rollback_failed'
+  | 'write';
+
+/** 写者角色（additive，P0 微批 2）：RPC 面只会是 human / agent；system / unknown 留给重启事件。 */
+export type CapabilityAuditWriterRole = 'human' | 'agent' | 'system' | 'unknown';
+
+/** env-info 条目（additive）：**只给 key + value_hash**，明文绝不落盘。 */
+export interface CapabilityAuditEnvItem {
+  key: string;
+  value_hash: string;
+}
 
 /** 落盘审计记录（who 已哈希；value 只落哈希；diff 已脱敏）。 */
 export interface CapabilityAuditRecord {
@@ -47,6 +62,16 @@ export interface CapabilityAuditRecord {
   verify?: 'ok' | 'failed';
   agent_id?: string;
   session_id?: string;
+  /** 归属字段（additive）：调用面（local / http / ws）。 */
+  connection?: 'http' | 'ws' | 'local';
+  /** 归属字段（additive）：写者角色。 */
+  writer_role?: CapabilityAuditWriterRole;
+  /** 归属字段（additive）：键分级（A / B / C / unknown）。 */
+  tier?: 'A' | 'B' | 'C' | 'unknown';
+  /** 归属字段（additive）：RPC 请求信封 id（correlation）。 */
+  request_id?: string;
+  /** env-info（additive）：只给 key + value_hash。 */
+  env_info?: CapabilityAuditEnvItem[];
 }
 
 /** handler 侧审计输入（who/when 由 sink 补全）。 */
@@ -62,6 +87,11 @@ export interface CapabilityAuditEntry {
   verify?: 'ok' | 'failed';
   agentId?: string;
   sessionId?: string;
+  connection?: 'http' | 'ws' | 'local';
+  writerRole?: CapabilityAuditWriterRole;
+  tier?: 'A' | 'B' | 'C' | 'unknown';
+  requestId?: string;
+  envInfo?: CapabilityAuditEnvItem[];
 }
 
 export interface CapabilityAuditOptions {
@@ -97,6 +127,11 @@ export function createCapabilityAudit(options: CapabilityAuditOptions = {}): Cap
         ...(entry.verify !== undefined ? { verify: entry.verify } : {}),
         ...(entry.agentId !== undefined ? { agent_id: entry.agentId } : {}),
         ...(entry.sessionId !== undefined ? { session_id: entry.sessionId } : {}),
+        ...(entry.connection !== undefined ? { connection: entry.connection } : {}),
+        ...(entry.writerRole !== undefined ? { writer_role: entry.writerRole } : {}),
+        ...(entry.tier !== undefined ? { tier: entry.tier } : {}),
+        ...(entry.requestId !== undefined ? { request_id: entry.requestId } : {}),
+        ...(entry.envInfo !== undefined ? { env_info: entry.envInfo } : {}),
       };
       // 台账摘要行（§3 审计落地：运行时日志与审计记录同源派生，单条 record 对象
       // 投影，不另拼第二份事实）：who 前 8 位＋key＋decision＋value-hash 前 8 位。

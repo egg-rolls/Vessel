@@ -150,6 +150,7 @@ export function createPermissionsMethods(deps: PermissionsMethodsDeps): RpcMetho
           policy: { type: 'string', enum: [...TOOL_POLICIES] },
           // caller 归属（③-e，照 mcp.set-server 先例）：桥注入 session，principal 注入 agent。
           session_id: { type: 'string' },
+          // params.agent_id 保留仅为兼容旧调用方；不参与归属（归属只信 ctx.principal.agent_id）。
           agent_id: { type: 'string' },
         },
       },
@@ -173,8 +174,8 @@ export function createPermissionsMethods(deps: PermissionsMethodsDeps): RpcMetho
         const policy = policyParam(params);
         // caller 归属（③-e）：本方法在 vessel 自服务 denylist（人类 Web 面专属），
         // principal 通常无 agent_id（人类调用者）——缺省即诚实「人类 RPC」。
-        const agentId =
-          typeof params.agent_id === 'string' ? params.agent_id : ctx.principal.agent_id;
+        // **只信 `ctx.principal.agent_id`**；params.agent_id 不参与归属（调用方可自报）。
+        const agentId = ctx.principal.agent_id;
         const caller = {
           ...(agentId !== undefined ? { agent_id: agentId } : {}),
           ...(typeof params.session_id === 'string' ? { session_id: params.session_id } : {}),
