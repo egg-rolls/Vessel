@@ -1112,6 +1112,13 @@ export const zhCN = {
   'error.hint.empty_response_exhausted.fix':
     'vessel model test 测连通性；换模型（vessel model set-default）或检查 prompt。',
   'error.hint.empty_response_exhausted.verify': 'vessel errors --id <error_id>；vessel logs tail。',
+  'error.hint.output_truncated.what': '模型输出撞到长度上限（finish_reason=length）。',
+  'error.hint.output_truncated.why':
+    '输出预算被思考吃尽（思考与输出共用 max_tokens），内容空白或工具调用参数 JSON 被截断。',
+  'error.hint.output_truncated.fix':
+    '加大该模型的输出预算（models.entries[].param.maxTokens / provider.maxTokens）或降低思考强度；不要原样重发。',
+  'error.hint.output_truncated.verify':
+    'vessel errors --id <error_id> 看 details；llm.output_truncated 事件看截断率。',
   'error.hint.pii_unknown_handle.what': '未知的 PII 占位符。',
   'error.hint.pii_unknown_handle.why': 'handle 不存在或从未签发。',
   'error.hint.pii_unknown_handle.fix': '核对 handle 来自本会话的脱敏输出；不要猜测 handle。',

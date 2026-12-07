@@ -87,6 +87,65 @@ export class EmptyResponseExhaustedError extends Error {
   }
 }
 
+/**
+ * 输出预算截断（q-output-truncation）：`finish_reason === 'length'` 且本轮不可用 ——
+ * 内容空白（预算被思考吃尽），或工具调用参数 JSON 被截断。
+ *
+ * 为什么单独成类，而不是复用空响应兜底 / 普通工具错误：
+ * - 空响应兜底（seamless 重调 / nudge）对「预算耗尽」是**确定性失败**：同一 prompt +
+ *   同一预算重发，思考照样吃满，重试只是把同一个预算再烧 N 遍 ⇒ 不盲目重试。
+ * - 截断的工具调用参数不是「模型写错了 JSON」（折回 role:tool 错误让模型改写 =
+ *   盲目重试），而是「写到一半被切断」：把半截 arguments 写进窗口并回放给 provider，
+ *   平台会拒（`JSON Parse error: Unterminated string`）⇒ 不折回、不落盘、不回放。
+ *
+ * 稳定 code 进 error envelope（error-registry：category=internal，与
+ * `empty_response_exhausted` 同口径 ⇒ 不触发 0.55 provider 硬错误闸，parent 催续可
+ * 接单；retryable=false：同预算重发必然再截断）。消息以 code 开头（peer 通知的
+ * `errorLabel` 取稳定码），并直说修法：加大输出预算 / 降低思考强度。
+ */
+export class OutputTruncatedError extends Error {
+  readonly code = 'output_truncated' as const;
+  readonly details: {
+    kind: 'empty_content' | 'tool_call';
+    finish_reason: string;
+    completion_tokens?: number;
+    tool_names?: string[];
+    truncated_argument_chars?: number[];
+  };
+
+  constructor(details: OutputTruncatedError['details']) {
+    const tools =
+      details.tool_names !== undefined && details.tool_names.length > 0
+        ? `, truncated_tool_calls=[${details.tool_names.join(', ')}]`
+        : '';
+    const tokens =
+      details.completion_tokens !== undefined
+        ? `, completion_tokens=${details.completion_tokens}`
+        : '';
+    super(
+      `output_truncated: model output hit the length limit (finish_reason=${details.finish_reason}, kind=${details.kind}${tokens}${tools}). ` +
+        'Thinking and output share one max_tokens budget on this provider; raise the output budget ' +
+        '(models.entries[].param.maxTokens / provider.maxTokens) or lower thinking effort. Not retried.',
+    );
+    this.name = 'OutputTruncatedError';
+    this.details = details;
+  }
+}
+
+/**
+ * 工具调用参数是否可解析（与下方 prepared 的解析口径逐字一致：空串 / undefined ⇒ `{}`）。
+ * 只读判定，不抛。
+ */
+function hasParsableToolArguments(raw: string | undefined): boolean {
+  if (!raw) return true;
+  try {
+    JSON.parse(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Run 内一次 loop 的完整依赖面；每 run 构造一次，无跨 run 状态。 */
 export interface LoopContext {
   readonly execution: Run;
@@ -746,6 +805,63 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
     const hasToolCalls = toolCalls !== undefined && toolCalls.length > 0;
     const blankResponse = !hasToolCalls && (response.content ?? '').trim().length === 0;
 
+    // q-output-truncation：`finish_reason=length` = 输出预算耗尽。在「思考与输出共用同一个
+    // max_tokens」的 provider 上（MiniMax 官方文档：思考 token 也计入此上限，设置过小会
+    // 导致 finish_reason 为 length 且 content 为空），预算被思考吃尽就落在这里。
+    // 两种「本轮不可用」立即失败 —— 不重试、不落 durable transcript、不回放：
+    // 1. blankResponse：内容空白。空响应兜底（seamless 重调 / nudge）对它是确定性失败
+    //    （同一 prompt + 同一预算重发，思考照样吃满），盲目重试只是把同一个预算再烧 N 遍。
+    // 2. 工具调用参数 JSON 被截断：不是「模型写错 JSON」而是「写到一半被切断」。折回
+    //    role:tool 错误让模型改写 = 盲目重试；把半截 arguments 写进窗口回放给 provider，
+    //    平台会拒（JSON Parse error: Unterminated string）。整轮丢弃（零疤痕，与 seamless
+    //    空轮同口径），只留一条 llm.output_truncated 计数事件。
+    // 其余 length（正文非空 / 工具参数完整）行为逐字节不变，只发一条 action=continued
+    // 留痕 —— 截断率是「预算够不够」的唯一可观测读数。
+    const truncatedByLength = response.finish_reason === 'length';
+    const truncatedToolCalls = truncatedByLength
+      ? (toolCalls ?? []).filter((call) => !hasParsableToolArguments(call.function.arguments))
+      : [];
+    const completionTokens = response.usage?.completion_tokens;
+    if (truncatedByLength && (blankResponse || truncatedToolCalls.length > 0)) {
+      const details = {
+        kind: blankResponse ? ('empty_content' as const) : ('tool_call' as const),
+        finish_reason: response.finish_reason,
+        ...(completionTokens !== undefined ? { completion_tokens: completionTokens } : {}),
+        ...(truncatedToolCalls.length > 0
+          ? {
+              tool_names: truncatedToolCalls.map((call) => call.function.name),
+              truncated_argument_chars: truncatedToolCalls.map(
+                (call) => (call.function.arguments ?? '').length,
+              ),
+            }
+          : {}),
+      };
+      ctx.events.emit({
+        type: 'llm.output_truncated',
+        run_id: runId,
+        data: { run_id: runId, session_id: sessionId, action: 'fail_fast', ...details },
+        ts: Date.now(),
+      });
+      // BeforeLlm/AfterLlm 配对（与 seamless 空轮同口径；hookCtx 不含响应对象，无内容泄漏）。
+      await ctx.controls.hooks.run(HookType.AfterLlm, hookCtx);
+      throw new OutputTruncatedError(details);
+    }
+    if (truncatedByLength) {
+      ctx.events.emit({
+        type: 'llm.output_truncated',
+        run_id: runId,
+        data: {
+          run_id: runId,
+          session_id: sessionId,
+          finish_reason: response.finish_reason,
+          action: 'continued',
+          kind: 'partial',
+          ...(completionTokens !== undefined ? { completion_tokens: completionTokens } : {}),
+        },
+        ts: Date.now(),
+      });
+    }
+
     // 无感重试（q-empty-response 二期，缺省开）：空响应时**丢弃空轮**——不发
     // llm.response、不写窗口，用已有一致 transcript（含上一个工具结果）原样重调
     // 模型（与无感 resume 同源：重入边界 = 事件投影一致，零注入零疤痕）。
@@ -1014,6 +1130,9 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
       );
 
       // 预处理工具调用：参数只解析一次（C-01）；guardrail 阻断/非法 JSON 走折回路径。
+      // `finish_reason=length` 的截断参数走不到这里 —— 它在 llm.response 发布之前就
+      // fail-fast 了（q-output-truncation）；到这里的非法 JSON 是模型自己写错的，
+      // 折回 role:tool 错误让模型改写是正确处置。
       const prepared: PreparedToolCall[] = effectiveCalls.map((toolCall) => {
         const toolName = toolCall.function.name;
         const blockedReason = blockedCalls.get(toolCall.id);

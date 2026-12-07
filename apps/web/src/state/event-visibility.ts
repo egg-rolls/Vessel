@@ -128,6 +128,9 @@ export const EVENT_TIERS: Readonly<Record<string, EventSpec>> = {
   'llm.stream.summary': { tier: 'internal', live: true },
   'llm.retry': { tier: 'internal', live: true },
   'llm.empty_response': { tier: 'internal', live: true },
+  // 输出预算截断（finish_reason=length）：截断率的唯一读数；fail_fast 那条随后由
+  // run.failed 承担终稿，这两条都只是内部留痕。
+  'llm.output_truncated': { tier: 'internal', live: true },
   'run.checkpoint': { tier: 'internal', live: true },
   'run.resumed': { tier: 'internal', live: true },
 

@@ -2935,6 +2935,8 @@ export const messages = {
     '发生了什么：被限额拦截。\n为什么：达到 run 迭代/token 限额。\n怎么修：调整限额配置或拆分任务。\n去哪看：vessel errors --id <error_id> 看 details。',
   'error.hint.empty_response_exhausted':
     '发生了什么：空响应重试耗尽。\n为什么：模型连续多次返回空内容。\n怎么修：vessel model test 测连通；换模型（vessel model set-default）。\n去哪看：vessel errors --id <error_id>；vessel logs tail。',
+  'error.hint.output_truncated':
+    '发生了什么：模型输出撞到长度上限（finish_reason=length）。\n为什么：输出预算被思考吃尽（思考与输出共用 max_tokens），内容空白或工具调用参数被截断。\n怎么修：加大该模型的输出预算（param.maxTokens / provider.maxTokens）或降低思考强度；不要原样重发。\n去哪看：vessel errors --id <error_id> 看 details；llm.output_truncated 事件。',
   'error.hint.invalid_input':
     '发生了什么：agent 输入非法。\n为什么：请求字段缺失或格式不符。\n怎么修：vessel rpc list <method> 查 schema 修正输入。\n去哪看：vessel errors --id <error_id> 看 details。',
   'error.hint.unknown_member':

@@ -1215,6 +1215,13 @@ export const en: Record<MessageKey, string> = {
   'error.hint.empty_response_exhausted.fix':
     'Test connectivity with vessel model test; switch model (vessel model set-default) or review the prompt.',
   'error.hint.empty_response_exhausted.verify': 'vessel errors --id <error_id>; vessel logs tail.',
+  'error.hint.output_truncated.what': 'Model output hit the length limit (finish_reason=length).',
+  'error.hint.output_truncated.why':
+    'The output budget was consumed by thinking (thinking and output share max_tokens), leaving blank content or truncated tool-call JSON.',
+  'error.hint.output_truncated.fix':
+    'Raise the output budget for this model (models.entries[].param.maxTokens / provider.maxTokens) or lower thinking effort; do not resend unchanged.',
+  'error.hint.output_truncated.verify':
+    'vessel errors --id <error_id> for details; llm.output_truncated events for the truncation rate.',
   'error.hint.pii_unknown_handle.what': 'Unknown PII placeholder.',
   'error.hint.pii_unknown_handle.why': 'The handle does not exist or was never issued.',
   'error.hint.pii_unknown_handle.fix':

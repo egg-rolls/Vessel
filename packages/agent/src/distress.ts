@@ -60,6 +60,9 @@ export const DISTRESS_TRIGGER_CODES: ReadonlySet<string> = new Set([
   'internal_error',
   // 空响应兜底耗尽（seamless + nudge 仍空）：需要 parent 催续 / 人介入。
   'empty_response_exhausted',
+  // 输出预算耗尽（finish_reason=length，内容空白 / 工具调用参数被截断）：同预算重发
+  // 必然再截断，要人调预算（param.maxTokens）或思考强度（q-output-truncation）。
+  'output_truncated',
 ]);
 
 /**
@@ -102,6 +105,8 @@ const DISTRESS_ADVICE: Readonly<Record<string, string>> = {
   session_corrupt: '会话数据损坏：可能需要开新会话，或从事件日志重建历史。',
   internal_error: '引擎 / 内部错误：检查节点日志，尝试让它 rotate 或重建 body。',
   empty_response_exhausted: '模型连续空响应：尝试催续、换模型或人介入。',
+  output_truncated:
+    '输出预算耗尽（finish_reason=length）：加大该模型的 max_tokens 或降低思考强度后重试；不要原样重发。',
   spawn_failed: 'body 启动失败：检查模型配置 / 节点日志，修复后重投消息。',
 };
 

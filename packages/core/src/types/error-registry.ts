@@ -211,6 +211,13 @@ const ENTRIES: Readonly<Record<string, Omit<ErrorCodeMeta, 'code'>>> = {
     phase: 'llm',
     since: 'q-empty-exhaust',
   }),
+  // q-output-truncation：输出预算耗尽（finish_reason=length）⇒ 内容空白 / 工具调用参数
+  // JSON 被截断。与 empty_response_exhausted 同口径 category=internal（不触发 0.55
+  // provider 硬错误闸，parent 催续可接单）；retryable=false：同预算重发必然再截断。
+  output_truncated: meta('provider', 'internal', false, {
+    phase: 'llm',
+    since: 'q-output-truncation',
+  }),
   pii_unknown_handle: meta('pii', 'tool', false, { phase: 'tool', since: '0.52' }),
   pii_expired_handle: meta('pii', 'tool', false, { phase: 'tool', since: '0.52' }),
   pii_invalidated_handle: meta('pii', 'tool', false, { phase: 'tool', since: '0.52' }),

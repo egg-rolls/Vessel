@@ -33,6 +33,11 @@ loop:
     response = provider.chat({ messages, tools, stream: true, on_chunk → 发 llm.stream.chunk })
     # 传输层断开 / 过载且本次请求零增量 → 退避重试（见下方「Provider 重试」）；reasoning_content 由 Provider 累积，不进 on_chunk / 事件流
     累计 token 用量；context.updateRealTokens(本次 prompt_tokens + completion_tokens)
+    # 输出预算截断（q-output-truncation）：finish_reason == 'length' 且本轮不可用 —— 内容空白
+    #   （思考吃满共用预算）或工具调用参数 JSON 被截断 ⇒ 发 llm.output_truncated(action=fail_fast)，
+    #   跑 AfterLlm（与 BeforeLlm 配对），不重试、不发 llm.response、不写窗口（半截 arguments
+    #   绝不回放给 provider），抛 OutputTruncatedError（run failed{output_truncated}，peer 链路
+    #   通知 parent）。其余 length（正文非空 / 工具参数完整）只发 action=continued 留痕，行为不变。
     发 llm.response（正文非空的轮次 additive 带 message_id = assistantMessageIdOf(runId, 段序)；段序 loop 内计数，首次从请求视图续编水位起算 ⇒ resume 不撞号；空轮不占号无 id）
     await hooks.run(AfterLlm, hookCtx)
     # 空响应兜底：无 content 且无 tool_calls ⇒ seamless 重调（缺省 2 次，丢弃空轮，llm.empty_response action=seamless）

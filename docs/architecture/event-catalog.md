@@ -31,6 +31,7 @@ paths: [packages/core/src/types/event.ts, packages/core/src/events/**]
 | `llm.stream.summary` | `LlmStreamSummaryPayload`（段落骨架，无正文） | execution-unit |
 | `llm.retry` | `LlmRetryPayload`（`attempt` / `backoff_ms` / `error_code` / `scope`；默认隐藏的内部事件） | execution-unit |
 | `llm.empty_response` | `LlmEmptyResponsePayload`（`action: seamless/nudge/exhausted`；seamless/nudge 是内部过程信号，exhausted 标 `run.failed{empty_response_exhausted}` 并经 peer 链路通知 parent） | execution-unit |
+| `llm.output_truncated` | `LlmOutputTruncatedPayload`（`finish_reason=length` 一条：`action: fail_fast/continued` + `kind: empty_content/tool_call/partial`；fail_fast 不重试、不落 durable transcript，标 `run.failed{output_truncated}`；continued 只留痕，截断率读数） | tool-calling-loop |
 | `tool.call.started` | `ToolCallStartedPayload` | execution-unit |
 | `tool.call.completed` | `ToolCallCompletedPayload` | execution-unit |
 | `tool.call.failed` | `ToolCallFailedPayload`（含 `ErrorEnvelope`） | execution-unit |

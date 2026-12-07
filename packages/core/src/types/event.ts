@@ -166,6 +166,42 @@ export interface LlmEmptyResponsePayload extends BaseEventPayload {
 }
 
 /**
+ * 输出预算截断事件 payload（`llm.output_truncated`，q-output-truncation）。
+ *
+ * `finish_reason === 'length'` 时一条 —— provider 说本次生成撞到了输出上限。在「思考
+ * 与输出共用同一个 `max_tokens`」的 provider 上（如 MiniMax-M4，官方文档明确「思考
+ * token 也计入此上限，设置过小会导致 finish_reason 为 length 且 content 为空」），
+ * 预算被思考吃尽就是这一条。
+ *
+ * - `action: 'fail_fast'` = 本轮不可用（内容空白 / 工具调用参数 JSON 被截断）⇒ 不重试、
+ *   不折回成普通工具错误、不落 durable transcript（被截断的 arguments 绝不能回放给
+ *   provider），run 以 `output_truncated` 失败（`OutputTruncatedError`）。
+ * - `action: 'continued'` = 本轮可用（正文非空 / 工具调用参数完整），loop 行为逐字节
+ *   不变，这条只留痕：截断率是「预算够不够」的唯一可观测读数。
+ *
+ * 只带计数与类名，**不带正文 / 思考 / 参数原文**（与 `llm.stream.summary` 同口径）。
+ */
+export interface LlmOutputTruncatedPayload extends BaseEventPayload {
+  run_id: string;
+  session_id?: string;
+  finish_reason: string;
+  /** fail_fast = 本轮不可用，run 失败；continued = 本轮可用，仅留痕。 */
+  action: 'fail_fast' | 'continued';
+  /**
+   * 本轮不可用的原因：empty_content = 无工具调用且内容空白（预算被思考吃尽）；
+   * tool_call = 至少一个工具调用的参数 JSON 被截断（Unterminated string）；
+   * partial = 本轮可用但生成被切断（仍按既有路径返回 / 执行）。
+   */
+  kind: 'empty_content' | 'tool_call' | 'partial';
+  /** 本次生成的 token 数（provider 上报；思考 token 与输出 token 的合计）。 */
+  completion_tokens?: number;
+  /** 被截断的工具调用名（kind=tool_call）。 */
+  tool_names?: string[];
+  /** 被截断的工具调用参数字符数（与 tool_names 同序）。 */
+  truncated_argument_chars?: number[];
+}
+
+/**
  * 流式段落摘要 payload（`llm.stream.summary`）。
  *
  * **一个段落结束时发一条，不是每个 delta 一条**，且**不含任何正文 / 思考文本**：
@@ -352,6 +388,7 @@ export type EventPayload =
   | LlmStreamChunkPayload
   | LlmRetryPayload
   | LlmEmptyResponsePayload
+  | LlmOutputTruncatedPayload
   | LlmStreamSummaryPayload
   | PromptSystemContextPayload
   | ToolCallStartedPayload

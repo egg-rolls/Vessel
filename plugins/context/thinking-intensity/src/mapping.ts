@@ -131,6 +131,21 @@ export const MAPPING: readonly MappingEntry[] = [
     availableLevels: () => [],
     map: () => undefined,
   },
+  // #11 minimax / MiniMax-M4 → effort（官方文档 2026-12-07 核实，
+  // platform.minimax.cn/docs/api-reference/text-openai-api）：M4 强制思考，
+  // `thinking.type=disabled` 会被拒（400）⇒ 不提供 off；`reasoning_effort` ∈
+  // low/medium/high/xhigh/max，缺省 **max**（思考最长的一档，也是 4096 预算被吃尽的
+  // 直接原因）。统一档位只到 high，xhigh/max 不进档位表。
+  // 不绑 protocol：条目可能以 `minimax` 注册，也可能经兼容代理以 openai-compatible
+  // 注册；按裸模型名匹配两者都命中。**注入是否被代理原样透传由 canary 实测**
+  // （未知参数被拒 ⇒ 400），实测前本行只影响显式设档的 agent（auto 档不注入）。
+  {
+    modelPattern: /^minimax-m4/i,
+    shape: 'effort',
+    status: 'stable',
+    availableLevels: () => [...NO_OFF],
+    map: (level) => (level === 'off' ? undefined : { reasoning_effort: level }),
+  },
   // #9 moonshot / kimi → none（kimi-k2-thinking 恒思考；无公开强度参数）。
   {
     protocol: 'moonshot',

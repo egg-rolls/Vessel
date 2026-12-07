@@ -3100,6 +3100,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
     'What happened: blocked by a limit.\nWhy: a run iteration/token limit was reached.\nHow to fix: adjust the limit config or split the task.\nWhere to look: vessel errors --id <error_id> for details.',
   'error.hint.empty_response_exhausted':
     'What happened: empty-response retries exhausted.\nWhy: the model returned empty content several times in a row.\nHow to fix: test with vessel model test; switch model (vessel model set-default).\nWhere to look: vessel errors --id <error_id>; vessel logs tail.',
+  'error.hint.output_truncated':
+    'What happened: model output hit the length limit (finish_reason=length).\nWhy: the output budget was consumed by thinking (thinking and output share max_tokens), leaving blank content or truncated tool-call arguments.\nHow to fix: raise the output budget for this model (param.maxTokens / provider.maxTokens) or lower thinking effort; do not resend unchanged.\nWhere to look: vessel errors --id <error_id> for details; llm.output_truncated events.',
   'error.hint.invalid_input':
     'What happened: invalid agent input.\nWhy: a request field is missing or malformed.\nHow to fix: check the schema with vessel rpc list <method> and fix the input.\nWhere to look: vessel errors --id <error_id> for details.',
   'error.hint.unknown_member':

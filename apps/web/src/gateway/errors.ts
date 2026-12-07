@@ -44,6 +44,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   atomic_write_failed: 'error.hint.atomic_write_failed',
   limit_blocked: 'error.hint.limit_blocked',
   empty_response_exhausted: 'error.hint.empty_response_exhausted',
+  output_truncated: 'error.hint.output_truncated',
   invalid_input: 'error.hint.invalid_input',
   unknown_member: 'error.hint.unknown_member',
   member_closed: 'error.hint.member_closed',
