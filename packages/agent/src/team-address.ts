@@ -13,7 +13,9 @@
  * 2026-12-07；闸1 G1）：成员调用者发出的裸 name / 裸 id / session id 只在**自己的
  * Team** 内解析，本队没有就是 unknown_member —— 不再隐式兜底到本机其它 Team / 可访问
  * 节点。跨队写 2 段，跨节点写 3 段。RPC / CLI / owner 人类面**不在本段范围**（仍按
- * 可见性全局解析；RPC 面收口另卡，须区分 actor 类型）。
+ * 可见性全局解析；owner／无 team 的调用者即全局解析；RPC 面收口另卡，须区分 actor 类型）。
+ * 诚实界：`tool.ts` 共享 `to` 描述句亦被 update/close 等成员分支复用，本批只对
+ * send/read 成员调用者语义做了措辞限定与读数验证，**update/close 成员分支未逐行核**。
  *
  * **node 段没有默认值**：跨节点必须显式写三段，两段永远只在本机。这是「本机不
  * 冒充远端」的唯一依据，所以放在 `packages/agent` 里，让 `team-service`（判断是否
