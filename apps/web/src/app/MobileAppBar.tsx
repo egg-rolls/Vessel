@@ -2,8 +2,8 @@
  * 移动顶栏（q-mobile-ui-restructure M2）——AppBar 的移动变体（≤680 桌面整带隐藏）。
  *
  * 三态（证伪面⑤：≡实际路由/消息/entity）：
- * - 根页（chat/teams 列表根 + mine）：中央 MessageBar toast 轨（useToastFeed 既有，
- *   由壳层注入 center）+ 右搜索入口；无返回。
+ * - 根页（chat/teams 列表根 + mine）：左页名（h1，会话 / 团队）+ 中央 MessageBar toast
+ *   轨（useToastFeed 既有，由壳层注入 center）+ 右搜索入口；无返回。
  * - 聊天页（chat 带 sessionId / teams 带 teamId）：中央 = 会话/团队名称（16px semibold
  *   单行截断，非路径）+ 左返回回列表根。
  * - 子页（其余域）：左返回圆钮（≥44px，navigate 父路由）+ 中央路径（14px muted，末段 ink）。
@@ -124,6 +124,14 @@ export function MobileAppBar({
           >
             <BackIcon />
           </IconButton>
+        )}
+        {/* 根页页名（会话 / 团队）：底导 active tab 只说「在哪个 tab」，页内标题被
+            ≤680 规则隐藏后顶栏中央只剩一条空 toast 轨，右上搜索钮孤悬 —— 页名补在
+            左上，搜索钮有了对称物，页面也有了 h1。 */}
+        {isRoot && (
+          <h1 className="min-w-0 flex-none truncate pl-2 text-lg font-semibold text-ink">
+            {route.domain === 'teams' ? t('teams.title') : t('chat.sessionList.title')}
+          </h1>
         )}
 
         <div className="flex min-w-0 flex-1 items-center justify-center">

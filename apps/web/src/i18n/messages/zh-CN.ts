@@ -1251,6 +1251,7 @@ export const messages = {
 
   // Teams（跨节点）
   'teams.title': '团队',
+  'teams.nodeTag': '节点',
   'teams.empty': '还没有 Team',
   'teams.filter.node': '节点',
   'teams.filter.all': '全部节点',
@@ -2401,6 +2402,7 @@ export const messages = {
   'auth.signedInAs': '已登录为 {user}',
   'auth.signedInAsTitle': '当前会话身份：{user}',
   'auth.logout': '登出',
+  'auth.logoutConfirm': '再点一次确认登出',
   'auth.sessionRequired': '会话已失效或未登录：请重新登录。',
   'auth.csrfRejected': '请求缺少有效的 CSRF 令牌（可能是另一个标签页轮换了它）：请刷新页面后重试。',
   'auth.error.state_invalid': '登录状态校验失败（state 不匹配、已过期或已被使用）：请重新登录。',

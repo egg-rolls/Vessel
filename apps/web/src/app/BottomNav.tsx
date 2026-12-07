@@ -31,7 +31,10 @@ export function BottomNav({ route, navigate }: { route: Route; navigate: (route:
   const tabs = useMobileBottomNavTabs();
   return (
     <nav
-      className="hidden flex-none items-stretch justify-around bg-surface shadow-elev-1 [padding-bottom:env(safe-area-inset-bottom)] forced-colors:border max-compact:flex"
+      // 顶缘一条线：暗色档 elev-1 是空阴影，底导与页面同底色 —— 没有这条线时
+      // 滚到折线处的行像被「盖住」而不是「滚到栏下面」（用户反馈：我的页能力
+      // 第二排文字被盖）。线只标出栏的上缘，栏本身仍在流内（不压内容）。
+      className="hidden flex-none items-stretch justify-around border-t border-line bg-surface shadow-elev-1 [padding-bottom:env(safe-area-inset-bottom)] forced-colors:border max-compact:flex"
       aria-label={t('nav.bottomLabel')}
     >
       {tabs.map((id) => {

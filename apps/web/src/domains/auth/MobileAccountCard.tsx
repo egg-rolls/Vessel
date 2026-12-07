@@ -6,10 +6,10 @@
  * 登录/退出。L2 Card raised + radius-md，**无描边**（边界靠底色差，DESIGN §3）。
  * 与桌面浮层分治：这里是常驻卡片（非 popover），无开合/定位/焦点陷阱。
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
 import { ModalShell } from '../../components/Modal';
-import { Badge } from '../../components/ui';
+import { Badge, cn } from '../../components/ui';
 import { t } from '../../i18n';
 import { AccountAvatar } from './AccountAvatar';
 import { NODE_STATE_KEY, NodeStateDot } from './AccountPanel';
@@ -48,6 +48,23 @@ export function MobileAccountCard() {
     },
   });
   const displayName = identity.name !== '' ? identity.name : t('account.anonymous');
+
+  /**
+   * 登出两步确认（用户反馈：登出是裸红字且无防误触）。
+   *
+   * 第一下只「上膛」：钮变 danger 实底 + 文案换成「再点一次确认登出」，4s 不点自动
+   * 退膛；第二下才真登出。移动端没有 hover，裸红字既看不出是按钮也防不住误触。
+   */
+  const [logoutArmed, setLogoutArmed] = useState(false);
+  useEffect(() => {
+    if (!logoutArmed) return;
+    const timer = window.setTimeout(() => setLogoutArmed(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [logoutArmed]);
+  // 登出后（signedIn 翻 false）钮消失，残留的上膛态一并清掉。
+  useEffect(() => {
+    if (!signedIn) setLogoutArmed(false);
+  }, [signedIn]);
 
   const closeSheet = () => {
     if (mk.busy) return; // 验证中禁关（防半态）；×/遮罩/Esc 同门。
@@ -95,9 +112,8 @@ export function MobileAccountCard() {
         <div className="flex items-center gap-2 text-sm">
           <NodeStateDot state={currentNode.state} />
           <span className="min-w-0 flex-1 truncate text-ink">{currentNode.name}</span>
-          <span className="flex-none text-xs text-muted">
-            {t(NODE_STATE_KEY[currentNode.state])}
-          </span>
+          {/* 状态文案用 ink 而非 muted（用户反馈：在线态灰字对比度低）；状态色由点承担。 */}
+          <span className="flex-none text-sm text-ink">{t(NODE_STATE_KEY[currentNode.state])}</span>
         </div>
       )}
 
@@ -131,10 +147,22 @@ export function MobileAccountCard() {
           {signedIn && (
             <button
               type="button"
-              className="inline-flex min-h-touch items-center rounded-md bg-transparent px-3 text-sm text-danger transition-colors hover:bg-danger-soft"
-              onClick={signOut}
+              className={cn(
+                'inline-flex min-h-touch items-center rounded-md border px-3 text-sm transition-colors',
+                logoutArmed
+                  ? 'border-danger bg-danger-soft text-danger'
+                  : 'border-line-strong bg-transparent text-danger hover:bg-danger-soft',
+              )}
+              onClick={() => {
+                if (!logoutArmed) {
+                  setLogoutArmed(true);
+                  return;
+                }
+                setLogoutArmed(false);
+                signOut();
+              }}
             >
-              {t('auth.logout')}
+              {logoutArmed ? t('auth.logoutConfirm') : t('auth.logout')}
             </button>
           )}
         </div>

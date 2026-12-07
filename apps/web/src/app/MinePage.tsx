@@ -3,7 +3,8 @@
  *
  * DomainNav 内容的移动投射（arch D-2）：**buildNavModel 单源**（与桌面侧栏 DomainNav:110
  * 同源，含插件组/statuses/counts/i18n），勿裸 NAV_GROUPS 第二份派生（coherence 补充②）。
- * 结构：顶部头像卡（AccountMenu 移动变体）→ 六分区 + 插件组方形 grid（3 列）→
+ * 结构：页名（h1）→ 顶部头像卡（AccountMenu 移动变体）→ 六分区 + 插件组方形 grid
+ * （恒 2 列；底导已有的 tab 块不重复渲染，整组滤空则不渲染）→
  * 系统分区（observe，不在 NAV_GROUPS，More 退役后归我的页承接；designLab 已入
  * 能力组 grid 单源投射，q-design-lab-nav-move D-A2 去重）→
  * 页底设置横条（全宽 → 设置整页）。完整滚动整页（非抽屉非 sheet）。
@@ -15,7 +16,7 @@ import { DomainIcon } from '../components/DomainIcon';
 import { MobileAccountCard } from '../domains/auth/MobileAccountCard';
 import { usePluginContributions } from '../domains/plugins/usePluginContributions';
 import { t, useLocale } from '../i18n';
-import { MOBILE_BOTTOM_NAV_DEFAULT, useMobileBottomNavTabs } from './mobile-nav';
+import { mobileTabLabel, MOBILE_BOTTOM_NAV_DEFAULT, useMobileBottomNavTabs } from './mobile-nav';
 import { NavGridBlock } from './NavGridBlock';
 import { domainLabel, type PrimaryDomain } from './nav';
 import { buildNavModel, type NavItemModel } from './nav-model';
@@ -74,6 +75,17 @@ export function MinePage({
    */
   const pinShows = (tabId: string | undefined): boolean =>
     tabId !== undefined && tabs.includes(tabId) && !MOBILE_BOTTOM_NAV_DEFAULT.includes(tabId);
+  /**
+   * 底导已有的 tab 块不进 grid（用户反馈：tab 与页面内卡片导航重复）。
+   *
+   * 判据与 pin 同源：块 → tab id（blockTabId）→ 是否在当前底导 tabs 里。默认三页
+   * （会话 / 团队 / 我的）恒在底导 ⇒ 它们的块恒不渲染；用户把别的域钉进底导后，
+   * 那个域的块同样让位。整组被滤空（只剩 tab 块）⇒ 整组不渲染（不留空组头）。
+   */
+  const inBottomNav = (itemId: string): boolean => {
+    const tabId = blockTabId(itemId);
+    return tabId !== undefined && tabs.includes(tabId);
+  };
   const {
     plugins,
     state: pluginsState,
@@ -94,35 +106,44 @@ export function MinePage({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-4 [padding-top:calc(var(--space-4)+env(safe-area-inset-top))] [padding-bottom:calc(var(--space-4)+env(safe-area-inset-bottom))] motion-appear">
+      {/* 页名（h1）：「我的」页不挂移动顶栏（既有裁定），页名补在页首 —— 底导
+          active tab 只说「在哪个 tab」，不等于页面有标题（用户反馈：页面无标题）。 */}
+      <h1 className="px-1 text-lg font-semibold text-ink">{mobileTabLabel('mine')}</h1>
       <MobileAccountCard />
 
-      {/* buildNavModel 单源投射：六分区 + 插件组（含 statuses/counts/i18n）。 */}
-      {groups.map((group) => (
-        <section key={group.id} className="flex flex-col gap-2" aria-label={group.title}>
-          <SectionHeader title={group.title} />
-          <div className="grid grid-cols-3 gap-2">
-            {group.items.map((item) => (
-              <NavGridBlock
-                key={item.id}
-                icon={item.icon}
-                label={item.title}
-                active={item.active}
-                {...(item.count !== undefined ? { count: item.count } : {})}
-                status={statusDot(item)}
-                pinned={pinShows(blockTabId(item.id))}
-                onClick={() => navigate(item.route)}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
+      {/* buildNavModel 单源投射：六分区 + 插件组（含 statuses/counts/i18n）。
+          列数恒 2（用户反馈：栅格列数不一致 —— 3 列模板下 2 项组每排两块、
+          5 项组每排三块，一屏里两种排法）；列数是模板常量，不随项数变。 */}
+      {groups.map((group) => {
+        const items = group.items.filter((item) => !inBottomNav(item.id));
+        if (items.length === 0) return null;
+        return (
+          <section key={group.id} className="flex flex-col gap-2" aria-label={group.title}>
+            <SectionHeader title={group.title} />
+            <div className="grid grid-cols-2 gap-2">
+              {items.map((item) => (
+                <NavGridBlock
+                  key={item.id}
+                  icon={item.icon}
+                  label={item.title}
+                  active={item.active}
+                  {...(item.count !== undefined ? { count: item.count } : {})}
+                  status={statusDot(item)}
+                  pinned={pinShows(blockTabId(item.id))}
+                  onClick={() => navigate(item.route)}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
 
       {/* 系统分区（observe 不在 NAV_GROUPS；More 退役后归我的页承接，C-1；
           designLab 已入能力组 grid，q-design-lab-nav-move D-A2 去重）。
           observe 落点 = diagnostics（DECISION-044，≡More 现态/底导词表同口径）。 */}
       <section className="flex flex-col gap-2" aria-label={t('nav.group.system')}>
         <SectionHeader title={t('nav.group.system')} />
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <NavGridBlock
             icon="observe"
             label={t('nav.diagnostics')}

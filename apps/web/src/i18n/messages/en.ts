@@ -1316,6 +1316,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
 
   // Teams (cross-node)
   'teams.title': 'Teams',
+  'teams.nodeTag': 'Node',
   'teams.empty': 'No Team yet',
   'teams.filter.node': 'Node',
   'teams.filter.all': 'All nodes',
@@ -2524,6 +2525,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'auth.signedInAs': 'Signed in as {user}',
   'auth.signedInAsTitle': 'Current session identity: {user}',
   'auth.logout': 'Sign out',
+  'auth.logoutConfirm': 'Tap again to sign out',
   'auth.sessionRequired': 'Session expired or missing: sign in again.',
   'auth.csrfRejected':
     'The request had no valid CSRF token (another tab may have rotated it): reload and retry.',

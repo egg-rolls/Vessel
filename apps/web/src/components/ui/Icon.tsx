@@ -23,7 +23,8 @@ export type IconName =
   | 'microsoft'
   | 'gitee'
   | 'eye'
-  | 'eyeOff';
+  | 'eyeOff'
+  | 'refresh';
 
 /** 纸飞机：`send`（输入框发送键）与 `resend`（重发消息）共用同一支笔形。 */
 const PLANE = (
@@ -198,6 +199,19 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8Z" />
       <circle cx="8" cy="8" r="2" />
       <path d="M2.5 13.5 13.5 2.5" />
+    </>
+  ),
+  /**
+   * 循环箭头：列表页的「刷新」（团队列表移动端用图标钮，桌面仍是文字钮）。
+   *
+   * 形状取 feather `refresh-cw` 的 24 画稿缩到 16（描边继承）；与 `retry`（消息
+   * 重发，单支回转箭头）区分 —— 这个是「重新拉一遍列表」，语义是整页数据。
+   */
+  refresh: (
+    <>
+      <path d="M15.3 2.7v4h-4" />
+      <path d="M.7 13.3v-4h4" />
+      <path d="M2.4 6a6 6 0 0 1 9.9-2.2L15.3 6.7M.7 9.3l3 2.9A6 6 0 0 0 13.6 10" />
     </>
   ),
 };

@@ -173,7 +173,7 @@ export function AccountPanel({
           <div className="flex items-center gap-2 rounded-md px-2.5 py-1.5">
             <NodeStateDot state={currentNode.state} />
             <span className="min-w-0 flex-1 truncate text-sm text-ink">{currentNode.name}</span>
-            <span className="flex-none text-xs text-muted">
+            <span className="flex-none text-sm text-ink">
               {t(NODE_STATE_KEY[currentNode.state])}
             </span>
           </div>
@@ -195,7 +195,7 @@ export function AccountPanel({
                 >
                   <NodeStateDot state={node.state} />
                   <span className="min-w-0 flex-1 truncate">{node.name}</span>
-                  <span className="flex-none text-xs text-muted">
+                  <span className="flex-none text-sm text-ink">
                     {t(NODE_STATE_KEY[node.state])}
                   </span>
                 </button>

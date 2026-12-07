@@ -9,6 +9,7 @@ import { EmptyState, LoadingState, NotEnabledState } from '../../components/Stat
 import { IconButton } from '../../components/Tooltip';
 import {
   Button,
+  Icon,
   PullToRefreshIndicator,
   SearchInput,
   Select,
@@ -173,6 +174,10 @@ export function TeamsListColumn({
             >
               {/* 分组头是祖先级（node = 列表的 scope），不是身份；只在多分组时显示“当前”标记。 */}
               <header className="sidebar-group-label">
+                {/* 组头是节点名、卡片是团队名：两者同名时（节点 `Vessel` / 团队
+                    `vessel`）只差大小写，一眼看不出谁是谁（用户反馈）。组头前加
+                    「节点」标签消歧，卡片标题保持团队名不动。 */}
+                <span className="text-faint">{t('teams.nodeTag')}</span>
                 <span>{nodeNames.get(nodeKeyOf(result.node)) ?? '—'}</span>
                 {result.node.current && visible.length > 1 && (
                   <span className="text-2xs" title={t('entity.currentNode')}>
@@ -240,9 +245,17 @@ export function TeamsListColumn({
         actions={
           <>
             {createButton}
-            <Button size="small" onClick={refreshCurrent} disabled={!loaded}>
-              {t('common.refresh')}
-            </Button>
+            {/* 刷新降一档（用户反馈：刷新与创建团队同级）：移动端收成图标钮，与 primary
+                的创建钮不同形、不同重；下拉刷新仍是移动端的主刷新路径。桌面照旧文字钮。 */}
+            {mobile ? (
+              <IconButton label={t('common.refresh')} onClick={refreshCurrent} disabled={!loaded}>
+                <Icon name="refresh" />
+              </IconButton>
+            ) : (
+              <Button size="small" onClick={refreshCurrent} disabled={!loaded}>
+                {t('common.refresh')}
+              </Button>
+            )}
           </>
         }
         controls={
