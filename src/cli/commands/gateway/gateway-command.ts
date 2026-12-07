@@ -3296,24 +3296,47 @@ function localhostDisplayUrl(url: string): string {
 }
 
 /**
+ * q-hub-health-csp-connect-src（wildcard 窄改，main 改裁）：hub 绑定的**未指定／通配**
+ * hostname。
+ *
+ * hub 侧 `hub.lock.url` 的 `hostname` 是**配置／调用方传入值**（`src/hub/server.ts:993-996`
+ * 只把 `port` 换成实际 bound）⇒ 通配绑定下它既不可连（`0.0.0.0`／`[::]`／`::0`／`*`）也可能
+ * 拼出非法 URL（`http://:::8653`）。供给侧因此**省略 `hub_origin`**（前端落规则 3 确定性
+ * 选一），`hub_origins` 仍给回环三元素。覆盖方括号／大小写变体。
+ */
+function isWildcardHubHost(host: string): boolean {
+  const normalized = host
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
+  return (
+    normalized === '' ||
+    normalized === '*' ||
+    normalized === '0.0.0.0' ||
+    normalized === '::' ||
+    normalized === '::0'
+  );
+}
+
+/**
  * 平台页面的浏览器 Origin 列表（0.50）：平台永远是 http 监听，回环/通配绑定下
  * 用户可能用 `127.0.0.1` / `localhost` / `[::1]` 任一地址打开页面，三种都注入；
  * 具体非通配 host 只注入它自己。只产出合法 `scheme://host[:port]` origin。
  *
  * q-hub-health-csp-connect-src：`tls` 缺省 false（http，与 0.50 逐字一致）；实际 bound
  * 是 https（hub 配了 `hub.tls`）时由调用方显式传 true，CSP 放行集才与实际监听同 scheme。
+ * 通配／未指定 hostname（`isWildcardHubHost`：`''`／`*`／`0.0.0.0`／`::`／`::0` 及其方括号
+ * 变体）一律按回环族给三元素 —— 与 0.50 对 `0.0.0.0`／`::`／`[::]`／`''` 的既有行为一致，
+ * 本批只把 `::0`／`*` 补进同一口径。
  */
 function platformBrowserOrigins(host: string, port: number, tls = false): string[] {
   const normalized = host.trim().toLowerCase();
   const loopbackish =
-    normalized === '' ||
+    isWildcardHubHost(host) ||
     normalized === 'localhost' ||
     normalized === '127.0.0.1' ||
     normalized === '::1' ||
-    normalized === '[::1]' ||
-    normalized === '0.0.0.0' ||
-    normalized === '::' ||
-    normalized === '[::]';
+    normalized === '[::1]';
   if (!loopbackish) return [nodeOriginOf(host, port, tls)];
   return [
     nodeOriginOf('127.0.0.1', port, tls),
@@ -3325,18 +3348,20 @@ function platformBrowserOrigins(host: string, port: number, tls = false): string
 /**
  * q-hub-health-csp-connect-src：hub **实际 bound** url → 浏览器 origin 真值。
  *
- * `hub.lock.url` 由 hub 进程按**实际监听**写成 `${scheme}://${hostname}:${actualPort}`
- * （`src/hub/server.ts`；动态端口 `port=0` 亦覆盖），这里只读它、不推导端口：
+ * `hub.lock.url` 由 hub 进程写成 `${scheme}://${hostname}:${actualPort}`（`src/hub/server.ts`；
+ * **端口**是实际 bound，**hostname** 是配置值），这里只读它、不推导端口：
  * - `origins`：与 CSP `connect-src` 同形的浏览器 origin 集合（回环族三元素 / 非回环单元素）；
- * - `origin`：实际监听主 origin（`normalizeOriginHost` 归一：`0.0.0.0`→`127.0.0.1`、
- *   `::1`→`[::1]`），**恒为 `origins` 的成员**（前端规则 1「`hub_origin` ∈ `hub_origins`」
- *   因此成立）。
+ * - `origin`：实际监听主 origin（`normalizeOriginHost` 归一），**恒为 `origins` 的成员**
+ *   （前端规则 1 因此成立）；**通配／未指定 hostname ⇒ `undefined`（省略 `hub_origin`）**。
  *
  * 两者都过 `normalizeAllowedOrigins`（平台 CSP 与 `platform.whoami` 用的同一把归一尺）。
- * 解析不出合法 http(s) origin ⇒ `null`，调用方保持 config 派生并打供给侧日志，**不猜**。
+ * 解析不出合法 http(s) origin ⇒ `null`，调用方保持 config 派生并打供给侧日志，**不猜**；
+ * 任何非法 URL（含 `http://:::8653`）都在此吞掉，**绝不抛异常**。
  */
-function hubOriginsFromBoundUrl(url: string): { origins: string[]; origin: string } | null {
-  const match = /^(https?):\/\/(.+):(\d+)\/?$/.exec(url.trim());
+function hubOriginsFromBoundUrl(
+  url: string,
+): { origins: string[]; origin: string | undefined; host: string; port: number } | null {
+  const match = /^(https?):\/\/(.*):(\d+)\/?$/.exec(url.trim());
   if (match === null) return null;
   const scheme = match[1];
   const host = match[2];
@@ -3347,8 +3372,9 @@ function hubOriginsFromBoundUrl(url: string): { origins: string[]; origin: strin
   const tls = scheme === 'https';
   try {
     const origins = normalizeAllowedOrigins(platformBrowserOrigins(host, port, tls));
+    if (isWildcardHubHost(host)) return { origins, origin: undefined, host, port };
     const origin = normalizeAllowedOrigins([nodeOriginOf(host, port, tls)])[0];
-    return origin === undefined ? null : { origins, origin };
+    return origin === undefined ? null : { origins, origin, host, port };
   } catch {
     // 非法 origin（hub 只接受裸 host / IP，正常不发生）⇒ 按「取不到」处理。
     return null;
@@ -4306,6 +4332,20 @@ export async function runPlatformGatewayForeground(
         csp_origins: [...(configHubOrigins ?? [])],
       });
     };
+    let wildcardOmittedLogged = false;
+    /**
+     * 通配／未指定 hostname ⇒ `hub_origin` 省略（main 改裁）：只落**一条**观测日志
+     * （每启动至多一条），字段只含 host/port/via，**不带 url、不带 token／凭据**。
+     */
+    const noteHubOriginOmittedWildcard = (
+      via: 'adopt' | 'settle',
+      host: string,
+      port: number,
+    ): void => {
+      if (wildcardOmittedLogged) return;
+      wildcardOmittedLogged = true;
+      logEvent('warn', 'hub_origin_omitted_wildcard', { via, host, port });
+    };
     /** 实际 bound url ⇒ 更新同一真值（origins + origin）+ 结构化日志；解析不出 ⇒ 降级不猜。 */
     const applyHubBoundUrl = (url: string, via: 'adopt' | 'settle'): void => {
       const bound = hubOriginsFromBoundUrl(url);
@@ -4314,8 +4354,9 @@ export async function runPlatformGatewayForeground(
         return;
       }
       // 真源缺口观测锚：实际 bound ∉ **config 派生**放行集 ⇒ CSP 真源原本覆盖不到实际监听。
+      // 通配／未指定 hostname 时没有可比的「实际 origin」（`hub_origin` 省略）⇒ 不判。
       const cspOrigins = normalizeAllowedOrigins(configHubOrigins);
-      if (!cspOrigins.includes(bound.origin)) {
+      if (bound.origin !== undefined && !cspOrigins.includes(bound.origin)) {
         logEvent('error', 'hub_origin_csp_mismatch', {
           actual_origin: bound.origin,
           csp_origins: cspOrigins,
@@ -4330,11 +4371,13 @@ export async function runPlatformGatewayForeground(
         source: via,
         previous_origins: previousOrigins,
         origins: [...bound.origins],
-        hub_origin: bound.origin,
+        // 通配／未指定 hostname ⇒ 省略该字段（与 `platform.whoami`「键不存在」同口径）。
+        ...(bound.origin !== undefined ? { hub_origin: bound.origin } : {}),
         // 诚实界②：CSP 随响应下发、页面生命周期内不变 ⇒ 真值变了，**已加载页面须 reload**。
         page_reload_required:
           !sameOriginList(previousOrigins, bound.origins) || previousHubOrigin !== bound.origin,
       });
+      if (bound.origin === undefined) noteHubOriginOmittedWildcard(via, bound.host, bound.port);
     };
     let hubBegin: HubSupervisorBeginResult | undefined;
     if (hubAutoStart) {
