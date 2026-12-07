@@ -48,6 +48,10 @@ const LazyConfigView = lazy(() =>
   import('../ConfigView').then((module) => ({ default: module.ConfigView })),
 );
 
+const LazyAuthSection = lazy(() =>
+  import('./AuthSection').then((module) => ({ default: module.AuthSection })),
+);
+
 const TAB_STORAGE_KEY = 'vessel.settings.tab';
 const TREE_STORAGE_KEY = 'vessel.settings.tree.collapsed';
 const SEARCH_DEBOUNCE_MS = 150;
@@ -403,6 +407,13 @@ export function SettingsContent({
       return (
         <Suspense fallback={<LoadingState label={t('settings.dialog.loading')} />}>
           <LazyConfigView />
+        </Suspense>
+      );
+    }
+    if (def.view === 'auth') {
+      return (
+        <Suspense fallback={<LoadingState label={t('settings.dialog.loading')} />}>
+          <LazyAuthSection />
         </Suspense>
       );
     }

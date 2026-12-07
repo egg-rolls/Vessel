@@ -189,6 +189,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'settings.category.engine': 'Engine',
   'settings.category.advancedConfig': 'Advanced',
   'settings.category.extensions': 'Extensions',
+  'settings.category.auth': 'Identity & Sign-in',
   'settings.item.local.navCollapsed.title': 'Collapse sidebar by default',
   'settings.item.local.navCollapsed.desc':
     'Default collapsed state of the left nav when the WebUI opens; the sidebar toggle writes the same storage key.',
@@ -232,6 +233,58 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'settings.item.view.bottomNav.title': 'Bottom menu bar',
   'settings.item.view.bottomNav.desc':
     'Customize mobile bottom nav tabs: reorder/remove (Mine is pinned last), up to 5.',
+  // Identity & Sign-in (q-unified-auth-panel M1): read-only auth overview panel.
+  'settings.item.view.auth.title': 'Identity & sign-in overview',
+  'settings.item.view.auth.desc':
+    'Read-only overview of sign-in switch, methods, allowlist and 2FA.',
+  'settings.auth.provider.github': 'GitHub',
+  'settings.auth.provider.microsoft': 'Microsoft',
+  'settings.auth.provider.gitee': 'Gitee',
+  'settings.auth.provider.password': 'Password',
+  'settings.auth.unset': 'Not set',
+  'settings.auth.default': 'Default',
+  'settings.auth.enabled.title': 'Sign-in switch',
+  'settings.auth.enabled.on': 'Enabled',
+  'settings.auth.enabled.off': 'Disabled',
+  'settings.auth.enabled.desc':
+    'Disabled means no session token is issued; every refresh requires signing in again.',
+  'settings.auth.persist.title': 'Session persistence',
+  'settings.auth.persist.on': 'Enabled',
+  'settings.auth.persist.off': 'Disabled',
+  'settings.auth.persist.desc':
+    'Whether the session digest is persisted (sha256 only); disabled means re-sign-in after restart.',
+  'settings.auth.persist.guide':
+    'Persistence depends on the sign-in switch: with it off, no token is issued. No toggle in this release.',
+  'settings.auth.field.kind': 'Kind',
+  'settings.auth.field.clientId': 'Client ID',
+  'settings.auth.field.secret': 'Secret',
+  'settings.auth.secret.set': 'Set',
+  'settings.auth.secret.unset': 'Not set',
+  'settings.auth.field.allowUserIds': 'Allowlisted users',
+  'settings.auth.shapeUnknown': 'Unknown shape; shown as configured.',
+  'settings.auth.field.label': 'Sign-in button label',
+  'settings.auth.field.username': 'Username',
+  'settings.auth.field.passwordHash': 'Password hash',
+  'settings.auth.field.totpSecret': 'TOTP secret',
+  'settings.auth.unknownKind': 'Unknown kind',
+  'settings.auth.backends.title': 'Sign-in methods',
+  'settings.auth.backends.empty': 'No sign-in backend configured.',
+  'settings.auth.backends.note': 'Only sign-in strategies present in config are shown.',
+  'settings.auth.allowlist.title': 'User allowlist',
+  'settings.auth.allowlist.empty': 'No strategy with an applicable allowlist.',
+  'settings.auth.allowlist.note':
+    'Shown as configured; the effective list is validated per strategy shape on the server.',
+  'settings.auth.twofa.title': 'Two-step verification',
+  'settings.auth.twofa.planned': 'Planned',
+  'settings.auth.twofa.desc':
+    'Phase one supports TOTP authenticators; orthogonal to sign-in, bound to the principal.',
+  'settings.auth.security.title': 'Security notes',
+  'settings.auth.security.secret':
+    'Secrets show only set or not set; never the value or a mask placeholder.',
+  'settings.auth.security.mask':
+    'Writing mask placeholders back corrupts config; this panel never writes back.',
+  'settings.auth.security.risk':
+    'Enabling sign-in exposes the auth surface; review public-exposure risk first.',
   'settings.item.bottomNav.title': 'Bottom menu bar',
   'settings.item.bottomNav.desc':
     'Mobile bottom nav tab list (JSON); written by the Bottom menu bar picker.',

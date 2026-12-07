@@ -51,7 +51,7 @@ export interface SettingDef {
   fallback?: string;
   source: SettingSource;
   /** view 型：渲染自定义子视图而非控件。 */
-  view?: 'connection' | 'advancedConfig' | 'engine' | 'bottomNav';
+  view?: 'connection' | 'advancedConfig' | 'engine' | 'bottomNav' | 'auth';
   /** 只读（环境变量覆盖 / 旧 gateway 无写面 / map 型键 / 说明行）。 */
   readOnly?: boolean;
   /** 只读但可重置（local.nav.groups：[全部展开]）。 */
@@ -77,6 +77,8 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
   { id: 'runtime', titleKey: 'settings.category.runtime', order: 30 },
   { id: 'logs', titleKey: 'settings.category.logs', order: 40 },
   { id: 'connection', titleKey: 'settings.category.connection', order: 50 },
+  // 身份与登录（q-unified-auth-panel M1）：只读 auth 概览，桌面/移动同一 IA。
+  { id: 'auth', titleKey: 'settings.category.auth', order: 52 },
   // 引擎节（桌面壳专属，bridge 闸；浏览器态无 view.engine 项 ⇒ 分类不显）。
   { id: 'engine', titleKey: 'settings.category.engine', order: 55 },
   { id: 'advancedConfig', titleKey: 'settings.category.advancedConfig', order: 60 },
@@ -657,6 +659,34 @@ export const VIEW_SETTINGS: readonly SettingDef[] = [
     descriptionKey: 'settings.item.view.connection.desc',
     category: 'connection',
     keywords: ['gateway', '连接', 'connection', '节点', '版本'],
+  },
+  {
+    // 身份与登录（q-unified-auth-panel M1）：只读 auth 概览面板（登录总开关/会话持久/
+    // 登录方式/用户白名单/两步验证/安全提示）。数据复用 config.get 快照，零写 RPC。
+    id: 'view.auth',
+    key: 'view.auth',
+    scope: 'user',
+    type: 'view',
+    view: 'auth',
+    source: 'core',
+    titleKey: 'settings.item.view.auth.title',
+    descriptionKey: 'settings.item.view.auth.desc',
+    category: 'auth',
+    keywords: [
+      'auth',
+      '身份',
+      '登录',
+      'login',
+      'sign-in',
+      'oauth',
+      '白名单',
+      'allowlist',
+      '2fa',
+      '两步验证',
+      'secret',
+      '会话',
+      'session',
+    ],
   },
   {
     // 引擎节（§2.5，桌面壳专属）：mergeSettings 桥闸——浏览器态不入注册表。
