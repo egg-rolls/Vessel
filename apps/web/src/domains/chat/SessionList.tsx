@@ -24,13 +24,13 @@ import { useDepthColor } from '../../state/depth-color';
 import { groupSessionsByDay, normalizeSessionTitle, sessionTitle } from '../../state/sessions';
 import { avatarMonogram } from '../auth/avatar-initial';
 import { ConnectPrompt, useConnectPromptVisible } from '../gateway/ConnectPrompt';
+import { sessionPreviewText } from './session-preview';
 import {
   SESSION_REF_MIME,
   type SessionRefChip,
   sessionRefAddressOf,
   sessionRefPayloadOf,
 } from './session-ref';
-import { sessionPreviewText } from './session-preview';
 import { loadSessionSeen, markSessionsSeen, unreadCountOf } from './session-unread';
 
 // 会话列表的「已停用 · 待移除」徽标集合：实现在零依赖模块里（门禁探针也要用），
@@ -306,10 +306,7 @@ export function SessionList({
       const entries =
         active === undefined
           ? firstSight
-          : [
-              ...firstSight,
-              { sessionId: active.session_id, messageCount: active.message_count },
-            ];
+          : [...firstSight, { sessionId: active.session_id, messageCount: active.message_count }];
       return entries.length === 0 ? prev : markSessionsSeen(prev, entries);
     });
   }, [sessions, selectedId]);

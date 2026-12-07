@@ -16,7 +16,7 @@ import { DomainIcon } from '../components/DomainIcon';
 import { MobileAccountCard } from '../domains/auth/MobileAccountCard';
 import { usePluginContributions } from '../domains/plugins/usePluginContributions';
 import { t, useLocale } from '../i18n';
-import { mobileTabLabel, MOBILE_BOTTOM_NAV_DEFAULT, useMobileBottomNavTabs } from './mobile-nav';
+import { MOBILE_BOTTOM_NAV_DEFAULT, mobileTabLabel, useMobileBottomNavTabs } from './mobile-nav';
 import { NavGridBlock } from './NavGridBlock';
 import { domainLabel, type PrimaryDomain } from './nav';
 import { buildNavModel, type NavItemModel } from './nav-model';
