@@ -52,7 +52,10 @@ pricing:
 - 每次 provider 响应按四项费率分别计价累加到 `stats.totalCost`；没有配置 / 模型未命中时
   该请求记为**未计价**（阶段 1 M1）：`stats.totalCost` 保持 `null`、记录层**不写**
   `total_cost`（缺字段 = 未计价，UI 显示 `—` / unknown 而不是 $0），`total_cost_limit`
-  **显式不生效**（绝不拿 0 或部分和比较）。Vessel 不内置厂商价格、不做汇率换算。
+  **显式不生效**（绝不拿 0 或部分和比较）。**混合计价**（部分请求已计价、部分未计价）时
+  记录层同样**不写 `total_cost`**——只写 `unpriced_requests`，避免读侧把不完整金额当完整
+  金额展示（闸1 M1-1：记录层与 limit 侧同一判据 `comparableCost`）。Vessel 不内置厂商
+  价格、不做汇率换算。
 - **`total_cost_limit` 未生效时用户如何得知**（阶段 1 M1，闸2 C1 条件）：①记录层
   `usage.unpriced_requests > 0`（RunRecord／`run.completed` 事件／trace `metadata` 档都带）；
   ②UI／TUI 对缺 `total_cost` 呈现「未计价」——TUI `status` 预算行显示 `unknown`、`/cost`

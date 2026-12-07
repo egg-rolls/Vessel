@@ -355,9 +355,9 @@ export interface RunCompletedPayload extends BaseEventPayload {
     prompt_tokens: number;
     completion_tokens: number;
     total_tokens: number;
-    /** 阶段 1 M1：缺省 = 未计价（不是 0）；含未计价请求时是部分和。 */
+    /** 阶段 1 M1：缺省 = 未计价（不是 0，也**不是部分和**）。 */
     total_cost?: number;
-    /** 阶段 1 M1：未计价请求数（>0 ⇒ `total_cost` 缺省或是部分和）。 */
+    /** 阶段 1 M1：未计价请求数（>0 ⇒ `total_cost` 必缺省，金额不完整）。 */
     unpriced_requests?: number;
     /** CONTRACT-0.29 §3：缓存读计数（`prompt_tokens` 的子集；缺省=provider 未上报） */
     cache_read_input_tokens?: number;

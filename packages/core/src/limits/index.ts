@@ -14,6 +14,7 @@ export type {
   UsageStats,
 } from '../types/limits.js';
 export {
+  comparableCost,
   evaluateLimitWarnings,
   evaluateTermination,
   evaluateUsageLimits,

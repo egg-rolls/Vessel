@@ -55,6 +55,7 @@ import {
   withClearedToolResults,
 } from '../context/index.js';
 import {
+  comparableCost,
   evaluateLimitWarnings,
   evaluateTermination,
   evaluateUsageLimits,
@@ -3863,14 +3864,17 @@ export class ExecutionUnit {
    * 不能因为累加器是数字就冒出一个 `cache_read_input_tokens: 0`。
    */
   private usageFromStats(stats: UsageStats): RunUsage {
+    // 阶段 1 M1（闸1 M1-1 必修）：记录层与 limit 侧**同一判据** —— 只有「全部已计价」
+    // （`comparableCost` 非 null）才写 `total_cost`。混合计价（部分请求未计价）时
+    // **不写部分和**：读侧（TUI `/cost`、Web `state/agents.ts`、serve `agents-registry`）
+    // 只看 `total_cost`，写部分和会把不完整金额当完整金额展示（静默低估）。
+    // 未计价的事实由 `unpriced_requests` 承载（读侧零改动即呈现「未计价」）。
+    const cost = comparableCost(stats);
     return {
       prompt_tokens: stats.inputTokens,
       completion_tokens: stats.outputTokens,
       total_tokens: stats.totalTokens,
-      // 阶段 1 M1：未计价**不写 `total_cost`**（省略键 ≠ 0）。读侧（TUI / Web /
-      // usage 插件）一律按「缺字段 = 未计价」呈现 `—` / unknown；写 0 就会变成
-      // 静默的 $0 —— 那正是本批要根除的东西。
-      ...(stats.totalCost !== null ? { total_cost: stats.totalCost } : {}),
+      ...(cost !== null ? { total_cost: cost } : {}),
       // 含未计价请求时把计数写进记录层：resume 才能精确恢复「不可比」状态，
       // 汇总层（usage 插件 `unpriced_requests`）也用同一词表。
       ...(stats.unpricedRequests > 0 ? { unpriced_requests: stats.unpricedRequests } : {}),
