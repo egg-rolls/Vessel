@@ -1116,6 +1116,8 @@ export const messages = {
   'hub.error.origin':
     '无法访问该地址的 Hub。请确认地址，并确保 Hub 的 hub.allowedOrigins 包含 {origin}。',
   'hub.error.originChanged': 'Hub 直连地址与页面允许的地址不一致，刷新页面后重试。',
+  'hub.error.originIpv6':
+    'CSP 不放行 IPv6 字面量，建议改用 127.0.0.1/localhost 打开页面或改 hub 监听地址。',
 
   // Gateway
   'gateway.title': '网关',

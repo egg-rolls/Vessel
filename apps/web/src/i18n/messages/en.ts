@@ -1177,6 +1177,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
     'Cannot reach the Hub at this address. Confirm the URL and that the Hub hub.allowedOrigins includes {origin}.',
   'hub.error.originChanged':
     "The Hub address doesn't match the addresses this page is allowed to reach. Refresh the page and try again.",
+  'hub.error.originIpv6':
+    "This page's CSP doesn't allow IPv6 literal addresses. Open the page via 127.0.0.1/localhost or change the Hub listen address.",
 
   // Gateway
   'gateway.title': 'Gateway',

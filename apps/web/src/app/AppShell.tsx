@@ -416,15 +416,22 @@ export function AppShell() {
   // q-hub-health-csp-connect-src：epoch === 0 = 引导未完成，平台 `whoami` 的 hub origin 提示
   // 还没落（`setHubOriginHint` 在引导首拍），此时探测只会走回落并打一条假 warn ⇒ 不探。
   // 规则 2（`hub_origin` ∉ `hub_origins`）给一次可操作提示：已加载页面的 CSP 不随响应更新，
-  // 只能刷新；每 session 只提示一次（Hub 页另有带「刷新」按钮的常驻提示）。
-  const hubOriginToastShown = useRef(false);
+  // 只能刷新；§14（剔除 IPv6 字面量后集合为空）给一次**不含「刷新」**的说明（CSP 不放行 IPv6
+  // 字面量，刷新无效）。每种原因每 session 只提示一次（Hub 页另有常驻提示）。
+  const hubOriginToastShown = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: epoch / 当前路由只是「再探一次」的触发器
   useEffect(() => {
     if (route.domain === 'hub' || epoch === 0) return;
     void probeHubNavStatus();
-    if (!hubOriginToastShown.current && hubBaseBlockReason() === 'inconsistent') {
-      hubOriginToastShown.current = true;
-      toast.info(t('hub.error.originChanged'));
+    const blockReason = hubBaseBlockReason();
+    if (
+      (blockReason === 'inconsistent' || blockReason === 'ipv6_only') &&
+      hubOriginToastShown.current !== blockReason
+    ) {
+      hubOriginToastShown.current = blockReason;
+      toast.info(
+        t(blockReason === 'inconsistent' ? 'hub.error.originChanged' : 'hub.error.originIpv6'),
+      );
     }
   }, [epoch]);
 

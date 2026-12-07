@@ -205,13 +205,18 @@ function logHubOrigin(
 }
 
 /** 无已存 URL 且解析不出可用地址的原因。`pending` = 引导未落（瞬时，不算「被拦」）。 */
-export type HubBaseNoneReason = 'pending' | 'unconfigured' | 'inconsistent' | 'incompatible';
+export type HubBaseNoneReason =
+  | 'pending'
+  | 'unconfigured'
+  | 'inconsistent'
+  | 'incompatible'
+  | 'ipv6_only';
 
 export type HubBaseResolution =
   | { kind: 'url'; url: string }
   | { kind: 'none'; reason: HubBaseNoneReason };
 
-/** 规则 3 的成文顺序（`platformBrowserOrigins` 的回环三元素产出顺序）。 */
+/** 规则 3 的成文顺序（`platformBrowserOrigins` 的回环三元素产出顺序；`::1` 已在候选集剔除，仅留作顺序完整性）。 */
 const LOOPBACK_PREFERENCE: readonly string[] = ['127.0.0.1', 'localhost', '::1'];
 
 /** origin / `location.hostname` → 小写、去方括号的 host（`[::1]` 与 `::1` 归一）。 */
@@ -228,6 +233,11 @@ function originHostname(origin: string): string {
   }
 }
 
+/** §14（main 裁）：IPv6 字面量 host（去方括号后含 `:`）——CSP 不放行，候选集须剔除。 */
+function isIpv6LiteralHost(host: string): boolean {
+  return host.includes(':');
+}
+
 /**
  * 没有已存 URL 时的 hub base URL：**只选不推导**（q-hub-health-csp-connect-src 消费侧规则 v3）。
  *
@@ -238,6 +248,9 @@ function originHostname(origin: string): string {
  *    ∉ 集合 ⇒ 不连（CSP 会拦）＋warn＋「刷新页面」提示；缺省 ⇒ 单元素直用，
  *    多元素按页面 hostname 精确匹配，否则按成文顺序取首个并 warn（**不逐个试连**）；
  * 3. `[]` ⇒ 显式未配置：零请求、不回落；https 页面＋http origin ⇒ 不连（mixed content）。
+ * 4. §14（main 裁）：候选集**剔除 IPv6 字面量**；`hub_origin` 本身为 IPv6 字面量 ⇒ 视为缺省走
+ *    规则 3；剔除后集合为空 ⇒ 等同规则 2（不连＋提示），但提示须说明「CSP 不放行 IPv6
+ *    字面量」、**不得**复用「刷新页面」。
  *
  * 纯函数（只读 hint 与 `location`），日志按事件去重；不抛。
  */
@@ -264,10 +277,16 @@ export function resolveHubBaseUrl(): HubBaseResolution {
 
   const allowed: string[] = [];
   let invalid = 0;
+  let ipv6Excluded = 0;
   for (const entry of rawOrigins as readonly unknown[]) {
     const normalized = typeof entry === 'string' ? normalizeHubBaseUrl(entry) : null;
     if (normalized === null) {
       invalid += 1;
+      continue;
+    }
+    // §14（main 裁）：候选集剔除 IPv6 字面量元素（CSP 不放行 IPv6 字面量）。
+    if (isIpv6LiteralHost(originHostname(normalized))) {
+      ipv6Excluded += 1;
       continue;
     }
     if (!allowed.includes(normalized)) allowed.push(normalized);
@@ -278,22 +297,33 @@ export function resolveHubBaseUrl(): HubBaseResolution {
 
   const first = allowed[0];
   if (first === undefined) {
+    if (ipv6Excluded > 0) {
+      // §14：剔除 IPv6 字面量后集合为空 ⇒ 等同规则 2（不连＋提示），但提示**不得**复用
+      // 「刷新页面」（刷新无效）——须说明 CSP 不放行 IPv6 字面量。
+      logHubOrigin('warn', 'hub_origin_ipv6_only', { ipv6_excluded: ipv6Excluded });
+      return { kind: 'none', reason: 'ipv6_only' };
+    }
     logHubOrigin('error', 'hub_origin_unconfigured', { hub_origins: [] });
     return { kind: 'none', reason: 'unconfigured' };
   }
 
   let chosen: string;
-  // `hub_origin` 省略（或运行时 null）⇒ 规则 3；存在但非法 / ∉ 集合 ⇒ 规则 2。
+  // `hub_origin` 省略（或运行时 null）⇒ 规则 3；存在但非法 / ∉ 集合 ⇒ 规则 2；
+  // §14：`hub_origin` 本身为 IPv6 字面量 ⇒ 视为缺省走规则 3。
   const rawActual: unknown = hint.hub_origin;
-  if (typeof rawActual === 'string') {
-    const actual = normalizeHubBaseUrl(rawActual);
-    if (actual === null || !allowed.includes(actual)) {
+  const actual = typeof rawActual === 'string' ? normalizeHubBaseUrl(rawActual) : null;
+  if (actual !== null && !isIpv6LiteralHost(originHostname(actual))) {
+    if (!allowed.includes(actual)) {
       // 规则 2：页面持有的放行集与实际监听不一致（CSP 会拦）。已加载页面的 CSP 不随
       // 响应更新 ⇒ 只能刷新；UI 无法区分「settle 前短窗口 / 旧页面」与「真不一致」⇒ warn。
       logHubOrigin('warn', 'hub_origin_inconsistent', { hub_origin: actual, hub_origins: allowed });
       return { kind: 'none', reason: 'inconsistent' };
     }
     chosen = actual;
+  } else if (actual === null && typeof rawActual === 'string') {
+    // 存在但不是合法 http(s) origin（含空串）⇒ 规则 2。
+    logHubOrigin('warn', 'hub_origin_inconsistent', { hub_origin: null, hub_origins: allowed });
+    return { kind: 'none', reason: 'inconsistent' };
   } else if (allowed.length === 1) {
     chosen = first;
   } else {

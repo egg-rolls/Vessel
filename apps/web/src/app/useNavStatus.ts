@@ -131,9 +131,9 @@ export function probeHubNavStatus(): Promise<void> {
   return probeInFlight;
 }
 
-/** 解析被拦时导航点的收口值：不一致＝`network`；引导未落＝`unknown`；其余＝`unconfigured`。 */
+/** 解析被拦时导航点的收口值：不一致／仅 IPv6＝`network`；引导未落＝`unknown`；其余＝`unconfigured`。 */
 function navStatusForBlock(reason: HubBaseNoneReason): HubNavStatus {
-  if (reason === 'inconsistent') return 'network';
+  if (reason === 'inconsistent' || reason === 'ipv6_only') return 'network';
   if (reason === 'pending') return 'unknown';
   return 'unconfigured';
 }

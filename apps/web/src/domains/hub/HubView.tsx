@@ -25,9 +25,16 @@ export function HubView() {
   useLocale();
   const hub = useHubDirectory();
   const origin = window.location.origin;
-  // q-hub-health-csp-connect-src 规则 2：hub 实际监听 origin 不在 CSP 放行集内 ⇒ 不连。已加载
-  // 页面的 CSP 不随响应更新，只能刷新 ⇒ 给一条带「刷新」的常驻提示（复用 StaleNotice）。
-  const originChanged = hubBaseBlockReason() === 'inconsistent';
+  // q-hub-health-csp-connect-src：规则 2（hub 实际监听 origin 不在 CSP 放行集内 ⇒ 不连；已加载
+  // 页面的 CSP 不随响应更新，只能刷新）⇒ 带「刷新」的常驻提示；§14（剔除 IPv6 字面量后集合为空）
+  // ⇒ 提示须说明 CSP 不放行 IPv6 字面量，**不带**「刷新」按钮（刷新无效）。复用 StaleNotice。
+  const blockReason = hubBaseBlockReason();
+  const originNotice =
+    blockReason === 'inconsistent'
+      ? t('hub.error.originChanged')
+      : blockReason === 'ipv6_only'
+        ? t('hub.error.originIpv6')
+        : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain motion-appear">
@@ -70,10 +77,12 @@ export function HubView() {
           />
         ) : (
           <div className="flex flex-col gap-3">
-            {originChanged && (
+            {originNotice !== null && (
               <StaleNotice
-                message={t('hub.error.originChanged')}
-                onRetry={() => window.location.reload()}
+                message={originNotice}
+                onRetry={
+                  blockReason === 'inconsistent' ? () => window.location.reload() : undefined
+                }
               />
             )}
             {hub.status === 'unauthorized' && (
