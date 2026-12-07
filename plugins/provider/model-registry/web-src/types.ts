@@ -100,6 +100,20 @@ export interface TestResult {
   error?: { code: string; message: string };
 }
 
+/**
+ * models_list 结果（q-model-registry-models-list）：只读 GET {baseUrl}/models，绝不发 chat。
+ * models = data[].id 原样字符串（非字符串 id 已被后端过滤，不归一化）；cached = 60s TTL 命中。
+ * error 已经 redactor；empty_models 时 ok:true + models:[]（不入缓存）。
+ * no_credential / unknown_entry / unknown_method 走 RPC reject（非 DTO），由调用方 catch。
+ */
+export interface ModelsListResult {
+  ok: boolean;
+  latencyMs: number;
+  models: string[];
+  cached: boolean;
+  error?: { code: string; message: string };
+}
+
 /** model_set entry（整条替换；未知键后端拒绝）。 */
 export interface ModelSetEntry {
   name?: string;
