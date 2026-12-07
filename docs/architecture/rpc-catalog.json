@@ -1,7 +1,7 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:eb0fe88c2c1db965702321e4741956961bfa75c953ec7e4fe0ac43cbf26f8276",
-  "manifest_version": "3.0.0",
+  "schema_hash": "sha256:00b46715c7e8027c86037b9c5f5479ae9f2c3d46e1b7181404852d7128880bd2",
+  "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
     "implemented": 96,
@@ -4839,6 +4839,10 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "active_workspace": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "visibility": {
                   "type": "string",
                   "enum": ["private", "team", "tenant"]
@@ -5063,6 +5067,9 @@
                 "team_id": {
                   "type": "string",
                   "minLength": 1
+                },
+                "active_workspace": {
+                  "type": "string"
                 }
               }
             }

@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Vessel Node RPC",
-    "version": "3.0.0",
+    "version": "3.1.0",
     "description": "Generated from packages/serve/src/rpc.ts buildCapabilityManifest (single source). Envelope: POST /v1/rpc { v:1, id, method, params? }; method-level failures are ok:false. x-ghosts = declared/denied but not implemented; x-unregistered = implemented but absent from the docs declaration table."
   },
   "methods": [
@@ -5094,6 +5094,10 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "active_workspace": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "visibility": {
                       "type": "string",
                       "enum": ["private", "team", "tenant"]
@@ -5327,6 +5331,9 @@
                     "team_id": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "active_workspace": {
+                      "type": "string"
                     }
                   }
                 }
@@ -9222,7 +9229,7 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:eb0fe88c2c1db965702321e4741956961bfa75c953ec7e4fe0ac43cbf26f8276",
+  "x-schema-hash": "sha256:00b46715c7e8027c86037b9c5f5479ae9f2c3d46e1b7181404852d7128880bd2",
   "x-config-schema-version": 1,
   "x-ghosts": [
     {
