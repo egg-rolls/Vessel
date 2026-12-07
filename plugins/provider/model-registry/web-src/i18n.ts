@@ -107,6 +107,12 @@ const EN = {
   'models.form.needCredential': 'Credential is required',
   'models.form.badJson': '{field} must be a JSON object',
   'models.form.badNumber': '{field} must be a number',
+  'models.form.priceHint':
+    '0 = not billed; leave empty = no pricing configured (usage is not costed)',
+  'models.form.cachePriceHint':
+    '0 = not billed; leave empty = falls back to the input price (all four empty = no pricing configured)',
+  'models.form.numberHint': 'Leave empty = not limited',
+  'models.form.needPricePair': 'Input and output prices must both be filled or both left empty',
 
   'default.title': 'Default model',
   'default.description':
@@ -382,6 +388,10 @@ const ZH: Record<MessageKey, string> = {
   'models.form.needCredential': '访问凭证不能为空',
   'models.form.badJson': '{field} 必须是 JSON 对象',
   'models.form.badNumber': '{field} 必须是数字',
+  'models.form.priceHint': '0 = 不计费；留空 = 不配置价格（用量不计价）',
+  'models.form.cachePriceHint': '0 = 不计费；留空 = 沿用输入价（四项全留空 = 不配置价格）',
+  'models.form.numberHint': '留空 = 不限制',
+  'models.form.needPricePair': '输入与输出价格需同时填写或同时留空',
 
   'default.title': '默认模型',
   'default.description':

@@ -23,6 +23,11 @@ import {
  * 条目键（id）= 唯一 vessel 侧名称（alias 已合并入条目键，q-model-alias-key-merge）。
  * → param（temperature/maxTokens/topP/promptCache + extra JSON）→ info（展示元数据 + 自由 JSON）。
  * 语义校验在后端 validateModels（写前预校验回传，错误原文展示）。
+ *
+ * 默认值（q-model-form-defaults）：新增模式**不预填任何模板 / 具体模型值**——价格四项
+ * 默认 0（0 = 不计费；四项全留空 = 不配置价格，用量不计价），其余可选数值项留空 =
+ * 不限制；占位符不再展示任何具体模型的数值 / 配置。编辑模式逐字回填现值，条目未配置
+ * 价格时保持留空（不擅自补 0）。
  */
 export interface ModelFormProps {
   initial?: ModelEntryDto;
@@ -48,6 +53,15 @@ function numOrUndefined(raw: string): number | undefined {
   if (trimmed === '') return undefined;
   const value = Number(trimmed);
   return Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * 价格字段初值：编辑模式回填现值（条目未配置价格 → 留空 = 保持「不配置价格」，不擅自补 0）；
+ * 新增模式默认 `0`（0 = 不计费）。两种模式都不带任何具体模型的数值。
+ */
+function priceInitial(value: number | undefined, editing: boolean): string {
+  if (value !== undefined) return value.toString();
+  return editing ? '' : '0';
 }
 
 export function ModelForm({
@@ -76,10 +90,14 @@ export function ModelForm({
   const [error, setError] = useState<string | null>(null);
 
   const p = initial?.pricing;
-  const [inputPrice, setInputPrice] = useState(p?.inputPerMillion?.toString() ?? '');
-  const [outputPrice, setOutputPrice] = useState(p?.outputPerMillion?.toString() ?? '');
-  const [cacheReadPrice, setCacheReadPrice] = useState(p?.cacheReadPerMillion?.toString() ?? '');
-  const [cacheWritePrice, setCacheWritePrice] = useState(p?.cacheWritePerMillion?.toString() ?? '');
+  const [inputPrice, setInputPrice] = useState(priceInitial(p?.inputPerMillion, editing));
+  const [outputPrice, setOutputPrice] = useState(priceInitial(p?.outputPerMillion, editing));
+  const [cacheReadPrice, setCacheReadPrice] = useState(
+    priceInitial(p?.cacheReadPerMillion, editing),
+  );
+  const [cacheWritePrice, setCacheWritePrice] = useState(
+    priceInitial(p?.cacheWritePerMillion, editing),
+  );
 
   const param = initial?.param;
   const [temperature, setTemperature] = useState(param?.temperature?.toString() ?? '');
@@ -186,14 +204,21 @@ export function ModelForm({
 
     const input = numOrUndefined(inputPrice);
     const output = numOrUndefined(outputPrice);
-    if (input !== undefined || output !== undefined) {
+    const cacheRead = numOrUndefined(cacheReadPrice);
+    const cacheWrite = numOrUndefined(cacheWritePrice);
+    // 四项全留空 = 不配置价格（usage 不计价）；只要填了任一项，输入/输出必须成对
+    // （后端 validatePricingQuadruple：pricing 出现时 input/output 必填）。
+    if (
+      input !== undefined ||
+      output !== undefined ||
+      cacheRead !== undefined ||
+      cacheWrite !== undefined
+    ) {
       if (input === undefined || output === undefined) {
-        setError(t('models.form.badNumber', { field: t('models.form.pricing') }));
+        setError(t('models.form.needPricePair'));
         return;
       }
       const pricing: EntryPricingDto = { inputPerMillion: input, outputPerMillion: output };
-      const cacheRead = numOrUndefined(cacheReadPrice);
-      const cacheWrite = numOrUndefined(cacheWritePrice);
       if (cacheRead !== undefined) pricing.cacheReadPerMillion = cacheRead;
       if (cacheWrite !== undefined) pricing.cacheWritePerMillion = cacheWrite;
       entry.pricing = pricing;
@@ -251,7 +276,6 @@ export function ModelForm({
               value={id}
               onChange={(event) => setId(event.target.value)}
               disabled={busy || editing}
-              placeholder="qwen4-max"
               autoComplete="off"
               spellCheck={false}
             />
@@ -274,7 +298,7 @@ export function ModelForm({
               value={name}
               onChange={(event) => setName(event.target.value)}
               disabled={busy}
-              placeholder={id.trim() !== '' ? id.trim() : 'dashscope/qwen4-max'}
+              placeholder={id.trim() !== '' ? id.trim() : undefined}
               autoComplete="off"
               spellCheck={false}
             />
@@ -323,39 +347,39 @@ export function ModelForm({
             {t('models.form.pricing')} ({t('common.optional')})
           </summary>
           <div className="mt-3 grid gap-4 compact:grid-cols-2">
-            <Field label={t('models.form.inputPrice')}>
+            <Field label={t('models.form.inputPrice')} hint={t('models.form.priceHint')}>
               <Input
                 value={inputPrice}
                 onChange={(event) => setInputPrice(event.target.value)}
                 disabled={busy}
-                placeholder="2.0"
+                inputMode="decimal"
                 autoComplete="off"
               />
             </Field>
-            <Field label={t('models.form.outputPrice')}>
+            <Field label={t('models.form.outputPrice')} hint={t('models.form.priceHint')}>
               <Input
                 value={outputPrice}
                 onChange={(event) => setOutputPrice(event.target.value)}
                 disabled={busy}
-                placeholder="8.0"
+                inputMode="decimal"
                 autoComplete="off"
               />
             </Field>
-            <Field label={t('models.form.cacheReadPrice')}>
+            <Field label={t('models.form.cacheReadPrice')} hint={t('models.form.cachePriceHint')}>
               <Input
                 value={cacheReadPrice}
                 onChange={(event) => setCacheReadPrice(event.target.value)}
                 disabled={busy}
-                placeholder="0.4"
+                inputMode="decimal"
                 autoComplete="off"
               />
             </Field>
-            <Field label={t('models.form.cacheWritePrice')}>
+            <Field label={t('models.form.cacheWritePrice')} hint={t('models.form.cachePriceHint')}>
               <Input
                 value={cacheWritePrice}
                 onChange={(event) => setCacheWritePrice(event.target.value)}
                 disabled={busy}
-                placeholder="2.5"
+                inputMode="decimal"
                 autoComplete="off"
               />
             </Field>
@@ -367,30 +391,30 @@ export function ModelForm({
             {t('models.form.param')} ({t('common.optional')})
           </summary>
           <div className="mt-3 grid gap-4 compact:grid-cols-2">
-            <Field label={t('models.form.temperature')}>
+            <Field label={t('models.form.temperature')} hint={t('models.form.numberHint')}>
               <Input
                 value={temperature}
                 onChange={(event) => setTemperature(event.target.value)}
                 disabled={busy}
-                placeholder="0.7"
+                inputMode="decimal"
                 autoComplete="off"
               />
             </Field>
-            <Field label={t('models.form.maxTokens')}>
+            <Field label={t('models.form.maxTokens')} hint={t('models.form.numberHint')}>
               <Input
                 value={maxTokens}
                 onChange={(event) => setMaxTokens(event.target.value)}
                 disabled={busy}
-                placeholder="8192"
+                inputMode="numeric"
                 autoComplete="off"
               />
             </Field>
-            <Field label={t('models.form.topP')}>
+            <Field label={t('models.form.topP')} hint={t('models.form.numberHint')}>
               <Input
                 value={topP}
                 onChange={(event) => setTopP(event.target.value)}
                 disabled={busy}
-                placeholder="0.9"
+                inputMode="decimal"
                 autoComplete="off"
               />
             </Field>
@@ -414,7 +438,6 @@ export function ModelForm({
                 value={extraJson}
                 onChange={(event) => setExtraJson(event.target.value)}
                 disabled={busy}
-                placeholder='{"enable_thinking": true}'
                 spellCheck={false}
               />
             </Field>
@@ -431,25 +454,24 @@ export function ModelForm({
                 value={displayName}
                 onChange={(event) => setDisplayName(event.target.value)}
                 disabled={busy}
-                placeholder="Qwen4 Max"
                 autoComplete="off"
               />
             </Field>
-            <Field label={t('models.form.contextWindow')}>
+            <Field label={t('models.form.contextWindow')} hint={t('models.form.numberHint')}>
               <Input
                 value={contextWindow}
                 onChange={(event) => setContextWindow(event.target.value)}
                 disabled={busy}
-                placeholder="262144"
+                inputMode="numeric"
                 autoComplete="off"
               />
             </Field>
-            <Field label={t('models.form.maxOutputTokens')}>
+            <Field label={t('models.form.maxOutputTokens')} hint={t('models.form.numberHint')}>
               <Input
                 value={maxOutputTokens}
                 onChange={(event) => setMaxOutputTokens(event.target.value)}
                 disabled={busy}
-                placeholder="32768"
+                inputMode="numeric"
                 autoComplete="off"
               />
             </Field>
@@ -500,7 +522,6 @@ export function ModelForm({
                 value={infoJson}
                 onChange={(event) => setInfoJson(event.target.value)}
                 disabled={busy}
-                placeholder='{"family": "qwen"}'
                 spellCheck={false}
               />
             </Field>
