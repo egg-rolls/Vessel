@@ -9,7 +9,10 @@
  * @module @vessel-agent/serve
  */
 
+import type { CapabilityAuditEntry } from '../../capability-audit.js';
+import { buildGatewayRestartAuditEntry } from '../../restart-audit.js';
 import { RpcError, type RpcMethodDefinition } from '../../rpc.js';
+import { callerAttribution } from './config.js';
 import { stringListSchema } from './schemas.js';
 
 /**
@@ -170,6 +173,12 @@ export interface AdminMethodsDeps {
    * spawn detached 编排者后立即返回。缺省 → `not_supported`。
    */
   restart?: (input: GatewayRestartInput) => Promise<GatewayRestartResult>;
+  /**
+   * 微批 2b（additive）：`gateway.restart` 受理时落重启审计——与 config 写审计**同一个**
+   * capability-audit sink（asm 注入 `capabilityApproval.audit`）。缺省 = 不落审计，
+   * 方法语义与返回值逐字不变。
+   */
+  restartAudit?: (entry: CapabilityAuditEntry) => void;
 }
 
 /**
@@ -497,7 +506,7 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           at: { type: 'string', enum: ['boundary', 'run-end'] },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const restart = deps.restart;
         if (!restart) {
           throw new RpcError('not_supported', 'gateway.restart is not supported by this gateway');
@@ -535,13 +544,29 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           }
           at = params.at;
         }
-        return restart({
+        const result = await restart({
           session_id: sessionId,
           ...(runId !== undefined ? { run_id: runId } : {}),
           ...(prompt !== undefined ? { prompt } : {}),
           ...(waitTimeoutMs !== undefined ? { wait_timeout_ms: waitTimeoutMs } : {}),
           ...(at !== undefined ? { at } : {}),
         });
+        // 微批 2b：受理即落重启审计（同一 capability-audit sink）。归属只信 `ctx.principal`
+        // （复用 config.ts 的 `callerAttribution` 单源）；`pid_old`＝当前平台进程 pid
+        // （编排者稍后 stop/start 换掉它）。审计失败不改变受理结果（capability-audit 同口径）。
+        try {
+          deps.restartAudit?.(
+            buildGatewayRestartAuditEntry({
+              phase: 'requested',
+              reason: 'rpc_self_restart',
+              pidOld: process.pid,
+              ...callerAttribution(ctx, params),
+            }),
+          );
+        } catch {
+          /* benign: 审计失败不劫持受理结果。 */
+        }
+        return result;
       },
     },
   ];

@@ -27,6 +27,7 @@ import { guardListenerInheritance } from '@vessel-agent/core/socket-inherit-guar
 import { createAgentRegistry } from './agents-registry.js';
 import { MethodRateLimiter } from './auth/ratelimit.js';
 import { ClientBackpressure } from './backpressure.js';
+import type { CapabilityAuditEntry } from './capability-audit.js';
 import {
   type DurableCheckpointLike,
   type DurableGatewayOptions,
@@ -3102,6 +3103,13 @@ export function startGateway(opts: GatewayOptions): Gateway {
       ...(opts.drainAbort !== undefined ? { drainAbort: opts.drainAbort } : {}),
       ...(opts.selfRestart !== undefined ? { selfRestart: opts.selfRestart } : {}),
       ...(opts.restart !== undefined ? { restart: opts.restart } : {}),
+      // 微批 2b：`gateway.restart` 受理落**同一** capability-audit sink（复用 B 档端口的
+      // audit 入口，不新开 sink）；缺省不注入 = 不落审计，方法语义零变。
+      ...(opts.capabilityApproval !== undefined
+        ? {
+            restartAudit: (entry: CapabilityAuditEntry) => opts.capabilityApproval?.audit(entry),
+          }
+        : {}),
     }),
     // 0.14 P0：agents 注册表（additive，排在表尾）。
     ...createAgentMethods({

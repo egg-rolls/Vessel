@@ -33,9 +33,14 @@ import {
 import { createStderrLogger } from '../../../../packages/core/src/logging';
 import { sweepOrphanAtomicWriteTmps } from '../../../../packages/core/src/session/atomic-write';
 import {
+  CLI_RESTART_PRINCIPAL_KEY,
+  capabilityAuditFilePath,
+  classifyGatewayStartAudit,
   formatEventLine,
+  isSupervisorSpawn,
   type PlatformPortAllocationResult,
   platformListenGuard,
+  recordGatewayRestartAuditToFile,
   runShutdownStep,
   type ShutdownStepEmit,
   startPlatformGateway,
@@ -1042,6 +1047,9 @@ export async function writeForegroundGatewayPid(options: {
 }): Promise<void> {
   const instance = normalizeGatewayInstance(options.instance);
   const kind = options.kind ?? 'node';
+  // 微批 2b：写 pid **前**先读旧记录（`pid old→new` 的 old 来源）。优雅退出的旧进程会自删
+  // 自己的记录 ⇒ 读不到 = 首次启动或旧进程已干净退出；读得到 = 旧进程没走优雅退出清理。
+  const previous = await readGatewayPidRecord(options.dataDir, instance, kind);
   const record: GatewayPidRecord = {
     pid: process.pid,
     started_at: new Date(options.startedAt ?? Date.now()).toISOString(),
@@ -1053,6 +1061,29 @@ export async function writeForegroundGatewayPid(options: {
     ...(options.daemon !== undefined ? { daemon: options.daemon } : {}),
   };
   await writeGatewayPid(options.dataDir, record, instance, kind);
+  // 微批 2b（additive）：重启审计落**同一** capability-audit sink（不新开第三 sink）。
+  // `writer_role`：supervisor 拉起（env 标记）= `system`；否则 CLI 侧只有 TTY 提示级
+  // （`isHumanTerminal()`）⇒ `human` / `unknown`，**不猜身份**（agent 经 bash 调 CLI 与
+  // 非交互人类同为非 TTY ⇒ `unknown`）。旧记录仍在 ⇒ 原因记 `external_kill_or_crash`
+  // （旧进程未走优雅退出清理：外部强杀 / 崩溃 / 与优雅退出竞态）。审计失败不阻断启动。
+  const supervisorSpawn = isSupervisorSpawn();
+  const classification = classifyGatewayStartAudit({
+    supervisorSpawn,
+    ...(previous !== null ? { previousPid: previous.pid } : {}),
+    newPid: record.pid,
+    humanTerminal: isHumanTerminal(),
+  });
+  await recordGatewayRestartAuditToFile(capabilityAuditFilePath(options.dataDir), {
+    phase: 'started',
+    reason: classification.reason,
+    writerRole: classification.writerRole,
+    principalKey: CLI_RESTART_PRINCIPAL_KEY,
+    connection: 'local',
+    ...(previous !== null ? { pidOld: previous.pid } : {}),
+    pidNew: record.pid,
+    instance,
+    kind,
+  });
   // q-fleet-registry P1：机器根定位索引加法注册（设计 §2.3）。索引非权威，
   // 写失败只 warn 不阻断启动；崩溃残留由读侧 collectGatewayState 判 stale。
   const indexEntry: FleetIndexEntry = {
@@ -1389,6 +1420,20 @@ export async function stopGateway(
         // 清失败残留陈旧 marker 会把下次真停变假停。生命周期完整性优先。
         if (keepForHandoff) {
           await writeHandoffMarker(context.dataDir, entry.instance, pid);
+          // 微批 2b（additive）：CLI 主动重启/交接的硬证据落在**停止方**——新进程读不到
+          // marker（旧平台消费即删，main 裁示）。`gateway restart` 与缺省 keep-nodes 的
+          // `gateway stop` 都会写 marker ⇒ 原因记 `cli_handoff_marker`（是否真重启由
+          // 随后的 start 侧 `pid_new` 记录补全）。CLI 侧只有 TTY 提示级 ⇒ human / unknown。
+          await recordGatewayRestartAuditToFile(capabilityAuditFilePath(context.dataDir), {
+            phase: 'requested',
+            reason: 'cli_handoff_marker',
+            writerRole: isHumanTerminal() ? 'human' : 'unknown',
+            principalKey: CLI_RESTART_PRINCIPAL_KEY,
+            connection: 'local',
+            pidOld: pid,
+            ...(entry.instance !== undefined ? { instance: entry.instance } : {}),
+            kind: stateKind,
+          });
         } else {
           await clearHandoffMarker(context.dataDir, entry.instance);
         }

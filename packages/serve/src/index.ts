@@ -471,6 +471,21 @@ export {
   type ToolInfo,
 } from './protocol.js';
 export {
+  buildGatewayRestartAuditEntry,
+  CLI_RESTART_PRINCIPAL_KEY,
+  capabilityAuditFilePath,
+  classifyGatewayStartAudit,
+  GATEWAY_PID_AUDIT_KEY,
+  GATEWAY_RESTART_AUDIT_METHOD,
+  type GatewayRestartAuditInput,
+  type GatewayRestartAuditPhase,
+  type GatewayRestartAuditReason,
+  type GatewayStartAuditClassification,
+  isSupervisorSpawn,
+  recordGatewayRestartAuditToFile,
+  SUPERVISOR_SPAWN_ENV,
+} from './restart-audit.js';
+export {
   buildCapabilityManifest,
   type CapabilityManifest,
   createRpcDispatcher,

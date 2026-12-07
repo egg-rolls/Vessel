@@ -30,6 +30,7 @@ import {
   type VesselConfig,
 } from '@vessel-agent/config';
 import { atomicWrite, sameDataDir, withDeadline } from '@vessel-agent/core';
+import { SUPERVISOR_SPAWN_ENV } from '../../packages/serve/src/index';
 import { readHubLockFile, reclaimStaleHubLock } from '../hub/runtime';
 import { SAFEPOINT_BUDGET_MS } from '../node/node-drain';
 import { effectiveNodeToken } from '../node/token-derive';
@@ -1929,6 +1930,10 @@ export class NodeSupervisor {
       // 当 CLI 层 —— 否则「显式 user config.data_dir > 继承 env」会压过 registry，
       // 多节点舰队各 node 数据根分叉。
       [DATA_DIR_CLI_MARKER_ENV]: '1',
+      // 微批 2b（additive）：**来源标记**——本 node 由 supervisor 拉起。子进程写 pid 时据此
+      // 把重启审计的 `writer_role` 记为 `system`（main 裁示：新增 additive env 标记，
+      // 不用 ppid / manifest）。人工独立启动的 node 没有此标记。
+      [SUPERVISOR_SPAWN_ENV]: '1',
     };
     sanitizeToolOutputEnv(nodeEnv, spec.dataDir);
     let child: ReturnType<typeof spawn>;

@@ -273,7 +273,11 @@ const SERVER_ENV_KEYS: readonly string[] = [
   'VESSEL_GATEWAY_INSTANCE',
 ];
 
-interface CallerAttribution {
+/**
+ * RPC caller 归属单源（微批 2a）。**导出**供 `gateway.restart` 重启审计（微批 2b）复用——
+ * 归属判定不得在第二处重写（`agent_id` 只信 `ctx.principal.agent_id`）。
+ */
+export interface CallerAttribution {
   principalKey: string;
   connection: RpcMethodContext['connection'];
   writerRole: CapabilityAuditWriterRole;
@@ -283,7 +287,7 @@ interface CallerAttribution {
   serverEnv?: CapabilityAuditServerEnvItem[];
 }
 
-function callerAttribution(
+export function callerAttribution(
   ctx: RpcMethodContext,
   params: Record<string, unknown>,
 ): CallerAttribution {
