@@ -53,6 +53,13 @@ pricing:
   该请求记为**未计价**（阶段 1 M1）：`stats.totalCost` 保持 `null`、记录层**不写**
   `total_cost`（缺字段 = 未计价，UI 显示 `—` / unknown 而不是 $0），`total_cost_limit`
   **显式不生效**（绝不拿 0 或部分和比较）。Vessel 不内置厂商价格、不做汇率换算。
+- **`total_cost_limit` 未生效时用户如何得知**（阶段 1 M1，闸2 C1 条件）：①记录层
+  `usage.unpriced_requests > 0`（RunRecord／`run.completed` 事件／trace `metadata` 档都带）；
+  ②UI／TUI 对缺 `total_cost` 呈现「未计价」——TUI `status` 预算行显示 `unknown`、`/cost`
+  显示 `pricing not configured`、usage 页显示 `—`，**都不再显示 $0**；③TUI 剩余预算**不再
+  显示全额剩余**（未计价不给剩余额度，避免把「没算钱」读成「没花钱」）。
+  limit 侧本身**不发** warning／block 事件（未计价 ⇒ 不比较 ⇒ 无事件可发），这是刻意设计；
+  若要 limit 侧显式提示（例如「成本上限未生效」告警词），属阶段 3 另议。
 - 只用 `input_tokens_limit` 做成本代理会在缓存命中高的长 run 上严重误判；成本请用 `total_cost_limit`。
 
 ## 上下文压缩配置（机制见 session-length）
