@@ -92,15 +92,24 @@ export {
   type SerializedBoundary,
   serializeBoundary,
 } from './call-scope.js';
-export { type BasicToolsConfig, parseBasicToolsConfig } from './config.js';
+export {
+  type BasicToolsConfig,
+  parseBasicToolsConfig,
+  type WriteConfineMode,
+} from './config.js';
 export {
   type BaseCwd,
   buildPathBoundary,
   canonicalPath,
+  configureProtectedRootsProvider,
   type DeniedCommandPattern,
   evaluatePath,
+  evaluateWritePath,
   type PathBoundary,
+  type ProtectedRootsProvider,
+  type ProtectedRootsResolution,
   resolveCallCwd,
+  withWriteConfine,
 } from './path-boundary.js';
 export { splitLines } from './text.js';
 export {

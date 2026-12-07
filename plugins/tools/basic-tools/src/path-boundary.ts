@@ -7,7 +7,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { attachmentStagingRoot } from '@vessel-agent/core';
-import type { BasicToolsConfig } from './config.js';
+import type { BasicToolsConfig, WriteConfineMode } from './config.js';
 
 // ── 路径边界（0.8 E1） ────────────────────────────
 
@@ -171,6 +171,21 @@ export interface PathBoundary {
   denyRoots: string[];
   /** bash 命令文本匹配模式（内置 denylist + 配置 deny_paths） */
   commandPatterns: readonly DeniedCommandPattern[];
+  /**
+   * 批③：写类越根保护模式（配置 `write_confine`；缺省 `off`）。读类判定不看它。
+   */
+  writeConfine: WriteConfineMode;
+  /**
+   * 批③：受保护根（主 checkout＋其他成员 worktree＋fleets canary；已 canonical）。
+   * **逐调用注入**（装配层 provider），安装期边界恒为空数组；仅 `writeConfine !== 'off'`
+   * 且成员有显式 `activeWorkspace` 时才非空。
+   */
+  protectedRoots: string[];
+  /**
+   * 批③：成员**自己的**显式工作区（已 canonical）。写类判定对落在其内的目标**豁免**
+   * 受保护根（自己的根仍可写）；缺省＝未绑定（受保护根不启用）。
+   */
+  ownWorkspace?: string;
 }
 
 /**
@@ -192,6 +207,9 @@ export function buildPathBoundary(config: BasicToolsConfig): PathBoundary {
     allowedRoots,
     denyRoots: denyEntries.map((entry) => canonicalPath(expandHome(entry))),
     commandPatterns: buildDeniedCommandPatterns(denyEntries),
+    // 批③：安装期只带模式；受保护根逐调用注入（`withWriteConfine`），空数组＝不启用。
+    writeConfine: config.writeConfine ?? 'off',
+    protectedRoots: [],
   };
 }
 
@@ -206,6 +224,82 @@ export function evaluatePath(target: string, boundary: PathBoundary): 'allow' | 
     return 'ask';
   }
   return 'allow';
+}
+
+/**
+ * 批③：写类（write / edit）路径判定 ＝ `evaluatePath` ＋ 受保护根（main 裁 P2）。
+ *
+ * 顺序：内置/配置 deny（不可放行）→ 受保护根（按 `writeConfine` 返回 `deny` / `ask`；
+ * **成员自己的显式工作区豁免**）→ allowed_roots 越界 ask → allow。
+ * `writeConfine === 'off'` 或 `protectedRoots` 为空 ⇒ 与 `evaluatePath` 逐字等价（零回归）。
+ * **bash 不走这里**（main 裁 c）。
+ */
+export function evaluateWritePath(
+  target: string,
+  boundary: PathBoundary,
+): 'allow' | 'ask' | 'deny' {
+  const canonical = canonicalPath(target);
+  if (boundary.denyRoots.some((root) => isWithin(canonical, root))) return 'deny';
+  if (boundary.writeConfine !== 'off' && boundary.protectedRoots.length > 0) {
+    const own = boundary.ownWorkspace;
+    const inOwn = own !== undefined && isWithin(canonical, own);
+    if (!inOwn && boundary.protectedRoots.some((root) => isWithin(canonical, root))) {
+      return boundary.writeConfine;
+    }
+  }
+  if (
+    boundary.allowedRoots.length > 0 &&
+    !boundary.allowedRoots.some((root) => isWithin(canonical, root))
+  ) {
+    return 'ask';
+  }
+  return 'allow';
+}
+
+/** 受保护根 provider 的返回形状（单源＝批② `active-workspace.ts` 的 `protectedRootsFor`）。 */
+export interface ProtectedRootsResolution {
+  protectedRoots: string[];
+  ownWorkspace?: string;
+}
+
+/** 受保护根 provider（装配层注入；逐调用按成员显式工作区解析）。 */
+export type ProtectedRootsProvider = (
+  activeWorkspace: string | undefined,
+) => ProtectedRootsResolution;
+
+let protectedRootsProvider: ProtectedRootsProvider | undefined;
+
+/**
+ * 装配层注入受保护根 provider（`src/tools-engine/wiring.ts`；幂等，重复注入覆盖同值）。
+ * 缺省不注入 ⇒ 受保护根恒空（零回归；此时 `write_confine` 配了也不生效——见就绪包诚实界）。
+ */
+export function configureProtectedRootsProvider(
+  provider: ProtectedRootsProvider | undefined,
+): void {
+  protectedRootsProvider = provider;
+}
+
+/**
+ * 批③：按调用给边界补上受保护根（host 转发工厂与 host 侧 `checkPermission` 共用）。
+ *
+ * - `writeConfine === 'off'` ⇒ 原样返回（零回归）；
+ * - 成员无**显式** `activeWorkspace` ⇒ 原样返回（main 裁 e：共享主 checkout 不算受保护根）；
+ * - provider 未注入 ⇒ 原样返回（装配未接；诚实界记录）。
+ */
+export function withWriteConfine(
+  boundary: PathBoundary,
+  activeWorkspace: string | undefined,
+): PathBoundary {
+  if (boundary.writeConfine === 'off') return boundary;
+  if (activeWorkspace === undefined || activeWorkspace.trim() === '') return boundary;
+  const provider = protectedRootsProvider;
+  if (provider === undefined) return boundary;
+  const resolved = provider(activeWorkspace);
+  return {
+    ...boundary,
+    protectedRoots: [...resolved.protectedRoots],
+    ...(resolved.ownWorkspace !== undefined ? { ownWorkspace: resolved.ownWorkspace } : {}),
+  };
 }
 
 // ── bash 命令文本 denylist（0.14.2 F2，best-effort） ──

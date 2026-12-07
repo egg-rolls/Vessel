@@ -145,6 +145,12 @@ export interface ExecutionUnitRequest {
    * 从来没有 cwd —— cwd 是**成员**属性，不是被覆盖的 tenant 默认值。
    */
   cwd?: string;
+  /**
+   * 批③（additive）：本 EU 成员的**显式**工作区绑定（批② `MemberRecord.activeWorkspace`），
+   * 原样透传到 `ExecutionUnitOptions.activeWorkspace`（→ `ToolContext.activeWorkspace`）。
+   * 与 `cwd` 同款：成员属性，不放进 `overrides`。缺省＝未绑定（写类越根保护不启用）。
+   */
+  activeWorkspace?: string;
 }
 
 /** 同一 (tenant, session) 已绑定到另一个 agent。 */
@@ -338,6 +344,7 @@ export class Runtime {
         ? { contextPressureHint: overrides.contextPressureHint }
         : {}),
       ...(req.cwd !== undefined ? { cwd: req.cwd } : {}),
+      ...(req.activeWorkspace !== undefined ? { activeWorkspace: req.activeWorkspace } : {}),
       ...(req.eventLog !== undefined ? { eventLog: req.eventLog } : {}),
       ...(req.compactionIndexDir !== undefined
         ? { compactionIndexDir: req.compactionIndexDir }

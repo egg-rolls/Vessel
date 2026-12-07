@@ -18,6 +18,7 @@ import {
   DEFAULT_BASH_TIMEOUT_MS,
   resolveCallCwd,
   serializeBoundary,
+  withWriteConfine,
 } from '@vessel-agent/basic-tools';
 import {
   type Logger,
@@ -92,7 +93,9 @@ export function createForwardHandler(deps: ForwardHandlerDeps): ToolHandler {
       cwd: route.config !== undefined ? resolveCallCwd(route.config, ctx.cwd).path : ctx.cwd,
       boundary:
         exec === 'worker' && route.boundary !== undefined
-          ? serializeBoundary(route.boundary)
+          ? // 批③（main 裁 g）：逐调用按成员**显式**工作区补受保护根，再序列化过 worker；
+            // 缺省未绑定 / `write_confine: off` / provider 未注入 ⇒ `withWriteConfine` 原样返回。
+            serializeBoundary(withWriteConfine(route.boundary, ctx.activeWorkspace))
           : undefined,
       timeout_ms: timeoutMs,
     };

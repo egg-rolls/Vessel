@@ -52,6 +52,10 @@ export interface SerializedBoundary {
   allowedRoots: string[];
   denyRoots: string[];
   commandPatterns: { entry: string; source: string; flags: string }[];
+  /** 批③（main 裁 g）：写类越根保护三字段随信封过 worker；缺省＝旧 host（零回归）。 */
+  writeConfine?: 'off' | 'ask' | 'deny';
+  protectedRoots?: string[];
+  ownWorkspace?: string;
 }
 
 /** 序列化边界（host 转发工厂用）。单实现 —— 禁复制第二套（契约 §8）。 */
@@ -64,11 +68,27 @@ export function serializeBoundary(boundary: PathBoundary): SerializedBoundary {
       source: pattern.source,
       flags: pattern.flags,
     })),
+    writeConfine: boundary.writeConfine,
+    protectedRoots: [...boundary.protectedRoots],
+    ...(boundary.ownWorkspace !== undefined ? { ownWorkspace: boundary.ownWorkspace } : {}),
   };
 }
 
 /** 从序列化形状重建边界（worker 用）：`new RegExp(source, flags)` 逐条重建。 */
 export function deserializeBoundary(serialized: SerializedBoundary): PathBoundary {
+  // 批③（main 裁 g）：新字段形状非法 ⇒ 抛错（worker 侧折 `boundary malformed`，fail-closed）。
+  const writeConfine = serialized.writeConfine ?? 'off';
+  if (writeConfine !== 'off' && writeConfine !== 'ask' && writeConfine !== 'deny') {
+    throw new Error('boundary malformed: writeConfine');
+  }
+  const protectedRoots = serialized.protectedRoots ?? [];
+  if (!Array.isArray(protectedRoots) || protectedRoots.some((root) => typeof root !== 'string')) {
+    throw new Error('boundary malformed: protectedRoots');
+  }
+  const ownWorkspace = serialized.ownWorkspace;
+  if (ownWorkspace !== undefined && typeof ownWorkspace !== 'string') {
+    throw new Error('boundary malformed: ownWorkspace');
+  }
   return {
     allowedRoots: [...serialized.allowedRoots],
     denyRoots: [...serialized.denyRoots],
@@ -76,5 +96,8 @@ export function deserializeBoundary(serialized: SerializedBoundary): PathBoundar
       entry,
       pattern: new RegExp(source, flags),
     })),
+    writeConfine,
+    protectedRoots: [...protectedRoots],
+    ...(ownWorkspace !== undefined ? { ownWorkspace } : {}),
   };
 }

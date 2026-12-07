@@ -51,6 +51,15 @@ export interface ToolContext {
    * 路径边界判定，本字段不放宽任何一条（工具级显式 `cwd` 参数优先于它）。
    */
   cwd?: string;
+  /**
+   * 批③（additive）：成员**显式**绑定的工作区（批② `MemberRecord.activeWorkspace`）。
+   *
+   * 与 `cwd` 的分工：`cwd` 是「默认起点」（成员快照 / Team 派生都可能填）；本字段只在
+   * **显式绑定**时存在——写类越根保护（`basic-tools.write_confine`）只在它存在时启用
+   * （main 裁：缺省＝共享主 checkout，**不算**受保护根）。
+   * 语义边界同 `cwd`：只是事实注入，允许/拒绝判定仍由工具自己的边界单一真值源做。
+   */
+  activeWorkspace?: string;
 }
 
 /** 工具处理函数 */

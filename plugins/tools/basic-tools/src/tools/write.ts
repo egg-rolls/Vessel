@@ -26,12 +26,13 @@ import type { BasicToolsConfig } from '../config.js';
 import {
   canonicalPath,
   dependsOnBaseCwd,
-  evaluatePath,
+  evaluateWritePath,
   isDirectory,
   type PathBoundary,
   posixDialectIssue,
   resolveCallCwd,
   resolveToolPath,
+  withWriteConfine,
 } from '../path-boundary.js';
 import {
   CANCELLED_TEXT,
@@ -289,8 +290,9 @@ function writeFileText(
   const dialect = posixDialectIssue(inputPath, absolute);
   if (dialect !== undefined) return dialect;
   // 防御性检查：与 read / edit 同一条边界；绕过 checkPermission 也不得写敏感路径。
-  // symlink 逃逸同样在这里被拦：evaluatePath 按 canonicalPath（realpath）判定。
-  if (evaluatePath(absolute, boundary) === 'deny') return PATH_DENIED_TEXT;
+  // symlink 逃逸同样在这里被拦：evaluateWritePath 按 canonicalPath（realpath）判定。
+  // 批③：写类判定含受保护根（worker 侧边界已由 host 逐调用注入）。
+  if (evaluateWritePath(absolute, boundary) === 'deny') return PATH_DENIED_TEXT;
   if (dependsOnBaseCwd(inputPath) && baseCwd.issue !== undefined) return baseCwd.issue;
 
   // 目标现状：只区分「不存在 / 普通文件 / 别的」。硬链接与符号链接的**指向**已由边界判定处理。
@@ -481,9 +483,11 @@ export function createWriteTool(boundary: PathBoundary, config: BasicToolsConfig
       if (isRecord(input)) {
         const inputPath = readString(input, 'path');
         if (inputPath !== '') {
-          const decision = evaluatePath(
+          // 批③：host 侧按成员**显式**工作区补受保护根（`ctx.activeWorkspace`），再按写类判定；
+          // 缺省未绑定 ⇒ `withWriteConfine` 原样返回（零回归）。
+          const decision = evaluateWritePath(
             resolveToolPath(resolveCallCwd(config, ctx.cwd).path, inputPath),
-            boundary,
+            withWriteConfine(boundary, ctx.activeWorkspace),
           );
           if (decision !== 'allow') return decision;
         }

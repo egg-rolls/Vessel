@@ -1404,6 +1404,11 @@ export class MemberExecutionHost implements MemberExecutionPort {
       ...(member.binding_lease !== undefined ? { bindingLease: member.binding_lease } : {}),
       // 0.51 Bug 1：成员 cwd 的唯一注入点 —— EU 每次工具调用把它放进 `ToolContext.cwd`。
       ...(memberCwd !== undefined ? { cwd: memberCwd } : {}),
+      // 批③（additive）：成员**显式**工作区绑定（批② `MemberRecord.activeWorkspace`）——
+      // 与 cwd 同款唯一注入点；缺省＝未绑定（写类越根保护不启用，main 裁）。
+      ...(member.active_workspace !== undefined
+        ? { activeWorkspace: member.active_workspace }
+        : {}),
       pluginHost,
       // 成员宿主已自带工具面；不让 tenant profile 的插件再次安装进来。
       plugins: [],

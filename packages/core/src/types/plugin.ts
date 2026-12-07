@@ -309,6 +309,12 @@ export interface ExecutionUnitOptions {
    */
   cwd?: string;
   /**
+   * 批③（additive）：本 EU 成员**显式**绑定的工作区（批② `MemberRecord.activeWorkspace`），
+   * 每次工具调用注入 `ToolContext.activeWorkspace`。缺省不注入 ⇒ 写类越根保护不启用
+   * （main 裁：缺省＝共享主 checkout，不算受保护根）。
+   */
+  activeWorkspace?: string;
+  /**
    * 0.28：上下文压力提示的尾句文案；缺省保持 `agent(rotate)` 原文案。
    * 供不能靠 rotate 自愈的入口（如 temporary 成员）换成自己的行动建议。
    * 运行期可用 `ExecutionUnit.applyContextPolicy` 热替换（身份转换后下一轮生效）。

@@ -9,11 +9,12 @@ import { activeBoundary } from '../call-scope.js';
 import type { BasicToolsConfig } from '../config.js';
 import {
   dependsOnBaseCwd,
-  evaluatePath,
+  evaluateWritePath,
   type PathBoundary,
   posixDialectIssue,
   resolveCallCwd,
   resolveToolPath,
+  withWriteConfine,
 } from '../path-boundary.js';
 import { CANCELLED_TEXT, isRecord, PATH_DENIED_TEXT, readString } from '../shared.js';
 import { countOccurrences, replaceFirst } from '../text.js';
@@ -62,7 +63,8 @@ function editFile(
   const dialect = posixDialectIssue(inputPath, absolute);
   if (dialect !== undefined) return dialect;
   // 防御性检查：与 read 同一条边界；绕过 checkPermission 也不得改敏感路径
-  if (evaluatePath(absolute, boundary) === 'deny') {
+  // 批③：写类判定含受保护根（worker 侧边界已由 host 逐调用注入）。
+  if (evaluateWritePath(absolute, boundary) === 'deny') {
     return PATH_DENIED_TEXT;
   }
   if (dependsOnBaseCwd(inputPath) && baseCwd.issue !== undefined) return baseCwd.issue;
@@ -146,9 +148,10 @@ export function createEditTool(boundary: PathBoundary, config: BasicToolsConfig)
         const inputPath = readString(input, 'path');
         if (inputPath !== '') {
           // deny 直接拒绝；allowed_roots 越界返回 ask，由运行时确认
-          const decision = evaluatePath(
+          // 批③：host 侧按成员**显式**工作区补受保护根（`ctx.activeWorkspace`）再判定。
+          const decision = evaluateWritePath(
             resolveToolPath(resolveCallCwd(config, ctx.cwd).path, inputPath),
-            boundary,
+            withWriteConfine(boundary, ctx.activeWorkspace),
           );
           if (decision !== 'allow') return decision;
         }

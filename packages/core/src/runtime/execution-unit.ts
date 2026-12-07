@@ -876,6 +876,11 @@ export class ExecutionUnit {
    * 没有热改路径（Team.workspace 创建后不可改），所以这里只读。
    */
   private readonly toolCwd?: string;
+  /**
+   * 批③（additive）：成员**显式**绑定的工作区（批② `MemberRecord.activeWorkspace`），
+   * 每次工具调用注入 `ToolContext.activeWorkspace`。缺省＝未绑定（写类越根保护不启用）。
+   */
+  private readonly toolActiveWorkspace?: string;
   /** 0.15 E9：本次 run 的 systemPrompt（含 Self Card）；run 结束后清空 */
   private runSystemPrompt?: string;
   /**
@@ -1106,6 +1111,7 @@ export class ExecutionUnit {
     this.selfCard = opts.selfCard;
     this.contextPressureHint = opts.contextPressureHint;
     this.toolCwd = opts.cwd;
+    this.toolActiveWorkspace = opts.activeWorkspace;
     this.boundAgentId = opts.agentId;
     this.includeReasoning = opts.includeReasoning === true;
     this.resolveIncludeReasoning = opts.resolveIncludeReasoning;
@@ -5657,6 +5663,10 @@ export class ExecutionUnit {
         // 0.51：成员 cwd 随每次调用下发 —— 工具是 tenant 级共享对象（install 只做一次），
         // 唯一能区分「哪个成员在哪跑」的通道就是 ctx。
         ...(this.toolCwd !== undefined ? { cwd: this.toolCwd } : {}),
+        // 批③：显式工作区绑定同理下发（缺省不注入 ⇒ 写类越根保护不启用）。
+        ...(this.toolActiveWorkspace !== undefined
+          ? { activeWorkspace: this.toolActiveWorkspace }
+          : {}),
         // F10：把当前 run 的 signal 交给工具，便于 handler 响应取消
         ...(signal ? { signal } : {}),
         stages: {

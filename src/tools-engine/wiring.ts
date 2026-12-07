@@ -16,9 +16,11 @@
  * @module tools-engine/wiring
  */
 
+import { protectedRootsFor } from '@vessel-agent/agent';
 import {
   type BasicToolsConfig,
   buildPathBoundary,
+  configureProtectedRootsProvider,
   type PathBoundary,
   parseBasicToolsConfig,
 } from '@vessel-agent/basic-tools';
@@ -45,6 +47,12 @@ export function syncBasicToolsEngineWiring(
   host: PluginHost,
   rawConfig: unknown,
 ): void {
+  // 批③（main 裁 a）：受保护根 provider 单源＝批② `active-workspace.ts` 的 `protectedRootsFor`
+  // （主 checkout repo root 枚举＋`.git/worktrees` mtime 失效缓存）；幂等重复注入
+  // （装配与热应用共用本函数）。缺省不注入 ⇒ 受保护根恒空（零回归）。
+  configureProtectedRootsProvider(protectedRootsFor);
+  // 批③（main 裁 d）：`write_confine` 非法值 **fail-loud**——本函数不吞异常；
+  // 装配路径（tenant-runtime-factory）无 try/catch ⇒ 启动显式失败，不静默回落 off。
   const config: BasicToolsConfig = parseBasicToolsConfig(rawConfig);
   const boundary: PathBoundary = buildPathBoundary(config);
   for (const name of BASIC_TOOLS_WHITELIST) {

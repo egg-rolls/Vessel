@@ -110,6 +110,11 @@ export interface ToolPipelineOptions {
    * 管道不解释它（也不校验目录），工具自己决定怎么用。
    */
   cwd?: string;
+  /**
+   * 批③（additive）：成员**显式**工作区绑定，原样注入 `ToolContext.activeWorkspace`。
+   * 管道不解释它（不校验目录、不判边界），工具自己决定怎么用。
+   */
+  activeWorkspace?: string;
   stages?: ToolPipelineStages;
 }
 
@@ -302,6 +307,10 @@ export function createToolPipeline(deps: ToolPipelineDeps): ToolPipeline {
         ...(options.signal ? { signal: options.signal } : {}),
         // 0.51：成员 cwd 只做默认起点；工具级显式参数与路径边界都不受影响。
         ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+        // 批③：显式工作区绑定同理透传（缺省不注入）。
+        ...(options.activeWorkspace !== undefined
+          ? { activeWorkspace: options.activeWorkspace }
+          : {}),
       };
 
       const fail = (error: string): ToolPipelineResult => {

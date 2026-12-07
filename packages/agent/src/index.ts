@@ -6,6 +6,14 @@
  * 不负责 UI / 传输 / provider / 工具 schema；执行内核由 MemberExecutionPort 注入。
  */
 
+export {
+  type ActiveWorkspaceCheck,
+  type ActiveWorkspaceErrorCode,
+  checkActiveWorkspace,
+  listWorktrees,
+  protectedRootsFor,
+  type WorktreeListing,
+} from './active-workspace.js';
 // q-addr-display：地址显示纯函数（零 import leaf；web 经 alias 按源码消费同一份）。
 export {
   ADDRESS_STYLES,

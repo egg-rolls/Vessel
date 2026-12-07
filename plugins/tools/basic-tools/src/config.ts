@@ -9,6 +9,9 @@ import { isRecord } from './shared.js';
 /** 并发上限的硬顶：64 × 32 MiB = 2 GiB 内存上界仍是显式常数，不随配置无界放大。 */
 export const MAX_ASYNC_JOBS_HARD_CAP = 64;
 
+/** 批③：写类越根保护模式（缺省 `off`）。 */
+export type WriteConfineMode = 'off' | 'ask' | 'deny';
+
 /** 插件配置（同时接受 camelCase / snake_case；未知键忽略） */
 export interface BasicToolsConfig {
   /** 配置后 read / bash cwd 必须落在任一 root 内；越界走 ask。空 = 不限制根 */
@@ -39,6 +42,20 @@ export interface BasicToolsConfig {
   killOnTimeout?: boolean;
   /** 同时在跑的后台作业上限（整数 1..64；缺省 16）。超限显式拒绝，不排队。 */
   maxAsyncJobs?: number;
+  /**
+   * 批③（main 裁 d）：写类（write / edit）越根保护模式，缺省 `off`。
+   *
+   * - `off`：不启用（零回归）；
+   * - `ask`：目标落在**受保护根**（主 checkout＋其他成员 worktree＋fleets canary，见
+   *   `protectedRootsFor`）内 ⇒ 走既有 permission 卡；
+   * - `deny`：同上 ⇒ 直接拒绝。
+   *
+   * 仅当成员有**显式** `activeWorkspace` 时才启用（缺省＝共享主 checkout，不算受保护根）。
+   * **非法值 fail-loud**（不回落 off）——本 parser 其它字段都是「非法值忽略回落缺省」，
+   * 此字段刻意不同：静默回落 off 等于把用户显式配置的越根保护悄悄关掉。
+   * bash 不受限（main 裁 c：bash 跑 POSIX 视图，路径口径不同）。
+   */
+  writeConfine?: WriteConfineMode;
 }
 
 /** 从记录读取字符串数组字段（camelCase 优先，兼容 snake_case） */
@@ -93,6 +110,20 @@ function readEnvChannels(record: Record<string, unknown>): Record<string, EnvCha
   return Object.keys(channels).length > 0 ? channels : undefined;
 }
 
+/**
+ * 读取 `write_confine`（批③）：**非法值 fail-loud**（不回落 `off`）——
+ * 静默回落等于把用户显式配置的越根保护悄悄关掉（main 裁 d）。
+ */
+function readWriteConfine(record: Record<string, unknown>): WriteConfineMode | undefined {
+  const value = record.writeConfine ?? record.write_confine;
+  if (value === undefined) return undefined;
+  if (value === 'off' || value === 'ask' || value === 'deny') return value;
+  throw new Error(
+    `basic-tools: write_confine 只能是 off | ask | deny（收到 ${JSON.stringify(value)}）；` +
+      '非法值不回落 off（fail-loud）。',
+  );
+}
+
 /** 把 YAML 里的插件配置解析成已知字段（未知键忽略） */
 export function parseBasicToolsConfig(value: unknown): BasicToolsConfig {
   if (!isRecord(value)) return {};
@@ -117,6 +148,8 @@ export function parseBasicToolsConfig(value: unknown): BasicToolsConfig {
     maxJobsRaw <= MAX_ASYNC_JOBS_HARD_CAP
       ? maxJobsRaw
       : undefined;
+  // 批③：非法值 fail-loud（抛错向上传播；装配路径不吞 ⇒ 启动/热应用显式失败）。
+  const writeConfine = readWriteConfine(value);
   return {
     ...(allowedRoots !== undefined ? { allowedRoots } : {}),
     ...(denyPaths !== undefined ? { denyPaths } : {}),
@@ -126,5 +159,6 @@ export function parseBasicToolsConfig(value: unknown): BasicToolsConfig {
     ...(asyncTimeoutMs !== undefined ? { asyncTimeoutMs } : {}),
     ...(killOnTimeout !== undefined ? { killOnTimeout } : {}),
     ...(maxAsyncJobs !== undefined ? { maxAsyncJobs } : {}),
+    ...(writeConfine !== undefined ? { writeConfine } : {}),
   };
 }
