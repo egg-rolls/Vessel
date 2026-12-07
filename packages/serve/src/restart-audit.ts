@@ -77,6 +77,12 @@ export interface GatewayRestartAuditInput {
   pidNew?: number;
   instance?: string;
   kind?: string;
+  /**
+   * 停止方意图（main 裁，additive）：`requested` 记录必带——`gateway stop`（缺省 keep-nodes）
+   * 与 `gateway restart` 都会写 handoff marker，靠它消歧；消费者**不再**用
+   * 「无后续 `started` 的 `requested` ＝ stop」推断。`started` 记录不带（新进程不知道意图）。
+   */
+  intent?: 'stop' | 'restart';
   agentId?: string;
   sessionId?: string;
   requestId?: string;
@@ -135,6 +141,7 @@ export function buildGatewayRestartAuditEntry(
     ...(input.pidNew !== undefined ? { pid_new: input.pidNew } : {}),
     ...(input.instance !== undefined ? { instance: input.instance } : {}),
     ...(input.kind !== undefined ? { kind: input.kind } : {}),
+    ...(input.intent !== undefined ? { intent: input.intent } : {}),
   };
   const valueHash = createHash('sha256')
     .update(`${input.pidOld ?? 'none'}->${input.pidNew ?? 'pending'}`, 'utf-8')

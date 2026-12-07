@@ -1153,6 +1153,13 @@ export async function stopGateway(
      */
     intent?: 'stop' | 'restart';
     /**
+     * 微批 2b（additive，**仅审计**）：停止方意图，落重启审计 `diff.intent`——
+     * `gateway stop`（缺省 keep-nodes）与 `gateway restart` 都写 handoff marker，靠它消歧。
+     * **不改任何停止语义**：既有 `intent` 会改生命周期通知/受理点语义，故不借道、本字段只读不写。
+     * 缺省：有 `intent==='restart'` ⇒ 'restart'，否则 'stop'。
+     */
+    restartAuditIntent?: 'stop' | 'restart';
+    /**
      * q-lifecycle-restart（brief §1，闸2 裁点①）：additive 停常驻主旗标。true ⇒
      * 跳过 M1 常驻豁免并经 server_stop:true 过闸7（顶层 vessel restart / 自重启编排者
      * 目标集含常驻主平台）。缺省不传 = 旧停止方（vessel stop / gateway stop）行为零变化。
@@ -1433,6 +1440,10 @@ export async function stopGateway(
             pidOld: pid,
             ...(entry.instance !== undefined ? { instance: entry.instance } : {}),
             kind: stateKind,
+            // main 裁（additive）：`diff.intent` 消歧 stop / restart（两者都写 marker）——
+            // 消费者不再用「无后续 started 的 requested ＝ stop」推断。
+            intent:
+              options.restartAuditIntent ?? (options.intent === 'restart' ? 'restart' : 'stop'),
           });
         } else {
           await clearHandoffMarker(context.dataDir, entry.instance);
@@ -3162,6 +3173,8 @@ async function restartDaemonCommand(
     selector: command,
     entries,
     keepNodes: true,
+    // 微批 2b（仅审计）：本段是 restart 的 stop 段 ⇒ 审计意图 restart（不改停止语义）。
+    restartAuditIntent: 'restart',
     ...(command.force === true ? { force: true } : {}),
   });
   if (stopCode !== 0) return stopCode;
@@ -3833,6 +3846,8 @@ export async function runPlatformGatewayForeground(
       // 用户裁定 #5：缺省不限时 drain（去掉硬编码 10s）；显式 --timeout 才是上限。
       // 用户裁定 #6：前台 restart 恒平台-only，node/hub 保活待 adopt。
       keepNodes: true,
+      // 微批 2b（仅审计）：本段是 restart 的 stop 段 ⇒ 审计意图 restart（不改停止语义）。
+      restartAuditIntent: 'restart',
       ...(command.force === true ? { force: true } : {}),
     });
     if (stopCode !== 0) return stopCode;

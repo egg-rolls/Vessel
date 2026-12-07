@@ -579,6 +579,9 @@ if (foregroundGateway && args.gateway !== null) {
     const stopCode = await stopGateway({
       selector: gatewayArgs,
       entries,
+      // 微批 2b（仅审计）：legacy `--serve` 前台 restart 的 stop 段 ⇒ 审计意图 restart
+      // （不改停止语义；既有 `intent` 会改生命周期通知语义，故不借道）。
+      restartAuditIntent: 'restart',
       ...(gatewayArgs.force === true ? { force: true } : {}),
     });
     if (stopCode !== 0) process.exit(stopCode);

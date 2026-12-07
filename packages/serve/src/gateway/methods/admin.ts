@@ -560,6 +560,8 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
               phase: 'requested',
               reason: 'rpc_self_restart',
               pidOld: process.pid,
+              // main 裁（additive）：`requested` 记录必带 `diff.intent`；RPC 受理即 restart。
+              intent: 'restart',
               ...callerAttribution(ctx, params),
             }),
           );
