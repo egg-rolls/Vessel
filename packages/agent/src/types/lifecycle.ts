@@ -61,6 +61,12 @@ export interface CreateMemberInput {
    */
   workspace?: string;
   /**
+   * 显式工作区绑定（main 裁）：这具 body 的工具在哪个目录跑（与 `workspace`＝按 workspace
+   * 选 Team **语义不同**）。写时三项校验（绝对路径／存在且是目录／不落在主 checkout），
+   * 失败即拒；缺省 = 未绑定。
+   */
+  activeWorkspace?: string;
+  /**
    * CREATE-0.39：来源 session。传了即以该 session 的稳定 transcript 为新
    * session 的种子；不传 = 冷建。源 agent / 源 session 零改动。
    */
@@ -90,7 +96,12 @@ export interface CreateBatchInput {
 }
 
 /** update 可修改的配置字段（事件里只出现这些名字，绝不带 prompt 正文） */
-export type AgentUpdateField = 'name' | 'model' | 'system_prompt' | 'thinking_level';
+export type AgentUpdateField =
+  | 'name'
+  | 'model'
+  | 'system_prompt'
+  | 'thinking_level'
+  | 'active_workspace';
 
 /**
  * 更新成员（0.25）。
@@ -123,6 +134,12 @@ export interface AgentUpdateInput {
   teamId?: string;
   /** 转换者 principal（team-scoped 权限由入口层校验）；缺省 DEFAULT_OWNER */
   from?: string;
+  /**
+   * 显式工作区绑定（main 裁）：字符串 = 绑定（写时校验：绝对路径／存在且是目录／
+   * 不落在主 checkout）；`null` = 清除绑定（回落 `cwd` → Team → 全局默认链）；
+   * 缺省 = 不改。生效语义同 `systemPrompt`：**下一具 body**（spawn 时快照）。
+   */
+  activeWorkspace?: string | null;
 }
 
 /** 批量更新（条目并行，逐条结果；与 create / close 同语义） */

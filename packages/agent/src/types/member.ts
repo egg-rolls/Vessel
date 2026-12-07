@@ -195,6 +195,8 @@ export interface PersistedAgentRecord {
    * 在 Team 文件丢失 / 迁移时保住「这具 body 当初在哪跑」这个事实。
    */
   cwd?: string;
+  /** 显式工作区绑定（additive；旧二进制忽略未知键 ⇒ 缺省即「未绑定」） */
+  active_workspace?: string;
   /** 兼容视图：primary binding 指针（v4 以 `bodies[]` 为真相） */
   current_body?: BindingPointer;
   /** 已退役 Binding 的历史（只追加，最多 20 条；当前 Binding 不在其中） */

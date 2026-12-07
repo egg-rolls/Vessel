@@ -52,6 +52,11 @@ export interface MemberExecutionMember {
    */
   cwd?: string;
   /**
+   * 显式工作区绑定（main 裁）：spawn 时**优先于** `cwd`；**不降级、不回落**——
+   * 目录不可用也照样注入，由工具面 fail-loud（静默回落＝在预期之外的目录读写）。
+   */
+  active_workspace?: string;
+  /**
    * Stage 3：ControlPlane 为该 binding 获取的 BindingLease 凭据。
    * agent 层只透传；ExecutionUnit 侧消费（续租 / fencing / dispose 释放）。
    */

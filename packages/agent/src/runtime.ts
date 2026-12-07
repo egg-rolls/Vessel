@@ -58,7 +58,7 @@ import {
 } from '@vessel-agent/core';
 import { type AddressStyle, DEFAULT_ADDRESS_STYLE, formatAddress } from './address-display.js';
 import { type AgentInboxPort, createInboxNoticeHook, createInboxTool } from './inbox.js';
-import { resolveMemberCwd } from './member-cwd.js';
+import { isUsableDirectory, resolveMemberCwd } from './member-cwd.js';
 import { buildMemberBodyPorts } from './member-ports.js';
 import {
   createSelfCardDeltaHook,
@@ -2542,6 +2542,20 @@ export class MemberExecutionHost implements MemberExecutionPort {
    * 那次只能静默降级 —— 所以「降级发生过」这件事只能在这里说清楚。
    */
   private memberCwdFor(member: MemberExecutionMember): string | undefined {
+    // 显式工作区绑定（main 裁）：**最高优先、不降级、不回落**——目录不可用也照样注入，
+    // 由工具面 fail-loud（静默回落＝在预期之外的目录读写，正是丢文件类事故的形状）。
+    if (member.active_workspace !== undefined) {
+      if (!isUsableDirectory(member.active_workspace)) {
+        this.logger.warn('agent.member.active_workspace_unusable', {
+          member_id: member.id,
+          session_id: member.session_id,
+          ...(member.team_id !== undefined ? { team_id: member.team_id } : {}),
+          active_workspace: member.active_workspace,
+          fallback: 'none (fail-loud at tool boundary)',
+        });
+      }
+      return member.active_workspace;
+    }
     const teamCwd = member.cwd === undefined ? this.cwdFor?.(member) : undefined;
     const picked = resolveMemberCwd({
       ...(member.cwd !== undefined ? { recordCwd: member.cwd } : {}),

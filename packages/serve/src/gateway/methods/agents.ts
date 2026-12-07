@@ -1086,6 +1086,9 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 // 只有合成 owner principal（CLI）能直接传 workspace；
                 // gateway / Web 走 team_id（只绑定已存在的 Team）。
                 workspace: { type: 'string', minLength: 1 },
+                // 显式工作区绑定（main 裁）：与 workspace 同为 owner 传输特权；
+                // 语义＝这具 body 的工具在哪个目录跑（写时三项校验在 agent service）。
+                active_workspace: { type: 'string', minLength: 1 },
                 visibility: {
                   type: 'string',
                   enum: ['private', 'team', 'tenant'],
@@ -1150,8 +1153,9 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
           return pending;
         };
 
+        const activeWorkspaces: Array<string | undefined> = [];
         const prepared = await Promise.all(
-          entries.map(async (entry): Promise<Prepared<AgentCreateLikeInput>> => {
+          entries.map(async (entry, index): Promise<Prepared<AgentCreateLikeInput>> => {
             const rawKind = entry.kind;
             if (rawKind !== undefined && rawKind !== 'peer' && rawKind !== 'contractor') {
               return { failure: fail('invalid_params', 'kind must be peer or contractor') };
@@ -1159,6 +1163,22 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             // CLI 的 `--workspace` 是 owner 传输特权：保留显式 workspace 绑定的语义，
             // 但 gateway / Web 不能伪造主机路径（逐条拒绝）。
             const rawWorkspace = optionalEntryString(entry, 'workspace', 'agents.create');
+            // 显式工作区绑定（main 裁）：与 workspace 同为 owner 传输特权——gateway / Web
+            // 不能伪造主机路径；三项写时校验在 agent service（最早失败点，失败即拒）。
+            const rawActiveWorkspace = optionalEntryString(
+              entry,
+              'active_workspace',
+              'agents.create',
+            );
+            if (rawActiveWorkspace !== undefined && ownerId === undefined) {
+              return {
+                failure: fail(
+                  'invalid_params',
+                  'active_workspace is only allowed for the owner transport',
+                ),
+              };
+            }
+            activeWorkspaces[index] = rawActiveWorkspace;
             // q-session-naming：首会话显式标题；所有分支共用，形状校验逐条。
             const title = optionalEntryString(entry, 'title', 'agents.create');
             // q-hire-prompt：可选启动任务；所有分支共用，形状校验逐条（service readContent）。
@@ -1169,6 +1189,14 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             const seed = optionalCreateSeed(entry, 'agents.create');
             const keepMessages = optionalKeepMessages(entry, 'agents.create');
             if (fromSessionId !== undefined) {
+              if (rawActiveWorkspace !== undefined) {
+                return {
+                  failure: fail(
+                    'invalid_params',
+                    'active_workspace is not allowed with from_session_id',
+                  ),
+                };
+              }
               if (rawWorkspace !== undefined) {
                 return {
                   failure: fail('invalid_params', 'workspace is not allowed with from_session_id'),
@@ -1344,8 +1372,20 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
         );
 
         const inputs = prepared
-          .filter((entry): entry is { input: AgentCreateLikeInput } => 'input' in entry)
-          .map((entry) => entry.input)
+          .flatMap((entry, index) =>
+            'input' in entry
+              ? [
+                  {
+                    ...entry.input,
+                    // 显式工作区绑定：单点注入（各分支 input 不逐个改），from_session_id
+                    // 分支已在上方逐条拒绝。
+                    ...(activeWorkspaces[index] !== undefined
+                      ? { active_workspace: activeWorkspaces[index] }
+                      : {}),
+                  },
+                ]
+              : [],
+          )
           // q-error-e3 §3.7：只有带 startup_prompt 的 create 才触发 run，correlation
           // 才有意义（E2 send 同款口径）；单点注入，六分支不重复。
           .map((input) =>
@@ -1409,6 +1449,8 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 // 0.28：角色转换（member / temporary）与目标 Team。
                 role: { type: 'string', enum: ['member', 'temporary'] },
                 team_id: { type: 'string', minLength: 1 },
+                // 显式工作区绑定（main 裁；owner 传输特权）：非空串＝绑定，**空串＝清除**。
+                active_workspace: { type: 'string' },
               },
             },
           },
@@ -1419,6 +1461,8 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
         const control = requireAgentControl(deps.agent);
         const entries = requireAgentEntries(params, 'agents.update');
         const scope = teamScopeOf(ctx);
+        // 显式工作区绑定是 owner 传输特权（与 agents.create 的 workspace 同闸）。
+        const ownerId = ctx.principal.agent_id;
 
         const prepared = await Promise.all(
           entries.map(async (entry): Promise<Prepared<AgentUpdateLikeInput>> => {
@@ -1432,18 +1476,34 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             const systemPrompt = optionalEntryString(entry, 'system_prompt', 'agents.update');
             const role = optionalRole(entry, 'agents.update');
             const teamId = optionalEntryString(entry, 'team_id', 'agents.update');
+            // 显式工作区绑定（main 裁）：键存在即「要改」——非空串＝绑定（service 写时三项
+            // 校验，失败即拒）；**空串＝清除**（映射为 null；params_schema 无 nullable 约定）。
+            const rawActive = entry.active_workspace;
+            const hasActiveWorkspace = rawActive !== undefined;
+            if (hasActiveWorkspace && typeof rawActive !== 'string') {
+              return { failure: fail('invalid_params', 'active_workspace must be a string') };
+            }
+            if (hasActiveWorkspace && ownerId === undefined) {
+              return {
+                failure: fail(
+                  'invalid_params',
+                  'active_workspace is only allowed for the owner transport',
+                ),
+              };
+            }
             if (
               name === undefined &&
               model === undefined &&
               thinkingLevel === undefined &&
               systemPrompt === undefined &&
               role === undefined &&
-              teamId === undefined
+              teamId === undefined &&
+              !hasActiveWorkspace
             ) {
               return {
                 failure: fail(
                   'invalid_params',
-                  'at least one of name, model, thinking_level, system_prompt, role or team_id is required',
+                  'at least one of name, model, thinking_level, system_prompt, role, team_id or active_workspace is required',
                 ),
               };
             }
@@ -1472,6 +1532,9 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 ...(role !== undefined ? { role } : {}),
                 ...(teamId !== undefined ? { teamId } : {}),
                 ...(conversion ? { from: actorOf(ctx) } : {}),
+                ...(hasActiveWorkspace
+                  ? { active_workspace: rawActive === '' ? null : (rawActive as string) }
+                  : {}),
               },
             };
           }),

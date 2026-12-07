@@ -177,6 +177,9 @@ export function createAgentControl(
           ...(input.id !== undefined ? { id: input.id } : {}),
           ...(input.kind !== undefined ? { kind: input.kind } : {}),
           ...(input.team_id !== undefined ? { teamId: input.team_id } : {}),
+          ...(input.active_workspace !== undefined
+            ? { activeWorkspace: input.active_workspace }
+            : {}),
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.title !== undefined ? { title: input.title } : {}),
           ...(input.model !== undefined ? { model: input.model } : {}),
@@ -208,6 +211,9 @@ export function createAgentControl(
       const batch = await service.update({
         updates: inputs.map((input) => ({
           id: input.agent_id,
+          ...(input.active_workspace !== undefined
+            ? { activeWorkspace: input.active_workspace }
+            : {}),
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.model !== undefined ? { model: input.model } : {}),
           ...(input.thinking_level !== undefined ? { thinkingLevel: input.thinking_level } : {}),

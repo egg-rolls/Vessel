@@ -97,6 +97,13 @@ export interface MemberRecord {
    * 缺省 = 没有成员 cwd，工具退回 `agent.cwd` / `process.cwd()`。
    */
   cwd?: string;
+  /**
+   * 显式工作区绑定（additive；main 裁）：成员工具的**显式**工作目录，优先于 `cwd` 与
+   * 一切派生值。create/update **写时校验**（绝对路径／存在且是目录／不落在主 checkout），
+   * 运行期**不降级、不回落**（目录消失 ⇒ 工具面 fail-loud）。
+   * 缺省 = 未绑定（沿用既有 `cwd` → Team → 全局默认链）。
+   */
+  activeWorkspace?: string;
   /** Binding 轮换相位；不持久化 */
   rotation: MemberRotation;
   /** 创建来源 agent（持久化；CREATE-0.39 `source_agent_id`） */
@@ -289,6 +296,8 @@ export function toPersistedRecord(record: MemberRecord): PersistedAgentRecord {
     ...(record.systemPrompt !== undefined ? { system_prompt: record.systemPrompt } : {}),
     // 0.51：成员 cwd 快照（additive：旧二进制会忽略未知键，本版读取时缺省即「没有」）
     ...(record.cwd !== undefined ? { cwd: record.cwd } : {}),
+    // 显式工作区绑定（additive；旧二进制忽略未知键 ⇒ 缺省即「未绑定」）
+    ...(record.activeWorkspace !== undefined ? { active_workspace: record.activeWorkspace } : {}),
     ...(primary !== undefined
       ? {
           current_body: {
@@ -330,6 +339,8 @@ export function toRuntimeMember(record: MemberRecord): MemberExecutionMember {
     ...(record.model !== undefined ? { model: record.model } : {}),
     ...(record.systemPrompt !== undefined ? { system_prompt: record.systemPrompt } : {}),
     ...(record.cwd !== undefined ? { cwd: record.cwd } : {}),
+    // 显式工作区绑定随 spawn 透传（spawn 侧不降级、不回落）
+    ...(record.activeWorkspace !== undefined ? { active_workspace: record.activeWorkspace } : {}),
   };
 }
 

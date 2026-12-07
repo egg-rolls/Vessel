@@ -96,6 +96,11 @@ export interface AgentCreateLikeInput {
   kind?: 'peer' | 'contractor';
   /** peer / 成员派生路径：按已存在 Team 绑定；peer 必填。 */
   team_id?: string;
+  /**
+   * 显式工作区绑定（main 裁；owner 传输特权）：这具 body 的工具在哪个目录跑。
+   * 写时三项校验在 agent service（绝对路径／存在且是目录／不落在主 checkout）。
+   */
+  active_workspace?: string;
   name?: string;
   /** q-session-naming：首会话显式标题（同 create/hire 工具口径；缺省由 service 决定）。 */
   title?: string;
@@ -201,6 +206,8 @@ export interface AgentUpdateLikeInput {
   teamId?: string;
   /** 转换发起者：`principal.agent_id ?? 'human'`；只随角色 / Team 转换发送。 */
   from?: string;
+  /** 显式工作区绑定（main 裁；owner 传输特权）：字符串＝绑定，`null`＝清除；缺省＝不改。 */
+  active_workspace?: string | null;
 }
 
 /** 成功条目：create / update 返回成员状态；update 额外带变化字段。 */

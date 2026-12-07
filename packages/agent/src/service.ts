@@ -58,6 +58,7 @@ import {
   type Usage,
   withMessageId,
 } from '@vessel-agent/core';
+import { checkActiveWorkspace } from './active-workspace.js';
 import { AsyncJobCoordinator } from './async-job.js';
 import { generateConversationId, isValidConversationId } from './conversation-budget.js';
 import {
@@ -862,6 +863,8 @@ function recordFromStatus(status: PersistedAgentRecord, now: number): MemberReco
     ...(status.system_prompt !== undefined ? { systemPrompt: status.system_prompt } : {}),
     // 0.51：成员 cwd 快照随记录一起恢复；缺省 = 没有成员 cwd（工具退回全局默认）
     ...(status.cwd !== undefined ? { cwd: status.cwd } : {}),
+    // 显式工作区绑定随记录恢复；缺省 = 未绑定（沿用 cwd → Team → 全局默认链）
+    ...(status.active_workspace !== undefined ? { activeWorkspace: status.active_workspace } : {}),
     ...(status.source_agent_id !== undefined ? { sourceAgentId: status.source_agent_id } : {}),
     ...(status.current_tool !== undefined ? { currentTool: status.current_tool } : {}),
     ...(status.last_seen !== undefined ? { lastSeen: status.last_seen } : {}),
@@ -1569,6 +1572,17 @@ export class AgentServiceImpl implements AgentService {
     // 显式 workspace 只由 CLI 传入；默认 workspace 来自配置声明。
     const explicitWorkspace =
       input.workspace === undefined ? undefined : readRequiredString(input, 'workspace');
+    // 显式工作区绑定（main 裁）：**最早失败点**——三项校验在此完成，不合格即拒
+    // （不静默降级、不落记录、不碰 registry / team 副作用）。
+    let activeWorkspace: string | undefined;
+    const explicitActiveWorkspace = optionalString(input.activeWorkspace);
+    if (explicitActiveWorkspace !== undefined) {
+      const checked = checkActiveWorkspace(explicitActiveWorkspace);
+      if (!checked.ok) {
+        throw new AgentError('invalid_input', `${checked.code}: ${checked.message}`);
+      }
+      activeWorkspace = checked.value;
+    }
     const explicitTeamId =
       input.teamId === undefined ? undefined : readRequiredString(input, 'teamId');
     if (explicitTeamId !== undefined && explicitWorkspace !== undefined) {
@@ -1717,6 +1731,7 @@ export class AgentServiceImpl implements AgentService {
     // 锚点 Team 不参与（`<dataDir>/default` 这类目录可能不存在，当 cwd 会打死 main 的工具）。
     const memberCwd = this.createMemberCwd(chosenTeam);
     if (memberCwd !== undefined) record.cwd = memberCwd;
+    if (activeWorkspace !== undefined) record.activeWorkspace = activeWorkspace;
     if (parentId !== undefined) record.parentId = parentId;
     // 只存显式 pin；缺省跟随当前 config（宿主 model），不把默认值烧进记录 ——
     // 烧死默认值会让 config 换模型后旧记录永远优先。
@@ -7877,16 +7892,28 @@ export class AgentServiceImpl implements AgentService {
     const thinkingLevel = readUpdateString(record, 'thinkingLevel');
     const systemPrompt = readUpdateString(record, 'systemPrompt');
     const requestedRole = readUpdateRole(record);
+    // 显式工作区绑定（main 裁）：键存在即视为「要改」——字符串＝绑定（写时三项校验），
+    // `null`＝清除；缺省＝不改。
+    const hasActiveWorkspace = 'activeWorkspace' in record && record.activeWorkspace !== undefined;
+    const rawActiveWorkspace = hasActiveWorkspace ? record.activeWorkspace : undefined;
+    if (
+      hasActiveWorkspace &&
+      rawActiveWorkspace !== null &&
+      typeof rawActiveWorkspace !== 'string'
+    ) {
+      throw new AgentError('invalid_input', 'activeWorkspace must be a string or null');
+    }
     if (
       name === undefined &&
       model === undefined &&
       thinkingLevel === undefined &&
       systemPrompt === undefined &&
-      requestedRole === undefined
+      requestedRole === undefined &&
+      !hasActiveWorkspace
     ) {
       throw new AgentError(
         'invalid_input',
-        'update requires name, model, thinkingLevel, systemPrompt or role',
+        'update requires name, model, thinkingLevel, systemPrompt, activeWorkspace or role',
       );
     }
 
@@ -7930,6 +7957,24 @@ export class AgentServiceImpl implements AgentService {
     if (systemPrompt !== undefined && systemPrompt !== target.systemPrompt) {
       target.systemPrompt = systemPrompt;
       changed.push('system_prompt');
+    }
+    // 显式工作区绑定（main 裁）：写时三项校验，失败即拒（最早失败点，不静默降级）。
+    if (hasActiveWorkspace) {
+      if (rawActiveWorkspace === null) {
+        if (target.activeWorkspace !== undefined) {
+          delete target.activeWorkspace;
+          changed.push('active_workspace');
+        }
+      } else {
+        const checked = checkActiveWorkspace(rawActiveWorkspace as string);
+        if (!checked.ok) {
+          throw new AgentError('invalid_input', `${checked.code}: ${checked.message}`);
+        }
+        if (target.activeWorkspace !== checked.value) {
+          target.activeWorkspace = checked.value;
+          changed.push('active_workspace');
+        }
+      }
     }
 
     this.registry.touch(target.id);
@@ -7987,6 +8032,9 @@ export class AgentServiceImpl implements AgentService {
         if (outcome !== undefined) respawnError = outcome.error;
       }
     } else if (changed.includes('system_prompt')) {
+      appliesTo = 'next_body';
+    } else if (changed.includes('active_workspace')) {
+      // 显式工作区绑定是 spawn 时快照（与 cwd 同档）：当前活体不重建，下一具 body 生效。
       appliesTo = 'next_body';
     }
     return {
