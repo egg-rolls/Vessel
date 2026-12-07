@@ -81,9 +81,9 @@ export {
   type CapabilityAudit,
   type CapabilityAuditDecision,
   type CapabilityAuditEntry,
-  type CapabilityAuditEnvItem,
   type CapabilityAuditOptions,
   type CapabilityAuditRecord,
+  type CapabilityAuditServerEnvItem,
   type CapabilityAuditWriterRole,
   createCapabilityAudit,
 } from './capability-audit.js';

@@ -36,6 +36,14 @@ export interface Principal {
    * ⇒ 永不具备 human-admin 能力（canUseGlobal=false）。静态/human token 缺省（路径不变）。
    */
   agent_id?: string;
+  /**
+   * 匿名打标（P0 微批 2a，additive）：**仅**「回环 + 未配置任何显式凭据」的 principal 为
+   * `true`（`resolveGatewayAuth` 的 `anonymous` / `resolveLocalPrincipal` 无凭据兜底）。
+   *
+   * 只供**审计归属**区分 `human-anonymous` 与 `human`（两者其余字段形状完全相同，handler
+   * 无法区分）；**不得用于任何授权判定**（鉴权语义逐字不变）。
+   */
+  anonymous?: boolean;
 }
 
 /** `node.tokens` 的条目（A-3 §10.4；键为原始 token，永不打印） */

@@ -27,7 +27,7 @@ import {
 import type { AgentControlLike } from '../../agent-control.js';
 import type {
   CapabilityAuditEntry,
-  CapabilityAuditEnvItem,
+  CapabilityAuditServerEnvItem,
   CapabilityAuditWriterRole,
 } from '../../capability-audit.js';
 import { principalAuditKey } from '../../engine-audit.js';
@@ -254,17 +254,17 @@ function normalizeConfigValue(key: string, raw: unknown): string | boolean | num
  * （`config.set` / `plugins.config.set` 共用，不各拼一份）。
  *
  * - `agent_id` **只信 `ctx.principal.agent_id`**（`params.agent_id` 不参与归属）。
- * - `writer_role`：principal 带 agent 身份 ⇒ `agent`，否则 `human`（含 auth 关闭下的
- *   匿名回环 admin —— 诚实记为 human，不伪造 agent）。
+ * - `writer_role`：principal 带 agent 身份 ⇒ `agent`；否则看**鉴权层打标**
+ *   `ctx.principal.anonymous === true` ⇒ `human-anonymous`（回环、无凭据），其余 ⇒ `human`。
+ *   匿名与显式 token 的人类 principal 在 handler 侧**形状完全相同**（`{role:'admin'}`，
+ *   无 token_id / scope），故**不得用 token_id 等字段猜**——判定表达式只认鉴权层单源标记。
  * - `session_id`：沿用既有口径（桥从 ToolContext 注入，显式传入优先）⇒ **调用方可自报**，
  *   只作辅助线索，不作身份判据。
- * - `env_info`：**只给 key + value_hash**（C5 值脱敏，明文绝不落盘）；白名单外的键不记。
+ * - `server_env`：**服务端进程**的平台元数据（数据根 / 用户配置路径 / gateway 实例名），
+ *   **只给 key + value_hash**（明文绝不落盘）；**非 caller 身份、禁用于归属**——任何
+ *   归属判定都不得读它（设计 §5/§10.3 的 caller env-info 未实施，另卡）。
  */
-const ATTRIBUTION_ENV_KEYS: readonly string[] = [
-  'VESSEL_SESSION_ID',
-  'VESSEL_RUN_ID',
-  'VESSEL_AGENT_ID',
-  'VESSEL_TEAM_ID',
+const SERVER_ENV_KEYS: readonly string[] = [
   'VESSEL_DATA_DIR',
   'VESSEL_USER_CONFIG',
   'VESSEL_GATEWAY_INSTANCE',
@@ -276,31 +276,33 @@ interface CallerAttribution {
   writerRole: CapabilityAuditWriterRole;
   agentId?: string;
   sessionId?: string;
-  requestId?: string;
-  envInfo?: CapabilityAuditEnvItem[];
+  serverEnv?: CapabilityAuditServerEnvItem[];
 }
 
 function callerAttribution(
   ctx: RpcMethodContext,
   params: Record<string, unknown>,
-  env: Record<string, string | undefined> = process.env,
 ): CallerAttribution {
   const agentId = ctx.principal.agent_id;
   const sessionId = typeof params.session_id === 'string' ? params.session_id : undefined;
-  const envInfo: CapabilityAuditEnvItem[] = [];
-  for (const key of ATTRIBUTION_ENV_KEYS) {
-    const value = env[key];
+  const serverEnv: CapabilityAuditServerEnvItem[] = [];
+  for (const key of SERVER_ENV_KEYS) {
+    const value = process.env[key];
     if (value === undefined || value === '') continue;
-    envInfo.push({ key, value_hash: createHash('sha256').update(value, 'utf-8').digest('hex') });
+    serverEnv.push({ key, value_hash: createHash('sha256').update(value, 'utf-8').digest('hex') });
   }
   return {
     principalKey: principalAuditKey(ctx.principal),
     connection: ctx.connection,
-    writerRole: agentId !== undefined ? 'agent' : 'human',
+    writerRole:
+      agentId !== undefined
+        ? 'agent'
+        : ctx.principal.anonymous === true
+          ? 'human-anonymous'
+          : 'human',
     ...(agentId !== undefined ? { agentId } : {}),
     ...(sessionId !== undefined ? { sessionId } : {}),
-    ...(ctx.request_id !== undefined ? { requestId: ctx.request_id } : {}),
-    ...(envInfo.length > 0 ? { envInfo } : {}),
+    ...(serverEnv.length > 0 ? { serverEnv } : {}),
   };
 }
 
@@ -337,7 +339,7 @@ async function executeBTierWrite(input: {
   const valueHash = createHash('sha256')
     .update(JSON.stringify(value ?? null), 'utf-8')
     .digest('hex');
-  // 归属字段 additive（P0 微批 2）：B 档审计记录带上 connection / writer_role / tier / request_id / env_info。
+  // 归属字段 additive（P0 微批 2）：B 档审计记录带上 connection / writer_role / tier / server_env。
   const auditBase = { ...attribution, method, key, valueHash, tier: 'B' as const };
   const deny: (reason: string, code: 'invalid_params' | 'forbidden' | 'not_supported') => never = (
     reason,
@@ -1271,7 +1273,7 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
             valueHash: auditValueHash(params.value),
             decision: 'deny',
             reason: 'plugin_not_registered',
-            tier: 'unknown',
+            tier: classification.tier,
           });
           throw new RpcError('not_found', `Plugin "${plugin}" is not registered.`, {
             resource: 'plugin',
@@ -1287,7 +1289,7 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
             valueHash: auditValueHash(params.value),
             decision: 'deny',
             reason: 'setting_not_declared',
-            tier: 'unknown',
+            tier: classification.tier,
           });
           throw new RpcError(
             'invalid_params',
@@ -1315,7 +1317,7 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
             valueHash: auditValueHash(params.value),
             decision: 'deny',
             reason: `type_mismatch: expected ${type ?? 'unknown'}`,
-            tier: 'unknown',
+            tier: classification.tier,
           });
           throw new RpcError(
             'invalid_params',

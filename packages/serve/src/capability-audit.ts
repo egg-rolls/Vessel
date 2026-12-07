@@ -38,11 +38,30 @@ export type CapabilityAuditDecision =
   | 'rollback_failed'
   | 'write';
 
-/** 写者角色（additive，P0 微批 2）：RPC 面只会是 human / agent；system / unknown 留给重启事件。 */
-export type CapabilityAuditWriterRole = 'human' | 'agent' | 'system' | 'unknown';
+/**
+ * 写者角色（additive，P0 微批 2）：RPC 面只会是 human / human-anonymous / agent；
+ * system / unknown 留给重启事件（微批 2b）。
+ *
+ * `human-anonymous`＝**鉴权层打标**的匿名 principal（回环、无任何凭据）——人类调用者
+ * 但未出示凭据；`human`＝出示了凭据的人类 principal。两者在 handler 侧**形状完全相同**
+ * （`{role:'admin'}`，无 token_id / scope），故不得用 token_id 之类的字段猜，只认
+ * `principal.anonymous === true`（鉴权层单源打标）。
+ */
+export type CapabilityAuditWriterRole =
+  | 'human'
+  | 'human-anonymous'
+  | 'agent'
+  | 'system'
+  | 'unknown';
 
-/** env-info 条目（additive）：**只给 key + value_hash**，明文绝不落盘。 */
-export interface CapabilityAuditEnvItem {
+/**
+ * server-env 条目（additive）：**只给 key + value_hash**，明文绝不落盘。
+ *
+ * **非 caller 身份、禁用于归属**：这三项是**服务端进程**的平台元数据（数据根 / 用户配置
+ * 路径 / gateway 实例名），与「谁发起了这次写」无关；只作排障上下文，任何归属判定都
+ * 不得读它（设计 §5/§10.3 的 caller env-info 未实施，见就绪包）。
+ */
+export interface CapabilityAuditServerEnvItem {
   key: string;
   value_hash: string;
 }
@@ -68,10 +87,8 @@ export interface CapabilityAuditRecord {
   writer_role?: CapabilityAuditWriterRole;
   /** 归属字段（additive）：键分级（A / B / C / unknown）。 */
   tier?: 'A' | 'B' | 'C' | 'unknown';
-  /** 归属字段（additive）：RPC 请求信封 id（correlation）。 */
-  request_id?: string;
-  /** env-info（additive）：只给 key + value_hash。 */
-  env_info?: CapabilityAuditEnvItem[];
+  /** server-env（additive）：服务端平台元数据，只给 key + value_hash；非 caller 身份、禁用于归属。 */
+  server_env?: CapabilityAuditServerEnvItem[];
 }
 
 /** handler 侧审计输入（who/when 由 sink 补全）。 */
@@ -90,8 +107,7 @@ export interface CapabilityAuditEntry {
   connection?: 'http' | 'ws' | 'local';
   writerRole?: CapabilityAuditWriterRole;
   tier?: 'A' | 'B' | 'C' | 'unknown';
-  requestId?: string;
-  envInfo?: CapabilityAuditEnvItem[];
+  serverEnv?: CapabilityAuditServerEnvItem[];
 }
 
 export interface CapabilityAuditOptions {
@@ -130,8 +146,7 @@ export function createCapabilityAudit(options: CapabilityAuditOptions = {}): Cap
         ...(entry.connection !== undefined ? { connection: entry.connection } : {}),
         ...(entry.writerRole !== undefined ? { writer_role: entry.writerRole } : {}),
         ...(entry.tier !== undefined ? { tier: entry.tier } : {}),
-        ...(entry.requestId !== undefined ? { request_id: entry.requestId } : {}),
-        ...(entry.envInfo !== undefined ? { env_info: entry.envInfo } : {}),
+        ...(entry.serverEnv !== undefined ? { server_env: entry.serverEnv } : {}),
       };
       // 台账摘要行（§3 审计落地：运行时日志与审计记录同源派生，单条 record 对象
       // 投影，不另拼第二份事实）：who 前 8 位＋key＋decision＋value-hash 前 8 位。

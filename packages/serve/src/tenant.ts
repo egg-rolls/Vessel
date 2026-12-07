@@ -20,6 +20,11 @@ export interface TenantPrincipal {
   team_id?: string;
   token_id?: string;
   hub_id?: string;
+  /**
+   * 匿名打标（P0 微批 2a，additive）：仅「回环 + 无任何显式凭据」的 principal 为 `true`。
+   * 只供审计归属（`human-anonymous` vs `human`），**不得用于授权判定**。
+   */
+  anonymous?: boolean;
 }
 
 /**
@@ -121,7 +126,9 @@ export function resolveLocalPrincipal(
 ): TenantPrincipal {
   const fromAuth = auth?.anonymous ?? auth?.authenticate(auth.legacyToken ?? legacyToken);
   if (fromAuth) return { ...fromAuth };
-  return { role: 'admin' };
+  // P0 微批 2a：本地 dispatcher 无任何凭据（未注入 auth / 无匿名面 / 无 legacy token 命中）
+  // ⇒ 匿名打标（仅审计归属用，不改鉴权语义）。
+  return { role: 'admin', anonymous: true };
 }
 
 /** 从 query / header / Bearer 取 token；空串视为未提供 */

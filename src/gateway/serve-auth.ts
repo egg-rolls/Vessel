@@ -157,7 +157,8 @@ export function resolveGatewayAuth(
   }
 
   const anonymous: GatewayPrincipal | undefined =
-    !configured && loopback ? { role: 'admin' } : undefined;
+    // P0 微批 2a：`anonymous: true` 只作审计归属打标（human-anonymous vs human），不改鉴权语义。
+    !configured && loopback ? { role: 'admin', anonymous: true } : undefined;
 
   /**
    * 回环 + 仅 node.tokens：网关仍要求客户端带 token（anonymous 不设置），

@@ -100,6 +100,12 @@ export interface RpcMethodContext {
      * from / viewer；owner 传输填 root owner id，恢复 private 可见性与回复路径。
      */
     agent_id?: string;
+    /**
+     * 匿名打标（P0 微批 2a，additive）：鉴权层单源打标（`resolveGatewayAuth` 的
+     * `anonymous` / `resolveLocalPrincipal` 无凭据兜底），经 `makeMethodContext` 逐字透传。
+     * 只供审计归属区分 `human-anonymous` 与 `human`；**不得用于授权判定**。
+     */
+    anonymous?: boolean;
   };
   isAdmin: boolean;
   connection: 'http' | 'ws' | 'local';
