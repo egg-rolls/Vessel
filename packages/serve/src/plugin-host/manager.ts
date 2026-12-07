@@ -89,10 +89,16 @@ export interface PluginHostManagerOptions {
   redact?: (event: PluginEventDto) => PluginEventDto;
   /**
    * 懒激活时解析 settings（缺省 `{}`）；显式 activate 的 settings 优先。
-   * TI5-6 起亦作元数据读端口：statusOf 经它取持久化 config 快照进 plugins.list
-   * （装配注入读 liveConfig 的实现 → 写后回显新鲜；缺省回退 descriptor.settings）。
+   * 装配层可在此叠加派生值（非用户持久化的内容），故它**不是** `plugins.list[].config`
+   * 的可靠来源 —— 持久化 config 读面走 `persistedConfigFor`。
    */
   settingsFor?: (id: string) => Record<string, unknown>;
+  /**
+   * `plugins.list[].config` 的持久化 config 读端口（config `plugins[].config` 原值，
+   * 不含 default / 不含装配层派生值）。缺省回退 `settingsFor` → `descriptor.settings`
+   * （无派生值的装配下三者等价，语义不变）。
+   */
+  persistedConfigFor?: (id: string) => Record<string, unknown>;
   logger?: PluginLogger;
   onEventDropped?: (pluginId: string, dropped: number) => void;
   onPermissionDenied?: (pluginId: string, api: string) => void;
@@ -1858,12 +1864,16 @@ export class PluginHostManager implements PluginHostManagerLike, PluginHttpHostL
 
   /**
    * TI5-6：插件持久化 config（config `plugins[].config` 原值，不含 default）。
-   * settingsFor 优先（装配注入的活配置读端口，gateway 读 liveConfig）；
-   * 无端口回退 descriptor.settings（本地模式启动快照，语义不变）。
+   * persistedConfigFor 优先（装配注入的活配置读端口，gateway 读 liveConfig）；
+   * 无端口回退 settingsFor → descriptor.settings（本地模式启动快照，语义不变）。
    * 空对象 → undefined（wire 整字段缺省 = 无持久化值，不发射空壳）。
    */
   private persistedConfigOf(descriptor: PluginDescriptor): Record<string, unknown> | undefined {
-    const config = this.options.settingsFor?.(descriptor.id) ?? descriptor.settings ?? {};
+    const config =
+      this.options.persistedConfigFor?.(descriptor.id) ??
+      this.options.settingsFor?.(descriptor.id) ??
+      descriptor.settings ??
+      {};
     return Object.keys(config).length > 0 ? config : undefined;
   }
 

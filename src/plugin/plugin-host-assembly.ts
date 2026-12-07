@@ -20,9 +20,17 @@ import {
   resolvePluginHttpLimits,
   type PluginDescriptor as ServePluginDescriptor,
 } from '../../packages/serve/src/index';
+import { usagePluginPrices } from '../observability/usage-pricing';
 import { pluginEntryEnabled } from './plugin-config';
 import type { PluginDescriptor as LoaderPluginDescriptor, PluginLoader } from './plugin-loader';
 import type { PluginManifest } from './plugin-manifest';
+
+/** 价格表派生的唯一目标插件（usage 页金额只认它自己的 `settings.prices`）。 */
+const USAGE_PLUGIN_ID = 'usage';
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 export interface PluginHostAssemblyOptions {
   /** 默认 tenant 的插件扫描器（`result.bundle.pluginLoader`） */
@@ -48,10 +56,40 @@ export interface PluginHostAssemblyOptions {
   timeouts?: PluginHostManagerOptions['timeouts'];
 }
 
-/** `plugins[]` 里某 plugin 的 settings；缺省空对象 */
+/** `plugins[]` 里某 plugin 的 settings（持久化值，不含 default）；缺省空对象 */
 export function pluginSettingsFor(config: VesselConfig, id: string): Record<string, unknown> {
   const entry = config.plugins?.find((candidate) => candidate.name === id);
   return entry?.config !== undefined ? { ...entry.config } : {};
+}
+
+/**
+ * 子进程**生效** settings = 持久化 `plugins[].config` + 装配层派生值。
+ *
+ * 与 `pluginSettingsFor` 的分工：后者是「用户写了什么」的读面（`plugins.list[].config`
+ * 回显、写后确认都靠它保持纯持久化语义）；本函数是「子进程该拿到什么」的执行面，
+ * 进激活参数与 reload 指纹（`manifestToServeDescriptor`）。
+ *
+ * 目前唯一的派生项是 usage 插件的价格表：用户在 model-registry 条目里设的
+ * `models.entries.<key>.pricing`（UI 唯一能设价的地方）与 legacy `pricing.models`
+ * 从不进 `plugins[].config`，不派生的话 usage 页永远「未配置价格」。派生与
+ * `createUsagePricing` 同源（同一份合并视图，见 `usage-pricing.ts`），所以 usage 页
+ * 金额与 run `total_cost` 口径一致。
+ *
+ * 优先级：显式 `plugins[].config.prices` 逐模型覆盖派生值（用户对该插件的直接配置
+ * 最具体）；派生表为空时原样返回，不给没配价的插件塞空表。
+ */
+export function effectivePluginSettings(
+  config: VesselConfig,
+  id: string,
+  base: Record<string, unknown> = pluginSettingsFor(config, id),
+): Record<string, unknown> {
+  if (id !== USAGE_PLUGIN_ID) return base;
+  const derived = usagePluginPrices(config.pricing, config.models?.entries);
+  if (Object.keys(derived).length === 0) return base;
+  // 显式 prices 形状非法（非对象）时原样透传：让插件自己的 fail-closed 校验报错，
+  // 不在装配层掩盖用户写错的配置。
+  if (base.prices !== undefined && !isPlainRecord(base.prices)) return base;
+  return { ...base, prices: { ...derived, ...(base.prices ?? {}) } };
 }
 
 /** `plugins[]` 里某 plugin 的启用状态；缺省 true（覆盖层语义，与 CLI 列表共用判定） */
@@ -190,8 +228,9 @@ function manifestToServeDescriptor(
     enabled: pluginEnabledInConfig(config, manifest.id),
     // q-plugin-lifecycle §6.5 P2：已解析 settings 值进描述符 → 进 reload 指纹。
     // config 由调用方传 liveConfig（reloader）/ 启动 config（manager），改 settings
-    // 即指纹变 → 子进程重激活拿新 env。与 settingsFor 同源（pluginSettingsFor）。
-    settings: pluginSettingsFor(config, manifest.id),
+    // 即指纹变 → 子进程重激活拿新 env。与 settingsFor 同源（effectivePluginSettings：
+    // 持久化 config + 装配层派生值，故派生价格变化也会触发 usage 子进程重激活）。
+    settings: effectivePluginSettings(config, manifest.id),
   };
 }
 
@@ -213,7 +252,16 @@ export function createPluginHostManager(options: PluginHostAssemblyOptions): Plu
     descriptors,
     dataDir: options.dataDir,
     // 懒激活（首次页面 / RPC 访问）时解析 settings；单执行面只用一份配置。
-    settingsFor: (id) => options.settingsFor?.(id) ?? pluginSettingsFor(options.config, id),
+    // 注入的 settingsFor（gateway 读 liveConfig）给持久化值，派生值在其上叠加。
+    settingsFor: (id) =>
+      effectivePluginSettings(
+        options.getConfig?.() ?? options.config,
+        id,
+        options.settingsFor?.(id),
+      ),
+    // `plugins.list[].config` 只回显持久化值：派生值（usage 价格表）不是用户写的，
+    // 混进去会让设置页 / 写后确认把装配层算出来的东西当成用户配置。
+    persistedConfigFor: (id) => pluginSettingsFor(options.getConfig?.() ?? options.config, id),
     // 0.48 M1：serve.pluginHttp → 归一化宿主限额；manifest 只能收紧。
     httpLimits: resolvePluginHttpLimits(options.config.node?.pluginHttp),
     ...(logger !== undefined
@@ -447,7 +495,7 @@ export async function activateStartupPlugins(
     targets.map(async (status) => {
       try {
         await manager.activate(status.id, {
-          settings: pluginSettingsFor(options.config, status.id),
+          settings: effectivePluginSettings(options.config, status.id),
         });
         activated.push(status.id);
       } catch (error) {

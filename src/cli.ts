@@ -176,6 +176,7 @@ import {
   noteStartup,
   timeStartup,
 } from './observability/startup-timing';
+import { usagePluginPrices } from './observability/usage-pricing';
 import { resolveMcpServers } from './plugin/mcp-wiring';
 import {
   buildPluginConfigMap,
@@ -1745,7 +1746,13 @@ async function runWithConfig(result: BootstrapResult) {
         // 不在 RESTART_FIELDS，全热应用合法。失败折摘要行不阻断（同 scope 隔离语义）。
         // config 推进只归 config-watch / 显式 RPC（plugin-watch 只感知插件发现根）。
         let pluginReloadLines: string[] = [];
-        if (stableValue(before.plugins) !== stableValue(liveConfig.plugins)) {
+        // usage 价格表（models.entries.*.pricing / legacy pricing.models）变化也要让
+        // 已激活的 usage 子进程重拿 settings：派生价格进 descriptor 指纹，但 plugins.*
+        // 本身没变，不触发 reload 的话活跃子进程会一直用旧价格表（改价后 usage 页不刷新）。
+        const usagePricesChanged =
+          stableValue(usagePluginPrices(before.pricing, before.models?.entries)) !==
+          stableValue(usagePluginPrices(liveConfig.pricing, liveConfig.models?.entries));
+        if (stableValue(before.plugins) !== stableValue(liveConfig.plugins) || usagePricesChanged) {
           try {
             const pluginOutcome = await pluginReloader?.reloadAfterApply();
             if (pluginOutcome !== undefined) {
