@@ -83,6 +83,8 @@ export type ProtocolErrorCode =
   | 'run_not_found'
   | 'run_not_resumable'
   | 'run_already_running'
+  // q-zombie-runs-resume-guard：resume 只读闸拒绝（session lease 非 live / 终态 envelope）。
+  | 'run_stale_not_resumable'
   | 'durable_disabled'
   | 'mcp_disabled'
   // 0.4 metrics / feishu / evals（DECISION-009 §5.7 / §10.3）

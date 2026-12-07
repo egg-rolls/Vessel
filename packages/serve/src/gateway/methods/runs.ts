@@ -432,6 +432,13 @@ export function createRunMethods(deps: RunMethodsDeps): RpcMethodDefinition[] {
               { resource: 'run', id: runId },
             );
           }
+          if (code === 'run_stale_not_resumable') {
+            throw new RpcError(
+              'conflict',
+              error instanceof Error ? error.message : 'Run is not resumable',
+              { legacy_code: 'run_stale_not_resumable', run_id: runId },
+            );
+          }
           throw new RpcError('conflict', error instanceof Error ? error.message : 'Resume failed');
         }
         return { run_id: runId, status: 'queued' };

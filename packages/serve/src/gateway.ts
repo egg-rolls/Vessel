@@ -3840,6 +3840,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
         return errorJson('run_not_found', message, 404, extra);
       case 'run_not_resumable':
         return errorJson('run_not_resumable', message, 409, extra);
+      case 'run_stale_not_resumable':
+        return errorJson('run_stale_not_resumable', message, 409, extra);
       case 'run_already_running':
         return errorJson('run_already_running', message, 409, extra);
       case 'run_store_required':
