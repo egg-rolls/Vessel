@@ -38,6 +38,36 @@ export function isRosterInvalidationEvent(event: { type: string }): boolean {
 }
 
 /**
+ * `mcp.list` 失效判据：MCP 引擎在事件流上只发两条（`src/tools-engine/mcp-engine-wiring.ts`）——
+ * `mcp.warning`（工具注册告警）与 `mcp.server.failed`（连接失败）。两者都意味着
+ * 「服务器状态 / 工具注册表可能变了」，只触发重拉，不派生数据。
+ *
+ * 按 `mcp.` 前缀匹配（与 `isRosterInvalidationEvent` 同风格）：将来新增的 mcp 家族事件
+ * 自动纳入，不必再改这里；今天这两条都是低频（一次连接尝试一条），前缀不会放大负载。
+ *
+ * **事件只当触发器**：`mcp.list` 的数据永远来自那次 RPC 读，绝不用事件载荷推导服务器状态。
+ */
+export function isMcpInvalidationEvent(event: { type: string }): boolean {
+  return event.type.startsWith('mcp.');
+}
+
+/**
+ * `mcp.list` 的轮询基线（两个消费点共用一个数，避免两处各写各的漂移）：
+ * `domains/integrations/McpPanel.tsx` 与 `domains/observe/DiagnosticsView.tsx`。
+ *
+ * 为什么基线必须留着（不能只靠事件）：
+ * 1. 事件只覆盖**失败 / 告警**——`mcp.reconnect` 成功没有对应事件；
+ * 2. 这两个面板都在 `none` 订阅域（`app/useRouteSubscription.ts` 的 default 分支），
+ *    走 `allow_global`，而 `allow_global` 需要 **admin principal**
+ *    （`packages/serve/src/gateway.ts` 的 `events.subscribe`：`forbidden`）——
+ *    非 admin 拿不到事件流，只能靠这条基线（fail-closed）。
+ *
+ * 30s 是「事件接线之后」的基线：事件把失败/告警的发现延迟从最坏 30s 压到去抖后的
+ * 250ms，基线只兜事件覆盖不到的那部分（重连成功 / 非 admin / 事件丢失）。
+ */
+export const MCP_STATUS_POLL_MS = 30_000;
+
+/**
  * 数「匹配事件到达」的触发器：水位之上每条新事件过 `matches`，命中则去抖后 +1。
  *
  * - `resetKey` 变化（会话 / 成员 / epoch 切换）：取消挂起的旧触发，水位对齐当前尾部；

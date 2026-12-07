@@ -28,6 +28,11 @@ import type {
 import { t, useLocale } from '../../i18n';
 import { loadedManifest, manifestMissingMethod } from '../../state/capabilities';
 import { diagnosticEntries, includesDiagnostics, runtimeQueueRows } from '../../state/diagnostics';
+import {
+  isMcpInvalidationEvent,
+  MCP_STATUS_POLL_MS,
+  useEventRefreshTick,
+} from '../../state/useEventRefreshTick';
 import { resourceData, useResource } from '../../state/useResource';
 import { resolveShowProcessErrors, resolveUiVisibility } from '../../state/visibility';
 import { useNodeDiagnostics, useRunStore } from '../../stores/runStore';
@@ -64,7 +69,7 @@ function mcpTone(status: McpServerState): 'success' | 'danger' | 'neutral' {
 
 export function DiagnosticsView() {
   useLocale();
-  const { client, connectionState, hasToken, epoch, nodeUrl } = useConnection();
+  const { client, connectionState, hasToken, epoch, nodeUrl, eventStore } = useConnection();
   const { current } = useNodes();
   const connected = hasToken && connectionState === 'open';
   const loadDiagnostics = useRunStore((state) => state.loadDiagnostics);
@@ -85,8 +90,8 @@ export function DiagnosticsView() {
     if (current && connected) void loadDiagnostics(client, current, 'both');
   };
 
-  // Health polls every 5s; MCP status every 10s; diagnostic events only refresh
-  // on mount / epoch / explicit refresh (same cadence as the previous panels).
+  // Health polls every 5s; diagnostic events only refresh on mount / epoch / explicit
+  // refresh (same cadence as the previous panels).
   usePolledAction(reloadHealth, {
     enabled: connected && current !== null,
     deps: [epoch, nodeKey],
@@ -96,11 +101,19 @@ export function DiagnosticsView() {
     enabled: connected && current !== null,
     deps: [epoch, nodeKey],
   });
+  // MCP 段：事件触发 + interval 基线并存（SWR §4），与 McpPanel 同一个判据与同一个基线
+  // （`isMcpInvalidationEvent` / `MCP_STATUS_POLL_MS`，两处不各写各的）。事件只当触发器，
+  // 服务器状态永远来自 `mcp.list` 读数；基线兜重连成功无事件 / 非 admin 拿不到事件流。
+  const mcpTick = useEventRefreshTick(
+    eventStore,
+    (entry) => isMcpInvalidationEvent(entry.event),
+    `${epoch}:${nodeKey}`,
+  );
   const mcp = useResource({
     load: () => client.listMcpServers(),
     enabled: connected && current !== null,
-    pollMs: 10_000,
-    deps: [epoch, nodeKey],
+    pollMs: MCP_STATUS_POLL_MS,
+    deps: [epoch, nodeKey, mcpTick],
   });
   const refreshAll = () => {
     reloadAll();

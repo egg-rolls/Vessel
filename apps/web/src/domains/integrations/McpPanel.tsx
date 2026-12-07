@@ -15,6 +15,11 @@ import { Badge, Button } from '../../components/ui';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import { t } from '../../i18n';
 import { buildMcpPaletteActions } from '../../state/palette-actions';
+import {
+  isMcpInvalidationEvent,
+  MCP_STATUS_POLL_MS,
+  useEventRefreshTick,
+} from '../../state/useEventRefreshTick';
 import { resourceData, useResource } from '../../state/useResource';
 
 function errorMessage(error: unknown): string {
@@ -22,18 +27,27 @@ function errorMessage(error: unknown): string {
 }
 
 export function McpPanel() {
-  const { client, connectionState, hasToken, features, epoch } = useConnection();
+  const { client, connectionState, hasToken, features, epoch, eventStore } = useConnection();
   const toast = useToast();
   const connected = hasToken && connectionState === 'open';
   const available = hasToken && features.includes('mcp-status');
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [reconnectingAll, setReconnectingAll] = useState(false);
 
+  // 事件触发 + interval 基线并存（SWR §4）：`mcp.warning` / `mcp.server.failed` 到达即去抖
+  // 重读；基线（`MCP_STATUS_POLL_MS`）兜事件覆盖不到的部分 —— 重连成功无事件、非 admin
+  // 拿不到 `none` 域的 allow_global 流。事件只当触发器，服务器状态永远来自 `mcp.list` 读数。
+  const mcpTick = useEventRefreshTick(
+    eventStore,
+    (entry) => isMcpInvalidationEvent(entry.event),
+    epoch,
+  );
+
   const resource = useResource({
     load: () => client.listMcpServers(),
     enabled: available,
-    pollMs: 10_000,
-    deps: [epoch],
+    pollMs: MCP_STATUS_POLL_MS,
+    deps: [epoch, mcpTick],
   });
   useRefreshSignal(resource.reload);
   const servers = useMemo(() => resourceData(resource.state) ?? [], [resource.state]);
