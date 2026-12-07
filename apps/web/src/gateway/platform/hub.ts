@@ -262,8 +262,9 @@ function isIpv6LiteralHost(host: string): boolean {
  *    消灭的缺陷形态，抢跑只会瞬时复现它）；调用方先 `await whenHubOriginHintSettled()`；
  * 1. 状态面不可用 / 字段缺省 ⇒ 回落 `implicitHubUrl()`＋warn（缺省 ≠ 默认端口）；
  * 2. 集合有值 ⇒ 一律不回落：`hub_origin` ∈ 集合用 `hub_origin`（实际监听优先）；
- *    ∉ 集合 ⇒ 不连（CSP 会拦）＋warn＋「刷新页面」提示；缺省 ⇒ 单元素直用，
- *    多元素按页面 hostname 精确匹配，否则按成文顺序取首个并 warn（**不逐个试连**）；
+ *    ∉ 集合 ⇒ 不连（CSP 会拦）＋warn＋「刷新页面」提示；缺省（或**非法 URL**：容错不抛、
+ *    warn `hub_origin_invalid`）⇒ 规则 3：单元素直用，多元素按页面 hostname 精确匹配，
+ *    否则按成文顺序取首个并 warn（**不逐个试连**）；
  * 3. `[]` ⇒ 显式未配置：零请求、不回落；https 页面＋http origin ⇒ 不连（mixed content）。
  * 4. §14（main 裁）：候选集**剔除 IPv6 字面量**；剔除后集合为空 ⇒ `ipv6_only`＝等同规则 2
  *    （不连＋提示）；`hub_origin` 本身为 IPv6 字面量 ⇒ **视为缺省走规则 3**（wildcard 绑定下
@@ -350,28 +351,32 @@ export function resolveHubBaseUrl(): HubBaseResolution {
       return { kind: 'none', reason: 'inconsistent' };
     }
     chosen = usableActual;
-  } else if (actual === null && typeof rawActual === 'string') {
-    // 存在但不是合法 http(s) origin（含空串）⇒ 规则 2。
-    logHubOrigin('warn', 'hub_origin_inconsistent', { hub_origin: null, hub_origins: allowed });
-    return { kind: 'none', reason: 'inconsistent' };
-  } else if (allowed.length === 1) {
-    chosen = first;
   } else {
-    const pageHost = location === undefined ? '' : bareHostname(location.hostname);
-    const sameHost =
-      pageHost === '' ? undefined : allowed.find((origin) => originHostname(origin) === pageHost);
-    if (sameHost !== undefined) {
-      chosen = sameHost;
+    if (actual === null && typeof rawActual === 'string') {
+      // 存在但不是合法 http(s) origin（非法 URL 如 `http://:::8653` / 空串 / 含 credentials）：
+      // **容错**——不抛异常、不连错目标，视为缺省走规则 3（main 裁：解析 `hub_origin` 不得抛、
+      // 不得中断 Hub 页渲染；`normalizeHubBaseUrl` 内部已 try/catch）。
+      logHubOrigin('warn', 'hub_origin_invalid', { hub_origins: allowed });
+    }
+    if (allowed.length === 1) {
+      chosen = first;
     } else {
-      chosen =
-        LOOPBACK_PREFERENCE.map((host) =>
-          allowed.find((origin) => originHostname(origin) === host),
-        ).find((origin) => origin !== undefined) ?? first;
-      logHubOrigin('warn', 'hub_origin_selected', {
-        reason: 'no_host_match',
-        selected: chosen,
-        candidates: allowed,
-      });
+      const pageHost = location === undefined ? '' : bareHostname(location.hostname);
+      const sameHost =
+        pageHost === '' ? undefined : allowed.find((origin) => originHostname(origin) === pageHost);
+      if (sameHost !== undefined) {
+        chosen = sameHost;
+      } else {
+        chosen =
+          LOOPBACK_PREFERENCE.map((host) =>
+            allowed.find((origin) => originHostname(origin) === host),
+          ).find((origin) => origin !== undefined) ?? first;
+        logHubOrigin('warn', 'hub_origin_selected', {
+          reason: 'no_host_match',
+          selected: chosen,
+          candidates: allowed,
+        });
+      }
     }
   }
 
