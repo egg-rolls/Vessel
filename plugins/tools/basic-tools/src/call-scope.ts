@@ -52,10 +52,11 @@ export interface SerializedBoundary {
   allowedRoots: string[];
   denyRoots: string[];
   commandPatterns: { entry: string; source: string; flags: string }[];
-  /** 批③（main 裁 g）：写类越根保护三字段随信封过 worker；缺省＝旧 host（零回归）。 */
+  /** 批③（main 裁 g）：写类越根保护四字段随信封过 worker；缺省＝旧 host（零回归）。 */
   writeConfine?: 'off' | 'ask' | 'deny';
   protectedRoots?: string[];
   ownWorkspace?: string;
+  enumerationFailed?: boolean;
 }
 
 /** 序列化边界（host 转发工厂用）。单实现 —— 禁复制第二套（契约 §8）。 */
@@ -71,6 +72,7 @@ export function serializeBoundary(boundary: PathBoundary): SerializedBoundary {
     writeConfine: boundary.writeConfine,
     protectedRoots: [...boundary.protectedRoots],
     ...(boundary.ownWorkspace !== undefined ? { ownWorkspace: boundary.ownWorkspace } : {}),
+    enumerationFailed: boundary.enumerationFailed,
   };
 }
 
@@ -89,6 +91,10 @@ export function deserializeBoundary(serialized: SerializedBoundary): PathBoundar
   if (ownWorkspace !== undefined && typeof ownWorkspace !== 'string') {
     throw new Error('boundary malformed: ownWorkspace');
   }
+  const enumerationFailed = serialized.enumerationFailed ?? false;
+  if (typeof enumerationFailed !== 'boolean') {
+    throw new Error('boundary malformed: enumerationFailed');
+  }
   return {
     allowedRoots: [...serialized.allowedRoots],
     denyRoots: [...serialized.denyRoots],
@@ -99,5 +105,6 @@ export function deserializeBoundary(serialized: SerializedBoundary): PathBoundar
     writeConfine,
     protectedRoots: [...protectedRoots],
     ...(ownWorkspace !== undefined ? { ownWorkspace } : {}),
+    enumerationFailed,
   };
 }

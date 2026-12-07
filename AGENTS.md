@@ -45,7 +45,7 @@
 
 ## 硬安全规则（不可协商）
 
-- **路径边界**：`read` / `edit` / `bash cwd` 统一走 `evaluatePath`；内置 denylist（`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.vessel/config.yaml`）是硬 `deny`；`allowed_roots` 只把越界降级为 `ask`；`deny_paths` 只能追加；比较基于 realpath。`bash` 文本匹配是 **best-effort，不是沙箱**（ADR-055/083）。
+- **路径边界**：`read` / `edit` / `bash cwd` 统一走 `evaluatePath`；内置 denylist（`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.vessel/config.yaml`）是硬 `deny`；`allowed_roots` 只把越界降级为 `ask`；`deny_paths` 只能追加；比较基于 realpath。`bash` 文本匹配是 **best-effort，不是沙箱**（ADR-055/083）。`write` / `edit` 另走 `evaluateWritePath`：`basic-tools.write_confine: off | ask | deny`（缺省 `off`，非法值 fail-loud）——仅当成员有显式 `activeWorkspace` 时，目标落在**他人 worktree 根或主 checkout**（`git worktree list --porcelain` 全量，含 `fleets/*`）内 ⇒ `deny` 硬拒 / `ask` 走既有确认（优先于 own 豁免）；受保护根枚举失败时 `deny` 模式拒绝 own 之外一切写并显式报错、`ask` 回落 ask；`bash` 与读类不受此限。
 - **密钥**：不输出 / 不记录解析后的密钥；`app_secret` 永不打印，`app_id` 只允许前 4 位 + `***`；trace / 事件 / 日志 / `config show` 经 redactor；core 不给默认厂商 Key / Base URL / 价格（ADR-050/069）。
 - **权限**：默认无限等待，不得重新引入 120s / 固定 TTL；只有显式正数 `timeoutMs` 才超时；abort 优先于超时。只有 human / policy 能答，没有 agent 审批人，不提供 `allow-after`（ADR-077/079/091）。
 - **插件优先**：能做成插件的一律做成插件，**核心只留不变量与基座**（判据见 [docs/constitution/13-plugin-first.md](docs/constitution/13-plugin-first.md)）：新增能力先问「能不能做成插件」；答「能」就不往核心写；横跨两侧时按「机制在核心、实现在插件」切开。

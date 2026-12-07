@@ -107,6 +107,12 @@ interface CachedListing {
 }
 
 const listingCache = new Map<string, CachedListing>();
+/**
+ * 批③（main 裁 ①）：枚举失败的**短 TTL 负缓存**——避免每次工具调用都重试一次 git
+ * （每次最多 5s 超时）。TTL 到期后自然重试。
+ */
+const NEGATIVE_TTL_MS = 5000;
+const failureCache = new Map<string, number>();
 
 /** 主 checkout 的 `.git/worktrees` 目录 mtime；目录不存在（无 linked worktree）⇒ undefined。 */
 function worktreesDirMtimeMs(mainRoot: string | undefined): number | undefined {
@@ -149,8 +155,8 @@ function enumerateWorktrees(cwd: string): WorktreeListing | undefined {
  * 禁止第二套 `git worktree list` 枚举）。
  *
  * 缓存按 `cwd`（realpath）键；失效判据＝主 checkout `.git/worktrees` 目录 mtime
- * （`git worktree add/remove` 必改它）。非仓库 / git 不可用 ⇒ `undefined`（**不缓存失败**，
- * 之后 `git init` / git 恢复可用时自然重算）。
+ * （`git worktree add/remove` 必改它）。非仓库 / git 不可用 ⇒ `undefined`，并进**短 TTL 负缓存**
+ * （`NEGATIVE_TTL_MS`，main 裁 ①：避免每次工具调用都重试一次 git）；TTL 到期后自然重算。
  */
 export function listWorktrees(cwd: string): WorktreeListing | undefined {
   const key = realOrSelf(cwd);
@@ -161,6 +167,8 @@ export function listWorktrees(cwd: string): WorktreeListing | undefined {
   ) {
     return cached.listing;
   }
+  const failedUntil = failureCache.get(key);
+  if (failedUntil !== undefined && Date.now() < failedUntil) return undefined;
   const listing = enumerateWorktrees(key);
   const resolved =
     listing ??
@@ -170,7 +178,11 @@ export function listWorktrees(cwd: string): WorktreeListing | undefined {
       const mainRoot = mainCheckoutRootFrom(key);
       return mainRoot === undefined ? undefined : enumerateWorktrees(toHostPath(mainRoot));
     })();
-  if (resolved === undefined) return undefined;
+  if (resolved === undefined) {
+    failureCache.set(key, Date.now() + NEGATIVE_TTL_MS);
+    return undefined;
+  }
+  failureCache.delete(key);
   listingCache.set(key, {
     listing: resolved,
     worktreesDirMtimeMs: worktreesDirMtimeMs(resolved.mainRoot),
@@ -226,19 +238,23 @@ export function checkActiveWorkspace(candidate: string): ActiveWorkspaceCheck {
 const MODULE_DIR = import.meta.dir;
 
 /**
- * 批③：写类越根保护的**受保护根**派生（main 裁 a/b/e）。
+ * 批③：写类越根保护的**受保护根**派生（main 裁 a/b/e/①/②）。
  *
  * - 枚举**在主 checkout 的 repo root 跑**（先由本安装树定位主 checkout，再在主 checkout
  *   枚举；**不在成员 cwd 跑**），全量列表为准（含 `fleets/*`，不特判）。
  * - 仅当成员有**显式** `activeWorkspace` 时才有受保护根；缺省（未绑定）⇒ 空数组
  *   （共享主 checkout 不算受保护根）。
- * - 成员**自己的**工作区从受保护根里剔除（`ownWorkspace` 另行下发，工具侧据此豁免）。
- *
- * 非仓库 / git 不可用 ⇒ 空数组（不猜；装配层与工具侧的诚实界见就绪包）。
+ * - 受保护根＝**除 `own` 本身以外的全部 worktree 根**（含主 checkout）。main 裁 ②：
+ *   **他人 worktree 根与主 checkout 优先于 own 豁免**——own 豁免只对「不落在任何其他
+ *   worktree 根内」的路径生效（因此把 `activeWorkspace` 绑到包含他人 worktree 的父目录
+ *   也不能绕过保护；若 own 只是某个 worktree 的子目录，则该 worktree 根仍在保护集内）。
+ * - 枚举失败（非仓库 / git 不可用 / 超时）⇒ `protectedRoots: []` ＋ **`enumerationFailed: true`**
+ *   （main 裁 ①：工具侧据此 deny 模式 fail-loud、ask 模式回落 ask、off 不受限）。
  */
 export function protectedRootsFor(activeWorkspace: string | undefined): {
   protectedRoots: string[];
   ownWorkspace?: string;
+  enumerationFailed?: boolean;
 } {
   if (activeWorkspace === undefined || activeWorkspace.trim() === '') {
     return { protectedRoots: [] };
@@ -252,7 +268,9 @@ export function protectedRootsFor(activeWorkspace: string | undefined): {
     mainRoot === undefined
       ? listWorktrees(MODULE_DIR)
       : (listWorktrees(toHostPath(mainRoot)) ?? listWorktrees(MODULE_DIR));
-  if (listing === undefined) return { protectedRoots: [], ownWorkspace: own };
+  if (listing === undefined) {
+    return { protectedRoots: [], ownWorkspace: own, enumerationFailed: true };
+  }
   return {
     protectedRoots: listing.roots.filter((root) => root !== own),
     ownWorkspace: own,

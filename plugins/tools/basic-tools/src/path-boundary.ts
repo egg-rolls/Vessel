@@ -182,10 +182,16 @@ export interface PathBoundary {
    */
   protectedRoots: string[];
   /**
-   * 批③：成员**自己的**显式工作区（已 canonical）。写类判定对落在其内的目标**豁免**
-   * 受保护根（自己的根仍可写）；缺省＝未绑定（受保护根不启用）。
+   * 批③：成员**自己的**显式工作区（已 canonical）。仅在「受保护根枚举失败」时用于
+   * fail-loud 判据（deny 模式拒绝 own 之外的一切写）；main 裁 ② 之后**不再**用于
+   * 「他人 worktree 根优先」的常规豁免（受保护根命中即生效）。
    */
   ownWorkspace?: string;
+  /**
+   * 批③（main 裁 ①）：受保护根**枚举失败**（git 不可用／非仓库／超时／装配未注入 provider）。
+   * `deny` 模式 ⇒ 拒绝 own 之外的一切写（fail-loud）；`ask` 模式 ⇒ 回落 ask；`off` ⇒ 不受限。
+   */
+  enumerationFailed: boolean;
 }
 
 /**
@@ -210,6 +216,7 @@ export function buildPathBoundary(config: BasicToolsConfig): PathBoundary {
     // 批③：安装期只带模式；受保护根逐调用注入（`withWriteConfine`），空数组＝不启用。
     writeConfine: config.writeConfine ?? 'off',
     protectedRoots: [],
+    enumerationFailed: false,
   };
 }
 
@@ -227,12 +234,17 @@ export function evaluatePath(target: string, boundary: PathBoundary): 'allow' | 
 }
 
 /**
- * 批③：写类（write / edit）路径判定 ＝ `evaluatePath` ＋ 受保护根（main 裁 P2）。
+ * 批③：写类（write / edit）路径判定 ＝ `evaluatePath` ＋ 受保护根（main 裁 P2/①/②）。
  *
- * 顺序：内置/配置 deny（不可放行）→ 受保护根（按 `writeConfine` 返回 `deny` / `ask`；
- * **成员自己的显式工作区豁免**）→ allowed_roots 越界 ask → allow。
- * `writeConfine === 'off'` 或 `protectedRoots` 为空 ⇒ 与 `evaluatePath` 逐字等价（零回归）。
- * **bash 不走这里**（main 裁 c）。
+ * 顺序：内置/配置 deny（不可放行）→ 受保护根（按 `writeConfine` 返回 `deny` / `ask`）→
+ * allowed_roots 越界 ask → allow。
+ *
+ * - **main 裁 ②**：他人 worktree 根与主 checkout **优先于 own 豁免**——受保护根命中即生效；
+ *   受保护根集已剔除 `own` 本身，故 own 恰为 worktree 根时其内可写；own 只是某 worktree 的
+ *   子目录、或 own 是包含他人 worktree 的父目录时，落在受保护根内的路径仍按模式拦。
+ * - **main 裁 ①**：受保护根枚举失败（`enumerationFailed`）⇒ `deny` 模式拒绝 own 之外的一切写
+ *   （工具侧 `isWriteConfineEnumerationDenial` 给显式错误文案），`ask` 模式回落 `ask`。
+ * - `writeConfine === 'off'` ⇒ 与 `evaluatePath` 逐字等价（零回归）。**bash 不走这里**（裁 c）。
  */
 export function evaluateWritePath(
   target: string,
@@ -240,11 +252,17 @@ export function evaluateWritePath(
 ): 'allow' | 'ask' | 'deny' {
   const canonical = canonicalPath(target);
   if (boundary.denyRoots.some((root) => isWithin(canonical, root))) return 'deny';
-  if (boundary.writeConfine !== 'off' && boundary.protectedRoots.length > 0) {
-    const own = boundary.ownWorkspace;
-    const inOwn = own !== undefined && isWithin(canonical, own);
-    if (!inOwn && boundary.protectedRoots.some((root) => isWithin(canonical, root))) {
-      return boundary.writeConfine;
+  if (boundary.writeConfine !== 'off') {
+    if (boundary.enumerationFailed) {
+      const own = boundary.ownWorkspace;
+      const inOwn = own !== undefined && isWithin(canonical, own);
+      if (!inOwn) return boundary.writeConfine;
+    } else {
+      // main 裁 ②：他人 worktree 根与主 checkout 优先于 own 豁免；仅当受保护根**恰好等于**
+      // own 本身时跳过（provider 契约已剔除 own，此处是防御性兜底，不放宽子目录/父目录情形）。
+      const own = boundary.ownWorkspace;
+      const hit = boundary.protectedRoots.some((root) => root !== own && isWithin(canonical, root));
+      if (hit) return boundary.writeConfine;
     }
   }
   if (
@@ -256,10 +274,27 @@ export function evaluateWritePath(
   return 'allow';
 }
 
+/** 批③（main 裁 ①）：`deny` 模式且受保护根枚举失败时的**显式**错误文案（工具侧单源）。 */
+export const WRITE_CONFINE_ENUMERATION_FAILED_TEXT =
+  'write_confine=deny：受保护根枚举失败（git worktree list 不可用或超时），' +
+  '已拒绝 activeWorkspace 之外的一切写；请稍后重试或检查 git 可用性。';
+
+/**
+ * 批③（main 裁 ①）：`deny` 模式且受保护根枚举失败时，该目标是否落在 own 之外
+ * （⇒ 工具侧给**显式**错误文案，而不是笼统的「被路径策略拒绝」）。
+ */
+export function isWriteConfineEnumerationDenial(target: string, boundary: PathBoundary): boolean {
+  if (!boundary.enumerationFailed || boundary.writeConfine !== 'deny') return false;
+  const own = boundary.ownWorkspace;
+  return !(own !== undefined && isWithin(canonicalPath(target), own));
+}
+
 /** 受保护根 provider 的返回形状（单源＝批② `active-workspace.ts` 的 `protectedRootsFor`）。 */
 export interface ProtectedRootsResolution {
   protectedRoots: string[];
   ownWorkspace?: string;
+  /** 批③（main 裁 ①）：枚举失败（git 不可用／非仓库／超时）⇒ true。 */
+  enumerationFailed?: boolean;
 }
 
 /** 受保护根 provider（装配层注入；逐调用按成员显式工作区解析）。 */
@@ -284,7 +319,9 @@ export function configureProtectedRootsProvider(
  *
  * - `writeConfine === 'off'` ⇒ 原样返回（零回归）；
  * - 成员无**显式** `activeWorkspace` ⇒ 原样返回（main 裁 e：共享主 checkout 不算受保护根）；
- * - provider 未注入 ⇒ 原样返回（装配未接；诚实界记录）。
+ * - provider 未注入 ⇒ **视同枚举失败**（`enumerationFailed: true`，own 用入参 canonical 化）——
+ *   main 裁 ①：deny 模式 fail-loud，绝不静默放行；
+ * - provider 返回 `enumerationFailed` ⇒ 原样带到边界。
  */
 export function withWriteConfine(
   boundary: PathBoundary,
@@ -293,12 +330,20 @@ export function withWriteConfine(
   if (boundary.writeConfine === 'off') return boundary;
   if (activeWorkspace === undefined || activeWorkspace.trim() === '') return boundary;
   const provider = protectedRootsProvider;
-  if (provider === undefined) return boundary;
+  if (provider === undefined) {
+    return {
+      ...boundary,
+      protectedRoots: [],
+      ownWorkspace: canonicalPath(activeWorkspace.trim()),
+      enumerationFailed: true,
+    };
+  }
   const resolved = provider(activeWorkspace);
   return {
     ...boundary,
     protectedRoots: [...resolved.protectedRoots],
     ...(resolved.ownWorkspace !== undefined ? { ownWorkspace: resolved.ownWorkspace } : {}),
+    enumerationFailed: resolved.enumerationFailed === true,
   };
 }
 

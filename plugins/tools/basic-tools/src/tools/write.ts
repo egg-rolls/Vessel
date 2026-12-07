@@ -28,10 +28,12 @@ import {
   dependsOnBaseCwd,
   evaluateWritePath,
   isDirectory,
+  isWriteConfineEnumerationDenial,
   type PathBoundary,
   posixDialectIssue,
   resolveCallCwd,
   resolveToolPath,
+  WRITE_CONFINE_ENUMERATION_FAILED_TEXT,
   withWriteConfine,
 } from '../path-boundary.js';
 import {
@@ -292,6 +294,10 @@ function writeFileText(
   // 防御性检查：与 read / edit 同一条边界；绕过 checkPermission 也不得写敏感路径。
   // symlink 逃逸同样在这里被拦：evaluateWritePath 按 canonicalPath（realpath）判定。
   // 批③：写类判定含受保护根（worker 侧边界已由 host 逐调用注入）。
+  // main 裁 ①：deny 模式且枚举失败 ⇒ 显式文案（不与普通 deny 混淆）。
+  if (isWriteConfineEnumerationDenial(absolute, boundary)) {
+    return WRITE_CONFINE_ENUMERATION_FAILED_TEXT;
+  }
   if (evaluateWritePath(absolute, boundary) === 'deny') return PATH_DENIED_TEXT;
   if (dependsOnBaseCwd(inputPath) && baseCwd.issue !== undefined) return baseCwd.issue;
 
@@ -485,10 +491,13 @@ export function createWriteTool(boundary: PathBoundary, config: BasicToolsConfig
         if (inputPath !== '') {
           // 批③：host 侧按成员**显式**工作区补受保护根（`ctx.activeWorkspace`），再按写类判定；
           // 缺省未绑定 ⇒ `withWriteConfine` 原样返回（零回归）。
-          const decision = evaluateWritePath(
-            resolveToolPath(resolveCallCwd(config, ctx.cwd).path, inputPath),
-            withWriteConfine(boundary, ctx.activeWorkspace),
-          );
+          const callBoundary = withWriteConfine(boundary, ctx.activeWorkspace);
+          const target = resolveToolPath(resolveCallCwd(config, ctx.cwd).path, inputPath);
+          // main 裁 ①：deny 模式且枚举失败 ⇒ **抛错**（authorize 不吞 ⇒ 错误可见，不静默拒绝）。
+          if (isWriteConfineEnumerationDenial(target, callBoundary)) {
+            throw new Error(WRITE_CONFINE_ENUMERATION_FAILED_TEXT);
+          }
+          const decision = evaluateWritePath(target, callBoundary);
           if (decision !== 'allow') return decision;
         }
       }

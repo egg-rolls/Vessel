@@ -10,10 +10,12 @@ import type { BasicToolsConfig } from '../config.js';
 import {
   dependsOnBaseCwd,
   evaluateWritePath,
+  isWriteConfineEnumerationDenial,
   type PathBoundary,
   posixDialectIssue,
   resolveCallCwd,
   resolveToolPath,
+  WRITE_CONFINE_ENUMERATION_FAILED_TEXT,
   withWriteConfine,
 } from '../path-boundary.js';
 import { CANCELLED_TEXT, isRecord, PATH_DENIED_TEXT, readString } from '../shared.js';
@@ -64,6 +66,10 @@ function editFile(
   if (dialect !== undefined) return dialect;
   // 防御性检查：与 read 同一条边界；绕过 checkPermission 也不得改敏感路径
   // 批③：写类判定含受保护根（worker 侧边界已由 host 逐调用注入）。
+  // main 裁 ①：deny 模式且枚举失败 ⇒ 显式文案（不与普通 deny 混淆）。
+  if (isWriteConfineEnumerationDenial(absolute, boundary)) {
+    return WRITE_CONFINE_ENUMERATION_FAILED_TEXT;
+  }
   if (evaluateWritePath(absolute, boundary) === 'deny') {
     return PATH_DENIED_TEXT;
   }
@@ -149,10 +155,13 @@ export function createEditTool(boundary: PathBoundary, config: BasicToolsConfig)
         if (inputPath !== '') {
           // deny 直接拒绝；allowed_roots 越界返回 ask，由运行时确认
           // 批③：host 侧按成员**显式**工作区补受保护根（`ctx.activeWorkspace`）再判定。
-          const decision = evaluateWritePath(
-            resolveToolPath(resolveCallCwd(config, ctx.cwd).path, inputPath),
-            withWriteConfine(boundary, ctx.activeWorkspace),
-          );
+          const callBoundary = withWriteConfine(boundary, ctx.activeWorkspace);
+          const target = resolveToolPath(resolveCallCwd(config, ctx.cwd).path, inputPath);
+          // main 裁 ①：deny 模式且枚举失败 ⇒ **抛错**（authorize 不吞 ⇒ 错误可见）。
+          if (isWriteConfineEnumerationDenial(target, callBoundary)) {
+            throw new Error(WRITE_CONFINE_ENUMERATION_FAILED_TEXT);
+          }
+          const decision = evaluateWritePath(target, callBoundary);
           if (decision !== 'allow') return decision;
         }
       }

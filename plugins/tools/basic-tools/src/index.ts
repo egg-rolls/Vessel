@@ -105,10 +105,12 @@ export {
   type DeniedCommandPattern,
   evaluatePath,
   evaluateWritePath,
+  isWriteConfineEnumerationDenial,
   type PathBoundary,
   type ProtectedRootsProvider,
   type ProtectedRootsResolution,
   resolveCallCwd,
+  WRITE_CONFINE_ENUMERATION_FAILED_TEXT,
   withWriteConfine,
 } from './path-boundary.js';
 export { splitLines } from './text.js';
