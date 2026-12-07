@@ -189,6 +189,8 @@ import {
 } from './plugin/plugin-host-assembly';
 import { FACTORY_PLUGINS } from './plugin/plugin-loader';
 import { createPluginSurface } from './plugin/plugin-surface';
+import { inspectSessionLease } from './run/lease-service';
+import { assertResumableRun, type ResumeGuardDeps } from './run/resume-guard';
 import { createRunControl } from './run/run-control';
 import { resolveDurableOptions, resolveRunStorePath } from './run/run-record-store-factory';
 import { type StaleRunInspectorHandle, startStaleRunInspector } from './run/stale-run-inspector';
@@ -855,6 +857,20 @@ function formatResumeError(error: unknown): string {
   return `resume_failed: ${error instanceof Error ? error.message : String(error)}`;
 }
 
+/**
+ * q-zombie-runs-resume-guard：resume 闸的只读探针注入（对 `inspectSessionLease` 的薄封装）。
+ *
+ * tenantDir 取 `tenantPaths.root`——与 session-liveness（`ctx.tenantDir`）/
+ * prune-wiring（`ctx.tenantPaths.root`）同源，不自造路径解析；取不到时按
+ * 「lease 不可得」处理（v1 = `absent` = 放行），判据 A 不受影响。
+ */
+function createResumeGuardDeps(tenantDir: string | undefined): ResumeGuardDeps {
+  return {
+    inspectSessionLease: async (sessionId) =>
+      tenantDir === undefined ? { state: 'absent' } : inspectSessionLease(tenantDir, sessionId),
+  };
+}
+
 async function runWithConfig(result: BootstrapResult) {
   const { runtime, ctx, config } = result;
   /**
@@ -919,6 +935,15 @@ async function runWithConfig(result: BootstrapResult) {
           )
         : undefined;
     try {
+      // q-zombie-runs-resume-guard：resume 前只读闸（零写）——记录存在才判；
+      // 记录不存在 / 没有 store（durable 关闭、connect 模式）⇒ 跳过闸，下游错误面不变。
+      const resumeRecord = await result.runStore?.load(resumeRunId);
+      if (resumeRecord) {
+        await assertResumableRun(
+          resumeRecord,
+          createResumeGuardDeps(result.bundle?.tenantPaths.root),
+        );
+      }
       const outcome = await result.resumeRun(
         resumeRunId,
         resumeAskController !== undefined ? { signal: resumeAskController.signal } : undefined,
@@ -2112,6 +2137,17 @@ async function runWithConfig(result: BootstrapResult) {
               ...(result.runs
                 ? {
                     resume: async (runId: string) => {
+                      // q-zombie-runs-resume-guard：受理前只读闸（零写）——判据 A（终态
+                      // envelope）与判据 B（session lease 非 stale）任一命中即拒；拒在这里
+                      // 就够不着 ExecutionUnit 的 lease acquire / RunRecord 写。记录不存在
+                      // ⇒ 跳过闸，下游照旧抛 run_not_found。
+                      const record = await result.runStore?.load(runId);
+                      if (record) {
+                        await assertResumableRun(
+                          record,
+                          createResumeGuardDeps(gatewayBundle.tenantPaths.root),
+                        );
+                      }
                       // 受理即 resolve；不等待 run 完成（gateway 202 语义）。
                       const handle = await result.runs?.resume(runId);
                       void handle?.done;
