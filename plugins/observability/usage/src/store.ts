@@ -149,6 +149,15 @@ export interface RunSummary {
   cost?: number;
   /** Requests in this run whose model has no configured price. */
   unpriced_requests: number;
+  /**
+   * Answered requests whose response carried **no** `cache_creation_input_tokens`
+   * (the provider does not report the write side, or reported no usage at all).
+   *
+   * `> 0` ⇒ this run's `fresh` input (`prompt − read − write`) silently absorbs
+   * the unreported write side and is therefore an **over-estimate**, while the
+   * write cost is an under-estimate. Stage 1 ③ (cache-write visibility).
+   */
+  cache_write_unreported_requests: number;
   /** The run ended in `run.failed`. */
   status: 'ok' | 'failed';
 }
@@ -1332,8 +1341,14 @@ export async function scanSessions(dataDir: string): Promise<SessionScan> {
  * instead of trying to migrate it. v2 changed the source (session timelines
  * instead of `events.ndjson`) **and** the grain (one entry per session with its
  * `(size, mtime)`, so a rebuild only re-reads the sessions that moved).
+ *
+ * **v3 (stage 1 ③, cache-write visibility)** adds `cache_write_unreported_requests`
+ * to every run row. The bump is deliberate rather than a tolerant read: a v2 row
+ * has no such counter, and defaulting it to `0` would report "write side fully
+ * reported" for every historical run — the exact silent claim this batch exists
+ * to remove. Rebuilding from the timelines is the only honest way to answer it.
  */
-export const USAGE_INDEX_VERSION = 2;
+export const USAGE_INDEX_VERSION = 3;
 
 const USAGE_INDEX_DIR = 'usage';
 const USAGE_INDEX_NAME = 'index.ndjson';
@@ -1493,6 +1508,7 @@ function parseIndexEntry(value: Record<string, unknown>): RunSummary | undefined
   const cacheWrite = value.cache_creation_input_tokens;
   const cost = value.cost;
   const unpriced = value.unpriced_requests;
+  const writeUnreported = value.cache_write_unreported_requests;
   return {
     run_id: runId,
     ...(typeof sessionId === 'string' && sessionId !== '' ? { session_id: sessionId } : {}),
@@ -1506,6 +1522,10 @@ function parseIndexEntry(value: Record<string, unknown>): RunSummary | undefined
     ...(typeof cacheWrite === 'number' ? { cache_creation_input_tokens: cacheWrite } : {}),
     ...(typeof cost === 'number' ? { cost } : {}),
     unpriced_requests: typeof unpriced === 'number' ? unpriced : 0,
+    // v3 rows always carry it; a v2 row cannot reach here (the header version
+    // check rejects the whole file), so this fallback only guards hand-written
+    // fixtures — never a real stale index.
+    cache_write_unreported_requests: typeof writeUnreported === 'number' ? writeUnreported : 0,
     status,
   };
 }

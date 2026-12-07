@@ -90,6 +90,14 @@ export interface UsageRecord {
   cost?: number;
   /** The response's model has no configured price entry. */
   unpriced?: boolean;
+  /**
+   * Stage 1 ③: did the provider report the **cache write** side?
+   *
+   * `false` = the response carried no `cache_creation_input_tokens` (field
+   * absent, or no usage at all) — which is **not** the same as "reported 0".
+   * Only `llm.response` records carry it; a failed run has no response.
+   */
+  cache_creation_reported?: boolean;
   /** Failed runs only: true when the run died with an unanswered llm.request. */
   in_flight?: boolean;
 }
@@ -164,6 +172,25 @@ export interface SummaryResult {
   cost?: number;
   /** Rows excluded from `cost` because their model has no price. */
   unpriced_requests: number;
+  /**
+   * Stage 1 ③: answered requests whose response reported **no** cache write
+   * side (`cache_creation_input_tokens` absent, or no usage at all).
+   */
+  cache_write_unreported_requests: number;
+  /** Share of answered requests in `cache_write_unreported_requests`; absent when there are no requests. */
+  cache_write_unreported_share?: number;
+  /**
+   * Stage 1 ③: `Σ max(0, prompt − cache_read − cache_creation)` — the same
+   * `nonCached` term `costFor` prices. Absent when there are no requests.
+   */
+  fresh_tokens?: number;
+  /**
+   * Stage 1 ③ — the **linkage** flag: `true` ⇒ `fresh_tokens` silently absorbs
+   * an unreported write side (billed at the input rate), so fresh is an
+   * over-estimate and the write cost an under-estimate. Read the two together;
+   * a `fresh_tokens` without this flag is the honest case.
+   */
+  fresh_includes_unreported_write: boolean;
   /** Trace coverage behind these numbers; see `SourceCoverage`. */
   source?: SourceCoverage;
 }
@@ -179,6 +206,8 @@ export interface LogItem {
   completion_tokens?: number;
   cache_read_input_tokens?: number;
   cache_creation_input_tokens?: number;
+  /** Stage 1 ③: `false` = provider did not report the cache write side (≠ "reported 0"). */
+  cache_creation_reported?: boolean;
   duration_ms?: number;
   cost?: number;
 }
@@ -313,6 +342,7 @@ export function buildRunSummaries(records: UsageRecord[]): RunSummary[] {
           prompt_tokens: 0,
           completion_tokens: 0,
           unpriced_requests: 0,
+          cache_write_unreported_requests: 0,
           status: 'ok',
         },
         cacheReadReported: false,
@@ -343,6 +373,12 @@ export function buildRunSummaries(records: UsageRecord[]): RunSummary[] {
       run.cache_creation_input_tokens =
         (run.cache_creation_input_tokens ?? 0) + record.cache_creation_input_tokens;
       acc.cacheWriteReported = true;
+    }
+    // Stage 1 ③：未上报写侧的请求计数（run 级）。`=== false` 而不是
+    // `!== true`：只有 llm.response 记录带这个标记，缺标记的记录（异常/手工构造）
+    // 不计入，避免把「未知」当「未上报」。
+    if (record.cache_creation_reported === false) {
+      run.cache_write_unreported_requests += 1;
     }
   }
 
@@ -490,6 +526,10 @@ export function buildRecords(events: RawEvent[], settings: Settings): UsageRecor
         ...(usage !== undefined && optionalNumber(usage.cache_creation_input_tokens) !== undefined
           ? { cache_creation_input_tokens: optionalNumber(usage.cache_creation_input_tokens) }
           : {}),
+        // Stage 1 ③：写侧**是否上报**（字段存在即上报）。缺字段 / 响应没带 usage
+        // 都记 `false` —— 它与「上报为 0」是两回事，报表侧必须能分开（§3 M3）。
+        cache_creation_reported:
+          usage !== undefined && optionalNumber(usage.cache_creation_input_tokens) !== undefined,
         ...(request !== undefined && event.ts >= request.ts
           ? { duration_ms: event.ts - request.ts }
           : {}),
@@ -896,6 +936,24 @@ export function summarizeRuns(runs: RunSummary[], now: number, days?: number): S
 
   const ratios = runRatios(filtered);
   const cost = runCostOf(overall);
+  // Stage 1 ③：写侧可见性（**只放顶层**，不进 `by_day` / `by_model` 桶——桶级扩展属
+  // 阶段 3 报表批）。分母 = 有请求的 run 的请求数；未上报写侧的请求计入分子。
+  let writeUnreported = 0;
+  let answeredRequests = 0;
+  let freshTokens = 0;
+  for (const run of filtered) {
+    if (run.requests <= 0) continue;
+    answeredRequests += run.requests;
+    writeUnreported += run.cache_write_unreported_requests;
+    // 与 `costFor` 的 `nonCached` 同口径：未上报的写侧自然**并入 fresh**（按 input 计），
+    // 这正是 `fresh_includes_unreported_write` 要标注的偏差方向。
+    freshTokens += Math.max(
+      0,
+      run.prompt_tokens -
+        (run.cache_read_input_tokens ?? 0) -
+        (run.cache_creation_input_tokens ?? 0),
+    );
+  }
   return {
     has_data: filtered.some((run) => run.requests > 0 || run.status === 'failed'),
     totals: runTotalsOf(overall),
@@ -905,6 +963,14 @@ export function summarizeRuns(runs: RunSummary[], now: number, days?: number): S
     ...ratios,
     ...(cost !== undefined ? { cost } : {}),
     unpriced_requests: overall.unpricedRequests,
+    cache_write_unreported_requests: writeUnreported,
+    ...(answeredRequests > 0
+      ? {
+          cache_write_unreported_share: writeUnreported / answeredRequests,
+          fresh_tokens: freshTokens,
+        }
+      : {}),
+    fresh_includes_unreported_write: writeUnreported > 0,
   };
 }
 
@@ -941,6 +1007,9 @@ function toLogItem(record: UsageRecord): LogItem {
       : {}),
     ...(record.cache_creation_input_tokens !== undefined
       ? { cache_creation_input_tokens: record.cache_creation_input_tokens }
+      : {}),
+    ...(record.cache_creation_reported !== undefined
+      ? { cache_creation_reported: record.cache_creation_reported }
       : {}),
     ...(record.duration_ms !== undefined ? { duration_ms: record.duration_ms } : {}),
     ...(record.cost !== undefined ? { cost: record.cost } : {}),
