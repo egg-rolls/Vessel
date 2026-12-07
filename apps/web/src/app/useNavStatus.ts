@@ -21,6 +21,7 @@ import {
   type HubBaseNoneReason,
   type HubErrorKind,
   HubSession,
+  hubIpv6HintActive,
   resolveHubBaseUrl,
   whenHubOriginHintSettled,
 } from '../gateway/platform/hub';
@@ -123,9 +124,12 @@ let probeInFlight: Promise<void> | null = null;
  *
  * 并发去重：同一时刻只有一条探测在飞；结果写回 `hub-storage` 那份 store。
  */
-export function probeHubNavStatus(): Promise<void> {
+/** 探测后要给用户的一次性提示：规则 2＝刷新页面；§14＝CSP 不放行 IPv6 字面量（刷新无效）。 */
+export type HubOriginNotice = 'inconsistent' | 'ipv6';
+
+export function probeHubNavStatus(onNotice?: (notice: HubOriginNotice) => void): Promise<void> {
   if (probeInFlight !== null) return probeInFlight;
-  probeInFlight = runHubNavProbe().finally(() => {
+  probeInFlight = runHubNavProbe(onNotice).finally(() => {
     probeInFlight = null;
   });
   return probeInFlight;
@@ -133,27 +137,27 @@ export function probeHubNavStatus(): Promise<void> {
 
 /** 解析被拦时导航点的收口值：不一致／仅 IPv6＝`network`；引导未落＝`unknown`；其余＝`unconfigured`。 */
 function navStatusForBlock(reason: HubBaseNoneReason): HubNavStatus {
-  if (reason === 'inconsistent' || reason === 'ipv6_only' || reason === 'ipv6_actual') {
-    return 'network';
-  }
+  if (reason === 'inconsistent' || reason === 'ipv6_only') return 'network';
   if (reason === 'pending') return 'unknown';
   return 'unconfigured';
 }
 
-async function runHubNavProbe(): Promise<void> {
+async function runHubNavProbe(onNotice?: (notice: HubOriginNotice) => void): Promise<void> {
   if (readHubConnection().url === '') {
     // q-hub-health-csp-connect-src：引导未落时最多等 hint 落定，**不抢跑回落默认端口**（M-1）。
     await whenHubOriginHintSettled();
     const resolved = resolveHubBaseUrl();
     if (resolved.kind === 'none') {
       setHubNavStatus(navStatusForBlock(resolved.reason));
+      if (resolved.reason === 'inconsistent') onNotice?.('inconsistent');
+      else if (resolved.reason === 'ipv6_only') onNotice?.('ipv6');
       return;
     }
   }
-  await runHubProbe();
+  await runHubProbe(onNotice);
 }
 
-async function runHubProbe(): Promise<void> {
+async function runHubProbe(onNotice?: (notice: HubOriginNotice) => void): Promise<void> {
   const session = new HubSession();
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -191,5 +195,9 @@ async function runHubProbe(): Promise<void> {
   timer = setTimeout(() => settle('network'), HUB_PROBE_TIMEOUT_MS);
   const result = await session.connect();
   // health 明确不通（network / 401 / 地址非法）：不用等观察窗，直接按 connect 的分类收口。
-  if (!result.ok) settle(probeStatusForError(result.error ?? 'network'));
+  if (!result.ok) {
+    // §14：规则 3 回落（`hub_origin` 为 IPv6 字面量）连接失败 ⇒ 提示升级为 IPv6 专用文案。
+    if (hubIpv6HintActive()) onNotice?.('ipv6');
+    settle(probeStatusForError(result.error ?? 'network'));
+  }
 }

@@ -15,7 +15,7 @@ import {
   StaleNotice,
 } from '../../components/States';
 import { Button } from '../../components/ui';
-import { hubBaseBlockReason } from '../../gateway/platform/hub';
+import { hubBaseBlockReason, hubIpv6HintActive } from '../../gateway/platform/hub';
 import { t, useLocale } from '../../i18n';
 import { HubConnectForm } from './HubConnectForm';
 import { HubDirectory } from './HubDirectory';
@@ -27,13 +27,13 @@ export function HubView() {
   const origin = window.location.origin;
   // q-hub-health-csp-connect-src：规则 2（hub 实际监听 origin 不在 CSP 放行集内 ⇒ 不连；已加载
   // 页面的 CSP 不随响应更新，只能刷新）⇒ 带「刷新」的常驻提示；§14（剔除 IPv6 字面量后集合为空／
-  // `hub_origin` 本身为 IPv6 字面量）⇒ 提示须说明 CSP 不放行 IPv6 字面量，**不带**「刷新」按钮
-  // （刷新无效）。复用 StaleNotice。
+  // 规则 3 回落失败且 `hub_origin` 为 IPv6 字面量）⇒ 提示须说明 CSP 不放行 IPv6 字面量，**不带**
+  // 「刷新」按钮（刷新无效）。复用 StaleNotice。
   const blockReason = hubBaseBlockReason();
   const originNotice =
     blockReason === 'inconsistent'
       ? t('hub.error.originChanged')
-      : blockReason === 'ipv6_only' || blockReason === 'ipv6_actual'
+      : blockReason === 'ipv6_only' || hubIpv6HintActive()
         ? t('hub.error.originIpv6')
         : null;
 

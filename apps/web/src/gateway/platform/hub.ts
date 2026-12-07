@@ -165,8 +165,19 @@ const hubOriginHintSettled = new Promise<void>((resolve) => {
 /** 引导链在 `probePlatform` 之后落一次：platform ⇒ whoami 投影；legacy / 读失败 ⇒ `null`。 */
 export function setHubOriginHint(hint: HubOriginHint | null): void {
   hubOriginHint = hint;
+  hubIpv6ConnectFailed = false;
   settleHubOriginHint?.();
   settleHubOriginHint = null;
+}
+
+/**
+ * §14（main 裁）：规则 3 回落时 `hub_origin` 为 IPv6 字面量、且该回落**连接失败**后为真 ⇒ UI 把
+ * 提示升级为 IPv6 专用文案（`hub.error.originIpv6`）；回落成功（wildcard 绑定）不误报。
+ */
+let hubIpv6ConnectFailed = false;
+
+export function hubIpv6HintActive(): boolean {
+  return hubIpv6ConnectFailed;
 }
 
 export function getHubOriginHint(): HubOriginHint | null | undefined {
@@ -210,11 +221,10 @@ export type HubBaseNoneReason =
   | 'unconfigured'
   | 'inconsistent'
   | 'incompatible'
-  | 'ipv6_only'
-  | 'ipv6_actual';
+  | 'ipv6_only';
 
 export type HubBaseResolution =
-  | { kind: 'url'; url: string }
+  | { kind: 'url'; url: string; hubOriginIpv6: boolean }
   | { kind: 'none'; reason: HubBaseNoneReason };
 
 /** 规则 3 的成文顺序（`platformBrowserOrigins` 的回环三元素产出顺序；`::1` 已在候选集剔除，仅留作顺序完整性）。 */
@@ -234,7 +244,13 @@ function originHostname(origin: string): string {
   }
 }
 
-/** §14（main 裁）：IPv6 字面量 host（去方括号后含 `:`）——CSP 不放行，候选集须剔除。 */
+/**
+ * §14（main 裁）：IPv6 字面量 host（去方括号后含 `:`）——CSP 不放行，候选集须剔除。
+ *
+ * **依赖**：服务端 `cspSafeUrl`（`packages/serve/src/gateway/auth.ts`）对 IPv6 字面量的过滤——
+ * UI 侧复刻了「CSP 不放行 IPv6 字面量」这一服务端细节，**该过滤规则变化时须同步**（architect
+ * 指出的「UI 硬编码 CSP 细节·规则变化即失效」；已记入 `q-csp-ipv6-literal-origin` 卡）。
+ */
 function isIpv6LiteralHost(host: string): boolean {
   return host.includes(':');
 }
@@ -249,9 +265,11 @@ function isIpv6LiteralHost(host: string): boolean {
  *    ∉ 集合 ⇒ 不连（CSP 会拦）＋warn＋「刷新页面」提示；缺省 ⇒ 单元素直用，
  *    多元素按页面 hostname 精确匹配，否则按成文顺序取首个并 warn（**不逐个试连**）；
  * 3. `[]` ⇒ 显式未配置：零请求、不回落；https 页面＋http origin ⇒ 不连（mixed content）。
- * 4. §14（main 裁）：候选集**剔除 IPv6 字面量**；剔除后集合为空 ⇒ 等同规则 2（不连＋提示）；
- *    `hub_origin` 本身为 IPv6 字面量 ⇒ **规则 2 响亮失败、不回落规则 3**（回落会连到必然不通的
- *    127.0.0.1/localhost）。两种情形提示须说明「CSP 不放行 IPv6 字面量」、**不得**复用「刷新页面」。
+ * 4. §14（main 裁）：候选集**剔除 IPv6 字面量**；剔除后集合为空 ⇒ `ipv6_only`＝等同规则 2
+ *    （不连＋提示）；`hub_origin` 本身为 IPv6 字面量 ⇒ **视为缺省走规则 3**（wildcard 绑定下
+ *    127.0.0.1/localhost 仍可用，直接判规则 2 会打断可用场景），回落**失败**后提示升级为 IPv6
+ *    专用文案（`hubIpv6HintActive()`）。IPv6 相关提示须说明「CSP 不放行 IPv6 字面量」、
+ *    **不得**复用「刷新页面」。
  *
  * 纯函数（只读 hint 与 `location`），日志按事件去重；不抛。
  */
@@ -272,7 +290,7 @@ export function resolveHubBaseUrl(): HubBaseResolution {
       ...(hint !== null && rawOrigins !== undefined ? { malformed: true } : {}),
     });
     return fallback !== null
-      ? { kind: 'url', url: fallback }
+      ? { kind: 'url', url: fallback, hubOriginIpv6: false }
       : { kind: 'none', reason: 'unconfigured' };
   }
 
@@ -297,18 +315,13 @@ export function resolveHubBaseUrl(): HubBaseResolution {
   }
 
   // `hub_origin`：省略（或运行时 null）⇒ 规则 3；存在但非法 / ∉ 集合 ⇒ 规则 2；
-  // §14 refinement（main 裁）：`hub_origin` 本身为 IPv6 字面量 ⇒ **规则 2 响亮失败**（不连＋可操作
-  // 提示），**不回落规则 3**——回落会连到必然不通的 127.0.0.1/localhost，产生误导性连接错误。
+  // §14（main 裁）：`hub_origin` 本身为 IPv6 字面量 ⇒ **视为缺省走规则 3**（CSP 不放行 IPv6
+  // 字面量，但 wildcard 绑定下 127.0.0.1/localhost 仍可用——直接判规则 2 会打断可用场景）。
+  // 回落**失败**后由 `hubIpv6HintActive()` 把提示升级为 IPv6 专用文案（见 `connect()`）。
   const rawActual: unknown = hint.hub_origin;
   const actual = typeof rawActual === 'string' ? normalizeHubBaseUrl(rawActual) : null;
-  if (actual !== null && isIpv6LiteralHost(originHostname(actual))) {
-    logHubOrigin('warn', 'hub_origin_inconsistent', {
-      cause: 'hub_origin_ipv6',
-      hub_origin: actual,
-      hub_origins: allowed,
-    });
-    return { kind: 'none', reason: 'ipv6_actual' };
-  }
+  const actualIpv6 = actual !== null && isIpv6LiteralHost(originHostname(actual));
+  const usableActual = actualIpv6 ? null : actual;
 
   const first = allowed[0];
   if (first === undefined) {
@@ -326,15 +339,18 @@ export function resolveHubBaseUrl(): HubBaseResolution {
   }
 
   let chosen: string;
-  if (actual !== null) {
-    if (!allowed.includes(actual)) {
+  if (usableActual !== null) {
+    if (!allowed.includes(usableActual)) {
       // 规则 2：页面持有的放行集与实际监听不一致（CSP 会拦）。已加载页面的 CSP 不随
       // 响应更新 ⇒ 只能刷新；UI 无法区分「settle 前短窗口 / 旧页面」与「真不一致」⇒ warn。
-      logHubOrigin('warn', 'hub_origin_inconsistent', { hub_origin: actual, hub_origins: allowed });
+      logHubOrigin('warn', 'hub_origin_inconsistent', {
+        hub_origin: usableActual,
+        hub_origins: allowed,
+      });
       return { kind: 'none', reason: 'inconsistent' };
     }
-    chosen = actual;
-  } else if (typeof rawActual === 'string') {
+    chosen = usableActual;
+  } else if (actual === null && typeof rawActual === 'string') {
     // 存在但不是合法 http(s) origin（含空串）⇒ 规则 2。
     logHubOrigin('warn', 'hub_origin_inconsistent', { hub_origin: null, hub_origins: allowed });
     return { kind: 'none', reason: 'inconsistent' };
@@ -366,7 +382,7 @@ export function resolveHubBaseUrl(): HubBaseResolution {
     });
     return { kind: 'none', reason: 'incompatible' };
   }
-  return { kind: 'url', url: chosen };
+  return { kind: 'url', url: chosen, hubOriginIpv6: actualIpv6 };
 }
 
 /** 无已存 URL 且直连被拦时给 UI 的原因（Hub 页据此给「刷新页面」提示）；`null` = 有可用地址。 */
@@ -926,9 +942,14 @@ export class HubSession {
     if (input === undefined && stored.url === '') await whenHubOriginHintSettled();
     const resolved = input === undefined && stored.url === '' ? resolveHubBaseUrl() : null;
     const implicitUrl = resolved !== null && resolved.kind === 'url' ? resolved.url : null;
+    // §14：规则 3 回落且 `hub_origin` 为 IPv6 字面量 ⇒ **失败**时把提示升级为 IPv6 专用文案
+    //（成功不误报：wildcard 绑定下 127.0.0.1/localhost 仍可用）。显式输入的连接不算。
+    const implicitIpv6 = resolved !== null && resolved.kind === 'url' && resolved.hubOriginIpv6;
+    if (input !== undefined) hubIpv6ConnectFailed = false;
     const draft = input ?? (implicitUrl !== null ? { url: implicitUrl, token: '' } : stored);
     const baseUrl = normalizeHubBaseUrl(draft.url);
     if (baseUrl === null || isMixedContent(baseUrl)) {
+      if (implicitIpv6) hubIpv6ConnectFailed = true;
       if (input !== undefined) {
         this.patch({ connectError: 'invalid_url', connecting: false });
       } else {
@@ -975,11 +996,13 @@ export class HubSession {
               : 'http';
       // 失败回到预填手动表单（隐式自动连接失败 / 用户改地址失败都一样），
       // 不停在 loading；用户可改地址或清除后重试。
+      if (implicitIpv6) hubIpv6ConnectFailed = true;
       this.patch({ status: 'unconfigured', url: baseUrl, connecting: false, connectError });
       return { ok: false, error: kind };
     }
     if (epoch !== this.epoch || this.stopped) return { ok: false, error: 'network' };
 
+    hubIpv6ConnectFailed = false;
     this.deps.storage.save(baseUrl, token);
     this.patch({ connecting: false, connectError: null });
     this.openEvents(baseUrl, token, epoch);

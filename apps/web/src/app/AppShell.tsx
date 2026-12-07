@@ -11,7 +11,6 @@ import { useNodeNames } from '../domains/nodes/useNodeNames';
 import { rosterAttributionIndex } from '../domains/pending/attribution';
 import { useConnection } from '../gateway/ConnectionProvider';
 import { useNodes } from '../gateway/NodeProvider';
-import { hubBaseBlockReason } from '../gateway/platform/hub';
 import { t, useLocale } from '../i18n';
 import type { PaletteItem } from '../state/palette';
 import { applyTheme, readStoredTheme, THEME_KEY } from '../state/theme';
@@ -47,7 +46,7 @@ import { isPaletteShortcut, isSettingsShortcut, isSlashPaletteShortcut } from '.
 import { useDrawerA11y } from './useDrawerA11y';
 import { useHashRoute } from './useHashRoute';
 import { useInstallChip } from './useInstallChip';
-import { probeHubNavStatus } from './useNavStatus';
+import { type HubOriginNotice, probeHubNavStatus } from './useNavStatus';
 import { useOutdatedBuild } from './useOutdatedBuild';
 import { paneCssVars, type SidePaneKey, usePaneResize } from './usePaneResize';
 import { useRouteSubscription } from './useRouteSubscription';
@@ -416,25 +415,17 @@ export function AppShell() {
   // q-hub-health-csp-connect-src：epoch === 0 = 引导未完成，平台 `whoami` 的 hub origin 提示
   // 还没落（`setHubOriginHint` 在引导首拍），此时探测只会走回落并打一条假 warn ⇒ 不探。
   // 规则 2（`hub_origin` ∉ `hub_origins`）给一次可操作提示：已加载页面的 CSP 不随响应更新，
-  // 只能刷新；§14（剔除 IPv6 字面量后集合为空／`hub_origin` 本身为 IPv6 字面量）给一次**不含
-  // 「刷新」**的说明（CSP 不放行 IPv6 字面量，刷新无效）。每种原因每 session 只提示一次。
-  const hubOriginToastShown = useRef<string | null>(null);
+  // 只能刷新；§14（候选集剔除 IPv6 字面量后为空／规则 3 回落失败且 `hub_origin` 为 IPv6 字面量）
+  // 给一次**不含「刷新」**的说明（CSP 不放行 IPv6 字面量，刷新无效）。每种提示每 session 一次。
+  const hubOriginToastShown = useRef<HubOriginNotice | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: epoch / 当前路由只是「再探一次」的触发器
   useEffect(() => {
     if (route.domain === 'hub' || epoch === 0) return;
-    void probeHubNavStatus();
-    const blockReason = hubBaseBlockReason();
-    if (
-      (blockReason === 'inconsistent' ||
-        blockReason === 'ipv6_only' ||
-        blockReason === 'ipv6_actual') &&
-      hubOriginToastShown.current !== blockReason
-    ) {
-      hubOriginToastShown.current = blockReason;
-      toast.info(
-        t(blockReason === 'inconsistent' ? 'hub.error.originChanged' : 'hub.error.originIpv6'),
-      );
-    }
+    void probeHubNavStatus((notice) => {
+      if (hubOriginToastShown.current === notice) return;
+      hubOriginToastShown.current = notice;
+      toast.info(t(notice === 'inconsistent' ? 'hub.error.originChanged' : 'hub.error.originIpv6'));
+    });
   }, [epoch]);
 
   // 无显式偏好时，跨 1200 边界自动切换默认展开/折叠。
