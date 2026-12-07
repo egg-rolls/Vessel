@@ -6,6 +6,7 @@
  */
 
 import { PageScaffold } from '@vessel-agent/plugin-ui';
+import { useRef } from 'react';
 import type { Route } from '../../app/router';
 import { EmptyState, ErrorState, LoadingState, NotEnabledState } from '../../components/States';
 import { useConnection } from '../../gateway/ConnectionProvider';
@@ -22,6 +23,19 @@ export function PluginPageView({ route }: { route: PluginsRoute }) {
   useLocale();
   const { hasToken } = useConnection();
   const { plugins, pages, methodsByPlugin, state, reload } = usePluginContributions();
+
+  // 淡入显式触发：key 仅在「首次加载态 → 非首次加载态」这一跳翻转一次（新挂载播放
+  // motion-appear），不再依赖两分支 className 差异。后续刷新（loading 但 plugins
+  // 非空）时 isFirstLoad 恒 false ⇒ key 不变 ⇒ 插件挂载（iframe/embedded）不重挂。
+  const isFirstLoad = state.status === 'loading' && plugins.length === 0;
+  const wasFirstLoadRef = useRef(false);
+  const appearKeyRef = useRef(0);
+  if (isFirstLoad) {
+    wasFirstLoadRef.current = true;
+  } else if (wasFirstLoadRef.current) {
+    wasFirstLoadRef.current = false;
+    appearKeyRef.current += 1;
+  }
 
   const pluginId = route.pluginId ?? '';
   const plugin = plugins.find((item) => item.name === pluginId && item.enabled);
@@ -83,7 +97,10 @@ export function PluginPageView({ route }: { route: PluginsRoute }) {
   // 带 padding 的容器。
   if (plugin !== undefined && page !== undefined) {
     return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-none motion-appear">
+      <div
+        key={appearKeyRef.current}
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-none motion-appear"
+      >
         {renderMount('min-h-0 w-full flex-1')}
       </div>
     );

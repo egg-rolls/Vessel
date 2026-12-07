@@ -238,9 +238,10 @@ export function SessionInfoPage({
   // D6/B-3 条件移除：子块已画 且 工具 meta 已画 ⇒ 组成区节省脚注不画（否则保留现态承载）。
   const hideClearedFootnote = projSwitchForm && projToolMetaReady;
 
-  /** 切换写：恒携两子字段当前有效值（整体替换语义，防静默重置另一开关，B-2）。 */
+  /** 切换写：恒携两子字段当前有效值（整体替换语义，防静默重置另一开关，B-2）。
+   * 任一行 pending 即拒写：防另一行把未确认乐观值跨行一并持久化。 */
   const projWrite = (key: ProjKey, next: boolean) => {
-    if (projPending[key] === true || projLocked !== undefined) return;
+    if (projAnyPending || projLocked !== undefined) return;
     const payload: SessionPlaceholder = {
       toolResults: key === 'toolResults' ? next : projEffective('toolResults'),
       thinking: key === 'thinking' ? next : projEffective('thinking'),
@@ -639,7 +640,7 @@ export function SessionInfoPage({
                         aria-describedby={describedBy}
                         aria-busy={pending || undefined}
                         aria-disabled={locked || undefined}
-                        disabled={pending || locked}
+                        disabled={projAnyPending || locked}
                         ref={key === 'toolResults' ? projFirstSwitchRef : undefined}
                         onClick={() => projWrite(key, !checked)}
                       >
@@ -742,6 +743,7 @@ export function SessionInfoPage({
                           <button
                             type="button"
                             className="si-retry"
+                            disabled={projAnyPending}
                             onClick={() =>
                               fail.reset === true
                                 ? projReset()
