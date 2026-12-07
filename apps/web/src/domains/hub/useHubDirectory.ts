@@ -11,8 +11,13 @@ import {
   type HubErrorKind,
   HubSession,
   type HubSessionSnapshot,
+  hubBaseBlockReason,
 } from '../../gateway/platform/hub';
-import { readHubConnection, setHubNavStatus } from '../../gateway/platform/hub-storage';
+import {
+  type HubNavStatus,
+  readHubConnection,
+  setHubNavStatus,
+} from '../../gateway/platform/hub-storage';
 
 export type HubViewStatus = HubSessionSnapshot['status'];
 export type HubConnectErrorKind = HubErrorKind;
@@ -21,6 +26,16 @@ export interface HubDirectoryState extends HubSessionSnapshot {
   connect(input: HubConnectInput): Promise<boolean>;
   disconnect(): void;
   retry(): void;
+}
+
+/**
+ * 没有已存 URL 时导航点的收口值。q-hub-health-csp-connect-src 规则 2（`hub_origin` ∉ 放行集）
+ * 会话侧停在 `unconfigured`（无地址可连），但导航点按「连不上」报 `network`，与启动探测一致
+ * ——否则停在 Hub 页会把红点洗成灰。
+ */
+function idleHubNavStatus(): HubNavStatus {
+  if (readHubConnection().url !== '') return 'unknown';
+  return hubBaseBlockReason() === 'inconsistent' ? 'network' : 'unconfigured';
 }
 
 export function useHubDirectory(): HubDirectoryState {
@@ -36,14 +51,14 @@ export function useHubDirectory(): HubDirectoryState {
     return () => {
       session.close();
       // 离开 Hub 页后不再保留上一次的绿点：已存 URL = 状态未知，否则未配置。
-      setHubNavStatus(readHubConnection().url !== '' ? 'unknown' : 'unconfigured');
+      setHubNavStatus(idleHubNavStatus());
     };
   }, [session]);
 
   const status = snapshot.status;
   const version = snapshot.directory?.version;
   useEffect(() => {
-    setHubNavStatus(status, version);
+    setHubNavStatus(status === 'unconfigured' ? idleHubNavStatus() : status, version);
   }, [status, version]);
 
   const connect = useCallback(
