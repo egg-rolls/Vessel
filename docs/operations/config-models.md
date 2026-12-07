@@ -77,7 +77,7 @@ vessel model credentials-list
 vessel model test [<entry>] [--credential <id>]     # 连通性测试
 ```
 
-管理面：插件两 tab（凭证 → 模型）+ 上述 CLI（RPC 8 方法；model_set 拒 alias 键）；
+管理面：插件两 tab（凭证 → 模型）+ 上述 CLI（RPC 9 方法；model_set 拒 alias 键；models_list 只读拉 provider 模型列表）；
 WebUI ModelPicker 选项 = 条目键 + 跟随默认（alias 已合并入条目键；无自由文本；
 存量未注册 pin 原样显示 + 标记）。
 
