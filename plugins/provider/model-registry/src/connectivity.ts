@@ -124,3 +124,64 @@ export async function testConnectivity(options: {
     return fail('network_error', error instanceof Error ? error.message : String(error));
   }
 }
+
+export interface ModelListResult {
+  ok: boolean;
+  latencyMs: number;
+  models: string[];
+  error?: { code: string; message: string };
+}
+
+/**
+ * 只读模型列表（q-model-registry-models-list）：只做 `GET {baseUrl}/models`（Bearer），
+ * **不发 chat、不回落第 2 级**；与 testConnectivity 同超时（15s）／同 header／同 redactor，
+ * 但**不改动 testConnectivity**（test 语义零变更）。
+ *
+ * 200 但 `data` 缺失或空 ⇒ `ok:true` + `models:[]` + `error.code=empty_models`（不造假）。
+ */
+export async function listProviderModels(options: {
+  baseUrl: string;
+  apiKey: string;
+}): Promise<ModelListResult> {
+  const baseUrl = normalizeBaseUrl(options.baseUrl);
+  const startedAt = performance.now();
+  const elapsed = (): number => Math.round(performance.now() - startedAt);
+  const fail = (code: string, message: string): ModelListResult => ({
+    ok: false,
+    latencyMs: elapsed(),
+    models: [],
+    error: { code, message: redactMessage(message) },
+  });
+
+  try {
+    const res = await fetch(`${baseUrl}/models`, {
+      headers: { Authorization: `Bearer ${options.apiKey}`, 'User-Agent': vesselUserAgent() },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      return fail('http_error', `HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ''}`);
+    }
+    const payload = (await res.json()) as { data?: Array<{ id?: unknown }> };
+    const models = Array.isArray(payload.data)
+      ? payload.data.map((entry) => entry?.id).filter((id): id is string => typeof id === 'string')
+      : [];
+    if (models.length === 0) {
+      return {
+        ok: true,
+        latencyMs: elapsed(),
+        models: [],
+        error: {
+          code: 'empty_models',
+          message: 'provider returned no model ids at GET {baseUrl}/models',
+        },
+      };
+    }
+    return { ok: true, latencyMs: elapsed(), models };
+  } catch (error) {
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      return fail('timeout', `request timed out after ${TIMEOUT_MS}ms`);
+    }
+    return fail('network_error', error instanceof Error ? error.message : String(error));
+  }
+}

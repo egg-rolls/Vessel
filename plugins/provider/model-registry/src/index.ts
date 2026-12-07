@@ -7,8 +7,9 @@
  * （canonical `plugin.model-registry.<name>`，同一 DTO 校验）；这里只实现 handler 语义，
  * 不自造注册路径。
  *
- * RPC 8 方法：list / model_set / model_remove / default_set / credential_set /
- * credential_remove / credentials_list / test（vendor_set/remove、alias_set/remove 已删；
+ * RPC 9 方法：list / model_set / model_remove / default_set / credential_set /
+ * credential_remove / credentials_list / test / models_list（vendor_set/remove、
+ * alias_set/remove 已删；
  * alias 字段已合并入条目键，q-model-alias-key-merge：model_set 拒 alias 键）。
  *
  * 生效语义：写路径只落盘（config.yaml models 块 / credentials.json），热应用由
@@ -26,7 +27,7 @@ import {
   resolveModelRef,
 } from '@vessel-agent/config';
 import type { Plugin } from '@vessel-agent/core';
-import { defaultBaseUrlFor, testConnectivity } from './connectivity';
+import { defaultBaseUrlFor, listProviderModels, testConnectivity } from './connectivity';
 import { CredentialStore, resolveDataDir } from './credential-store';
 import {
   credentialReferences,
@@ -248,6 +249,7 @@ async function handleModelSet(params: Record<string, unknown>): Promise<Record<s
   if (written === undefined) {
     throw new Error(`model_set_readback_missing: "${id}" not found after write`);
   }
+  invalidateModelListCache();
   return { ok: true, entry: written, ...(warnings.length > 0 ? { warnings } : {}) };
 }
 
@@ -291,6 +293,7 @@ async function handleCredentialSet(
     updatedAt = (await store.set(id, apiKey)).updatedAt;
   }
   await credentialSetMeta(id, { baseUrl, ...(apiKeyEnv !== undefined ? { apiKeyEnv } : {}) });
+  invalidateModelListCache();
   return { ok: true, ...(updatedAt !== undefined ? { updatedAt } : {}) };
 }
 
@@ -327,6 +330,7 @@ async function handleCredentialRemove(
       );
     }
   }
+  invalidateModelListCache();
   return { ok: true };
 }
 
@@ -356,6 +360,71 @@ async function apiKeyForCredential(
     }
     throw error;
   }
+}
+
+/**
+ * models_list 协议白名单（q-model-registry-models-list）：只有这些协议有
+ * `GET {baseUrl}/models` 列表端点；anthropic / cohere 本期按不支持处理（不造假）。
+ */
+const MODEL_LIST_PROTOCOLS = new Set([
+  'openai',
+  'openai-compatible',
+  'gemini',
+  'google',
+  'mistral',
+  'ollama',
+]);
+
+export function isModelListProtocol(protocol: string): boolean {
+  return MODEL_LIST_PROTOCOLS.has(protocol);
+}
+
+export function modelListCacheKey(credentialId: string, baseUrl: string): string {
+  return `${credentialId}\u0000${baseUrl}`;
+}
+
+/** 只读模型列表的进程内缓存（60s TTL，键 credentialId+baseUrl；写后整表失效）。 */
+export interface ModelListCache {
+  get(key: string, now: number): { models: string[]; latencyMs: number } | undefined;
+  set(key: string, value: { models: string[]; latencyMs: number }, now: number): void;
+  invalidate(): void;
+  readonly size: number;
+}
+
+export function createModelListCache(ttlMs: number): ModelListCache {
+  const store = new Map<string, { models: string[]; latencyMs: number; expiresAt: number }>();
+  return {
+    get(key, now) {
+      const hit = store.get(key);
+      if (hit === undefined) return undefined;
+      if (hit.expiresAt <= now) {
+        store.delete(key);
+        return undefined;
+      }
+      return { models: [...hit.models], latencyMs: hit.latencyMs };
+    },
+    set(key, value, now) {
+      store.set(key, {
+        models: [...value.models],
+        latencyMs: value.latencyMs,
+        expiresAt: now + ttlMs,
+      });
+    },
+    invalidate() {
+      store.clear();
+    },
+    get size() {
+      return store.size;
+    },
+  };
+}
+
+const MODEL_LIST_TTL_MS = 60_000;
+const modelListCache = createModelListCache(MODEL_LIST_TTL_MS);
+
+/** credential_set / model_set / credential_remove 写后失效（键含 credentialId+baseUrl）。 */
+function invalidateModelListCache(): void {
+  modelListCache.invalidate();
 }
 
 /**
@@ -430,6 +499,107 @@ async function handleTest(params: Record<string, unknown>): Promise<Record<strin
   return { ...result };
 }
 
+/**
+ * models_list（q-model-registry-models-list）：只读拉 provider 模型列表，**不发 chat**。
+ *
+ * 入参与 test 对齐：{ entry }（注册模型）或 { credential, provider? }（凭证级；列表不需要 wireModel）。
+ * 白名单外协议（anthropic / cohere 等无列表端点）⇒ `unsupported_for_protocol`；custom 插件协议
+ * ⇒ `unsupported_protocol`。200 但 data 缺失/空 ⇒ `ok:true` + `models:[]` + `error.code=empty_models`。
+ * 60s 进程内 TTL（键 credentialId+baseUrl）；credential_set / model_set / credential_remove 写后失效。
+ * DTO：{ ok, latencyMs, models, cached, error?: { code, message } }。
+ */
+async function handleModelsList(params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const entryId = optionalString(params, 'entry');
+  const credentialId = optionalString(params, 'credential');
+  const { config, snapshot } = await readRegistry();
+
+  let protocol: string;
+  let baseUrl: string | undefined;
+  let apiKey: string;
+  let cacheCredentialId: string;
+
+  if (entryId !== undefined) {
+    const entry = Object.hasOwn(snapshot.entries, entryId) ? snapshot.entries[entryId] : undefined;
+    if (entry === undefined) {
+      throw new Error(`unknown_entry: "${entryId}" is not registered; save the model first`);
+    }
+    protocol = entry.provider;
+    baseUrl = entry.baseUrl ?? defaultBaseUrlFor(protocol);
+    const cred =
+      entry.credentialRef !== undefined ? snapshot.credentials[entry.credentialRef] : undefined;
+    apiKey = await apiKeyForCredential(
+      config,
+      entry.credentialRef ?? '',
+      entry.apiKeyEnv ?? cred?.apiKeyEnv,
+      entry.legacy || (entry.credentialRef?.startsWith('legacy:') ?? false),
+    );
+    cacheCredentialId = entry.credentialRef ?? `legacy:${entryId}`;
+  } else if (credentialId !== undefined) {
+    const cred = Object.hasOwn(snapshot.credentials, credentialId)
+      ? snapshot.credentials[credentialId]
+      : undefined;
+    if (cred === undefined) {
+      throw new Error(`unknown_credential: "${credentialId}" is not registered; save it first`);
+    }
+    protocol = optionalString(params, 'provider') ?? 'openai';
+    baseUrl = cred.baseUrl ?? defaultBaseUrlFor(protocol);
+    apiKey = await apiKeyForCredential(config, credentialId, cred.apiKeyEnv, cred.legacy);
+    cacheCredentialId = credentialId;
+  } else {
+    throw invalidParams('models_list requires { entry } or { credential, provider? }');
+  }
+
+  if (baseUrl === undefined) {
+    return {
+      ok: false,
+      latencyMs: 0,
+      models: [],
+      cached: false,
+      error: {
+        code: 'unsupported_protocol',
+        message: `model list supports openai-compatible protocols (${[...MODEL_LIST_PROTOCOLS].join('/')}); "${protocol}" is a custom provider plugin protocol`,
+      },
+    };
+  }
+  if (!isModelListProtocol(protocol)) {
+    return {
+      ok: false,
+      latencyMs: 0,
+      models: [],
+      cached: false,
+      error: {
+        code: 'unsupported_for_protocol',
+        message: `protocol "${protocol}" has no model list endpoint (GET {baseUrl}/models)`,
+      },
+    };
+  }
+  if (apiKey.trim() === '') {
+    throw new Error(
+      `no_credential: "${entryId ?? credentialId}" has no usable credential value; ` +
+        'record it via credential_set or set an api_key_env first',
+    );
+  }
+
+  const key = modelListCacheKey(cacheCredentialId, baseUrl);
+  const now = Date.now();
+  const cached = modelListCache.get(key, now);
+  if (cached !== undefined) {
+    return { ok: true, latencyMs: cached.latencyMs, models: [...cached.models], cached: true };
+  }
+
+  const result = await listProviderModels({ baseUrl, apiKey });
+  if (result.ok && result.error === undefined) {
+    modelListCache.set(key, { models: [...result.models], latencyMs: result.latencyMs }, now);
+  }
+  return {
+    ok: result.ok,
+    latencyMs: result.latencyMs,
+    models: [...result.models],
+    cached: false,
+    ...(result.error !== undefined ? { error: result.error } : {}),
+  };
+}
+
 const plugin: Plugin = {
   name: 'model-registry',
   // RPC-only 能力插件：无 tool/provider 注册；rpc handler 由装配层 registerInProcessPlugin
@@ -454,6 +624,8 @@ const plugin: Plugin = {
         return handleCredentialsList();
       case 'test':
         return handleTest(params);
+      case 'models_list':
+        return handleModelsList(params);
       default:
         throw new Error(`unknown_method: ${name}`);
     }

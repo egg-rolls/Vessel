@@ -148,6 +148,11 @@
           "name": "test",
           "description": "User-triggered connectivity test against a saved entry or credential (sends a real minimal request)",
           "permission": "write"
+        },
+        {
+          "name": "models_list",
+          "description": "Read-only provider model list (GET {baseUrl}/models) for a saved entry or credential; explicit protocol allowlist (openai/openai-compatible/gemini/google/mistral/ollama), 60s in-memory TTL, never sends a chat request",
+          "permission": "read"
         }
       ]
     },
