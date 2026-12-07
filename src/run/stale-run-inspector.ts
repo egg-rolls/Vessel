@@ -240,8 +240,26 @@ function roundHours(ageMs: number): number {
   return Math.round((ageMs / 3_600_000) * 10) / 10;
 }
 
+/** `inspect.failed` 的 error 文本上限（脱敏后仍保留可诊断性）。 */
+const ERROR_TEXT_MAX = 120;
+/**
+ * 脱敏：路径 / 文件名 / run_id 一律替换为 `[redacted]`。
+ *
+ * `run.stale.inspect.failed` 的 `error` 是本模块唯一可能带目录路径与 `<run_id>.json`
+ * 全路径的字段（readdir / readFile 失败的 message 通常含路径）——与「告警不含
+ * run_id / session_id / token / 凭据 / 目录路径」的自述不符，故在此统一脱敏
+ * （M-7）。保留 errno `code` 前缀（如 `ENOENT:`）以便诊断。
+ */
+const SENSITIVE_TOKEN =
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[\w.-]+\.(?:json|jsonl|tsv|txt|log|db)\b|[^\s"']*[\\/][^\s"']*/gi;
+
 function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  const raw = error instanceof Error ? error.message : String(error);
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  const sanitized = raw.replace(SENSITIVE_TOKEN, '[redacted]').replace(/\s+/g, ' ').trim();
+  const head =
+    sanitized.length > ERROR_TEXT_MAX ? `${sanitized.slice(0, ERROR_TEXT_MAX)}…` : sanitized;
+  return typeof code === 'string' && code !== '' ? `${code}: ${head}` : head;
 }
 
 /**
