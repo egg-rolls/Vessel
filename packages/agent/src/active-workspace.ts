@@ -369,7 +369,7 @@ export function protectedRootsFor(activeWorkspace: string | undefined): {
   // 定位失败才退回「在本安装树枚举」（同一仓库 ⇒ 同一列表）。
   const mainRoot = mainCheckoutRootFrom(MODULE_DIR);
   const primary = mainRoot === undefined ? undefined : listWorktrees(toHostPath(mainRoot));
-  const listed = primary !== undefined && primary.ok ? primary : listWorktrees(MODULE_DIR);
+  const listed = primary?.ok ? primary : listWorktrees(MODULE_DIR);
   if (!listed.ok) {
     if (listed.reason !== 'not_a_repo') {
       warnEnumerationFailureOnce(listed.reason);
