@@ -266,7 +266,8 @@ async function executeBTierWrite(input: {
   const { deps, method, key, value, scope, params, ctx } = input;
   const port = deps.capabilityApproval;
   const principalKey = principalAuditKey(ctx.principal);
-  const agentId = typeof params.agent_id === 'string' ? params.agent_id : ctx.principal.agent_id;
+  // P0（q-config-write-caller-identity-audit）：归属只信 ctx.principal.agent_id（令牌签发强制绑定、token 派生自 agent secret）；params.agent_id 不参与归属。
+  const agentId = ctx.principal.agent_id;
   const sessionId = typeof params.session_id === 'string' ? params.session_id : undefined;
   const valueHash = createHash('sha256')
     .update(JSON.stringify(value ?? null), 'utf-8')
@@ -714,6 +715,7 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           scope: { type: 'string', enum: ['user', 'project'] },
           // caller 归属（③-e，照 mcp.set-server 先例）：桥注入 session，principal 注入 agent。
           session_id: { type: 'string' },
+          // params.agent_id 保留仅为兼容旧调用方；不参与归属（归属只信 ctx.principal.agent_id）。
           agent_id: { type: 'string' },
           // capability-approval M2（B 档必填，§2.1）：为何需越白名单＋有无替代路径。
           justification: {
@@ -742,8 +744,7 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
       handler: async (params, ctx) => {
         const control = configControl();
         const key = stringParam(params, 'key');
-        const agentId =
-          typeof params.agent_id === 'string' ? params.agent_id : ctx.principal.agent_id;
+        const agentId = ctx.principal.agent_id;
         const scope = params.scope === 'project' ? 'project' : 'user';
         if (!SETTABLE_KEYS.has(key)) {
           // A 档服务端二次校验硬拒（§8 硬条件 2）：admin scope 直调同样硬拒；
@@ -1129,6 +1130,7 @@ export function createPluginsMethods(deps: ConfigMethodsDeps): RpcMethodDefiniti
             },
           },
           session_id: { type: 'string' },
+          // params.agent_id 保留仅为兼容旧调用方；不参与归属（归属只信 ctx.principal.agent_id）。
           agent_id: { type: 'string' },
         },
       },
