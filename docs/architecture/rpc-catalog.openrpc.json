@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Vessel Node RPC",
-    "version": "2.3.0-beta.5",
+    "version": "3.0.0",
     "description": "Generated from packages/serve/src/rpc.ts buildCapabilityManifest (single source). Envelope: POST /v1/rpc { v:1, id, method, params? }; method-level failures are ok:false. x-ghosts = declared/denied but not implemented; x-unregistered = implemented but absent from the docs declaration table."
   },
   "methods": [
@@ -415,6 +415,20 @@
               },
               "agent_id": {
                 "type": "string"
+              },
+              "justification": {
+                "type": "object",
+                "required": ["why", "alternatives"],
+                "properties": {
+                  "why": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "alternatives": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
               }
             }
           }
@@ -432,7 +446,18 @@
             "key": {
               "type": "string"
             },
-            "value": {}
+            "value": {},
+            "tier": {
+              "type": "string",
+              "enum": ["B"]
+            },
+            "backup_sha8": {
+              "type": "string"
+            },
+            "verify": {
+              "type": "string",
+              "enum": ["ok"]
+            }
           }
         }
       },
@@ -1054,6 +1079,29 @@
                   "enum": ["member", "temporary"]
                 }
               }
+            },
+            "placeholder_supported": {
+              "type": "boolean"
+            },
+            "placeholder": {
+              "type": "object",
+              "properties": {
+                "toolResults": {
+                  "type": "boolean"
+                },
+                "thinking": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "placeholder_locked": {
+              "type": "object",
+              "required": ["reason"],
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              }
             }
           }
         }
@@ -1666,6 +1714,70 @@
       },
       "x-permission": "write",
       "x-declared": true,
+      "x-denied": false
+    },
+    {
+      "name": "sessions.update",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "required": ["session_id"],
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "placeholder": {
+                "properties": {
+                  "toolResults": {
+                    "type": "boolean"
+                  },
+                  "thinking": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": ["session_id"],
+          "properties": {
+            "session_id": {
+              "type": "string"
+            },
+            "placeholder": {
+              "type": "object",
+              "properties": {
+                "toolResults": {
+                  "type": "boolean"
+                },
+                "thinking": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "placeholder_locked": {
+              "type": "object",
+              "required": ["reason"],
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "x-permission": "write",
+      "x-declared": false,
       "x-denied": false
     },
     {
@@ -2507,7 +2619,27 @@
                 "type": "string",
                 "minLength": 1
               },
-              "value": {}
+              "value": {},
+              "justification": {
+                "type": "object",
+                "required": ["why", "alternatives"],
+                "properties": {
+                  "why": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "alternatives": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "session_id": {
+                "type": "string"
+              },
+              "agent_id": {
+                "type": "string"
+              }
             }
           }
         }
@@ -2530,6 +2662,20 @@
             "value": {},
             "restartRequired": {
               "type": "boolean"
+            },
+            "tier": {
+              "type": "string",
+              "enum": ["B"]
+            },
+            "backup_sha8": {
+              "type": "string"
+            },
+            "verify": {
+              "type": "string",
+              "enum": ["ok"]
+            },
+            "warning": {
+              "type": "string"
             }
           }
         }
@@ -3207,6 +3353,11 @@
               "batch_id": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "responder_session_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
               }
             }
           }
@@ -3226,11 +3377,14 @@
             },
             "answered_by": {
               "type": "string",
-              "enum": ["human", "policy"]
+              "enum": ["human", "policy", "agent"]
             },
             "answered_via": {
               "type": "string",
               "enum": ["tui", "rpc", "cli", "policy"]
+            },
+            "responder_agent_id": {
+              "type": "string"
             },
             "latency_ms": {
               "type": "number"
@@ -3430,6 +3584,26 @@
                       "type": "string"
                     }
                   },
+                  "authority": {
+                    "type": "object",
+                    "required": ["authority", "reasons"],
+                    "properties": {
+                      "authority": {
+                        "type": "string",
+                        "enum": ["human", "non_authority"]
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "category": {
+                        "type": "string",
+                        "enum": ["information", "clarification", "non_destructive_choice"]
+                      }
+                    }
+                  },
                   "answer": {
                     "type": "object",
                     "required": ["answered_at"],
@@ -3459,12 +3633,16 @@
                       },
                       "answered_by": {
                         "type": "string",
-                        "enum": ["human", "policy"]
+                        "enum": ["human", "policy", "agent"]
                       },
                       "answered_via": {
                         "type": "string",
                         "enum": ["tui", "rpc", "cli", "policy"]
                       },
+                      "responder_agent_id": {
+                        "type": "string"
+                      },
+                      "question_actors": {},
                       "policy": {
                         "type": "string",
                         "enum": ["deny_after", "auto_allow"]
@@ -9044,7 +9222,7 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:b46c761ddd7c6f697bade62ccdbf614b763a5f7f95bec6fa831cd9a7b49057f4",
+  "x-schema-hash": "sha256:eb0fe88c2c1db965702321e4741956961bfa75c953ec7e4fe0ac43cbf26f8276",
   "x-config-schema-version": 1,
   "x-ghosts": [
     {
@@ -9073,6 +9251,7 @@
     "node.restart.self",
     "permissions.show",
     "plugins.config.set",
+    "sessions.update",
     "subscription.add",
     "subscription.catalog",
     "subscription.list",
