@@ -3,7 +3,7 @@ adr: 104
 title: 会话级上下文投射模式（passthrough / placeholder / externalize / archive_notice）
 status: proposed
 date: 2026-11-14
-updated: 2026-11-15（用户裁定：默认 mode = `placeholder`；子 agent 允许收紧禁止放松；模式可跨会话混用；实现分期 U1/U2/U3）
+updated: 2026-11-15（用户裁定：默认 mode = `placeholder`；子 agent 允许收紧禁止放松；模式可跨会话混用；实现分期 U1/U2/U3）；2026-12-07（root-only 节点默认补充，见 §7.1）
 related: [085, 099]
 tags: [context, tools, projection, session, audit, gate, cache, compaction, extension-boundary]
 ---
@@ -692,6 +692,8 @@ P13 入口一致性：8.3 全表入口传 `externalize` 返回**同一**错误�
 | 显式声明 `archive_notice` 但读回路径不可用 | **降级 `placeholder`** + `projection_degraded{readback_unavailable}` | 卡不能指向不存在的路径（§2.3f）。**2026-11-15 用户裁定的推论**：降级目标原稿是 `passthrough`，默认值改为 `placeholder` 后降级目标随之改为默认值——降级不得顺手把会话放松到 `passthrough`（§8.3.1 单调收紧）。 |
 
 默认值唯一来源：`config.context.projectionDefaultMode`（**core 内建默认 `'placeholder'`**，2026-11-15 用户裁定）。
+
+**2026-12-07 补充（root-only 节点默认，main 裁示；本段收窄上一句的适用范围）**：`config.context.projectionDefaultMode` 的节点级默认**只作用于 owner 根会话（root-0）的创建**；其余新会话（WebUI／子 agent／临时任务／成员会话）一律仍取 core 内建默认 `placeholder`——「默认 `placeholder`、`passthrough` 是手动 opt-in 的逃生门」（§8.1）不变，root-only 默认**不构成全节点默认翻转**。既有会话不受影响（`assertProjectionImmutable`，不重声明）；0.52 前 legacy 会话仍走 `placeholder + source:'legacy'` 兼容路径，且不得声明 `passthrough`。该默认由官方装配层／CLI **构造期注入**，变更需重启进程。
 
 #### 7.2 为什么不是一刀切
 
