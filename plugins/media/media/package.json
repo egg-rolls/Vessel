@@ -1,6 +1,6 @@
 {
   "name": "@vessel-agent/media",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Multimodal parser plugin: single media tool (read / view / ocr / describe) for attachment refs; view surfaces images to the calling model context",
   "type": "module",
   "main": "src/index.ts",

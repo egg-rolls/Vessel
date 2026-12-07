@@ -1,6 +1,6 @@
 {
   "name": "@vessel-agent/plugin-ui",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Shared presentational React UI primitives for Vessel host and plugins",
   "type": "module",
   "license": "MIT",
