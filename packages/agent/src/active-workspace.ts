@@ -324,6 +324,22 @@ export function checkActiveWorkspace(candidate: string): ActiveWorkspaceCheck {
 /** 本模块所在安装树的目录（定位本仓库用；不依赖 `process.cwd()`）。 */
 const MODULE_DIR = import.meta.dir;
 
+const warnedEnumerationFailures = new Set<WorktreeListFailure>();
+
+/**
+ * 批③（main 闸2 观测性小项）：provider 侧按 `reason` 记**一次**日志——**不改信封契约**
+ * （`SerializedBoundary` 不带 reason），只让运维能区分 `git_unavailable`／`timeout`／
+ * `parse_failed`／`unnormalized_root`（工具侧错误文案是通用的）。同一 reason 只记一次，避免刷屏。
+ */
+function warnEnumerationFailureOnce(reason: WorktreeListFailure): void {
+  if (warnedEnumerationFailures.has(reason)) return;
+  warnedEnumerationFailures.add(reason);
+  console.warn(
+    `[basic-tools.write_confine] 受保护根枚举失败（reason=${reason}）：` +
+      'deny 模式将拒绝 activeWorkspace 之外的一切写；ask 模式回落 ask；off 不受影响。',
+  );
+}
+
 /**
  * 批③：写类越根保护的**受保护根**派生（main 裁 a/b/e/①/②）。
  *
@@ -355,11 +371,11 @@ export function protectedRootsFor(activeWorkspace: string | undefined): {
   const primary = mainRoot === undefined ? undefined : listWorktrees(toHostPath(mainRoot));
   const listed = primary !== undefined && primary.ok ? primary : listWorktrees(MODULE_DIR);
   if (!listed.ok) {
-    return {
-      protectedRoots: [],
-      ownWorkspace: own,
-      ...(listed.reason === 'not_a_repo' ? {} : { enumerationFailed: true }),
-    };
+    if (listed.reason !== 'not_a_repo') {
+      warnEnumerationFailureOnce(listed.reason);
+      return { protectedRoots: [], ownWorkspace: own, enumerationFailed: true };
+    }
+    return { protectedRoots: [], ownWorkspace: own };
   }
   return {
     protectedRoots: listed.listing.roots.filter((root) => root !== own),
