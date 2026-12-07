@@ -443,6 +443,48 @@ export interface SessionUpdateResult {
   placeholder_locked?: { reason: string };
 }
 
+/**
+ * `sessions.get` body.session additive 只读字段（q-session-info-enhancement M1a）——
+ * **不在 `SessionDetail` 既有字段集内**（避 43 callers）；两 `getSession` 适配器以
+ * intersection 附加在返回值上（只读通道，沿 `SessionProjectionEnvelope` 先例）。
+ * 缺省 = 旧 gateway / 旧数据未下发 ⇒ 不画行（缺省≠0，不写 0／— 充数）。
+ *
+ * M1a 只消费 `projection_mode`（serve 解析后直读，不推导）与 `last_message`；
+ * `projection_locked`（sessions.get 恒 true）与 `event_cursor`（投影缓存序号留 M1b）
+ * 仅声明备后续批，本批不渲染。
+ */
+export interface SessionViewExtra {
+  /**
+   * 投影模式（serve `toSessionView` 直读 `resolveProjection(state).mode`）。取值域
+   * placeholder / passthrough / archive_notice / externalize（externalize 声明期被拒，
+   * 仅脏数据可见）；未知 token 原样显示不隐藏。**来源位（legacy/声明）未下发** ⇒
+   * 不声称「会话级／缺省」（M1a 渲染规则见 SessionInfoPage）。
+   */
+  projection_mode?: string;
+  /** 投影锁定（sessions.get 恒 true；M1a 不消费，备 M1b）。 */
+  projection_locked?: boolean;
+  /** 全轮次最新一条对话消息（镜像 `SessionInfo.last_message`；serve `deriveLastMessage`）。 */
+  last_message?: SessionInfo['last_message'];
+  /** 事件游标（M1a 不展示投影缓存序号——`derived_upto_seq` 与 `projection_cache_seq` 不同读源；备 M1b）。 */
+  event_cursor?: SessionEventCursor;
+}
+
+/**
+ * `sessions.get` body.session.event_cursor 的客户端只读镜像（serve `SessionEventCursor`）。
+ * M1a 不渲染（投影缓存序号留 M1b）；声明备后续批。`derived_upto_seq`/`event_count` 同源
+ * 事件日志 index.json，索引缺失/损坏时一起缺省；timeline 四字段一起出现/缺省。
+ */
+export interface SessionEventCursor {
+  last_seq: number;
+  derived_upto_seq?: number;
+  event_count?: number;
+  timeline_head?: number;
+  wal_head?: number;
+  published_head?: number;
+  holes?: { from_seq: number; to_seq: number }[];
+  tainted?: boolean;
+}
+
 /** ask 单个问题 */
 export interface AskUserQuestion {
   /**

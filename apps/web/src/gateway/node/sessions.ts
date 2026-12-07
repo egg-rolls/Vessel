@@ -23,6 +23,7 @@ import type {
   SessionProjectionEnvelope,
   SessionSearchHit,
   SessionUpdateResult,
+  SessionViewExtra,
 } from '../types';
 import { GatewayHttpError } from './protocol';
 import { isNotFoundError, normalizeMessages, RpcClient } from './rpc';
@@ -173,7 +174,7 @@ export abstract class SessionsClient extends RpcClient {
   async getSession(
     sessionId: string,
     opts: { message_limit?: number; before?: string } = {},
-  ): Promise<SessionDetail & SessionProjectionEnvelope> {
+  ): Promise<SessionDetail & SessionProjectionEnvelope & SessionViewExtra> {
     const params = {
       session_id: sessionId,
       ...(opts.message_limit !== undefined ? { message_limit: opts.message_limit } : {}),
@@ -181,10 +182,9 @@ export abstract class SessionsClient extends RpcClient {
     };
     if (this.state === 'open' && this.helloInfo) {
       try {
-        const body = await this.request<{ session?: SessionDetail } & SessionProjectionEnvelope>(
-          'sessions.get',
-          params,
-        );
+        const body = await this.request<
+          { session?: SessionDetail & SessionViewExtra } & SessionProjectionEnvelope
+        >('sessions.get', params);
         const session = body.session;
         if (!session) throw new GatewayHttpError('not_found', 'Session not found');
         return {
@@ -197,10 +197,9 @@ export abstract class SessionsClient extends RpcClient {
         // WS 不可用：继续走 HTTP RPC
       }
     }
-    const body = await this.rpc<{ session?: SessionDetail } & SessionProjectionEnvelope>(
-      'sessions.get',
-      params,
-    );
+    const body = await this.rpc<
+      { session?: SessionDetail & SessionViewExtra } & SessionProjectionEnvelope
+    >('sessions.get', params);
     const session = body.session;
     if (!session) throw new GatewayHttpError('not_found', 'Session not found');
     return {

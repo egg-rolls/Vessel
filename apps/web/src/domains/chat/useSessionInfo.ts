@@ -15,6 +15,7 @@ import type {
   SessionCompositionSnapshot,
   SessionDetail,
   SessionProjectionEnvelope,
+  SessionViewExtra,
 } from '../../gateway/types';
 import { errorMessage } from './errors';
 
@@ -25,7 +26,8 @@ export type DetailLoadState = 'pending' | 'ready' | 'error';
 export type CompositionLoadState = 'pending' | 'ready' | 'empty' | 'unsupported' | 'error';
 
 export interface SessionInfoData {
-  detail: SessionDetail | null;
+  /** M1a：intersection 附加 body.session additive 只读字段（projection_mode/last_message 等）。 */
+  detail: (SessionDetail & SessionViewExtra) | null;
   detailState: DetailLoadState;
   detailError: string | null;
   /**
@@ -46,7 +48,7 @@ export function useSessionInfo(
   sessionId: string | null,
   epoch: number,
 ): SessionInfoData {
-  const [detail, setDetail] = useState<SessionDetail | null>(null);
+  const [detail, setDetail] = useState<(SessionDetail & SessionViewExtra) | null>(null);
   const [detailState, setDetailState] = useState<DetailLoadState>('pending');
   const [detailError, setDetailError] = useState<string | null>(null);
   const [projection, setProjection] = useState<SessionProjectionEnvelope>({});

@@ -75,11 +75,19 @@
   flex-direction: column;
   gap: var(--space-1);
 }
+/* M1a 五组 IA：左栏＝身份/时间与规模/上下文压缩三组堆叠；右栏＝用量组（投影汇总＋组成区）＋运行组（末位）。
+   wrapper 由单卡变为组堆叠容器（flex column，缝复用 --space-3，零新 token）；网格 area 不变。 */
 .si-basic {
   grid-area: left;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 .si-comp-sec {
   grid-area: right;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 @media (max-width: 1179px) {
   .si-detail {
