@@ -115,6 +115,7 @@ export function resolveToolPath(baseCwd: string, entry: string): string {
 export function posixDialectIssue(entry: string, resolved: string): string | undefined {
   if (process.platform !== 'win32') return undefined;
   if (!entry.startsWith('/')) return undefined;
+  if (entry.startsWith('//')) return undefined; // 合法 UNC（//server/share）＝Windows 原生语义，不判方言
   if (existsSync(resolved)) return undefined;
   return (
     `错误：路径方言不匹配——「${entry}」是 POSIX 绝对路径，在 Windows 宿主上不可解析` +
