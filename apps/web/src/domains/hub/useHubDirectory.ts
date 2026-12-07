@@ -36,7 +36,9 @@ export interface HubDirectoryState extends HubSessionSnapshot {
 function idleHubNavStatus(): HubNavStatus {
   if (readHubConnection().url !== '') return 'unknown';
   const reason = hubBaseBlockReason();
-  if (reason === 'inconsistent' || reason === 'ipv6_only') return 'network';
+  if (reason === 'inconsistent' || reason === 'ipv6_only' || reason === 'ipv6_actual') {
+    return 'network';
+  }
   // 引导未落（pending）时既不声称「未配置」也不声称「连不上」。
   if (reason === 'pending') return 'unknown';
   return 'unconfigured';
