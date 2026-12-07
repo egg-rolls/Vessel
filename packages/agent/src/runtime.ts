@@ -862,7 +862,7 @@ function agentIdOf(from: string): string {
  *   bash 作业结果 = `tool:bash`，见 `BASH_JOB_INPUT_NAME`）。上下文
  *   身份不只能从 `source` 推理出来：`startup_prompt` 与唤醒曾同为 system principal
  *   投递 —— rotate 路径是 agent 写的交接书、restart / activate 是人的开场白，只能由
- *   生产者说清楚；agent 经内置工具 create / hire 的 startup_prompt 归属创建者
+ *   生产者说清楚；agent 经内置工具 hire 的 startup_prompt 归属创建者
  *   （from=创建者 ⇒ source='agent'，走下面的 `agent:<alias>` 推导，见 service.ts
  *   `deliverStartupPrompt`）。
  * - `agent:<alias>`：A2A 投递（`agentInputName`）。
@@ -892,9 +892,8 @@ function agentInputName(message: AgentMessage): string | undefined {
   return alias.length > 0 ? `agent:${alias}` : undefined;
 }
 
-/** 成员侧 agent 工具可用的动作（close 的审批在 checkPermission；create 需要成员自己所属 Team） */
+/** 成员侧 agent 工具可用的动作（close 的审批在 checkPermission；hire + kind:"peer" 需要成员自己所属 Team） */
 const MEMBER_AGENT_ACTIONS: readonly string[] = [
-  'create',
   'hire',
   'close',
   'rotate',
@@ -906,26 +905,36 @@ const MEMBER_AGENT_ACTIONS: readonly string[] = [
   'update',
 ];
 
+/** 成员侧 hire 的 kind：peer 需要调用者所属 Team；缺省 contractor。 */
+const MEMBER_AGENT_KINDS: readonly string[] = ['peer', 'contractor'];
+
 /** 成员侧 agent 工具的可见参数；父级 schema 有同名字段时沿用父级定义 */
 const MEMBER_AGENT_PROPERTIES: Readonly<Record<string, Record<string, unknown>>> = {
   action: {
     type: 'string',
     enum: [...MEMBER_AGENT_ACTIONS],
-    description: 'create | hire | close | rotate | post | send | list | read | update',
+    description: 'hire | close | rotate | post | send | list | read | update',
   },
-  name: { type: 'string', description: 'create/hire: display name' },
+  kind: {
+    type: 'string',
+    enum: [...MEMBER_AGENT_KINDS],
+    description:
+      'hire only: "peer" = teammate in your team (requires a team member caller); ' +
+      '"contractor" (default) = owned by you.',
+  },
+  name: { type: 'string', description: 'hire: display name' },
   model: {
     type: 'string',
     description:
-      'create/hire: model override; update: the new registered model ref (required; ' +
+      'hire: model override; update: the new registered model ref (required; ' +
       'view pins with list, discover refs via the plugin.model-registry.list / capabilities.list RPC (vessel op=rpc))',
   },
-  system_prompt: { type: 'string', description: 'create/hire: optional system prompt' },
+  system_prompt: { type: 'string', description: 'hire: optional system prompt' },
   // q-session-naming：成员侧也要能命名会话（正常路径沿用父级 tool.ts 的同名定义）。
   title: {
     type: 'string',
     description:
-      'create/hire/rotate: optional session title; omitted = the member name; ' +
+      'hire/rotate: optional session title; omitted = the member name; ' +
       'AI titling never renames a named session',
   },
   to: {
@@ -982,10 +991,10 @@ const MEMBER_AGENT_PROPERTIES: Readonly<Record<string, Record<string, unknown>>>
       type: ['string', 'object'],
       description:
         'close: a member id or session id string; ' +
-        'create/hire: an object {name?, model?, system_prompt?, visibility?, title?, startup_prompt?}',
+        'hire: an object {name?, model?, system_prompt?, visibility?, title?, startup_prompt?, kind?}',
     },
     description:
-      'create/hire: [{name?, model?, system_prompt?, visibility?, title?, startup_prompt?}]; ' +
+      'hire: [{name?, model?, system_prompt?, visibility?, title?, startup_prompt?, kind?}]; ' +
       'close: [member id or session id]. ' +
       'Always emit the explicit entries; never an empty array',
   },
@@ -994,7 +1003,7 @@ const MEMBER_AGENT_PROPERTIES: Readonly<Record<string, Record<string, unknown>>>
     // 正常路径沿用父级（tool.ts）那份描述，这里只是父级 schema 缺失时的兜底；
     // 两份措辞保持一致，避免成员侧又说回「必填即可」。
     description:
-      'create/hire: optional first user message (the task), delivered at creation — ' +
+      'hire: optional first user message (the task), delivered at creation — ' +
       'the new member starts its first run at once, no follow-up send needed; ' +
       'omit = created idle. ' +
       'rotate: required; the new body first message and the only handoff channel — ' +
@@ -1005,8 +1014,8 @@ const MEMBER_AGENT_PROPERTIES: Readonly<Record<string, Record<string, unknown>>>
     type: 'string',
     enum: ['private', 'team', 'tenant'],
     description:
-      'create: team only; hire: visibility (default team; explicit private still honored); ' +
-      'list: filter by visibility',
+      'hire: visibility (default team; explicit private still honored) for kind:"contractor"; ' +
+      'kind:"peer" is always team; list: filter by visibility',
   },
 };
 
@@ -1019,17 +1028,22 @@ function restrictAgentTool(tool: ToolDefinition): ToolDefinition {
     action: isRecord(source.action)
       ? { ...source.action, enum: [...MEMBER_AGENT_ACTIONS] }
       : MEMBER_AGENT_PROPERTIES.action,
+    // kind 比照 action 显式覆盖：成员可 hire peer|contractor，owner 侧只有 contractor。
+    // 若沿用 source.kind（owner 的 contractor-only enum），成员侧会被错误收窄。
+    kind: isRecord(source.kind)
+      ? { ...source.kind, enum: [...MEMBER_AGENT_KINDS] }
+      : MEMBER_AGENT_PROPERTIES.kind,
   };
   for (const [key, fallback] of Object.entries(MEMBER_AGENT_PROPERTIES)) {
-    if (key !== 'action') properties[key] = source[key] ?? fallback;
+    if (key !== 'action' && key !== 'kind') properties[key] = source[key] ?? fallback;
   }
   return {
     ...tool,
     // 与 owner 侧同一句不变量：交接只有 startup_prompt 一条通道（成员没有别的
     // 手段把信息带给下一个身体）；「必填」不足以表达这一点。
     description:
-      'Member actions: create (create peer member(s) in your team), ' +
-      'hire (create contractor member(s) owned by you), ' +
+      'Member actions: hire (kind:"peer" = peer member(s) in your team; kind:"contractor" ' +
+      '(default) = contractor member(s) owned by you), ' +
       'close (release member(s); closing a peer requires human approval, while closing ' +
       'your own contractor or yourself needs no approval), ' +
       'rotate (rotate your own body; startup_prompt is the only handoff — the new body ' +

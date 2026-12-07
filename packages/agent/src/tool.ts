@@ -45,8 +45,19 @@ import {
   TeamError,
 } from './types.js';
 
-/** owner∪member 并集（引擎注册副本的 action envelope；见 HC-1 方案 B）。 */
-export const ACTIONS = [
+/** 描述面/成员侧可见的动作（M-5：create 不再出现于任何 schema/描述，走兼容窗口）。 */
+const ACTIONS = ['hire', 'send', 'close', 'list', 'rotate', 'read', 'update'] as const;
+
+/**
+ * engine 注册副本的 action envelope（owner∪member 真并集）。
+ *
+ * HC-1 方案 B：engine 派发前按**注册 schema** 的 `action.enum` 机械校验；面向 owner 的
+ * `ACTIONS` 不含 `create`，而成员侧（`MEMBER_AGENT_ACTIONS`）与 M-5 兼容窗口仍会发
+ * `create` ⇒ 只放宽**引擎注册副本**（见 `agent-assembly.ts` 的
+ * `widenAgentEngineEnvelope`），逐条语义校验（owner 不可 create/peer、compat 计数）仍留
+ * handler 单源执行；宿主面 def 与描述保持 M-5 契约不变。
+ */
+export const ENGINE_ACTIONS = [
   'create',
   'hire',
   'send',
@@ -57,12 +68,11 @@ export const ACTIONS = [
   'update',
 ] as const;
 
-/** root owner 可见的动作：root 没有 Team，不暴露 create（派 peer 需要 Team） */
+/** root owner 可见的动作：root 没有 Team，不暴露 peer 派生（hire + kind:"peer" 需要 Team） */
 const OWNER_ACTIONS = ['hire', 'send', 'close', 'list', 'rotate', 'read', 'update'] as const;
 
 /** 成员 ExecutionUnit 可用的动作；rotate 在动作闸门之前单独处理 */
 const BODY_ACTIONS: readonly string[] = [
-  'create',
   'hire',
   'close',
   'rotate',
@@ -75,6 +85,18 @@ const BODY_ACTIONS: readonly string[] = [
 ];
 
 const VISIBILITIES: readonly MemberVisibility[] = ['private', 'team', 'tenant'];
+
+/** hire 的 kind：缺省 contractor；peer 需要调用者有 Team（root owner 不可用）。导出供引擎副本放宽。 */
+export const HIRE_KINDS = ['peer', 'contractor'] as const;
+type HireKind = (typeof HIRE_KINDS)[number];
+
+/**
+ * M-5 限期 handler-only 兼容窗口：handler 仍接受 `create`（等价 `hire` + kind:"peer"，仅成员），
+ * 但 `create` 不进任何 schema、不进任何描述（不违背「描述动作名 ⊆ 该 schema 的 action.enum」）。
+ * 窗口期＝一个 canary 观测周期；移除条件＝窗口内 `create` 命中计数为 0
+ * （计数＝结构化日志 `agent.tool.create_compat` 行数）；移除后若再现调用（计数 > 0）即回开窗口并记录。
+ */
+const CREATE_COMPAT_WINDOW_ENABLED = true;
 
 /** `read` 返回的成员会话消息条数：缺省 20，封顶 50（与 sessions.get 的分页上限同量级）。 */
 const READ_MESSAGE_LIMIT_DEFAULT = 20;
@@ -271,7 +293,7 @@ function readBatch(record: Record<string, unknown>, key: string, action: string)
 }
 
 /**
- * 成员派生入口（create / hire）的字段映射：只拷模型可指定的键；
+ * 成员派生入口（hire）的字段映射：只拷模型可指定的键；
  * kind / owner / parentId / teamId / spawnedBy 由 handler 固定，模型不能伪造。
  * 值不做类型校验：batch 要由 AgentService 逐条拒绝，不能在映射阶段整批抛错。
  */
@@ -289,7 +311,7 @@ function mapDerived(
   if (record.system_prompt !== undefined) input.systemPrompt = record.system_prompt;
   // q-hire-prompt：可选启动任务（形状校验在 service 逐条做，batch 不整批抛错）。
   if (record.startup_prompt !== undefined) input.startup_prompt = record.startup_prompt;
-  // create 的 visibility 由 service 强制 team；传了非 team 值时由 service 逐条拒绝。
+  // kind:"peer" 的 visibility 由 service 强制 team；传了非 team 值时由 service 逐条拒绝。
   if (record.visibility !== undefined) input.visibility = record.visibility;
   return input;
 }
@@ -490,11 +512,11 @@ export function createAgentTool(
     // 不继承本轮对话，所以「必填」不足以让模型写出下一个身体真正需要的信息。
     description:
       'Long-lived member lifecycle tool. ' +
-      'create: peer member(s) in the caller team (root owner: use hire). ' +
-      'hire: contractor owned by the caller (any member may hire), bound to the caller team if it ' +
-      'has one. ' +
-      'create/hire accept an optional title for the first session (default: the member name). ' +
-      'create/hire accept an optional startup_prompt: the first user message (the task), ' +
+      'hire: kind:"peer" = peer member(s) in the caller team (team member callers only); ' +
+      'kind:"contractor" (default) = contractor owned by the caller (any member may hire), ' +
+      'bound to the caller team if it has one. ' +
+      'hire accepts an optional title for the first session (default: the member name). ' +
+      'hire accepts an optional startup_prompt: the first user message (the task), ' +
       'delivered at creation so the new member starts its first run at once — no follow-up ' +
       'send needed; omit = created idle, waiting for messages. ' +
       'send: dispatch a message (live queue now, gone resume first, rotating queue for the new ' +
@@ -525,7 +547,7 @@ export function createAgentTool(
       'non-approval and does not mean the ratio was too low. ' +
       'startup_prompt is the only handoff: the new body starts at once and does not inherit ' +
       'this conversation, so it must carry everything the next body needs to know. ' +
-      'Bodies may use create, hire, close, rotate, send, list, read and update. ' +
+      'Bodies may use hire, close, rotate, send, list, read and update. ' +
       'Closing a peer needs human approval; closing your own contractor or yourself does not. ' +
       'Cross-node: reply to a federated from by sending to that address; from is runtime-filled ' +
       'and must not be given. ' +
@@ -538,46 +560,55 @@ export function createAgentTool(
           enum: [...OWNER_ACTIONS],
           description: 'hire | send | close | list | rotate | read | update',
         },
-        name: { type: 'string', description: 'create/hire: display name' },
+        kind: {
+          type: 'string',
+          enum: ['contractor'],
+          description:
+            'hire only: "contractor" (the only kind a root owner may hire); omit = contractor. ' +
+            'Team member callers may also pass "peer" (member-side schema narrows to peer|contractor).',
+        },
+        name: { type: 'string', description: 'hire: display name' },
         model: {
           type: 'string',
           description:
-            'create/hire: explicit model pin (omit to follow the node default model); ' +
+            'hire: explicit model pin (omit to follow the node default model); ' +
             'update: the new registered model ref (required; view pins with list, ' +
             'discover refs via the plugin.model-registry.list / capabilities.list RPC (vessel op=rpc))',
         },
         thinking_level: {
           type: 'string',
           description:
-            'create/hire: explicit thinking level pin (auto | off | low | medium | high). ' +
+            'hire: explicit thinking level pin (auto | off | low | medium | high). ' +
             'Agent-level single source: sessions of this agent inherit it; omit or auto = ' +
             'follow the default chain (no key persisted). Change later via agents.update.',
         },
-        system_prompt: { type: 'string', description: 'create/hire: optional system prompt' },
+        system_prompt: { type: 'string', description: 'hire: optional system prompt' },
         visibility: {
           type: 'string',
           enum: [...VISIBILITIES],
           description:
-            'create: team only; hire: visibility (default team; explicit private still honored); ' +
+            'hire: visibility (default team; explicit private still honored) for kind:"contractor"; ' +
+            'kind:"peer" is always team; ' +
             'list: filter by visibility',
         },
         members: {
           type: 'array',
           // items 必须显式声明（q-agent-close-tool-bug）：纯 type:'array' 无 items 时，
           // dashscope/qwen 的 schema 约束生成会抑制数组元素 —— journal 实证 members 恒
-          // 到达为 []（llm.response 原始输出只留空白骨架），close/hire/create 批量全灭。
-          // 异构条目（close 字符串 / create-hire 对象）用 type 数组：engine 机械校验
+          // 到达为 []（llm.response 原始输出只留空白骨架），close/hire 批量全灭。
+          // 异构条目（close 字符串 / hire 对象）用 type 数组：engine 机械校验
           // （firstSchemaViolation）对非字符串 type 跳过，逐条拒绝语义留在 service 不变。
           items: {
             type: ['string', 'object'],
             description:
               'close: a member id or session id string; ' +
-              'create/hire: an object {name?, model?, thinking_level?, system_prompt?, visibility?, title?, startup_prompt?}',
+              'hire: an object {name?, model?, thinking_level?, system_prompt?, visibility?, title?, startup_prompt?, kind?}',
           },
           description:
-            'create/hire: [{name?, model?, thinking_level?, system_prompt?, visibility?, title?, startup_prompt?}] ' +
+            'hire: [{name?, model?, thinking_level?, system_prompt?, visibility?, title?, startup_prompt?, kind?}] ' +
             '(model = explicit pin, omit to follow the node default model; ' +
-            'thinking_level = auto|off|low|medium|high, omit/auto to follow the default chain); ' +
+            'thinking_level = auto|off|low|medium|high, omit/auto to follow the default chain; ' +
+            'kind = "contractor" (default) | "peer" — "peer" requires a team member caller); ' +
             'close: [member id or session id]. ' +
             'Always emit the explicit entries; never an empty array',
         },
@@ -679,7 +710,7 @@ export function createAgentTool(
           // 成员侧 schema 沿用这一份（runtime 的 MEMBER_AGENT_PROPERTIES 只做 fallback），
           // 所以「唯一交接通道」这句话写在这里对两侧同时生效。
           description:
-            'create/hire: optional first user message (the task), delivered at creation — ' +
+            'hire: optional first user message (the task), delivered at creation — ' +
             'the new member starts its first run at once, no follow-up send needed; ' +
             'omit = created idle. Cannot be combined with members at the top level. ' +
             'rotate: required; the new body first message and the only handoff channel — ' +
@@ -688,7 +719,7 @@ export function createAgentTool(
         title: {
           type: 'string',
           maxLength: MAX_SESSION_TITLE_LENGTH,
-          description: `create/hire/rotate: optional session title (1-${MAX_SESSION_TITLE_LENGTH} chars); omitted = the member name for agent-spawned members and tool rotate; AI titling never renames a named session`,
+          description: `hire/rotate: optional session title (1-${MAX_SESSION_TITLE_LENGTH} chars); omitted = the member name for agent-spawned members and tool rotate; AI titling never renames a named session`,
         },
         state: {
           type: 'string',
@@ -784,15 +815,15 @@ export function createAgentTool(
 
         /**
          * 成员派生入口的调用者：session 必须能解析出所属 Team，否则 no_team。
-         * 只有 create（peer）要求 Team；hire 对任意成员开放，team 可选。
+         * 只有 kind:"peer" 要求 Team；kind:"contractor" 对任意成员开放，team 可选。
          */
         const requireTeamCaller = async (): Promise<MemberStatus & { team_id: string }> => {
           if (callerSession === undefined) {
-            throw invalid('no_team: create requires a member session');
+            throw invalid('no_team: hire with kind "peer" requires a member session');
           }
           const caller = await service.identify(callerSession);
           if (caller === undefined || caller.team_id === undefined) {
-            throw invalid('no_team: create requires a member with a team');
+            throw invalid('no_team: hire with kind "peer" requires a member with a team');
           }
           return caller as MemberStatus & { team_id: string };
         };
@@ -1010,32 +1041,55 @@ export function createAgentTool(
           );
         }
 
-        if (!isOwnerCaller && !BODY_ACTIONS.includes(action as string)) {
-          throw invalid('agent bodies may only use create|hire|close|rotate|send|list|read');
+        if (
+          !isOwnerCaller &&
+          !BODY_ACTIONS.includes(action as string) &&
+          !(CREATE_COMPAT_WINDOW_ENABLED && action === 'create')
+        ) {
+          throw invalid('agent bodies may only use hire|close|rotate|send|list|read|update');
         }
 
-        if (action === 'create' || action === 'hire') {
-          // create 只给成员（peer 必须绑定调用者 Team）；root 没有 Team，只能用 hire。
-          if (action === 'create' && isOwnerCaller) {
-            throw invalid('create requires a team member caller; owner should use hire');
+        if (action === 'hire' || (CREATE_COMPAT_WINDOW_ENABLED && action === 'create')) {
+          // M-5 兼容窗口：`create` 等价 `hire` + kind:"peer"，仅成员（owner 侧今天即被
+          // tools-engine 的 schema 机械校验拒在 handler 之前）。命中即落一条结构化日志用于计数，
+          // 移除条件＝窗口内该计数为 0。
+          const isCompatCreate = action === 'create';
+          if (isCompatCreate) {
+            if (isOwnerCaller) {
+              throw invalid(
+                'create is only available to team member callers during the compatibility window; owner should use hire',
+              );
+            }
+            console.warn(
+              JSON.stringify({
+                event: 'agent.tool.create_compat',
+                caller_session: callerSession ?? null,
+                at: new Date().toISOString(),
+              }),
+            );
           }
-          let fixed: Record<string, unknown>;
-          if (action === 'create') {
-            const caller = await requireTeamCaller();
-            fixed = {
-              kind: 'peer',
-              teamId: caller.team_id,
-              spawnedBy: caller.id,
-            };
-          } else if (isOwnerCaller) {
-            // root owner：unbound contractor，沿用旧 new 的 owner/parent 语义。
-            fixed = {
-              kind: 'contractor',
-              owner: ownerId,
-              parentId: ownerId,
-              spawnedBy: ownerId,
-            };
-          } else {
+          // kind 解析：顶层 record.kind ?? 逐条 entry.kind ?? 'contractor'；compat create 恒 peer。
+          const resolveKind = (value: unknown, where: string): HireKind => {
+            if (value === undefined) return 'contractor';
+            if (value === 'peer' || value === 'contractor') return value as HireKind;
+            throw invalid(`${where}: kind must be "peer" or "contractor" (default: "contractor")`);
+          };
+          const topKind: HireKind = isCompatCreate ? 'peer' : resolveKind(record.kind, 'hire');
+          const fixedFor = async (kind: HireKind): Promise<Record<string, unknown>> => {
+            if (kind === 'peer') {
+              // peer 必须绑定调用者 Team；root 没有 Team，只能 hire contractor。
+              if (isOwnerCaller) {
+                throw invalid(
+                  'hire with kind "peer" requires a team member caller; owner can only hire kind "contractor"',
+                );
+              }
+              const caller = await requireTeamCaller();
+              return { kind: 'peer', teamId: caller.team_id, spawnedBy: caller.id };
+            }
+            if (isOwnerCaller) {
+              // root owner：unbound contractor，沿用旧 new 的 owner/parent 语义。
+              return { kind: 'contractor', owner: ownerId, parentId: ownerId, spawnedBy: ownerId };
+            }
             // 任意成员（含 contractor，是否有 Team 均可）都能 hire：owner / parent 固定为调用者，
             // 模型不能伪造。调用者有 Team 时绑定该 Team（计入上限 / 冻结），否则 unbound。
             if (callerSession === undefined) {
@@ -1045,14 +1099,14 @@ export function createAgentTool(
             if (caller === undefined) {
               throw invalid('hire requires a member session');
             }
-            fixed = {
+            return {
               kind: 'contractor',
               owner: caller.id,
               parentId: caller.id,
               spawnedBy: caller.id,
               ...(caller.team_id !== undefined ? { teamId: caller.team_id } : {}),
             };
-          }
+          };
           const singles = [
             'name',
             'model',
@@ -1063,9 +1117,15 @@ export function createAgentTool(
           ];
           if (record.members !== undefined) {
             assertExclusive(record, singles, 'members', action);
-            const entries = readBatch(record, 'members', action).map((entry) =>
-              mapDerivedEntry(entry, fixed),
-            );
+            const entries: unknown[] = [];
+            for (const entry of readBatch(record, 'members', action)) {
+              const entryKind: HireKind = isCompatCreate
+                ? 'peer'
+                : isRecord(entry) && entry.kind !== undefined
+                  ? resolveKind(entry.kind, 'hire members[]')
+                  : topKind;
+              entries.push(mapDerivedEntry(entry, await fixedFor(entryKind)));
+            }
             const result = await service.create({
               members: entries as unknown as CreateMemberInput[],
             });
@@ -1078,7 +1138,7 @@ export function createAgentTool(
             return JSON.stringify({ ...result, results });
           }
           const created = await service.create(
-            mapDerived(record, fixed) as unknown as CreateMemberInput,
+            mapDerived(record, await fixedFor(topKind)) as unknown as CreateMemberInput,
           );
           return JSON.stringify(withReusedNote(created));
         }

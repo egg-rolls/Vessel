@@ -9,8 +9,9 @@
  */
 
 import {
-  ACTIONS,
   type AgentService,
+  ENGINE_ACTIONS,
+  HIRE_KINDS,
   type MemberStatus,
   type TeamDeclaration,
 } from '@vessel-agent/agent';
@@ -127,26 +128,32 @@ export interface AgentWiringAssembly {
 }
 
 /**
- * HC-1（`q-hc1-member-hire-schema-runtime-gap`）方案 B：把内置 `agent` 工具定义**复制**一份、
- * 仅将 `action.enum` 放宽为 owner∪member 并集（`ACTIONS`），供 **engine 注册**使用。
+ * HC-1（`q-hc1-member-hire-schema-runtime-gap`）方案 B ∩ M-5（hire+kind 契约）：
+ * 把内置 `agent` 工具定义**复制**一份、仅把 engine 机械校验面放宽为 **owner∪member 并集**
+ * （`action.enum ← ENGINE_ACTIONS` 含兼容窗口的 `create`；`kind.enum ← HIRE_KINDS` 含
+ * 成员侧 `peer`），供 **engine 注册**使用。
  *
- * 成因：engine 派发前按注册 schema 的 `action.enum` 机械校验，而面向 owner 的枚举不含
- * `create`（root 无 Team，派 peer 需 Team）⇒ 成员（及持队 owner 代派）经 engine 调
- * `agent create` 在到达 handler 前即被 `$.action: value is not in enum` 拒——成员身体无法
- * 创建 peer 成员。逐条语义校验（含「owner 不可 create」→
- * `create requires a team member caller; owner should use hire`）仍由 handler 单源执行；
- * 宿主面 `finalPluginHost.registerTool(wiring.tool)` 与内联 schema 保持不变 ⇒ owner 行为不变。
+ * 成因：engine 派发前按注册 schema 机械校验，而面向 owner 的 def 收窄（action 无 create、
+ * kind 仅 contractor）⇒ 成员经 engine 调 `agent create` / `hire kind:"peer"` 在到达 handler
+ * 前即被 `$.action / $.kind: value is not in enum` 拒。逐条语义校验（owner 不可 create/peer、
+ * 兼容窗口计数与拒绝日志）仍由 handler 单源执行；宿主面 `finalPluginHost.registerTool` 与
+ * 模型可见描述保持 M-5 契约不变 ⇒ owner 行为不变。
  * 只改这层 envelope，不改 def 身份不变式（wireTool 就地换的是副本的 handler）。
  */
 function widenAgentEngineEnvelope(def: ToolDefinition): ToolDefinition {
   const schema = def.inputSchema;
   const properties = (schema.properties ?? {}) as Record<string, unknown>;
   const action = (properties.action ?? {}) as Record<string, unknown>;
+  const kind = (properties.kind ?? {}) as Record<string, unknown>;
   return {
     ...def,
     inputSchema: {
       ...schema,
-      properties: { ...properties, action: { ...action, enum: [...ACTIONS] } },
+      properties: {
+        ...properties,
+        action: { ...action, enum: [...ENGINE_ACTIONS] },
+        kind: { ...kind, enum: [...HIRE_KINDS] },
+      },
     },
   };
 }
