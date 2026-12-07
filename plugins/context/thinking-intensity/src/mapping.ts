@@ -142,7 +142,7 @@ export const MAPPING: readonly MappingEntry[] = [
   {
     modelPattern: /^minimax-m4/i,
     shape: 'effort',
-    status: 'stable',
+    status: 'experimental',
     availableLevels: () => [...NO_OFF],
     map: (level) => (level === 'off' ? undefined : { reasoning_effort: level }),
   },
