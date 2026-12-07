@@ -152,15 +152,42 @@ export interface HubOriginHint {
   hub_origin?: string;
 }
 
-let hubOriginHint: HubOriginHint | null = null;
+/**
+ * `undefined` = 引导**尚未落**（pending：不得回落、不打 warn，见 `resolveHubBaseUrl`）；
+ * `null` = 已落但状态面不可用（legacy 引导 / whoami 读失败）；有值 = whoami 投影。
+ */
+let hubOriginHint: HubOriginHint | null | undefined;
+let settleHubOriginHint: (() => void) | null = null;
+const hubOriginHintSettled = new Promise<void>((resolve) => {
+  settleHubOriginHint = resolve;
+});
 
 /** 引导链在 `probePlatform` 之后落一次：platform ⇒ whoami 投影；legacy / 读失败 ⇒ `null`。 */
 export function setHubOriginHint(hint: HubOriginHint | null): void {
   hubOriginHint = hint;
+  settleHubOriginHint?.();
+  settleHubOriginHint = null;
 }
 
-export function getHubOriginHint(): HubOriginHint | null {
+export function getHubOriginHint(): HubOriginHint | null | undefined {
   return hubOriginHint;
+}
+
+/**
+ * 等引导把 hint 落定（已落 ⇒ 立即 `true`）。超时（默认 5s）⇒ 落 `null`＝「状态面不可用」并返回
+ * `false`：不无限等，最坏回到今日的回落行为（＋一条 warn）。
+ */
+export function whenHubOriginHintSettled(timeoutMs = 5000): Promise<boolean> {
+  if (hubOriginHint !== undefined) return Promise.resolve(true);
+  return Promise.race([
+    hubOriginHintSettled.then(() => true),
+    new Promise<boolean>((resolve) => {
+      setTimeout(() => resolve(false), timeoutMs);
+    }),
+  ]).then((settled) => {
+    if (!settled && hubOriginHint === undefined) setHubOriginHint(null);
+    return settled;
+  });
 }
 
 /** 同一事件本会话只打一次（首次必打；不重复刷屏）。字段只含 origin，不含 token / 凭据。 */
@@ -177,12 +204,12 @@ function logHubOrigin(
   else console.warn({ event, ...fields });
 }
 
-/** 无已存 URL 时 hub 直连被拦的原因；`null` = 有可用 base URL。 */
-export type HubBaseBlockReason = 'unconfigured' | 'inconsistent' | 'incompatible';
+/** 无已存 URL 且解析不出可用地址的原因。`pending` = 引导未落（瞬时，不算「被拦」）。 */
+export type HubBaseNoneReason = 'pending' | 'unconfigured' | 'inconsistent' | 'incompatible';
 
 export type HubBaseResolution =
   | { kind: 'url'; url: string }
-  | { kind: 'none'; reason: HubBaseBlockReason };
+  | { kind: 'none'; reason: HubBaseNoneReason };
 
 /** 规则 3 的成文顺序（`platformBrowserOrigins` 的回环三元素产出顺序）。 */
 const LOOPBACK_PREFERENCE: readonly string[] = ['127.0.0.1', 'localhost', '::1'];
@@ -204,6 +231,8 @@ function originHostname(origin: string): string {
 /**
  * 没有已存 URL 时的 hub base URL：**只选不推导**（q-hub-health-csp-connect-src 消费侧规则 v3）。
  *
+ * 0. 引导未落（pending）⇒ **不回落、不打 warn**、返回 `none/pending`（回落默认端口正是本卡要
+ *    消灭的缺陷形态，抢跑只会瞬时复现它）；调用方先 `await whenHubOriginHintSettled()`；
  * 1. 状态面不可用 / 字段缺省 ⇒ 回落 `implicitHubUrl()`＋warn（缺省 ≠ 默认端口）；
  * 2. 集合有值 ⇒ 一律不回落：`hub_origin` ∈ 集合用 `hub_origin`（实际监听优先）；
  *    ∉ 集合 ⇒ 不连（CSP 会拦）＋warn＋「刷新页面」提示；缺省 ⇒ 单元素直用，
@@ -215,6 +244,7 @@ function originHostname(origin: string): string {
 export function resolveHubBaseUrl(): HubBaseResolution {
   const location = globalThis.location;
   const hint = hubOriginHint;
+  if (hint === undefined) return { kind: 'none', reason: 'pending' };
   // 契约：字段缺省 = 老 gateway 未供给。运行时防御：`hub_origins` 非数组（null / 其它）按缺省
   // 处理并标 `malformed`，不抛（一个畸形响应不得让探测崩在 effect 里）。
   const rawOrigins: unknown = hint?.hub_origins;
@@ -278,7 +308,7 @@ export function resolveHubBaseUrl(): HubBaseResolution {
           allowed.find((origin) => originHostname(origin) === host),
         ).find((origin) => origin !== undefined) ?? first;
       logHubOrigin('warn', 'hub_origin_selected', {
-        rule: 'no_host_match',
+        reason: 'no_host_match',
         selected: chosen,
         candidates: allowed,
       });
@@ -296,7 +326,7 @@ export function resolveHubBaseUrl(): HubBaseResolution {
 }
 
 /** 无已存 URL 且直连被拦时给 UI 的原因（Hub 页据此给「刷新页面」提示）；`null` = 有可用地址。 */
-export function hubBaseBlockReason(): HubBaseBlockReason | null {
+export function hubBaseBlockReason(): HubBaseNoneReason | null {
   if (readHubConnection().url !== '') return null;
   const resolved = resolveHubBaseUrl();
   return resolved.kind === 'none' ? resolved.reason : null;
@@ -716,8 +746,10 @@ export class HubSession {
     // q-hub-health-csp-connect-src：无已存 URL 时走「只选不推导」的解析（不再直接取默认端口）。
     const resolved = stored.url === '' ? resolveHubBaseUrl() : null;
     const implicitUrl = resolved !== null && resolved.kind === 'url' ? resolved.url : null;
+    // 引导未落（pending）时先停在 `loading`：`connect()` 会等 hint 落定再解析，不闪连接表单。
+    const pending = resolved !== null && resolved.kind === 'none' && resolved.reason === 'pending';
     this.state = {
-      status: stored.url !== '' || implicitUrl !== null ? 'loading' : 'unconfigured',
+      status: stored.url !== '' || implicitUrl !== null || pending ? 'loading' : 'unconfigured',
       url: stored.url !== '' ? stored.url : (implicitUrl ?? ''),
       hasToken: stored.token !== '',
       directory: null,
@@ -846,6 +878,8 @@ export class HubSession {
     // 0.50：无已存 URL + 回环页面 → 隐式连接同机默认 Hub（空 token）。
     // q-hub-health-csp-connect-src：隐式地址改由 `resolveHubBaseUrl()` 决定（状态面有值时
     // 只选不推导；被拦时返回 `none` ⇒ 停在 `unconfigured` 连接表单，一个请求都不发）。
+    // 引导未落时先等 hint 落定（最多 5s），**不抢跑回落默认端口**（M-1）。
+    if (input === undefined && stored.url === '') await whenHubOriginHintSettled();
     const resolved = input === undefined && stored.url === '' ? resolveHubBaseUrl() : null;
     const implicitUrl = resolved !== null && resolved.kind === 'url' ? resolved.url : null;
     const draft = input ?? (implicitUrl !== null ? { url: implicitUrl, token: '' } : stored);

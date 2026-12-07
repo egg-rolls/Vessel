@@ -35,7 +35,11 @@ export interface HubDirectoryState extends HubSessionSnapshot {
  */
 function idleHubNavStatus(): HubNavStatus {
   if (readHubConnection().url !== '') return 'unknown';
-  return hubBaseBlockReason() === 'inconsistent' ? 'network' : 'unconfigured';
+  const reason = hubBaseBlockReason();
+  if (reason === 'inconsistent') return 'network';
+  // 引导未落（pending）时既不声称「未配置」也不声称「连不上」。
+  if (reason === 'pending') return 'unknown';
+  return 'unconfigured';
 }
 
 export function useHubDirectory(): HubDirectoryState {
