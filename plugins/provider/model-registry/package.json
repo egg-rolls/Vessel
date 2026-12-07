@@ -151,7 +151,7 @@
         },
         {
           "name": "models_list",
-          "description": "Read-only provider model list (GET {baseUrl}/models) for a saved entry or credential; explicit protocol allowlist (openai/openai-compatible/gemini/google/mistral/ollama), 60s in-memory TTL, never sends a chat request",
+          "description": "Read-only provider model list (GET {baseUrl}/models) for a saved entry or credential; explicit protocol allowlist (openai/openai-compatible/mistral/ollama), ids passed through as-is, 60s in-memory TTL, never sends a chat request",
           "permission": "read"
         }
       ]

@@ -364,16 +364,11 @@ async function apiKeyForCredential(
 
 /**
  * models_list 协议白名单（q-model-registry-models-list）：只有这些协议有
- * `GET {baseUrl}/models` 列表端点；anthropic / cohere 本期按不支持处理（不造假）。
+ * `GET {baseUrl}/models` 列表端点**且 id 形状已核**；anthropic / cohere / gemini / google
+ * 本期 `unsupported_for_protocol`（gemini/google 的 id 可能形如 `models/gemini-…`，
+ * canary 真 key 实测未做 ⇒ 按「不允许支持但空」移出白名单）。
  */
-const MODEL_LIST_PROTOCOLS = new Set([
-  'openai',
-  'openai-compatible',
-  'gemini',
-  'google',
-  'mistral',
-  'ollama',
-]);
+const MODEL_LIST_PROTOCOLS = new Set(['openai', 'openai-compatible', 'mistral', 'ollama']);
 
 export function isModelListProtocol(protocol: string): boolean {
   return MODEL_LIST_PROTOCOLS.has(protocol);
@@ -507,6 +502,9 @@ async function handleTest(params: Record<string, unknown>): Promise<Record<strin
  * ⇒ `unsupported_protocol`。200 但 data 缺失/空 ⇒ `ok:true` + `models:[]` + `error.code=empty_models`。
  * 60s 进程内 TTL（键 credentialId+baseUrl）；credential_set / model_set / credential_remove 写后失效。
  * DTO：{ ok, latencyMs, models, cached, error?: { code, message } }。
+ *
+ * **id 原样透传**（`data[].id` 字符串，不做归一化／前缀裁剪）；ollama 依赖 baseUrl 含 `/v1`
+ * （与 test 同源继承，不额外改）；`{ credential }` 的 `provider` 缺省＝`openai`（与 test 同源）。
  */
 async function handleModelsList(params: Record<string, unknown>): Promise<Record<string, unknown>> {
   const entryId = optionalString(params, 'entry');
