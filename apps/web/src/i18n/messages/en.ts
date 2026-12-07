@@ -1175,6 +1175,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'hub.error.incompatibleReason': 'This page speaks vessel.hub/2. Update the Hub or the Platform.',
   'hub.error.origin':
     'Cannot reach the Hub at this address. Confirm the URL and that the Hub hub.allowedOrigins includes {origin}.',
+  'hub.error.originChanged': 'The Hub port changed. Refresh the page to connect.',
 
   // Gateway
   'gateway.title': 'Gateway',

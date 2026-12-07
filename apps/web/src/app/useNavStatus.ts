@@ -17,7 +17,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { useConnection } from '../gateway/ConnectionProvider';
-import { type HubErrorKind, HubSession, implicitHubUrl } from '../gateway/platform/hub';
+import { type HubErrorKind, HubSession, resolveHubBaseUrl } from '../gateway/platform/hub';
 import {
   getHubNavStatus,
   type HubNavStatus,
@@ -108,18 +108,24 @@ let probeInFlight: Promise<void> | null = null;
  * 打开 WebUI 时的 Hub 探测（**一次性**：不轮询，失败也不自己重试）。
  *
  * - 有已存 URL（`vessel.hub.url`，用户在 Hub 页连过）⇒ 用它 + 已存 token 探；
- * - 没有已存 URL、但页面是回环 http ⇒ 探同机默认 Hub（`implicitHubUrl()`，
- *   即 0.50 里 `HubSession.connect()` / Hub 页走的那条隐式连接路径，端口 8643）；
- * - 两者都没有 ⇒ 没配置：直接 `unconfigured`（灰），**一个请求都不发**
- *   （下面这段只读 sessionStorage 与 `location`，不碰网络）。
+ * - 没有已存 URL ⇒ 走 `resolveHubBaseUrl()`（q-hub-health-csp-connect-src：平台 `whoami`
+ *   供给 `hub_origins` / `hub_origin` 时**只选不推导**；状态面不可用 / 老 gateway 未供给时
+ *   回落 `implicitHubUrl()`，即 0.50 那条同机默认端口的隐式路径）；
+ * - 两者都没有 / 直连被拦 ⇒ 零请求收口（`unconfigured` 灰；`hub_origin` 与放行集不一致 ⇒
+ *   `network` 红点，Hub 页给「刷新页面」提示）——下面这段只读 sessionStorage 与 `location`。
  *
  * 并发去重：同一时刻只有一条探测在飞；结果写回 `hub-storage` 那份 store。
  */
 export function probeHubNavStatus(): Promise<void> {
   if (probeInFlight !== null) return probeInFlight;
-  if (readHubConnection().url === '' && implicitHubUrl() === null) {
-    setHubNavStatus('unconfigured');
-    return Promise.resolve();
+  if (readHubConnection().url === '') {
+    // q-hub-health-csp-connect-src：无已存 URL 时按「只选不推导」解析；被拦 ⇒ 零请求收口
+    //（不一致＝`network` 红点，Hub 页给「刷新页面」提示；未配置 / 协议不兼容＝`unconfigured` 灰）。
+    const resolved = resolveHubBaseUrl();
+    if (resolved.kind === 'none') {
+      setHubNavStatus(resolved.reason === 'inconsistent' ? 'network' : 'unconfigured');
+      return Promise.resolve();
+    }
   }
   probeInFlight = runHubProbe().finally(() => {
     probeInFlight = null;

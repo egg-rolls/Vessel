@@ -7,8 +7,15 @@
  */
 
 import { PageScaffold } from '@vessel-agent/plugin-ui';
-import { EmptyState, ErrorState, LoadingState, NotEnabledState } from '../../components/States';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  NotEnabledState,
+  StaleNotice,
+} from '../../components/States';
 import { Button } from '../../components/ui';
+import { hubBaseBlockReason } from '../../gateway/platform/hub';
 import { t, useLocale } from '../../i18n';
 import { HubConnectForm } from './HubConnectForm';
 import { HubDirectory } from './HubDirectory';
@@ -18,6 +25,9 @@ export function HubView() {
   useLocale();
   const hub = useHubDirectory();
   const origin = window.location.origin;
+  // q-hub-health-csp-connect-src 规则 2：hub 实际监听 origin 不在 CSP 放行集内 ⇒ 不连。已加载
+  // 页面的 CSP 不随响应更新，只能刷新 ⇒ 给一条带「刷新」的常驻提示（复用 StaleNotice）。
+  const originChanged = hubBaseBlockReason() === 'inconsistent';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain motion-appear">
@@ -60,6 +70,12 @@ export function HubView() {
           />
         ) : (
           <div className="flex flex-col gap-3">
+            {originChanged && (
+              <StaleNotice
+                message={t('hub.error.originChanged')}
+                onRetry={() => window.location.reload()}
+              />
+            )}
             {hub.status === 'unauthorized' && (
               <NotEnabledState
                 title={t('hub.error.unauthorized')}

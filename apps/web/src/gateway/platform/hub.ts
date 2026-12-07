@@ -14,7 +14,7 @@
  */
 
 import { isLoopbackHostname } from '../url';
-import { defaultHubStorage, type HubStorage } from './hub-storage';
+import { defaultHubStorage, type HubStorage, readHubConnection } from './hub-storage';
 import {
   HUB_PROTOCOL,
   type HubDirectory,
@@ -128,6 +128,9 @@ function isLoopbackBaseUrl(baseUrl: string): boolean {
 /**
  * 0.50：页面由本地平台提供且没有已存 URL 时，隐式连接同机默认 Hub。
  * 只在回环 http 页面生效（https 页面会被 mixed content 拒绝）；非回环返回 null。
+ *
+ * q-hub-health-csp-connect-src 起：本函数**只作回落**（状态面读取失败 / 老 gateway 未供给
+ * `hub_origins`），不再是首选真值 —— 有状态面供给时走 `resolveHubBaseUrl()` 的「只选不推导」。
  */
 export function implicitHubUrl(): string | null {
   const location = globalThis.location;
@@ -135,6 +138,168 @@ export function implicitHubUrl(): string | null {
   if (location.protocol === 'https:') return null;
   if (!isLoopbackHostname(location.hostname)) return null;
   return `http://${location.hostname}:${DEFAULT_HUB_PORT}`;
+}
+
+/**
+ * q-hub-health-csp-connect-src：平台 `whoami` 供给的 hub origin 提示。
+ *
+ * - `null` = 状态面读取失败（legacy 引导 / whoami 读失败）；
+ * - 字段缺省 = 老 gateway 未供给该键（**不得**当成默认端口）；
+ * - 有值 = 只选不推导（见 `resolveHubBaseUrl`），**一律不回落** `implicitHubUrl()`。
+ */
+export interface HubOriginHint {
+  hub_origins?: readonly string[];
+  hub_origin?: string;
+}
+
+let hubOriginHint: HubOriginHint | null = null;
+
+/** 引导链在 `probePlatform` 之后落一次：platform ⇒ whoami 投影；legacy / 读失败 ⇒ `null`。 */
+export function setHubOriginHint(hint: HubOriginHint | null): void {
+  hubOriginHint = hint;
+}
+
+export function getHubOriginHint(): HubOriginHint | null {
+  return hubOriginHint;
+}
+
+/** 同一事件本会话只打一次（首次必打；不重复刷屏）。字段只含 origin，不含 token / 凭据。 */
+const loggedHubOriginEvents = new Set<string>();
+
+function logHubOrigin(
+  level: 'warn' | 'error',
+  event: string,
+  fields: Record<string, unknown>,
+): void {
+  if (loggedHubOriginEvents.has(event)) return;
+  loggedHubOriginEvents.add(event);
+  if (level === 'error') console.error({ event, ...fields });
+  else console.warn({ event, ...fields });
+}
+
+/** 无已存 URL 时 hub 直连被拦的原因；`null` = 有可用 base URL。 */
+export type HubBaseBlockReason = 'unconfigured' | 'inconsistent' | 'incompatible';
+
+export type HubBaseResolution =
+  | { kind: 'url'; url: string }
+  | { kind: 'none'; reason: HubBaseBlockReason };
+
+/** 规则 3 的成文顺序（`platformBrowserOrigins` 的回环三元素产出顺序）。 */
+const LOOPBACK_PREFERENCE: readonly string[] = ['127.0.0.1', 'localhost', '::1'];
+
+/** origin / `location.hostname` → 小写、去方括号的 host（`[::1]` 与 `::1` 归一）。 */
+function bareHostname(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  return trimmed.startsWith('[') && trimmed.endsWith(']') ? trimmed.slice(1, -1) : trimmed;
+}
+
+function originHostname(origin: string): string {
+  try {
+    return bareHostname(new URL(origin).hostname);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 没有已存 URL 时的 hub base URL：**只选不推导**（q-hub-health-csp-connect-src 消费侧规则 v3）。
+ *
+ * 1. 状态面不可用 / 字段缺省 ⇒ 回落 `implicitHubUrl()`＋warn（缺省 ≠ 默认端口）；
+ * 2. 集合有值 ⇒ 一律不回落：`hub_origin` ∈ 集合用 `hub_origin`（实际监听优先）；
+ *    ∉ 集合 ⇒ 不连（CSP 会拦）＋warn＋「刷新页面」提示；缺省 ⇒ 单元素直用，
+ *    多元素按页面 hostname 精确匹配，否则按成文顺序取首个并 warn（**不逐个试连**）；
+ * 3. `[]` ⇒ 显式未配置：零请求、不回落；https 页面＋http origin ⇒ 不连（mixed content）。
+ *
+ * 纯函数（只读 hint 与 `location`），日志按事件去重；不抛。
+ */
+export function resolveHubBaseUrl(): HubBaseResolution {
+  const location = globalThis.location;
+  const hint = hubOriginHint;
+  // 契约：字段缺省 = 老 gateway 未供给。运行时防御：`hub_origins` 非数组（null / 其它）按缺省
+  // 处理并标 `malformed`，不抛（一个畸形响应不得让探测崩在 effect 里）。
+  const rawOrigins: unknown = hint?.hub_origins;
+  const originsPresent = Array.isArray(rawOrigins);
+  if (hint === null || !originsPresent) {
+    const fallback = implicitHubUrl();
+    logHubOrigin('warn', 'hub_origin_fallback', {
+      reason: hint === null ? 'status_unavailable' : 'field_missing',
+      fallback_url: fallback,
+      source: 'implicitHubUrl',
+      ...(hint !== null && rawOrigins !== undefined ? { malformed: true } : {}),
+    });
+    return fallback !== null
+      ? { kind: 'url', url: fallback }
+      : { kind: 'none', reason: 'unconfigured' };
+  }
+
+  const allowed: string[] = [];
+  let invalid = 0;
+  for (const entry of rawOrigins as readonly unknown[]) {
+    const normalized = typeof entry === 'string' ? normalizeHubBaseUrl(entry) : null;
+    if (normalized === null) {
+      invalid += 1;
+      continue;
+    }
+    if (!allowed.includes(normalized)) allowed.push(normalized);
+  }
+  if (invalid > 0) {
+    logHubOrigin('warn', 'hub_origin_invalid_entries', { invalid, hub_origins: allowed });
+  }
+
+  const first = allowed[0];
+  if (first === undefined) {
+    logHubOrigin('error', 'hub_origin_unconfigured', { hub_origins: [] });
+    return { kind: 'none', reason: 'unconfigured' };
+  }
+
+  let chosen: string;
+  // `hub_origin` 省略（或运行时 null）⇒ 规则 3；存在但非法 / ∉ 集合 ⇒ 规则 2。
+  const rawActual: unknown = hint.hub_origin;
+  if (typeof rawActual === 'string') {
+    const actual = normalizeHubBaseUrl(rawActual);
+    if (actual === null || !allowed.includes(actual)) {
+      // 规则 2：页面持有的放行集与实际监听不一致（CSP 会拦）。已加载页面的 CSP 不随
+      // 响应更新 ⇒ 只能刷新；UI 无法区分「settle 前短窗口 / 旧页面」与「真不一致」⇒ warn。
+      logHubOrigin('warn', 'hub_origin_inconsistent', { hub_origin: actual, hub_origins: allowed });
+      return { kind: 'none', reason: 'inconsistent' };
+    }
+    chosen = actual;
+  } else if (allowed.length === 1) {
+    chosen = first;
+  } else {
+    const pageHost = location === undefined ? '' : bareHostname(location.hostname);
+    const sameHost =
+      pageHost === '' ? undefined : allowed.find((origin) => originHostname(origin) === pageHost);
+    if (sameHost !== undefined) {
+      chosen = sameHost;
+    } else {
+      chosen =
+        LOOPBACK_PREFERENCE.map((host) =>
+          allowed.find((origin) => originHostname(origin) === host),
+        ).find((origin) => origin !== undefined) ?? first;
+      logHubOrigin('warn', 'hub_origin_selected', {
+        rule: 'no_host_match',
+        selected: chosen,
+        candidates: allowed,
+      });
+    }
+  }
+
+  if (location !== undefined && location.protocol === 'https:' && chosen.startsWith('http:')) {
+    logHubOrigin('error', 'hub_origin_incompatible', {
+      selected: chosen,
+      page_protocol: location.protocol,
+    });
+    return { kind: 'none', reason: 'incompatible' };
+  }
+  return { kind: 'url', url: chosen };
+}
+
+/** 无已存 URL 且直连被拦时给 UI 的原因（Hub 页据此给「刷新页面」提示）；`null` = 有可用地址。 */
+export function hubBaseBlockReason(): HubBaseBlockReason | null {
+  if (readHubConnection().url !== '') return null;
+  const resolved = resolveHubBaseUrl();
+  return resolved.kind === 'none' ? resolved.reason : null;
 }
 
 /** HTTPS 页面拒绝 http Hub（mixed content），归入 invalid_url。 */
@@ -548,7 +713,9 @@ export class HubSession {
   constructor(options: HubSessionOptions = {}) {
     this.deps = browserHubSessionDeps(options.deps);
     const stored = this.deps.storage.read();
-    const implicitUrl = stored.url === '' ? implicitHubUrl() : null;
+    // q-hub-health-csp-connect-src：无已存 URL 时走「只选不推导」的解析（不再直接取默认端口）。
+    const resolved = stored.url === '' ? resolveHubBaseUrl() : null;
+    const implicitUrl = resolved !== null && resolved.kind === 'url' ? resolved.url : null;
     this.state = {
       status: stored.url !== '' || implicitUrl !== null ? 'loading' : 'unconfigured',
       url: stored.url !== '' ? stored.url : (implicitUrl ?? ''),
@@ -677,7 +844,10 @@ export class HubSession {
   async connect(input?: HubConnectInput, opts?: { retry?: boolean }): Promise<HubConnectResult> {
     const stored = this.deps.storage.read();
     // 0.50：无已存 URL + 回环页面 → 隐式连接同机默认 Hub（空 token）。
-    const implicitUrl = input === undefined && stored.url === '' ? implicitHubUrl() : null;
+    // q-hub-health-csp-connect-src：隐式地址改由 `resolveHubBaseUrl()` 决定（状态面有值时
+    // 只选不推导；被拦时返回 `none` ⇒ 停在 `unconfigured` 连接表单，一个请求都不发）。
+    const resolved = input === undefined && stored.url === '' ? resolveHubBaseUrl() : null;
+    const implicitUrl = resolved !== null && resolved.kind === 'url' ? resolved.url : null;
     const draft = input ?? (implicitUrl !== null ? { url: implicitUrl, token: '' } : stored);
     const baseUrl = normalizeHubBaseUrl(draft.url);
     if (baseUrl === null || isMixedContent(baseUrl)) {

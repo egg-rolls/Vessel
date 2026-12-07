@@ -1115,6 +1115,7 @@ export const messages = {
   'hub.error.incompatibleReason': '本页面使用 vessel.hub/2，请升级 Hub 或 Platform。',
   'hub.error.origin':
     '无法访问该地址的 Hub。请确认地址，并确保 Hub 的 hub.allowedOrigins 包含 {origin}。',
+  'hub.error.originChanged': 'Hub 端口已变化，刷新页面后即可连接。',
 
   // Gateway
   'gateway.title': '网关',

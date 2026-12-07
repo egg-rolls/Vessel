@@ -11,6 +11,7 @@ import { useNodeNames } from '../domains/nodes/useNodeNames';
 import { rosterAttributionIndex } from '../domains/pending/attribution';
 import { useConnection } from '../gateway/ConnectionProvider';
 import { useNodes } from '../gateway/NodeProvider';
+import { hubBaseBlockReason } from '../gateway/platform/hub';
 import { t, useLocale } from '../i18n';
 import type { PaletteItem } from '../state/palette';
 import { applyTheme, readStoredTheme, THEME_KEY } from '../state/theme';
@@ -409,13 +410,22 @@ export function AppShell() {
     };
   }, []);
 
-  // Hub 状态点：打开 WebUI 就探一次（有已存 URL / 回环默认 Hub 才真发请求），之后只随
-  // gateway 会话重建（epoch 变化）再探一次 —— 不轮询，失败也不自己重试。Hub 页自己会连
-  // （`useHubDirectory`），停在 Hub 页上不重复探；探测复用的是同一个 `HubSession`。
+  // Hub 状态点：gateway 会话建立后（epoch ≥ 1）探一次，之后只随会话重建再探 —— 不轮询，
+  // 失败也不自己重试。Hub 页自己会连（`useHubDirectory`），停在 Hub 页上不重复探；探测复用的
+  // 是同一个 `HubSession`。
+  // q-hub-health-csp-connect-src：epoch === 0 = 引导未完成，平台 `whoami` 的 hub origin 提示
+  // 还没落（`setHubOriginHint` 在引导首拍），此时探测只会走回落并打一条假 warn ⇒ 不探。
+  // 规则 2（`hub_origin` ∉ `hub_origins`）给一次可操作提示：已加载页面的 CSP 不随响应更新，
+  // 只能刷新；每 session 只提示一次（Hub 页另有带「刷新」按钮的常驻提示）。
+  const hubOriginToastShown = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: epoch / 当前路由只是「再探一次」的触发器
   useEffect(() => {
-    if (route.domain === 'hub') return;
+    if (route.domain === 'hub' || epoch === 0) return;
     void probeHubNavStatus();
+    if (!hubOriginToastShown.current && hubBaseBlockReason() === 'inconsistent') {
+      hubOriginToastShown.current = true;
+      toast.info(t('hub.error.originChanged'));
+    }
   }, [epoch]);
 
   // 无显式偏好时，跨 1200 边界自动切换默认展开/折叠。

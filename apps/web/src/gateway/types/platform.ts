@@ -24,6 +24,14 @@ export interface PlatformWhoAmI {
   mode: PlatformAuthMode;
   /** 0.58：老平台不带这个键 ⇒ 按 `enabled: false`（直连老路径）。 */
   proxy?: PlatformProxyCapability;
+  /**
+   * q-hub-health-csp-connect-src：网关允许浏览器直连的 hub origin 集合（与 CSP
+   * `connect-src` 同一真值、完整 origin 含端口）。**缺省 = 老 gateway 未供给该键**
+   * （不得当成默认端口）；`[]` = 显式「未配置 hub 直连」。供给侧承诺恒为数组。
+   */
+  hub_origins?: string[];
+  /** hub 实际监听主 origin（adopt / spawn 拿到 bound url 才有；取不到则省略该键）。 */
+  hub_origin?: string;
 }
 
 export type PlatformNodeStatus = 'up' | 'down' | 'unknown';

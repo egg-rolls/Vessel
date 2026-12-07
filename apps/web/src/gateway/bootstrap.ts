@@ -9,6 +9,7 @@
 
 import { type NodeSelectionFallback, resolvePlatformNodeSelection } from './node-selection';
 import { type PlatformClient, PlatformRpcError, probePlatform } from './platform';
+import { setHubOriginHint } from './platform/hub';
 import type { PlatformNodeSummary, PlatformWhoAmI } from './types/platform';
 
 /** 单个节点的 credentials 结果；`error` 只属于该节点，不影响整个引导。 */
@@ -80,6 +81,9 @@ export async function bootstrapPlatform(
   options: PlatformBootstrapOptions = {},
 ): Promise<PlatformBootstrapResult> {
   const probe = await probePlatform(client);
+  // q-hub-health-csp-connect-src：hub origin 提示在引导首拍就落（platform ⇒ whoami 投影；
+  // legacy / 读失败 ⇒ null＝状态面不可用，消费侧回落 `implicitHubUrl()` 并打日志）。
+  setHubOriginHint(probe.kind === 'platform' ? probe.whoami : null);
   if (probe.kind !== 'platform') return probe;
 
   let nodes: PlatformNodeSummary[];
