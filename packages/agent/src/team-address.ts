@@ -5,9 +5,13 @@
  *
  * | 段数 | 形态 | 含义 |
  * |---|---|---|
- * | 1 | `alice` | 本机 agent（name 或 id），按查找阶梯解析 |
+ * | 1 | `alice` | **调用者本队** agent（name 或 id）；只在本队解析，未命中即 unknown_member |
  * | 2 | `alice@vessel` | 本机 Team 内的 agent（**node 恒为本机**） |
  * | 3 | `alice@node-b:vessel` | 跨节点（node 段决定是否出网） |
+ *
+ * **1 段不越界**（q-send-bare-name-own-team，用户裁定 2026-12-07）：裸 name / 裸 id /
+ * session id 只在调用者自己的 Team 内解析，本队没有就是 unknown_member —— 不再隐式
+ * 兜底到本机其它 Team / 可访问节点。跨队写 2 段，跨节点写 3 段。
  *
  * **node 段没有默认值**：跨节点必须显式写三段，两段永远只在本机。这是「本机不
  * 冒充远端」的唯一依据，所以放在 `packages/agent` 里，让 `team-service`（判断是否

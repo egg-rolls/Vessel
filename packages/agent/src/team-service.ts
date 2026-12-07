@@ -801,39 +801,18 @@ export class DefaultTeamService implements AgentTeamService {
       };
     }
 
-    // 裸名未命中本队 roster 时只能跨 team / 跨节点升级解析；那条路径不携带
-    // 三档语义，urgent / wake 一旦放过去会在升级后静默降级成普通投递，直接拒绝。
-    if (caller.team_id !== undefined && target === undefined && (interrupt || wakes)) {
-      return {
-        status: 'rejected',
-        code: 'invalid_input',
-        reason: 'unsupported_delivery',
-        logged: false,
-        conversation_id: conversationId,
-      };
-    }
-
-    // 有 Team 的调用者：name 只在同 Team roster 内解析；未命中不得把原始 name
-    // 交给 tenant 全局 dispatch（否则会绕过 roster 解析到别的 Team）。
+    // 有 Team 的调用者：1 段目标（id / session / name）只在本队解析，本队没有就是
+    // unknown_member —— 不再隐式兜底到本机其它 Team / 可访问节点（q-send-bare-name-
+    // own-team，用户裁定 2026-12-07：默认先找自己 team，不得先跨界找）。跨队必须写
+    // 显式地址 `<agent>@<team>`（本机）或 `<agent>@<node>:<team>`（跨节点）。
+    // 未命中也绝不把原始 name 交给 tenant 全局 dispatch（否则会绕过 roster 解析到别的 Team）。
     if (caller.team_id !== undefined && target === undefined) {
-      // 块 P2：裸名升级路可能跨节点（federation 携带不了 node-local refs）——
-      // 带 refs 时要求显式本机成员 id，不静默丢附件。
-      if (refs.length > 0) {
-        return {
-          status: 'error',
-          code: 'invalid_input',
-          reason: 'refs require a resolved local member id (bare-name escalation may cross nodes)',
-          logged: false,
-          conversation_id: conversationId,
-        };
-      }
-      // 1 段裸名的查找阶梯：本 Team（上面已查）→ 本机其它 Team → 可访问节点。
-      const escalated = await this.resolveBareAgent(caller, input.to, content, conversationId);
-      if (escalated !== undefined) return escalated;
       return {
         status: 'error',
         code: 'unknown_member',
-        reason: `unknown_member: ${input.to}`,
+        reason:
+          `unknown_member: ${input.to} ` +
+          '(not in your team; use <agent>@<team> or <agent>@<node>:<team> for another team)',
         logged: false,
         conversation_id: conversationId,
       };
@@ -1021,93 +1000,6 @@ export class DefaultTeamService implements AgentTeamService {
       .filter((status) => status.team_id === teamId && status.membership === 'present')
       .map(toMemberSummary)
       .sort(compareRoster);
-  }
-
-  /**
-   * 裸 agent 名的查找阶梯（0.27）：本 Team 已查过 → 本机其它 Team → 可访问节点。
-   *
-   * 返回 `undefined` 表示**继续按「查完了确实没有」处理**；返回结果表示已经给出
-   * 明确答复（投递成功、歧义、超时）。
-   *
-   * 跨 team 重名不能静默择一：调用方要用完整地址 `<agent>@<team>` 精确指定，
-   * 所以重名一律报错并列出候选。
-   */
-  private async resolveBareAgent(
-    caller: MemberStatus,
-    to: string,
-    content: string,
-    conversationId: string,
-  ): Promise<TeamAgentSendResult | undefined> {
-    const localTeams = this.store
-      .list()
-      .filter((record) => record.team_id !== caller.team_id && record.archived_at === undefined);
-
-    const localMatches: { teamId: string; agentId: string }[] = [];
-    for (const record of localTeams) {
-      const roster = await this.rosterFor(record.team_id, caller.id);
-      const hit = roster.find(
-        (member) => member.agent_id === to || member.session_id === to || member.name === to,
-      );
-      if (hit !== undefined) localMatches.push({ teamId: record.team_id, agentId: hit.agent_id });
-    }
-
-    if (localMatches.length > 1) {
-      const candidates = localMatches
-        .map((match) => `${to}@${match.teamId}`)
-        .sort()
-        .join(', ');
-      return {
-        status: 'error',
-        code: 'ambiguous_member',
-        reason: `ambiguous name: ${to}; use one of: ${candidates}`,
-        logged: false,
-        conversation_id: conversationId,
-      };
-    }
-
-    const [local] = localMatches;
-    if (local !== undefined) {
-      return this.deliverLocalAddress(
-        caller,
-        { kind: 'local_member', principal: local.agentId, team_id: local.teamId },
-        `${local.agentId}@${local.teamId}`,
-        content,
-        conversationId,
-      );
-    }
-
-    const federation = this.federation;
-    if (federation === undefined) return undefined;
-
-    const found = await federation.lookup(to);
-    if (found.candidates.length > 1) {
-      const candidates = found.candidates
-        .map((candidate) => candidate.address)
-        .sort()
-        .join(', ');
-      return {
-        status: 'error',
-        code: 'ambiguous_member',
-        reason: `ambiguous name: ${to}; use one of: ${candidates}`,
-        logged: false,
-        conversation_id: conversationId,
-      };
-    }
-    const [remote] = found.candidates;
-    if (remote !== undefined) {
-      return this.sendAddress(caller, remote.address, content, conversationId);
-    }
-    // 没查完就不能说「不存在」：离线 peer 会被误报成查无此人。
-    if (found.timedOut) {
-      return {
-        status: 'error',
-        code: 'lookup_timeout',
-        reason: `could not finish looking up "${to}" within the lookup budget`,
-        logged: false,
-        conversation_id: conversationId,
-      };
-    }
-    return undefined;
   }
 
   /**
@@ -1408,13 +1300,25 @@ export class DefaultTeamService implements AgentTeamService {
     throw new TeamError('unknown_member', `unknown_member: ${principal}`);
   }
 
-  /** send 的 to 解析：id / 当前 session 精确匹配优先，其次按调用者可见范围解析 name */
+  /**
+   * send 的 1 段 to 解析：id / 当前 session 精确匹配优先，其次按 name 解析。
+   *
+   * **有 Team 时一律不越界**（q-send-bare-name-own-team，用户裁定 2026-12-07）：id /
+   * session / name 都只在调用者自己的 Team 内解析 —— 本队没有就是 unknown_member，
+   * 跨队必须写显式地址 `<agent>@<team>`（本机）或 `<agent>@<node>:<team>`（跨节点）。
+   * 精确匹配沿用 visible 里的本队成员（含已 left 的，保持既有 agent_left 语义）；
+   * 无 Team 的调用者没有「自己的 Team」，仍按可见范围解析。
+   */
   private async resolveSendTarget(
     caller: MemberStatus,
     to: string,
     visible: MemberStatus[],
   ): Promise<ResolvedSendTarget> {
-    const exact = visible.find((status) => status.id === to || status.session_id === to);
+    const scoped =
+      caller.team_id === undefined
+        ? visible
+        : visible.filter((status) => status.team_id === caller.team_id);
+    const exact = scoped.find((status) => status.id === to || status.session_id === to);
     if (exact !== undefined) {
       return {
         ok: true,

@@ -576,6 +576,9 @@ export function createAgentTool(
           description:
             'send: member id or session id, or an address ' +
             '<principal>@<node_id>:<team_id> (any value containing @ is treated as an address); ' +
+            'a bare name / id / session id resolves ONLY within your own team; for another team ' +
+            'write <principal>@<team_id> (this node) or the full ' +
+            '<principal>@<node_id>:<team_id>; ' +
             'a local sender gets a node segment too, so send the location value back as-is; ' +
             'rotate: target agent; read: member id, session id or name; ' +
             'update: target member id or name (omit = yourself)',

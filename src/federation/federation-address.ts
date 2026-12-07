@@ -126,8 +126,9 @@ export type LocalAddressResolution =
   /** 本机人类；`team_id` 缺失表示调用方要用自己的 Team。 */
   | { kind: 'local_human'; team_id?: string }
   /**
-   * 裸 agent（1 段，非 `human`）：按 name / id 在本机解析，**不是**可投递地址。
-   * 是否需要继续查其它 Team / 可访问节点由调用方的查找阶梯决定（纯函数做不到）。
+   * 裸 agent（1 段，非 `human`）：按 name / id **在调用者本队**解析，**不是**可投递
+   * 地址。调用方不再升级到本机其它 Team / 可访问节点（q-send-bare-name-own-team，
+   * 用户裁定 2026-12-07）；本函数只判定形态，不做成员查找。
    */
   | { kind: 'local_agent'; principal: string }
   /**
