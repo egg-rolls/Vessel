@@ -172,6 +172,13 @@ export function SessionInfoPage({
   const status = detail?.status ?? session.status;
   // 投影汇总：缺省 = 无任何被投影条目（服务端 total>0 才下发）⇒ 不画行；净值走 savedBytesOf clamp。
   const projectionSummary = detail?.projection_summary;
+  // 零行分组不渲染（canary 同步窗目视 2026-12-07：无 projection_summary 时「用量」只剩标题＝空卡片）：
+  // 「用量」组仅含投影汇总行，整组随该行存在与否；「运行」组三行全为条件行，同理用 hasRunRows 守卫。
+  const hasRunRows =
+    !getPending &&
+    (detail?.run_id !== undefined ||
+      detail?.completed_at !== undefined ||
+      (detail?.error !== undefined && detail.error !== ''));
 
   // ── ADR-108 批 1：「上下文压缩」子块（三档绘制＋两开关；设计稿 D1-D9）──
   // 能力/存储/锁定只读信封字段（useSessionInfo 只读通道；不入 SessionDetail）。
@@ -753,12 +760,12 @@ export function SessionInfoPage({
           </div>
           {/* 用量组（右栏）：投影汇总行＋既有组成区（上下文用量展示复用，不另造第二处）＋运行组。 */}
           <div className="si-comp-sec">
-            <section className="si-sec">
-              <div className="si-sec-head">
-                <h2 className="si-sec-title">{t('chat.sessionInfo.secUsage')}</h2>
-              </div>
-              {/* 投影汇总：缺省 = 无被投影条目 ⇒ 不画行；净值走 savedBytesOf clamp，下界注明。 */}
-              {projectionSummary !== undefined && (
+            {projectionSummary !== undefined && (
+              <section className="si-sec">
+                <div className="si-sec-head">
+                  <h2 className="si-sec-title">{t('chat.sessionInfo.secUsage')}</h2>
+                </div>
+                {/* 投影汇总：缺省 = 无被投影条目 ⇒ 整组不画（零行分组不渲染）；净值走 savedBytesOf clamp，下界注明。 */}
                 <dl className="si-kv">
                   <dt>{t('chat.sessionInfo.projectionSummary')}</dt>
                   <dd>
@@ -775,8 +782,8 @@ export function SessionInfoPage({
                     )}
                   </dd>
                 </dl>
-              )}
-            </section>
+              </section>
+            )}
             {/* 上下文组成（D7-D9）：独立取数独立降级；复用为用量组的上下文用量展示。 */}
             <SessionCompositionSection
               data={data}
@@ -786,49 +793,51 @@ export function SessionInfoPage({
             />
             {/* 运行组：最近运行（run_id 短显示＋复制）／完成时间／最近错误。
                 置右栏末（组成区之后）⇒ 桌面与窄屏阅读序均为 身份→时间规模→上下文压缩→用量→运行（C1 §1）。 */}
-            <section className="si-sec">
-              <div className="si-sec-head">
-                <h2 className="si-sec-title">{t('chat.sessionInfo.secRuns')}</h2>
-              </div>
-              <dl className="si-kv">
-                {!getPending && detail?.run_id !== undefined && (
-                  <>
-                    <dt>{t('chat.sessionInfo.lastRun')}</dt>
-                    <dd className="is-wide">
-                      <span className="si-with-copy">
-                        <span className="si-mono" title={detail.run_id}>
-                          {midTrunc(detail.run_id, 12, 6)}
+            {hasRunRows && (
+              <section className="si-sec">
+                <div className="si-sec-head">
+                  <h2 className="si-sec-title">{t('chat.sessionInfo.secRuns')}</h2>
+                </div>
+                <dl className="si-kv">
+                  {!getPending && detail?.run_id !== undefined && (
+                    <>
+                      <dt>{t('chat.sessionInfo.lastRun')}</dt>
+                      <dd className="is-wide">
+                        <span className="si-with-copy">
+                          <span className="si-mono" title={detail.run_id}>
+                            {midTrunc(detail.run_id, 12, 6)}
+                          </span>
+                          <button
+                            type="button"
+                            className="si-copy-btn"
+                            title={t('chat.session.copyId')}
+                            onClick={() => copyRun(detail.run_id as string)}
+                          >
+                            {t('common.copy')}
+                          </button>
                         </span>
-                        <button
-                          type="button"
-                          className="si-copy-btn"
-                          title={t('chat.session.copyId')}
-                          onClick={() => copyRun(detail.run_id as string)}
-                        >
-                          {t('common.copy')}
-                        </button>
-                      </span>
-                    </dd>
-                  </>
-                )}
-                {!getPending && detail?.completed_at !== undefined && (
-                  <>
-                    <dt>{t('chat.sessionInfo.completedAt')}</dt>
-                    <dd>{timeCell(detail.completed_at)}</dd>
-                  </>
-                )}
-                {!getPending && detail?.error !== undefined && detail.error !== '' && (
-                  <>
-                    <dt>{t('chat.sessionInfo.lastError')}</dt>
-                    <dd>
-                      <span className="si-err-text" title={detail.error}>
-                        {detail.error}
-                      </span>
-                    </dd>
-                  </>
-                )}
-              </dl>
-            </section>
+                      </dd>
+                    </>
+                  )}
+                  {!getPending && detail?.completed_at !== undefined && (
+                    <>
+                      <dt>{t('chat.sessionInfo.completedAt')}</dt>
+                      <dd>{timeCell(detail.completed_at)}</dd>
+                    </>
+                  )}
+                  {!getPending && detail?.error !== undefined && detail.error !== '' && (
+                    <>
+                      <dt>{t('chat.sessionInfo.lastError')}</dt>
+                      <dd>
+                        <span className="si-err-text" title={detail.error}>
+                          {detail.error}
+                        </span>
+                      </dd>
+                    </>
+                  )}
+                </dl>
+              </section>
+            )}
           </div>
         </div>
       </div>
