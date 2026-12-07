@@ -23,7 +23,7 @@
  */
 
 import type { RunRecord } from '../../packages/core/src/index';
-import type { LeaseInspection } from './lease-service';
+import { inspectSessionLease, type LeaseInspection } from './lease-service';
 
 /** 稳定错误码（RPC `legacy_code` / REST `errorJson` 的 code 共用同一串） */
 export const RUN_STALE_NOT_RESUMABLE = 'run_stale_not_resumable';
@@ -47,6 +47,23 @@ export class RunStaleNotResumableError extends Error {
 /** 闸的外部依赖：只有只读租约探针（对 `inspectSessionLease` 的薄封装）。 */
 export interface ResumeGuardDeps {
   inspectSessionLease(sessionId: string): Promise<LeaseInspection>;
+}
+
+/**
+ * resume 闸的只读探针注入（对 `inspectSessionLease` 的薄封装）。
+ *
+ * tenantDir 取 `tenantPaths.root`——与 session-liveness（`ctx.tenantDir`）/
+ * prune-wiring（`ctx.tenantPaths.root`）同源，不自造路径解析；取不到时按
+ * 「lease 不可得」处理（v1 = `absent` = 放行），判据 A 不受影响。
+ *
+ * 网络面（cli.ts durable adapter）与本地面（local-rpc-surface.ts durable adapter）
+ * 共用这一份，避免两套 fail-open 口径。
+ */
+export function createResumeGuardDeps(tenantDir: string | undefined): ResumeGuardDeps {
+  return {
+    inspectSessionLease: async (sessionId) =>
+      tenantDir === undefined ? { state: 'absent' } : inspectSessionLease(tenantDir, sessionId),
+  };
 }
 
 /**

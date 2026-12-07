@@ -189,8 +189,7 @@ import {
 } from './plugin/plugin-host-assembly';
 import { FACTORY_PLUGINS } from './plugin/plugin-loader';
 import { createPluginSurface } from './plugin/plugin-surface';
-import { inspectSessionLease } from './run/lease-service';
-import { assertResumableRun, type ResumeGuardDeps } from './run/resume-guard';
+import { assertResumableRun, createResumeGuardDeps } from './run/resume-guard';
 import { createRunControl } from './run/run-control';
 import { resolveDurableOptions, resolveRunStorePath } from './run/run-record-store-factory';
 import { type StaleRunInspectorHandle, startStaleRunInspector } from './run/stale-run-inspector';
@@ -855,20 +854,6 @@ function formatResumeError(error: unknown): string {
     return message.startsWith(coded.code) ? message : `${coded.code}: ${message}`;
   }
   return `resume_failed: ${error instanceof Error ? error.message : String(error)}`;
-}
-
-/**
- * q-zombie-runs-resume-guard：resume 闸的只读探针注入（对 `inspectSessionLease` 的薄封装）。
- *
- * tenantDir 取 `tenantPaths.root`——与 session-liveness（`ctx.tenantDir`）/
- * prune-wiring（`ctx.tenantPaths.root`）同源，不自造路径解析；取不到时按
- * 「lease 不可得」处理（v1 = `absent` = 放行），判据 A 不受影响。
- */
-function createResumeGuardDeps(tenantDir: string | undefined): ResumeGuardDeps {
-  return {
-    inspectSessionLease: async (sessionId) =>
-      tenantDir === undefined ? { state: 'absent' } : inspectSessionLease(tenantDir, sessionId),
-  };
 }
 
 async function runWithConfig(result: BootstrapResult) {

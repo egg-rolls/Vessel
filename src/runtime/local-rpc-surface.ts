@@ -33,6 +33,7 @@ import { createLiveMetricsProvider } from '../observability/observability-wiring
 import { setPluginConfigValue } from '../plugin/plugin-config';
 import type { createPluginReloader } from '../plugin/plugin-host-assembly';
 import type { createPluginSurface } from '../plugin/plugin-surface';
+import { assertResumableRun, createResumeGuardDeps } from '../run/resume-guard';
 import type { createRunControl } from '../run/run-control';
 import { createContextCompositionSource } from '../session/context-composition';
 import { createContextUsageSource } from '../session/context-usage';
@@ -297,6 +298,14 @@ export function buildLocalRpcSurface(input: LocalRpcSurfaceInput): LocalRpcDispa
             ...(runs
               ? {
                   resume: async (runId: string) => {
+                    // q-zombie-runs-resume-guard：本地面（TUI /runs resume、vessel op=rpc
+                    // runs.resume）与网络面共用同一方法表 ⇒ 同样设只读闸（零写）；记录不存在
+                    // ⇒ 跳过闸。拒绝码由共享的 runs.ts catch 映射（conflict ＋
+                    // legacy_code=run_stale_not_resumable），本面无需另加分支。
+                    const record = await runStore?.load(runId);
+                    if (record) {
+                      await assertResumableRun(record, createResumeGuardDeps(tenantPaths.root));
+                    }
                     const handle = await runs.resume(runId);
                     void handle?.done;
                   },
