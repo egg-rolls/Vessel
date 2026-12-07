@@ -262,8 +262,9 @@ function isIpv6LiteralHost(host: string): boolean {
  *    消灭的缺陷形态，抢跑只会瞬时复现它）；调用方先 `await whenHubOriginHintSettled()`；
  * 1. 状态面不可用 / 字段缺省 ⇒ 回落 `implicitHubUrl()`＋warn（缺省 ≠ 默认端口）；
  * 2. 集合有值 ⇒ 一律不回落：`hub_origin` ∈ 集合用 `hub_origin`（实际监听优先）；
- *    ∉ 集合 ⇒ 不连（CSP 会拦）＋warn＋「刷新页面」提示；缺省（或**非法 URL**：容错不抛、
- *    warn `hub_origin_invalid`）⇒ 规则 3：单元素直用，多元素按页面 hostname 精确匹配，
+ *    ∉ 集合 ⇒ 不连（CSP 会拦）＋warn＋「刷新页面」提示；空串／纯空白＝「存在但不可用」⇒ 规则 2
+ *    （不连＋warn＋提示刷新）；缺省（或**非法 URL**：容错不抛、warn `hub_origin_invalid`）⇒ 规则 3：
+ *    单元素直用，多元素按页面 hostname 精确匹配，
  *    否则按成文顺序取首个并 warn（**不逐个试连**）；
  * 3. `[]` ⇒ 显式未配置：零请求、不回落；https 页面＋http origin ⇒ 不连（mixed content）。
  * 4. §14（main 裁）：候选集**剔除 IPv6 字面量**；剔除后集合为空 ⇒ `ipv6_only`＝等同规则 2
@@ -315,7 +316,8 @@ export function resolveHubBaseUrl(): HubBaseResolution {
     logHubOrigin('warn', 'hub_origin_invalid_entries', { invalid, hub_origins: allowed });
   }
 
-  // `hub_origin`：省略（或运行时 null）⇒ 规则 3；存在但非法 / ∉ 集合 ⇒ 规则 2；
+  // `hub_origin`：省略（或运行时 null）⇒ 规则 3；存在但非法 / ∉ 集合 ⇒ 规则 2（空串／纯空白＝
+  // 「存在但不可用」⇒ 规则 2；畸形 URL／含 credentials 仍容错 ⇒ 规则 3）；
   // §14（main 裁）：`hub_origin` 本身为 IPv6 字面量 ⇒ **视为缺省走规则 3**（CSP 不放行 IPv6
   // 字面量，但 wildcard 绑定下 127.0.0.1/localhost 仍可用——直接判规则 2 会打断可用场景）。
   // 回落**失败**后由 `hubIpv6HintActive()` 把提示升级为 IPv6 专用文案（见 `connect()`）。
@@ -352,8 +354,17 @@ export function resolveHubBaseUrl(): HubBaseResolution {
     }
     chosen = usableActual;
   } else {
+    if (typeof rawActual === 'string' && rawActual.trim() === '') {
+      // `hub_origin: ''`（异常序列化）＝「存在但不可用」⇒ 规则 2（readiness §4.4／§4.7）：不连＋warn＋
+      // 提示刷新。空候选集（`[]`／仅 IPv6）已在上方先行返回，故此处只影响「有候选集」的情形。
+      logHubOrigin('warn', 'hub_origin_inconsistent', {
+        cause: 'empty_hub_origin',
+        hub_origins: allowed,
+      });
+      return { kind: 'none', reason: 'inconsistent' };
+    }
     if (actual === null && typeof rawActual === 'string') {
-      // 存在但不是合法 http(s) origin（非法 URL 如 `http://:::8653` / 空串 / 含 credentials）：
+      // 存在但不是合法 http(s) origin（非法 URL 如 `http://:::8653` / 含 credentials）：
       // **容错**——不抛异常、不连错目标，视为缺省走规则 3（main 裁：解析 `hub_origin` 不得抛、
       // 不得中断 Hub 页渲染；`normalizeHubBaseUrl` 内部已 try/catch）。
       logHubOrigin('warn', 'hub_origin_invalid', { hub_origins: allowed });
