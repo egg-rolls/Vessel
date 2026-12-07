@@ -95,7 +95,8 @@ export interface UsageRecord {
    *
    * `false` = the response carried no `cache_creation_input_tokens` (field
    * absent, or no usage at all) — which is **not** the same as "reported 0".
-   * Only `llm.response` records carry it; a failed run has no response.
+   * Only `llm.response` records carry it; a failed run has no response, and a
+   * record **without** the key means "unknown" (never folded into `false`).
    */
   cache_creation_reported?: boolean;
   /** Failed runs only: true when the run died with an unanswered llm.request. */
@@ -177,8 +178,16 @@ export interface SummaryResult {
    * side (`cache_creation_input_tokens` absent, or no usage at all).
    */
   cache_write_unreported_requests: number;
+  /**
+   * Stage 1 ③ (gate1 M-1): answered requests whose write-side marker is
+   * **missing** — "unknown", never counted as unreported and never silently
+   * read as reported. `cache_write_marked_share` is its complement.
+   */
+  cache_write_unknown_requests: number;
   /** Share of answered requests in `cache_write_unreported_requests`; absent when there are no requests. */
   cache_write_unreported_share?: number;
+  /** Share of answered requests whose write-side marker is known (`1 − unknown`); absent when there are no requests. */
+  cache_write_marked_share?: number;
   /**
    * Stage 1 ③: `Σ max(0, prompt − cache_read − cache_creation)` — the same
    * `nonCached` term `costFor` prices. Absent when there are no requests.
@@ -191,6 +200,12 @@ export interface SummaryResult {
    * a `fresh_tokens` without this flag is the honest case.
    */
   fresh_includes_unreported_write: boolean;
+  /**
+   * Stage 1 ③ (gate1 M-1): `true` ⇒ some answered requests have **no** write-side
+   * marker at all, so `fresh_tokens` is built on incomplete coverage — read it
+   * together with `cache_write_marked_share` before trusting the number.
+   */
+  fresh_includes_unknown_write: boolean;
   /** Trace coverage behind these numbers; see `SourceCoverage`. */
   source?: SourceCoverage;
 }
@@ -343,6 +358,7 @@ export function buildRunSummaries(records: UsageRecord[]): RunSummary[] {
           completion_tokens: 0,
           unpriced_requests: 0,
           cache_write_unreported_requests: 0,
+          cache_write_unknown_requests: 0,
           status: 'ok',
         },
         cacheReadReported: false,
@@ -375,10 +391,12 @@ export function buildRunSummaries(records: UsageRecord[]): RunSummary[] {
       acc.cacheWriteReported = true;
     }
     // Stage 1 ③：未上报写侧的请求计数（run 级）。`=== false` 而不是
-    // `!== true`：只有 llm.response 记录带这个标记，缺标记的记录（异常/手工构造）
-    // 不计入，避免把「未知」当「未上报」。
+    // `!== true`：只有 llm.response 记录带这个标记，**缺标记的记录单列「未知」**
+    // （闸1 M-1）——既不把「未知」当「未上报」，也不让它静默读成「已上报」。
     if (record.cache_creation_reported === false) {
       run.cache_write_unreported_requests += 1;
+    } else if (record.cache_creation_reported === undefined) {
+      run.cache_write_unknown_requests += 1;
     }
   }
 
@@ -937,14 +955,18 @@ export function summarizeRuns(runs: RunSummary[], now: number, days?: number): S
   const ratios = runRatios(filtered);
   const cost = runCostOf(overall);
   // Stage 1 ③：写侧可见性（**只放顶层**，不进 `by_day` / `by_model` 桶——桶级扩展属
-  // 阶段 3 报表批）。分母 = 有请求的 run 的请求数；未上报写侧的请求计入分子。
+  // 阶段 3 报表批）。**分母 = 有请求的 run 的请求数**（`run.requests` 只在非 failed
+  // 记录上累加 ⇒ 即**已应答请求数**，与分子同源，share 不会越界；闸1 S-1）；分母为 0
+  // 时整组 `_share` / `fresh_tokens` 省略（不写 0、不写 NaN）。未上报与未知分列。
   let writeUnreported = 0;
+  let writeUnknown = 0;
   let answeredRequests = 0;
   let freshTokens = 0;
   for (const run of filtered) {
     if (run.requests <= 0) continue;
     answeredRequests += run.requests;
     writeUnreported += run.cache_write_unreported_requests;
+    writeUnknown += run.cache_write_unknown_requests;
     // 与 `costFor` 的 `nonCached` 同口径：未上报的写侧自然**并入 fresh**（按 input 计），
     // 这正是 `fresh_includes_unreported_write` 要标注的偏差方向。
     freshTokens += Math.max(
@@ -964,13 +986,16 @@ export function summarizeRuns(runs: RunSummary[], now: number, days?: number): S
     ...(cost !== undefined ? { cost } : {}),
     unpriced_requests: overall.unpricedRequests,
     cache_write_unreported_requests: writeUnreported,
+    cache_write_unknown_requests: writeUnknown,
     ...(answeredRequests > 0
       ? {
           cache_write_unreported_share: writeUnreported / answeredRequests,
+          cache_write_marked_share: (answeredRequests - writeUnknown) / answeredRequests,
           fresh_tokens: freshTokens,
         }
       : {}),
     fresh_includes_unreported_write: writeUnreported > 0,
+    fresh_includes_unknown_write: writeUnknown > 0,
   };
 }
 

@@ -158,6 +158,15 @@ export interface RunSummary {
    * write cost is an under-estimate. Stage 1 ③ (cache-write visibility).
    */
   cache_write_unreported_requests: number;
+  /**
+   * Answered requests whose write-side marker is **missing** (no
+   * `cache_creation_reported` on the record, or an index row written before the
+   * marker existed). Distinct from "reported": an unknown request must never be
+   * folded into `cache_write_unreported_requests`, and must never be silently
+   * read as "reported" either — an index row without coverage is charged here in
+   * full (`= requests`). Gate1 M-1.
+   */
+  cache_write_unknown_requests: number;
   /** The run ended in `run.failed`. */
   status: 'ok' | 'failed';
 }
@@ -1343,10 +1352,14 @@ export async function scanSessions(dataDir: string): Promise<SessionScan> {
  * `(size, mtime)`, so a rebuild only re-reads the sessions that moved).
  *
  * **v3 (stage 1 ③, cache-write visibility)** adds `cache_write_unreported_requests`
- * to every run row. The bump is deliberate rather than a tolerant read: a v2 row
- * has no such counter, and defaulting it to `0` would report "write side fully
- * reported" for every historical run — the exact silent claim this batch exists
- * to remove. Rebuilding from the timelines is the only honest way to answer it.
+ * and `cache_write_unknown_requests` to every run row. The bump is deliberate
+ * rather than a tolerant read: a v2 row has no such counters, and defaulting them
+ * to `0` would report "write side fully reported" for every historical run —
+ * the exact silent claim this batch exists to remove. Rebuilding from the
+ * timelines is the only honest way to answer it. (Records are recomputed from
+ * the timelines on every call — they are not persisted — so a rebuild re-derives
+ * the markers for historical runs too. The reader still refuses to guess: a row
+ * without the coverage counter is charged to `cache_write_unknown_requests`.)
  */
 export const USAGE_INDEX_VERSION = 3;
 
@@ -1509,6 +1522,11 @@ function parseIndexEntry(value: Record<string, unknown>): RunSummary | undefined
   const cost = value.cost;
   const unpriced = value.unpriced_requests;
   const writeUnreported = value.cache_write_unreported_requests;
+  const writeUnknown = value.cache_write_unknown_requests;
+  // Gate1 M-1：缺 `cache_write_unreported_requests` ⇒ **整行覆盖率未知**，按未知计
+  // （`unknown = requests`），绝不静默当「全部已上报」。旧 v2 文件进不到这里（header
+  // 版本校验整文件拒绝），本兜底防的是形状漂移／手工 fixture／pre-fix v3 行。
+  const coverageKnown = typeof writeUnreported === 'number';
   return {
     run_id: runId,
     ...(typeof sessionId === 'string' && sessionId !== '' ? { session_id: sessionId } : {}),
@@ -1522,10 +1540,12 @@ function parseIndexEntry(value: Record<string, unknown>): RunSummary | undefined
     ...(typeof cacheWrite === 'number' ? { cache_creation_input_tokens: cacheWrite } : {}),
     ...(typeof cost === 'number' ? { cost } : {}),
     unpriced_requests: typeof unpriced === 'number' ? unpriced : 0,
-    // v3 rows always carry it; a v2 row cannot reach here (the header version
-    // check rejects the whole file), so this fallback only guards hand-written
-    // fixtures — never a real stale index.
-    cache_write_unreported_requests: typeof writeUnreported === 'number' ? writeUnreported : 0,
+    cache_write_unreported_requests: coverageKnown ? writeUnreported : 0,
+    cache_write_unknown_requests: coverageKnown
+      ? typeof writeUnknown === 'number'
+        ? writeUnknown
+        : 0
+      : requests,
     status,
   };
 }
