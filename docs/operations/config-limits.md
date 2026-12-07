@@ -50,7 +50,9 @@ pricing:
   `models.entries.<id>.pricing`，按 wire 名覆盖顶层 `pricing.models` 同名键；顶层块降级为
   legacy / 未注册 wire 的兜底。同 wire 多 entry 价格不同 → 确定性取条目键序首个（写前 warning）。
 - 每次 provider 响应按四项费率分别计价累加到 `stats.totalCost`；没有配置 / 模型未命中时
-  `total_cost` 恒 0，`total_cost_limit` 判定跳过。Vessel 不内置厂商价格、不做汇率换算。
+  该请求记为**未计价**（阶段 1 M1）：`stats.totalCost` 保持 `null`、记录层**不写**
+  `total_cost`（缺字段 = 未计价，UI 显示 `—` / unknown 而不是 $0），`total_cost_limit`
+  **显式不生效**（绝不拿 0 或部分和比较）。Vessel 不内置厂商价格、不做汇率换算。
 - 只用 `input_tokens_limit` 做成本代理会在缓存命中高的长 run 上严重误判；成本请用 `total_cost_limit`。
 
 ## 上下文压缩配置（机制见 session-length）

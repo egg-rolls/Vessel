@@ -65,7 +65,23 @@ export interface UsageStats {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
-  totalCost: number;
+  /**
+   * 已计价请求的成本累计（阶段 1 M1）。
+   *
+   * `null` = 本 run **从未有过任何已计价请求**（没注入价格表 / 该模型未配价 /
+   * 还没收到过带 usage 的响应）。它**不是 0**：0 是「算过了，就是 0」。
+   * 读侧一律按 `!== null` 判定「有没有金额可展示」，**禁止 `?? 0` 兜底**——
+   * 那正是本字段要根除的静默 0。
+   */
+  totalCost: number | null;
+  /**
+   * 未计价请求数（该模型没有价格 / 没有注入价格表 / 响应没带 usage）。
+   *
+   * `> 0` ⇒ `totalCost` 只是**部分和**，`totalCostLimit` **显式不生效**
+   * （见 `limits/limit-checker.ts` 的 `comparableCost`）：拿部分和去比上限会把
+   * 「还没花到」和「花到了但没算全」混为一谈。
+   */
+  unpricedRequests: number;
   startTime: number;
   /**
    * 等待用户授权累计的毫秒数（ADR-084 Errata）：人工确认不计入 `max_runtime`。
@@ -88,12 +104,13 @@ export interface UsageStats {
 /**
  * opt-in 用量计价端口（0.51）。
  *
- * 装配层按用户配置的模型价格实现；缺省不注入 → `totalCost` 保持 0，
- * `totalCostLimit` 不生效。价格是用户自己的计价货币，Vessel 不内置价格表。
+ * 装配层按用户配置的模型价格实现；缺省不注入 → `totalCost` 保持 `null`（未计价），
+ * `totalCostLimit` 显式不生效。价格是用户自己的计价货币，Vessel 不内置价格表。
  */
 export interface UsagePricing {
   /**
-   * 返回某次 provider 请求的成本；该模型没有配置价格时返回 `undefined`。
+   * 返回某次 provider 请求的成本；该模型没有配置价格时返回 `undefined`
+   * （调用方必须记一次「未计价」，见 `LimitChecker.markUnpriced`）。
    *
    * 实现必须按分项费率计算：非缓存输入 / cache read / cache write / output
    * 各自单价，不能拿累计 token 数直接乘单价。
@@ -109,4 +126,6 @@ export interface LimitChecker {
   incrementToolCall(stats: UsageStats): void;
   addTokens(stats: UsageStats, input: number, output: number): void;
   addCost(stats: UsageStats, cost: number): void;
+  /** 记一次未计价请求（该模型没有价格 / 响应没带 usage）；不产生金额。 */
+  markUnpriced(stats: UsageStats): void;
 }

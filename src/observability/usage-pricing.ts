@@ -3,7 +3,8 @@
  *
  * 用户配置 `pricing.models.<provider.model>` 的四项单价（计价货币 / 百万 token），
  * 装配层把它编译成 core 的 `UsagePricing` 端口。没有配置 / 模型未命中时返回
- * `undefined`，`total_cost` 保持 0，`total_cost_limit` 不生效。
+ * `undefined` ⇒ core 记一次**未计价**（阶段 1 M1）：`stats.totalCost` 保持 `null`、
+ * 记录层不写 `total_cost`，`total_cost_limit` 显式不生效（绝不拿 0 比较）。
  *
  * **必须按分项计价，不能拿累计 token × 一个单价**：
  * - `prompt_tokens` 已含缓存（CONTRACT-0.29 U1），其中 cache read 与 cache write

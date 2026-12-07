@@ -41,6 +41,17 @@ function warningFor(
 }
 
 /**
+ * 可与 `totalCostLimit` 比较的成本（阶段 1 M1）。
+ *
+ * 从未计价（`totalCost === null`）或含未计价请求（`unpricedRequests > 0`）⇒ 返回
+ * `null`：**limit 侧显式不生效**，绝不拿 0 或部分和去比较（拿 0 比是「假装没花钱」，
+ * 拿部分和比是「把没算全当没花到」）。
+ */
+export function comparableCost(stats: UsageStats): number | null {
+  return stats.totalCost !== null && stats.unpricedRequests === 0 ? stats.totalCost : null;
+}
+
+/**
  * 0.15 E2：返回所有已到预警阈值的 key（每个 key 一条）。
  * 只读判定，不改变执行；达到上限的 key 不再返回（硬上限交给 limit.blocked）。
  */
@@ -85,16 +96,22 @@ export function evaluateLimitWarnings(
       threshold,
     ),
   );
-  push(
-    warningFor(
-      'total_cost_limit',
-      stats.totalCost,
-      limits.totalCostLimit,
-      'limits.totalCostLimit',
-      'Increase limits.totalCostLimit or use a cheaper model for this task.',
-      threshold,
-    ),
-  );
+  // 阶段 1 M1：成本不可比（未计价 / 含未计价请求）⇒ **不预警**——拿部分和报
+  // 「已用 90%」和拿它去 block 一样是误导；不可比的事实由记录层 `unpriced_requests`
+  // 与 UI 的「未计价」呈现承担。
+  const cost = comparableCost(stats);
+  if (cost !== null) {
+    push(
+      warningFor(
+        'total_cost_limit',
+        cost,
+        limits.totalCostLimit,
+        'limits.totalCostLimit',
+        'Increase limits.totalCostLimit or use a cheaper model for this task.',
+        threshold,
+      ),
+    );
+  }
   push(
     warningFor(
       'max_iterations',
@@ -156,11 +173,14 @@ export function evaluateUsageLimits(stats: UsageStats, limits: UsageLimits): Lim
       retryable: false,
     };
   }
-  if (limits.totalCostLimit !== undefined && stats.totalCost >= limits.totalCostLimit) {
+  // 阶段 1 M1：未计价（`null`）或含未计价请求 ⇒ **显式不生效**（不是拿 0 比较）。
+  // 判定顺序不变：仍排在 output_tokens 之后，与 `checkLimits` 顺序一致。
+  const cost = comparableCost(stats);
+  if (limits.totalCostLimit !== undefined && cost !== null && cost >= limits.totalCostLimit) {
     return {
       scope: 'run',
       key: 'total_cost_limit',
-      current: stats.totalCost,
+      current: cost,
       max: limits.totalCostLimit,
       source: 'limits.totalCostLimit',
       hint: 'Increase limits.totalCostLimit or use a cheaper model for this task.',
@@ -263,7 +283,16 @@ export class MemoryLimitChecker implements LimitChecker {
    * @param cost 成本金额
    */
   addCost(stats: UsageStats, cost: number): void {
-    stats.totalCost += cost;
+    // 阶段 1 M1：首次计价把 `null`（未计价）翻成数字；之后按已计价金额累加。
+    stats.totalCost = (stats.totalCost ?? 0) + cost;
+  }
+
+  /**
+   * 记一次未计价请求（阶段 1 M1）：不产生金额，只让 `totalCostLimit` 显式不生效，
+   * 并把「这次没算钱」的事实带进记录层（`unpriced_requests`）。
+   */
+  markUnpriced(stats: UsageStats): void {
+    stats.unpricedRequests += 1;
   }
 }
 

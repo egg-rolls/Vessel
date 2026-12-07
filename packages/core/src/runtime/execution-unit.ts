@@ -372,7 +372,9 @@ function createUsageStats(startTime: number): UsageStats {
     inputTokens: 0,
     outputTokens: 0,
     totalTokens: 0,
-    totalCost: 0,
+    // 阶段 1 M1：起始即「未计价」（`null`），不是 0 —— 没有任何请求被算过钱。
+    totalCost: null,
+    unpricedRequests: 0,
     startTime,
   };
 }
@@ -1040,7 +1042,7 @@ export class ExecutionUnit {
    * 事件与内存里（读回仍可由 `deriveCompactionIndex` 重建）。
    */
   private readonly compactionIndexDir?: string;
-  /** 0.51：opt-in 用量计价；缺省不注入 → `totalCost` 保持 0。 */
+  /** 0.51：opt-in 用量计价；缺省不注入 → `totalCost` 保持 `null`（未计价）。 */
   private readonly pricing?: UsagePricing;
   /** ADR-098 C2：注入的租约服务；缺省 no-op（行为等同现状） */
   private readonly leaseService?: LeaseServicePort;
@@ -3865,7 +3867,13 @@ export class ExecutionUnit {
       prompt_tokens: stats.inputTokens,
       completion_tokens: stats.outputTokens,
       total_tokens: stats.totalTokens,
-      total_cost: stats.totalCost,
+      // 阶段 1 M1：未计价**不写 `total_cost`**（省略键 ≠ 0）。读侧（TUI / Web /
+      // usage 插件）一律按「缺字段 = 未计价」呈现 `—` / unknown；写 0 就会变成
+      // 静默的 $0 —— 那正是本批要根除的东西。
+      ...(stats.totalCost !== null ? { total_cost: stats.totalCost } : {}),
+      // 含未计价请求时把计数写进记录层：resume 才能精确恢复「不可比」状态，
+      // 汇总层（usage 插件 `unpriced_requests`）也用同一词表。
+      ...(stats.unpricedRequests > 0 ? { unpriced_requests: stats.unpricedRequests } : {}),
       ...(stats.cacheReadTokens !== undefined
         ? { cache_read_input_tokens: stats.cacheReadTokens }
         : {}),
@@ -4014,7 +4022,12 @@ export class ExecutionUnit {
         inputTokens: record.usage?.prompt_tokens ?? 0,
         outputTokens: record.usage?.completion_tokens ?? 0,
         totalTokens: record.usage?.total_tokens ?? 0,
-        totalCost: record.usage?.total_cost ?? 0,
+        // 阶段 1 M1：记录里没有 `total_cost` = 未计价（`null`），不是 0；
+        // `unpriced_requests` 一并恢复，否则 resume 后成本会重新变成「可比」。
+        // 历史记录（旧写者写的 `total_cost: 0`）无法区分「未计价」与「真 0」，
+        // 按已计价 0 处理 —— 与升级前行为一致（上限 >0 时 0 本就不触发）。
+        totalCost: record.usage?.total_cost ?? null,
+        unpricedRequests: record.usage?.unpriced_requests ?? 0,
         startTime: execution.startedAt,
         // CONTRACT-0.29 B1：缓存计数必须跨 resume 连续累加，否则命中率/成本归因归零。
         // 「RunRecord 里没有」= provider 从未上报过（§1.2），保持 `undefined` 而不是 0。

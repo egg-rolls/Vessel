@@ -53,6 +53,9 @@ const USAGE_KEYS = [
   'completion_tokens',
   'total_tokens',
   'total_cost',
+  // 阶段 1 M1：未计价请求数（additive）。漏掉会让 metadata 档丢掉「这笔金额不完整」
+  // 的事实，破坏 ADR-047 的「重建形状 == 实时 collector 形状」。
+  'unpriced_requests',
   // 缓存计数是 `prompt_tokens` 的子集，不是并列项 —— 见上方白名单说明。
   'cache_read_input_tokens',
   'cache_creation_input_tokens',

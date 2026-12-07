@@ -157,7 +157,7 @@ export interface LoopContext {
   readonly cwd?: string;
   /** 成员 id（additive，P1 origin 填充；EU 身份事实 boundAgentId，跨 body 稳定）；缺省 = 装配未填。 */
   readonly agent_id?: string;
-  /** opt-in 计价；缺省不累计 `totalCost`。 */
+  /** opt-in 计价；缺省不注入 → 每次请求记未计价，`totalCost` 保持 `null`。 */
   readonly pricing?: UsagePricing;
   /**
    * 本轮输入的附件引用（0.52）：只透传给 BeforeLlm 的 `HookContext.refs`，
@@ -794,8 +794,13 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
       );
       // 0.51：按分项费率累计成本；无价格表 / 该模型未配置时不产生金额。
       requestCost = ctx.pricing?.costOf(ctx.model, response.usage);
-      if (requestCost !== undefined) ctx.controls.limitChecker.addCost(stats, requestCost);
     }
+
+    // 阶段 1 M1：计价与否必须**显式记账** —— 未计价（没注入价格表 / 该模型未配价 /
+    // 响应没带 usage）记一次 `markUnpriced`，`totalCostLimit` 据此显式不生效，绝不拿 0
+    // 比较。放在 `if (response.usage)` 之外：没有 usage 的响应同样无法计价。
+    if (requestCost !== undefined) ctx.controls.limitChecker.addCost(stats, requestCost);
+    else ctx.controls.limitChecker.markUnpriced(stats);
 
     // 完成原因判定提前到 llm.response 发布之前：无感重试（seamless）丢弃的空轮
     // 不得落 durable transcript——投影会从 llm.response 重建空 assistant 轮（留疤）。

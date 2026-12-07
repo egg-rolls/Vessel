@@ -583,7 +583,9 @@ export function remainingBudget(limits: EffectiveLimits, usage: UsageSnapshot): 
     ...(limits.outputTokensLimit !== undefined
       ? { outputTokens: left(limits.outputTokensLimit, usage.completionTokens) }
       : {}),
-    ...(limits.totalCostLimit !== undefined
+    // 阶段 1 M1：未计价（`usage.totalCost === undefined`）不给剩余额度 —— 拿 0 当已用
+    // 会报出「全额剩余」，把「没算钱」伪装成「没花钱」。
+    ...(limits.totalCostLimit !== undefined && usage.totalCost !== undefined
       ? { totalCost: left(limits.totalCostLimit, usage.totalCost) }
       : {}),
   };

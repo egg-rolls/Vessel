@@ -19,7 +19,16 @@ export interface RunUsage {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
+  /** 阶段 1 M1：缺省 = **未计价**（不是 0）；含未计价请求时是部分和，见下。 */
   total_cost?: number;
+  /**
+   * 阶段 1 M1：未计价请求数（该模型没有价格 / 响应没带 usage）。
+   *
+   * `> 0` ⇒ `total_cost` 缺省或是**部分和**，读侧不得把它当完整金额
+   * （`totalCostLimit` 在 core 侧据此显式不生效）。词表与 usage 插件
+   * `RunSummary.unpriced_requests` 一致；仅在 `> 0` 时写出。
+   */
+  unpriced_requests?: number;
   /** CONTRACT-0.29 §3：缓存读计数（`prompt_tokens` 的子集；缺省=provider 未上报） */
   cache_read_input_tokens?: number;
   /** CONTRACT-0.29 §3：缓存写计数（`prompt_tokens` 的子集；缺省=provider 未上报） */
