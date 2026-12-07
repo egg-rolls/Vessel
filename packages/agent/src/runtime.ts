@@ -2473,7 +2473,7 @@ export class MemberExecutionHost implements MemberExecutionPort {
     return {
       ...tool,
       checkPermission: async (input, ctx) => {
-        const decision = check ? await check(input, ctx) : this.fallbackDecision(tool.name);
+        const decision = check ? await check(input, ctx) : this.fallbackDecision(tool.name, input);
         if (decision !== 'ask') return decision;
         if (this.autoApproved(tool.name, input)) return 'allow';
         if (mode === 'bridge' && this.parentEvents !== undefined) return 'ask';
@@ -2506,9 +2506,11 @@ export class MemberExecutionHost implements MemberExecutionPort {
     return this.permission?.autoApprove?.includes(toolName) === true;
   }
 
-  /** 无 checkPermission 的工具：autoApprove 放行，default=ask 因无 bridge 转为 deny */
-  private fallbackDecision(toolName: string): 'allow' | 'deny' {
-    if (this.autoApproved(toolName)) return 'allow';
+  /** 无 checkPermission 的工具：autoApprove 放行；scoped never 命中 ⇒ ask（bridge 发卡／非 bridge deny）；其余 default=ask ⇒ deny */
+  private fallbackDecision(toolName: string, args?: unknown): 'allow' | 'deny' | 'ask' {
+    if (this.autoApproved(toolName, args)) return 'allow';
+    const never = this.permission?.neverAutoApprove;
+    if (never !== undefined && neverScopedHit(toolName, args, new Set(never))) return 'ask';
     return this.permission?.default === 'ask' ? 'deny' : 'allow';
   }
 
