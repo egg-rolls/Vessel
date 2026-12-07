@@ -41,6 +41,13 @@ agent:
   参数 `cwd` > `agent.cwd` > 成员 cwd（显式选中 Team 的基础路径）> `process.cwd()`。
   只提供默认目录，不放宽内置 denylist 或 `allowed_roots`；目录不存在时工具调用返回明确错误，
   不静默回退。`vessel config set agent.cwd <path>`（空值拒绝）。
+  **显式绑定 `active_workspace`（批②）优先于成员 `cwd`**：成员记录 `active_workspace` 存在时
+  `memberCwdFor` 置顶取它、**无 fallback**（目录不可用只 warn，工具面 fail-loud）；绑定值由
+  `checkActiveWorkspace` 写时校验——绝对路径／存在且是目录／不落其仓库主 checkout；**批③ 起新增
+  第四项：不得严格落在任一 worktree 根内**（等于某根可以；与所有根不相交可以）⇒ **绑定某个
+  worktree 的子目录从此被拒**（写期「受保护根优先于 own 豁免」才不会锁死合法绑定）。受保护根
+  枚举失败（git 不可用／超时／解析失败／存在无法归一化到宿主绝对路径的 root）时写时校验
+  **fail-loud 拒绝**（`active_workspace_enumeration_failed`）；仅「不是 git 仓库」放行。
 - **`agent.temporary_ttl_hours`**（默认 2，0 = 关）：只回收在册 `role: temporary`；`member`（含 main）
   永不回收；有在跑轮/排队消息/权限等待时跳过。回收复用 `membership='left'` + `state='closed'`，
   可经 `reinstate` 原地复活。

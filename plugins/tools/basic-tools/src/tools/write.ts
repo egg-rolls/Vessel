@@ -493,7 +493,9 @@ export function createWriteTool(boundary: PathBoundary, config: BasicToolsConfig
           // 缺省未绑定 ⇒ `withWriteConfine` 原样返回（零回归）。
           const callBoundary = withWriteConfine(boundary, ctx.activeWorkspace);
           const target = resolveToolPath(resolveCallCwd(config, ctx.cwd).path, inputPath);
-          // main 裁 ①：deny 模式且枚举失败 ⇒ **抛错**（authorize 不吞 ⇒ 错误可见，不静默拒绝）。
+          // main 裁 ①（最终）：deny 模式且枚举失败 ⇒ **抛错 fail-loud**（`authorize` 不吞 ⇒ 原因可见）。
+          // 分类理由：枚举失败是**基础设施故障**而非策略拒绝；`checkPermission` 只有 allow|ask|deny
+          // 且无 reason 透出通道，改返回 deny 会把具体原因丢成笼统拒绝（main 撤回先前改判）。
           if (isWriteConfineEnumerationDenial(target, callBoundary)) {
             throw new Error(WRITE_CONFINE_ENUMERATION_FAILED_TEXT);
           }

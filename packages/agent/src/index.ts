@@ -12,7 +12,9 @@ export {
   checkActiveWorkspace,
   listWorktrees,
   protectedRootsFor,
+  type WorktreeListFailure,
   type WorktreeListing,
+  type WorktreeListResult,
 } from './active-workspace.js';
 // q-addr-display：地址显示纯函数（零 import leaf；web 经 alias 按源码消费同一份）。
 export {

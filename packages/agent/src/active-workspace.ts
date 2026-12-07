@@ -27,7 +27,17 @@ import { isUsableDirectory } from './member-cwd.js';
 export type ActiveWorkspaceErrorCode =
   | 'active_workspace_not_absolute'
   | 'active_workspace_not_a_directory'
-  | 'active_workspace_is_main_checkout';
+  | 'active_workspace_is_main_checkout'
+  /**
+   * 批③（main 裁 ③）：绑定目录**严格**落在任一 worktree 根内且不等于该根。
+   * own 要么等于某根、要么与所有根不相交——写期「受保护根优先于 own 豁免」才不会锁死合法绑定。
+   */
+  | 'active_workspace_inside_worktree'
+  /**
+   * 批③（main 裁 ④，纳入批② 候裁 1）：worktree 枚举失败（git 不可用／超时／解析失败）——
+   * **fail-loud 拒绝**；仅「不是 git 仓库」放行（该项不适用）。
+   */
+  | 'active_workspace_enumeration_failed';
 
 export type ActiveWorkspaceCheck =
   | { ok: true; value: string }
@@ -100,19 +110,51 @@ export interface WorktreeListing {
   roots: string[];
 }
 
+/**
+ * 枚举失败原因（main 裁 ④）：**仅「非 git 仓库」放行**（视同无受保护根／校验项不适用）；
+ * 其余（git 不可用／超时／解析失败）一律按**枚举失败**处理。
+ */
+export type WorktreeListFailure =
+  | 'not_a_repo'
+  | 'git_unavailable'
+  | 'timeout'
+  | 'parse_failed'
+  /**
+   * 闸1 必修 F2：存在**无法归一化为宿主绝对路径**的 root（如 WSL 原生 `/home/...`）——
+   * 这种 root 与宿主路径永不相等 ⇒ `isWithin` 恒 false ⇒ **该 worktree 静默不受保护**。
+   * 故按枚举失败处理（deny 模式 fail-loud／ask 回落），绝不静默放行。
+   */
+  | 'unnormalized_root';
+
+export type WorktreeListResult =
+  | { ok: true; listing: WorktreeListing }
+  | { ok: false; reason: WorktreeListFailure };
+
 interface CachedListing {
   listing: WorktreeListing;
   /** 失效判据：主 checkout `.git/worktrees` 目录 mtime（worktree add/remove 会改它）。 */
   worktreesDirMtimeMs: number | undefined;
+  /**
+   * 闸1 建议 F1：**正缓存 TTL 上界**（与负缓存同源 5s）——`git worktree move` 只重写
+   * `<name>/gitdir` 与目标 `.git` 文件，**父目录 mtime 不变** ⇒ 仅靠 mtime 会漏；
+   * 同 tick 内 add+remove 也可能漏。TTL 到期即重枚举。
+   */
+  expiresAt: number;
+}
+
+interface CachedFailure {
+  reason: WorktreeListFailure;
+  expiresAt: number;
 }
 
 const listingCache = new Map<string, CachedListing>();
 /**
- * 批③（main 裁 ①）：枚举失败的**短 TTL 负缓存**——避免每次工具调用都重试一次 git
- * （每次最多 5s 超时）。TTL 到期后自然重试。
+ * 批③（main 裁 ①/②＋闸1 F1）：worktree 枚举缓存的 TTL——**正/负缓存同源，写死 5s，不新增配置键**。
+ * 负缓存避免每次工具调用都重试一次 git（每次最多 5s 超时）；正缓存 TTL 兜住
+ * `git worktree move`（父目录 mtime 不变）与同 tick add+remove 的漏判。
  */
-const NEGATIVE_TTL_MS = 5000;
-const failureCache = new Map<string, number>();
+const CACHE_TTL_MS = 5000;
+const failureCache = new Map<string, CachedFailure>();
 
 /** 主 checkout 的 `.git/worktrees` 目录 mtime；目录不存在（无 linked worktree）⇒ undefined。 */
 function worktreesDirMtimeMs(mainRoot: string | undefined): number | undefined {
@@ -124,12 +166,37 @@ function worktreesDirMtimeMs(mainRoot: string | undefined): number | undefined {
   }
 }
 
-function enumerateWorktrees(cwd: string): WorktreeListing | undefined {
+/** 把 execFileSync 的失败归类（main 裁 ④）：仅「不是 git 仓库」可放行。 */
+function classifyGitFailure(error: unknown): WorktreeListFailure {
+  const failure = error as { code?: unknown; signal?: unknown; killed?: unknown; stderr?: unknown };
+  if (failure.code === 'ENOENT') return 'git_unavailable';
+  if (failure.killed === true || failure.signal === 'SIGTERM') return 'timeout';
+  const stderr = typeof failure.stderr === 'string' ? failure.stderr : String(failure.stderr ?? '');
+  if (/not a git repository/i.test(stderr)) return 'not_a_repo';
+  return 'git_unavailable';
+}
+
+/**
+ * 把 git 输出的一条 root 归一化为**宿主绝对路径**；做不到 ⇒ `undefined`（闸1 必修 F2：
+ * 未归一化的 root 会让该 worktree 静默不受保护，必须按枚举失败处理）。
+ */
+function normalizeRoot(value: string): string | undefined {
+  const host = toHostPath(value);
+  const hostAbsolute =
+    process.platform === 'win32'
+      ? /^[a-zA-Z]:[\\/]/.test(host) || host.startsWith('\\\\')
+      : path.isAbsolute(host);
+  if (!hostAbsolute) return undefined;
+  return realOrSelf(host);
+}
+
+function enumerateWorktrees(cwd: string): WorktreeListResult {
   try {
     const out = execFileSync('git', ['worktree', 'list', '--porcelain'], {
       cwd,
       encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
+      // stderr 必须留管道：失败归类要区分「不是 git 仓库」与「git 不可用」。
+      stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 5000,
       windowsHide: true,
     });
@@ -140,13 +207,14 @@ function enumerateWorktrees(cwd: string): WorktreeListing | undefined {
       if (value === '') continue;
       // 逐条归一化到宿主路径：混合环境（WSL 建的 worktree 记成 `/mnt/d/...`）下
       // 不归一化会让「自己的根剔除」与 `isWithin` 全部失配（保护静默失效）。
-      const canonical = realOrSelf(toHostPath(value));
+      const canonical = normalizeRoot(value);
+      if (canonical === undefined) return { ok: false, reason: 'unnormalized_root' };
       if (!roots.includes(canonical)) roots.push(canonical);
     }
-    if (roots.length === 0) return undefined;
-    return { mainRoot: roots[0], roots };
-  } catch {
-    return undefined;
+    if (roots.length === 0) return { ok: false, reason: 'parse_failed' };
+    return { ok: true, listing: { mainRoot: roots[0], roots } };
+  } catch (error) {
+    return { ok: false, reason: classifyGitFailure(error) };
   }
 }
 
@@ -155,44 +223,42 @@ function enumerateWorktrees(cwd: string): WorktreeListing | undefined {
  * 禁止第二套 `git worktree list` 枚举）。
  *
  * 缓存按 `cwd`（realpath）键；失效判据＝主 checkout `.git/worktrees` 目录 mtime
- * （`git worktree add/remove` 必改它）。非仓库 / git 不可用 ⇒ `undefined`，并进**短 TTL 负缓存**
- * （`NEGATIVE_TTL_MS`，main 裁 ①：避免每次工具调用都重试一次 git）；TTL 到期后自然重算。
+ * （`git worktree add/remove` 必改它）。失败返回 `{ ok: false, reason }` 并进**短 TTL 负缓存**
+ * （`NEGATIVE_TTL_MS`，写死 5s）；**调用方按 `reason` 决定放行与否**（main 裁 ④：
+ * 仅 `not_a_repo` 放行）。
  */
-export function listWorktrees(cwd: string): WorktreeListing | undefined {
+export function listWorktrees(cwd: string): WorktreeListResult {
   const key = realOrSelf(cwd);
   const cached = listingCache.get(key);
   if (
     cached !== undefined &&
+    Date.now() < cached.expiresAt &&
     cached.worktreesDirMtimeMs === worktreesDirMtimeMs(cached.listing.mainRoot)
   ) {
-    return cached.listing;
+    return { ok: true, listing: cached.listing };
   }
-  const failedUntil = failureCache.get(key);
-  if (failedUntil !== undefined && Date.now() < failedUntil) return undefined;
-  const listing = enumerateWorktrees(key);
-  const resolved =
-    listing ??
+  const failed = failureCache.get(key);
+  if (failed !== undefined && Date.now() < failed.expiresAt) {
+    return { ok: false, reason: failed.reason };
+  }
+  let result = enumerateWorktrees(toHostPath(key));
+  if (!result.ok) {
     // 混合环境兜底：cwd 若是 linked worktree 且其 `.git` 文件是另一种路径方言（WSL 写的），
     // git 读不懂 ⇒ 用 fs 定位主 checkout，在**主 checkout** 枚举（同一仓库 ⇒ 同一列表）。
-    (() => {
-      const mainRoot = mainCheckoutRootFrom(key);
-      return mainRoot === undefined ? undefined : enumerateWorktrees(toHostPath(mainRoot));
-    })();
-  if (resolved === undefined) {
-    failureCache.set(key, Date.now() + NEGATIVE_TTL_MS);
-    return undefined;
+    const mainRoot = mainCheckoutRootFrom(key);
+    if (mainRoot !== undefined) result = enumerateWorktrees(toHostPath(mainRoot));
+  }
+  if (!result.ok) {
+    failureCache.set(key, { reason: result.reason, expiresAt: Date.now() + CACHE_TTL_MS });
+    return result;
   }
   failureCache.delete(key);
   listingCache.set(key, {
-    listing: resolved,
-    worktreesDirMtimeMs: worktreesDirMtimeMs(resolved.mainRoot),
+    listing: result.listing,
+    worktreesDirMtimeMs: worktreesDirMtimeMs(result.listing.mainRoot),
+    expiresAt: Date.now() + CACHE_TTL_MS,
   });
-  return resolved;
-}
-
-/** 该目录所属 git 仓库的**主 worktree**；非仓库 / git 不可用 ⇒ `undefined`（本项不适用）。 */
-function mainWorktreeOf(dir: string): string | undefined {
-  return listWorktrees(dir)?.mainRoot;
+  return result;
 }
 
 /** `child` 是否等于 `parent` 或落在其下（两条路径都已 realpath；win32 比较天然大小写不敏感）。 */
@@ -223,12 +289,33 @@ export function checkActiveWorkspace(candidate: string): ActiveWorkspaceCheck {
     };
   }
   const resolved = realOrSelf(value);
-  const main = mainWorktreeOf(resolved);
+  const listed = listWorktrees(resolved);
+  if (!listed.ok) {
+    // main 裁 ④：仅「不是 git 仓库」放行（该项不适用）；其余一律 fail-loud 拒绝。
+    if (listed.reason === 'not_a_repo') return { ok: true, value: resolved };
+    return {
+      ok: false,
+      code: 'active_workspace_enumeration_failed',
+      message: `active_workspace could not be validated: git worktree enumeration failed (${listed.reason})`,
+    };
+  }
+  const main = listed.listing.mainRoot;
   if (main !== undefined && isInside(realOrSelf(main), resolved)) {
     return {
       ok: false,
       code: 'active_workspace_is_main_checkout',
       message: `active_workspace must not resolve into the main checkout: ${resolved} (main worktree: ${main})`,
+    };
+  }
+  // main 裁 ③：绑定目录不得**严格**落在任一 worktree 根内（等于某根可以；与所有根不相交可以）。
+  const container = listed.listing.roots.find(
+    (root) => root !== resolved && isInside(root, resolved),
+  );
+  if (container !== undefined) {
+    return {
+      ok: false,
+      code: 'active_workspace_inside_worktree',
+      message: `active_workspace must not be a subdirectory of a worktree root: ${resolved} (worktree root: ${container})`,
     };
   }
   return { ok: true, value: resolved };
@@ -248,8 +335,9 @@ const MODULE_DIR = import.meta.dir;
  *   **他人 worktree 根与主 checkout 优先于 own 豁免**——own 豁免只对「不落在任何其他
  *   worktree 根内」的路径生效（因此把 `activeWorkspace` 绑到包含他人 worktree 的父目录
  *   也不能绕过保护；若 own 只是某个 worktree 的子目录，则该 worktree 根仍在保护集内）。
- * - 枚举失败（非仓库 / git 不可用 / 超时）⇒ `protectedRoots: []` ＋ **`enumerationFailed: true`**
- *   （main 裁 ①：工具侧据此 deny 模式 fail-loud、ask 模式回落 ask、off 不受限）。
+ * - 枚举失败 ⇒ `protectedRoots: []` ＋ 按原因分流（main 裁 ④）：**仅「不是 git 仓库」**
+ *   视同无受保护根（不标失败）；git 不可用／超时／解析失败 ⇒ **`enumerationFailed: true`**
+ *   （工具侧据此 deny 模式返回 deny＋可见 reason、ask 模式回落 ask、off 不受限）。
  */
 export function protectedRootsFor(activeWorkspace: string | undefined): {
   protectedRoots: string[];
@@ -264,15 +352,17 @@ export function protectedRootsFor(activeWorkspace: string | undefined): {
   // （不依赖 git 读 linked worktree 的 `.git` 文件——混合环境下它可能是另一种路径方言）；
   // 定位失败才退回「在本安装树枚举」（同一仓库 ⇒ 同一列表）。
   const mainRoot = mainCheckoutRootFrom(MODULE_DIR);
-  const listing =
-    mainRoot === undefined
-      ? listWorktrees(MODULE_DIR)
-      : (listWorktrees(toHostPath(mainRoot)) ?? listWorktrees(MODULE_DIR));
-  if (listing === undefined) {
-    return { protectedRoots: [], ownWorkspace: own, enumerationFailed: true };
+  const primary = mainRoot === undefined ? undefined : listWorktrees(toHostPath(mainRoot));
+  const listed = primary !== undefined && primary.ok ? primary : listWorktrees(MODULE_DIR);
+  if (!listed.ok) {
+    return {
+      protectedRoots: [],
+      ownWorkspace: own,
+      ...(listed.reason === 'not_a_repo' ? {} : { enumerationFailed: true }),
+    };
   }
   return {
-    protectedRoots: listing.roots.filter((root) => root !== own),
+    protectedRoots: listed.listing.roots.filter((root) => root !== own),
     ownWorkspace: own,
   };
 }

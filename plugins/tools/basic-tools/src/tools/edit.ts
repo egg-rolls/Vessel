@@ -157,7 +157,8 @@ export function createEditTool(boundary: PathBoundary, config: BasicToolsConfig)
           // 批③：host 侧按成员**显式**工作区补受保护根（`ctx.activeWorkspace`）再判定。
           const callBoundary = withWriteConfine(boundary, ctx.activeWorkspace);
           const target = resolveToolPath(resolveCallCwd(config, ctx.cwd).path, inputPath);
-          // main 裁 ①：deny 模式且枚举失败 ⇒ **抛错**（authorize 不吞 ⇒ 错误可见）。
+          // main 裁 ①（最终）：deny 模式且枚举失败 ⇒ **抛错 fail-loud**（`authorize` 不吞 ⇒ 原因可见）。
+          // 分类理由＝基础设施故障而非策略拒绝；`checkPermission` 无 reason 通道（main 撤回先前改判）。
           if (isWriteConfineEnumerationDenial(target, callBoundary)) {
             throw new Error(WRITE_CONFINE_ENUMERATION_FAILED_TEXT);
           }
