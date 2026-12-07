@@ -260,6 +260,9 @@ function normalizeConfigValue(key: string, raw: unknown): string | boolean | num
  *   无 token_id / scope），故**不得用 token_id 等字段猜**——判定表达式只认鉴权层单源标记。
  * - `session_id`：沿用既有口径（桥从 ToolContext 注入，显式传入优先）⇒ **调用方可自报**，
  *   只作辅助线索，不作身份判据。
+ * - `request_id`：`ctx.request_id`——dispatcher 逐次注入的 RPC 信封 id
+ *   （`packages/serve/src/rpc.ts:578-580`），即审计记录的 **correlation 根**；信封 id 由
+ *   调用方生成 ⇒ 同样**只作关联线索，不作身份判据**（与 session_id 同口径）。
  * - `server_env`：**服务端进程**的平台元数据（数据根 / 用户配置路径 / gateway 实例名），
  *   **只给 key + value_hash**（明文绝不落盘）；**非 caller 身份、禁用于归属**——任何
  *   归属判定都不得读它（设计 §5/§10.3 的 caller env-info 未实施，另卡）。
@@ -276,6 +279,7 @@ interface CallerAttribution {
   writerRole: CapabilityAuditWriterRole;
   agentId?: string;
   sessionId?: string;
+  requestId?: string;
   serverEnv?: CapabilityAuditServerEnvItem[];
 }
 
@@ -302,6 +306,7 @@ function callerAttribution(
           : 'human',
     ...(agentId !== undefined ? { agentId } : {}),
     ...(sessionId !== undefined ? { sessionId } : {}),
+    ...(ctx.request_id !== undefined ? { requestId: ctx.request_id } : {}),
     ...(serverEnv.length > 0 ? { serverEnv } : {}),
   };
 }
@@ -339,7 +344,7 @@ async function executeBTierWrite(input: {
   const valueHash = createHash('sha256')
     .update(JSON.stringify(value ?? null), 'utf-8')
     .digest('hex');
-  // 归属字段 additive（P0 微批 2）：B 档审计记录带上 connection / writer_role / tier / server_env。
+  // 归属字段 additive（P0 微批 2）：B 档审计记录带上 connection / writer_role / tier / request_id / server_env。
   const auditBase = { ...attribution, method, key, valueHash, tier: 'B' as const };
   const deny: (reason: string, code: 'invalid_params' | 'forbidden' | 'not_supported') => never = (
     reason,

@@ -87,6 +87,8 @@ export interface CapabilityAuditRecord {
   writer_role?: CapabilityAuditWriterRole;
   /** 归属字段（additive）：键分级（A / B / C / unknown）。 */
   tier?: 'A' | 'B' | 'C' | 'unknown';
+  /** 归属字段（additive）：RPC 请求信封 id（correlation 根；dispatcher 逐次注入 `ctx.request_id`）。 */
+  request_id?: string;
   /** server-env（additive）：服务端平台元数据，只给 key + value_hash；非 caller 身份、禁用于归属。 */
   server_env?: CapabilityAuditServerEnvItem[];
 }
@@ -107,6 +109,7 @@ export interface CapabilityAuditEntry {
   connection?: 'http' | 'ws' | 'local';
   writerRole?: CapabilityAuditWriterRole;
   tier?: 'A' | 'B' | 'C' | 'unknown';
+  requestId?: string;
   serverEnv?: CapabilityAuditServerEnvItem[];
 }
 
@@ -146,6 +149,7 @@ export function createCapabilityAudit(options: CapabilityAuditOptions = {}): Cap
         ...(entry.connection !== undefined ? { connection: entry.connection } : {}),
         ...(entry.writerRole !== undefined ? { writer_role: entry.writerRole } : {}),
         ...(entry.tier !== undefined ? { tier: entry.tier } : {}),
+        ...(entry.requestId !== undefined ? { request_id: entry.requestId } : {}),
         ...(entry.serverEnv !== undefined ? { server_env: entry.serverEnv } : {}),
       };
       // 台账摘要行（§3 审计落地：运行时日志与审计记录同源派生，单条 record 对象
