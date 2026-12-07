@@ -578,7 +578,34 @@ export function assemblePlatformHttp(opts: PlatformGatewayOptions): PlatformHttp
 
   const allowedOrigins = normalizeAllowedOrigins(opts.allowedOrigins);
   const nodeOrigins = normalizeAllowedOrigins(opts.nodeOrigins);
-  const hubOrigins = normalizeAllowedOrigins(opts.hubOrigins);
+  // q-hub-health-csp-connect-src：hub origin 真值**每响应求值** —— CSP `connect-src` 与
+  // `platform.whoami.hub_origins` 共用这一个读取口（单一真值，不造第二套）；数组入参向后兼容。
+  const evaluateHubOrigins = (): string[] => {
+    const raw = typeof opts.hubOrigins === 'function' ? opts.hubOrigins() : opts.hubOrigins;
+    return normalizeAllowedOrigins(raw === undefined ? undefined : [...raw]);
+  };
+  // 启动期先求值一次：非法 origin 仍在启动期 fail-fast（与 0.50 逐字一致）。
+  evaluateHubOrigins();
+  const readHubOrigins = (): string[] => {
+    try {
+      return evaluateHubOrigins();
+    } catch (error) {
+      // 每响应求值不能把非法值升级成 500：fail-closed（不放行）+ error 日志（不静默）。
+      logEvent('error', 'platform.hub_origins_invalid', {
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    }
+  };
+  /**
+   * hub **实际 bound** 主 origin；取不到 / 非法 ⇒ `undefined`（`platform.whoami` 省略该键，
+   * 绝不填 config 派生值）。归一用 `hub_origins` 同一把尺，前端按字符串比对才成立。
+   */
+  const readHubOrigin = (): string | undefined => {
+    const raw = typeof opts.hubOrigin === 'function' ? opts.hubOrigin() : opts.hubOrigin;
+    if (typeof raw !== 'string' || raw.trim() === '') return undefined;
+    return normalizeOriginPattern(raw) ?? undefined;
+  };
   // 0.61：派生来源集 D 的**全量**（回环 + 本机网卡验证过的私网）只进 CSP ——
   // 否则「局域网 node 的页面调本机平台」会被 CSP 挡掉；CORS 侧只取回环子集（见下）。
   const derivedOrigins = normalizeAllowedOrigins(
@@ -988,6 +1015,10 @@ export function assemblePlatformHttp(opts: PlatformGatewayOptions): PlatformHttp
             resolveNodeCredential: opts.resolveNodeCredential,
             version,
             proxy: { enabled: proxy.enabled, basePath: PROXY_BASE_PATH },
+            // q-hub-health-csp-connect-src：与 CSP `connect-src` **同一读取口**（每请求求值）；
+            // `platform.whoami` 的 `hub_origins` / `hub_origin` 由此出，不另存第二份真值。
+            hubOrigins: readHubOrigins,
+            hubOrigin: readHubOrigin,
             // Q4-C：优雅退出注入 + 反代密钥「已配置」位（远程闸 4 fail-closed 用）。
             shutdown: opts.shutdown,
             // q-start-semantics：down node 重拉注入（同步等 report；未注入 = not_found 零表面）。
@@ -1092,7 +1123,7 @@ export function assemblePlatformHttp(opts: PlatformGatewayOptions): PlatformHttp
                 httpAllowedOrigins,
                 {
                   frameSrc: cspNodeOrigins,
-                  connectSrc: [...cspNodeOrigins, ...hubOrigins],
+                  connectSrc: [...cspNodeOrigins, ...readHubOrigins()],
                 },
                 { host: edge.host, protocol: edge.protocol },
               ),

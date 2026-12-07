@@ -7,6 +7,7 @@
  */
 
 import type { AuthSettings } from '../auth/routes.js';
+import type { PlatformAuthMode } from './auth.js';
 import type { EnginePoolMetricsFacts } from './metrics.js';
 
 /** 平台侧注入的 node 描述；G3 起一个平台可注入多个本地 node。 */
@@ -38,6 +39,26 @@ export interface PlatformNodeSummary {
   status: PlatformNodeStatus;
   last_seen?: number;
   version?: string;
+}
+
+/**
+ * `platform.whoami` 的结果（additive）。
+ *
+ * q-hub-health-csp-connect-src：`hub_origins` / `hub_origin` 与 CSP `connect-src`
+ * 读**同一 getter**（单一真值，每响应求值）：
+ * - `hub_origins`：网关允许浏览器直连的 hub origin 集合；**恒为数组**，未配置 hub 直连
+ *   ⇒ `[]`（前端据此进「显式未配置」态，不静默回落）。
+ * - `hub_origin`：hub **实际 bound** 主 origin（adopt / settle 拿到）；取不到 ⇒ **省略该键**
+ *   （JSON 里键不存在），绝不填 config 派生值。
+ *
+ * 老前端忽略这两个键，行为不变（同 0.58 `proxy` 能力位先例）。
+ */
+export interface PlatformWhoAmIResult {
+  authenticated: boolean;
+  mode: PlatformAuthMode;
+  proxy: { enabled: boolean; base_path: string };
+  hub_origins: string[];
+  hub_origin?: string;
 }
 
 /**
@@ -160,8 +181,20 @@ export interface PlatformGatewayOptions {
    * 传全量 D 也是安全的：这里只会加、不会减，也不会把私网地址放进 CORS。
    */
   derivedOrigins?: readonly string[];
-  /** 0.50：Hub 页浏览器直连的 Hub origin；只并入 CSP `connect-src`。 */
-  hubOrigins?: string[];
+  /**
+   * 0.50：Hub 页浏览器直连的 Hub origin；只并入 CSP `connect-src`。
+   *
+   * q-hub-health-csp-connect-src：真值改为**每响应求值** —— 传 getter 时平台在每个响应上
+   * 重读一次（组合根在 hub 就绪后更新**同一真值**；CSP `connect-src` 与
+   * `platform.whoami.hub_origins` 共用这一个读取口，不造第二套真值）。
+   * 数组入参保持向后兼容（其它调用方零改动）。
+   */
+  hubOrigins?: string[] | (() => readonly string[] | undefined);
+  /**
+   * q-hub-health-csp-connect-src：hub **实际 bound** 主 origin（`platform.whoami.hub_origin`
+   * 消费）。取不到 = 省略，**绝不**用 config 派生值顶替。同样支持 getter（每响应求值）。
+   */
+  hubOrigin?: string | (() => string | undefined);
   /** `apps/web/dist`；启动时必须存在 `index.html`。 */
   staticDir: string;
   /**

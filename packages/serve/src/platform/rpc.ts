@@ -15,6 +15,7 @@ import type {
   PlatformNodeCredential,
   PlatformPortAllocationResult,
   PlatformRespawnReport,
+  PlatformWhoAmIResult,
 } from './types.js';
 
 /** 平台方法 allowlist（契约 §2.3 冻结；Q4-C 表尾 additive `gateway.shutdown`；
@@ -76,6 +77,16 @@ export interface PlatformRpcContext {
    * `platform.nodes.credentials` 因此**降级为 CLI 专用**（见该方法内的注释）。
    */
   proxy?: { enabled: boolean; basePath: string } | undefined;
+  /**
+   * q-hub-health-csp-connect-src：hub origin 真值读取口 —— 与 CSP `connect-src` **同一 getter**
+   * （单一真值，每请求求值）。省略 = 未配置 hub 直连（`platform.whoami.hub_origins` 仍恒为 `[]`）。
+   */
+  hubOrigins?: () => readonly string[];
+  /**
+   * q-hub-health-csp-connect-src：hub **实际 bound** 主 origin 读取口；取不到 ⇒ `undefined`
+   * ⇒ `platform.whoami` **省略** `hub_origin`（绝不填 config 派生值）。
+   */
+  hubOrigin?: () => string | undefined;
   /**
    * Q4-C：组合根注入的进程内优雅退出序列（含 lock.release + exit）；受理 defer 由 rpc 层保证。
    * 省略 = `gateway.shutdown` 回 not_found（与未知方法同，零表面）。
@@ -303,18 +314,20 @@ export async function handlePlatformRpc(
     case 'platform.whoami': {
       // 0.58：`proxy` 是**能力位**：前端据此决定「数据面走平台代理」还是「直连 node」。
       // 老前端忽略这个键，行为不变。
-      return success(
-        id,
-        {
-          authenticated: ctx.auth.mode === 'token',
-          mode: ctx.auth.mode,
-          proxy: {
-            enabled: ctx.proxy?.enabled === true,
-            base_path: ctx.proxy?.basePath ?? '/nodes',
-          },
+      const hubOrigin = ctx.hubOrigin?.();
+      const result: PlatformWhoAmIResult = {
+        authenticated: ctx.auth.mode === 'token',
+        mode: ctx.auth.mode,
+        proxy: {
+          enabled: ctx.proxy?.enabled === true,
+          base_path: ctx.proxy?.basePath ?? '/nodes',
         },
-        extra,
-      );
+        // q-hub-health-csp-connect-src（additive）：与 CSP `connect-src` **同一 getter**
+        // （单一真值）；恒为数组，未配置 hub 直连 = `[]`。`hub_origin` 取不到 ⇒ 省略该键。
+        hub_origins: [...(ctx.hubOrigins?.() ?? [])],
+        ...(hubOrigin !== undefined ? { hub_origin: hubOrigin } : {}),
+      };
+      return success(id, result, extra);
     }
     case 'platform.health.get': {
       return success(

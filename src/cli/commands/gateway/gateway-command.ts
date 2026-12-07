@@ -38,6 +38,8 @@ import {
   classifyGatewayStartAudit,
   formatEventLine,
   isSupervisorSpawn,
+  logEvent,
+  normalizeAllowedOrigins,
   type PlatformPortAllocationResult,
   platformListenGuard,
   recordGatewayRestartAuditToFile,
@@ -3297,8 +3299,11 @@ function localhostDisplayUrl(url: string): string {
  * 平台页面的浏览器 Origin 列表（0.50）：平台永远是 http 监听，回环/通配绑定下
  * 用户可能用 `127.0.0.1` / `localhost` / `[::1]` 任一地址打开页面，三种都注入；
  * 具体非通配 host 只注入它自己。只产出合法 `scheme://host[:port]` origin。
+ *
+ * q-hub-health-csp-connect-src：`tls` 缺省 false（http，与 0.50 逐字一致）；实际 bound
+ * 是 https（hub 配了 `hub.tls`）时由调用方显式传 true，CSP 放行集才与实际监听同 scheme。
  */
-function platformBrowserOrigins(host: string, port: number): string[] {
+function platformBrowserOrigins(host: string, port: number, tls = false): string[] {
   const normalized = host.trim().toLowerCase();
   const loopbackish =
     normalized === '' ||
@@ -3309,12 +3314,50 @@ function platformBrowserOrigins(host: string, port: number): string[] {
     normalized === '0.0.0.0' ||
     normalized === '::' ||
     normalized === '[::]';
-  if (!loopbackish) return [nodeOriginOf(host, port, false)];
+  if (!loopbackish) return [nodeOriginOf(host, port, tls)];
   return [
-    nodeOriginOf('127.0.0.1', port, false),
-    nodeOriginOf('localhost', port, false),
-    nodeOriginOf('::1', port, false),
+    nodeOriginOf('127.0.0.1', port, tls),
+    nodeOriginOf('localhost', port, tls),
+    nodeOriginOf('::1', port, tls),
   ];
+}
+
+/**
+ * q-hub-health-csp-connect-src：hub **实际 bound** url → 浏览器 origin 真值。
+ *
+ * `hub.lock.url` 由 hub 进程按**实际监听**写成 `${scheme}://${hostname}:${actualPort}`
+ * （`src/hub/server.ts`；动态端口 `port=0` 亦覆盖），这里只读它、不推导端口：
+ * - `origins`：与 CSP `connect-src` 同形的浏览器 origin 集合（回环族三元素 / 非回环单元素）；
+ * - `origin`：实际监听主 origin（`normalizeOriginHost` 归一：`0.0.0.0`→`127.0.0.1`、
+ *   `::1`→`[::1]`），**恒为 `origins` 的成员**（前端规则 1「`hub_origin` ∈ `hub_origins`」
+ *   因此成立）。
+ *
+ * 两者都过 `normalizeAllowedOrigins`（平台 CSP 与 `platform.whoami` 用的同一把归一尺）。
+ * 解析不出合法 http(s) origin ⇒ `null`，调用方保持 config 派生并打供给侧日志，**不猜**。
+ */
+function hubOriginsFromBoundUrl(url: string): { origins: string[]; origin: string } | null {
+  const match = /^(https?):\/\/(.+):(\d+)\/?$/.exec(url.trim());
+  if (match === null) return null;
+  const scheme = match[1];
+  const host = match[2];
+  const portText = match[3];
+  if (scheme === undefined || host === undefined || portText === undefined) return null;
+  const port = Number(portText);
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) return null;
+  const tls = scheme === 'https';
+  try {
+    const origins = normalizeAllowedOrigins(platformBrowserOrigins(host, port, tls));
+    const origin = normalizeAllowedOrigins([nodeOriginOf(host, port, tls)])[0];
+    return origin === undefined ? null : { origins, origin };
+  } catch {
+    // 非法 origin（hub 只接受裸 host / IP，正常不发生）⇒ 按「取不到」处理。
+    return null;
+  }
+}
+
+/** 两组 origin 是否逐项相同（顺序敏感；用于判断「已加载页面是否需要 reload」）。 */
+function sameOriginList(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
 async function preparePlatformStart(options: {
@@ -4242,6 +4285,57 @@ export async function runPlatformGatewayForeground(
     // 0.50：本地 Hub 是独立进程；启动失败只 warning，不阻断 gateway。
     // 手工/外部启动的 Hub 走 adopt，不记 manifest（`gateway stop` 不会杀它）。
     // 0.55：Hub 也分段——命中 adopt 立刻拿到 url；本进程 spawn 的只等 settle。
+    //
+    // q-hub-health-csp-connect-src：hub origin **单一真值**（可变）—— CSP `connect-src` 与
+    // `platform.whoami.hub_origins` 每响应读同一个 getter；`hub_origin` 只装**实际 bound**。
+    // 初值 = config 派生（0.50 行为不变）；adopt 命中 ⇒ 立刻换实际 bound；本进程 spawn ⇒
+    // settle 拿到 `report.hub.url` 后更新同一真值。实际 bound 取不到 ⇒ 保持 config 派生并打
+    // 供给侧日志（`source:'config_derived'`），**绝不猜**。
+    const configHubOrigins =
+      Number.isInteger(hubPort) && hubPort > 0
+        ? platformBrowserOrigins(hubHostname, hubPort)
+        : undefined;
+    let hubOriginsTruth: string[] | undefined = configHubOrigins;
+    let hubOriginTruth: string | undefined;
+    /** 供给侧降级：实际 bound 不可得 ⇒ 保持 config 派生 + warn（与消费侧回落字段可区分）。 */
+    const noteHubOriginDegraded = (via: 'begin' | 'adopt' | 'settle', reason: string): void => {
+      logEvent('warn', 'hub_origin_supply_degraded', {
+        via,
+        reason,
+        source: 'config_derived',
+        csp_origins: [...(configHubOrigins ?? [])],
+      });
+    };
+    /** 实际 bound url ⇒ 更新同一真值（origins + origin）+ 结构化日志；解析不出 ⇒ 降级不猜。 */
+    const applyHubBoundUrl = (url: string, via: 'adopt' | 'settle'): void => {
+      const bound = hubOriginsFromBoundUrl(url);
+      if (bound === null) {
+        noteHubOriginDegraded(via, 'bound_url_unparseable');
+        return;
+      }
+      // 真源缺口观测锚：实际 bound ∉ **config 派生**放行集 ⇒ CSP 真源原本覆盖不到实际监听。
+      const cspOrigins = normalizeAllowedOrigins(configHubOrigins);
+      if (!cspOrigins.includes(bound.origin)) {
+        logEvent('error', 'hub_origin_csp_mismatch', {
+          actual_origin: bound.origin,
+          csp_origins: cspOrigins,
+          source: via,
+        });
+      }
+      const previousOrigins = [...(hubOriginsTruth ?? [])];
+      const previousHubOrigin = hubOriginTruth;
+      hubOriginsTruth = bound.origins;
+      hubOriginTruth = bound.origin;
+      logEvent('info', 'hub_origin_bound_updated', {
+        source: via,
+        previous_origins: previousOrigins,
+        origins: [...bound.origins],
+        hub_origin: bound.origin,
+        // 诚实界②：CSP 随响应下发、页面生命周期内不变 ⇒ 真值变了，**已加载页面须 reload**。
+        page_reload_required:
+          !sameOriginList(previousOrigins, bound.origins) || previousHubOrigin !== bound.origin,
+      });
+    };
     let hubBegin: HubSupervisorBeginResult | undefined;
     if (hubAutoStart) {
       hubBegin = await supervisor.beginHub({ dataDir: hubDataDir });
@@ -4255,6 +4349,11 @@ export async function runPlatformGatewayForeground(
             }),
           ),
         );
+        noteHubOriginDegraded('begin', 'hub_begin_failed');
+      } else if (hubBegin.adopted) {
+        // adopt：活 hub 的 `hub.lock.url` 就是实际 bound（含动态端口）；空串 ⇒ 不猜。
+        if (hubBegin.url !== '') applyHubBoundUrl(hubBegin.url, 'adopt');
+        else noteHubOriginDegraded('adopt', 'bound_url_unavailable');
       }
     }
 
@@ -4399,9 +4498,11 @@ export async function runPlatformGatewayForeground(
         // CSP `connect-src`/`frame-src` 取全量。
         ...(derivedOrigins.origins.length > 0 ? { derivedOrigins: derivedOrigins.origins } : {}),
         // 0.50：Hub 页浏览器直连 Hub，CSP `connect-src` 必须放行 Hub origin。
-        ...(Number.isInteger(hubPort) && hubPort > 0
-          ? { hubOrigins: platformBrowserOrigins(hubHostname, hubPort) }
-          : {}),
+        // q-hub-health-csp-connect-src：改为**每响应求值**的 getter —— 初值＝config 派生，
+        // adopt / settle 拿到实际 bound 后更新**同一真值**（CSP 与 `platform.whoami` 共用）；
+        // 未配置（config 端口非正整数）时 getter 返回 undefined ⇒ 与「不传」逐字等价。
+        hubOrigins: () => hubOriginsTruth,
+        hubOrigin: () => hubOriginTruth,
         // O3：engine 池健康导出（平台 /metrics，纯 metrics 无新 RPC）。scrape 时读
         // `poolSupervisor.members()`；池未启用 ⇒ undefined ⇒ 不登记池指标族。
         enginePool: () =>
@@ -4559,6 +4660,9 @@ export async function runPlatformGatewayForeground(
         const hub = report.hub;
         if (hub !== undefined) {
           if (hub.ok) {
+            // q-hub-health-csp-connect-src：spawn 路径的实际 bound 到手 ⇒ 更新同一真值。
+            if (hub.url !== '') applyHubBoundUrl(hub.url, 'settle');
+            else noteHubOriginDegraded('settle', 'bound_url_unavailable');
             print(ui.dim(`hub ${hub.url !== '' ? hub.url : 'running'}  (auto-started)`));
           } else {
             // 0.60：`hub_start_failed:` 这种「裸码：整句」的第二种排版收口成一行事件 ——
@@ -4566,6 +4670,7 @@ export async function runPlatformGatewayForeground(
             printErr(
               ui.warn(formatEventLine('hub.start_failed', { code: hub.code, error: hub.message })),
             );
+            noteHubOriginDegraded('settle', 'hub_start_failed');
           }
         }
         // 一次性收口：几个节点就绪、几个失败（失败原因已逐条打过）。
