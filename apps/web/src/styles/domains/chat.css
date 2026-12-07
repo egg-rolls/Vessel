@@ -2321,6 +2321,39 @@ button.tool-image-thumb:focus-visible {
   .session-time {
     font-size: var(--size-sm);
   }
+
+  /* 工具行 / 思考行（用户反馈：字号过小）：卡头在手机上各提一档 —— 工具名 11.5 → 14、
+     思考 summary 11.5 → 14 且 faint → muted（暗色档 faint 读不清），工具卡展开体 11.5 → 12.5。
+     桌面不动。 */
+  .tool-card .stream-card-title,
+  .tool-card .stream-card-title > span {
+    font-size: var(--size-base);
+  }
+
+  .reasoning-block > summary {
+    font-size: var(--size-base);
+    color: var(--muted);
+  }
+
+  .tool-card > .event-block-body {
+    font-size: var(--size-md);
+  }
+
+  /* 输入区拥挤（用户反馈：模型与思考选择器被截断）：左组（选择器）独占一行，元信息 +
+     主按钮（环 + 停止 + 发送）另起一行靠右 —— 两行都放得下，不再有截断的 pill。
+     只在左组 ≥2 个控件时生效（只有 1 个时一行放得下，不白占一行）。 */
+  .composer-toolbar:has(> :first-child > :nth-child(2)) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .composer-toolbar:has(> :first-child > :nth-child(2)) > :first-child {
+    flex: 1 0 100%;
+  }
+
+  .composer-toolbar:has(> :first-child > :nth-child(2)) > :last-child {
+    margin-left: auto;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

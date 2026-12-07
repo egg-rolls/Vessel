@@ -179,6 +179,13 @@ export function ReasoningBlock({
             }}
           >
             {nearActions.length > 0 && <MessageActions actions={nearActions} />}
+            {/* 触屏没有 hover：复制键只剩一个图标，看不出复制的是「思考」还是「正文」
+                （用户反馈：思考行复制键对象不明）。移动档在图标旁补可见文案。 */}
+            {nearActions.length > 0 && (
+              <span className="hidden text-xs text-muted max-compact:inline">
+                {onCopyBody !== undefined ? t('chat.message.copy') : t('chat.reasoning.copy')}
+              </span>
+            )}
             {clock !== '' && (
               // hover 工具栏那套（正文下方）不再重复这一段的时刻：有思考卡时时间只在这里。
               // `tabular-nums` 让数字等宽（流式时时间会从 14:02 走到 14:03，不跳宽）。

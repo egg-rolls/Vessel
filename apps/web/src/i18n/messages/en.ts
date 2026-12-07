@@ -1829,6 +1829,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.composer.uploading': 'Uploading attachment…',
   'chat.composer.expiredFiltered': '{count} expired attachment(s) were not sent.',
   'chat.composer.send': 'Send',
+  'chat.composer.stop': 'Stop generating',
   'chat.composer.hint': 'Enter to send · Shift+Enter for a new line',
   // Session references (drag a session card onto the composer): chip a11y / remove / cap.
   'chat.sessionRef.note': 'Referenced session',

@@ -482,7 +482,7 @@ export const messages = {
   // 0.17：AppShell 里其他会话 / 未归属请求的操作面
   // 0.18：Composer 槽位的三种互斥状态；多个 pending 串行处理。
   'chat.prompt.label': '对话输入槽位',
-  'chat.composer.input': '输入 prompt',
+  'chat.composer.input': '输入消息',
   'chat.prompt.permission': '权限请求',
   'chat.prompt.question': '需要你回答',
   'chat.prompt.blocking': '对话已暂停，处理完继续',
@@ -1733,11 +1733,12 @@ export const messages = {
   'chat.delete.viewRuns': '查看该会话的运行',
   'chat.composer.placeholderNoToken': '请先在设置 → 连接中配置 gateway token',
   'chat.composer.placeholderDisconnected': '连接断开，重连后可继续发送',
-  'chat.composer.placeholder': '输入 prompt',
+  'chat.composer.placeholder': '输入消息',
   'chat.composer.sending': '发送中',
   'chat.composer.uploading': '附件上传中…',
   'chat.composer.expiredFiltered': '{count} 个附件已过期，未发送。',
   'chat.composer.send': '发送',
+  'chat.composer.stop': '停止生成',
   'chat.composer.hint': 'Enter 发送 · Shift+Enter 换行',
   // 会话引用（拖拽会话卡到输入框）：chip 读屏 / 删除 / 上限提示。
   'chat.sessionRef.note': '引用会话',

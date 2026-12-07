@@ -153,8 +153,15 @@ export function ComposerUsageMeter({ usage }: { usage?: ComposerContextUsage }) 
       : t('chat.context.tokens', { used });
   return (
     <Tooltip label={label}>
-      <span className="inline-flex items-center">
+      <span className="inline-flex items-center gap-1">
         <ComposerContextMeter used={usage.used} max={usage.max} title={label} text={used} />
+        {/* 触屏没有 hover，圆环本身不解释自己是什么（用户反馈：发送键旁无标签圆环图标）。
+            移动档在环旁补一个可见的百分比；桌面仍只有环 + Tooltip。 */}
+        {percent !== undefined && (
+          <span className="hidden text-xs text-muted tabular-nums max-compact:inline">
+            {Math.round(Number(percent))}%
+          </span>
+        )}
       </span>
     </Tooltip>
   );

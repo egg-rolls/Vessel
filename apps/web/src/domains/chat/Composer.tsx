@@ -1,7 +1,13 @@
 import type { ComposerAttachment } from '@vessel-agent/plugin-ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tooltip } from '../../components/Tooltip';
-import { Button, parseSegments, RichComposer, type RichComposerHandle } from '../../components/ui';
+import {
+  Button,
+  Icon,
+  parseSegments,
+  RichComposer,
+  type RichComposerHandle,
+} from '../../components/ui';
 import type { MessageRef } from '../../gateway/types';
 import { t } from '../../i18n';
 import type { ComposerQuote } from '../../stores/composerDraftStore';
@@ -482,17 +488,6 @@ export function Composer({
             <span className="composer-target">{targetLabel}</span>
           </Tooltip>
           <span className="flex-none flex items-center gap-2.5">
-            {onStop && (
-              <Button
-                type="button"
-                variant="link"
-                className="text-danger hover:text-danger disabled:opacity-60 pointer-coarse:min-w-touch"
-                onClick={onStop}
-                disabled={stopping}
-              >
-                {stopping ? t('chat.run.stopping') : t('chat.run.stop')}
-              </Button>
-            )}
             <span className="flex-none font-mono text-xs text-muted max-compact:hidden">
               {t('chat.composer.hint')}
             </span>
@@ -542,17 +537,35 @@ export function Composer({
                   {t('common.configureConnection')}
                 </Button>
               ) : (
-                <ComposerSendButton
-                  label={
-                    submitting
-                      ? t('chat.composer.sending')
-                      : uploading
-                        ? t('chat.composer.uploading')
-                        : t('chat.composer.send')
-                  }
-                  disabled={!canSend}
-                  onClick={onSubmit}
-                />
+                <>
+                  {/* 停止键（用户反馈：位置与语义不清）：从卡头右上角的红色文字链接，挪到
+                      发送键左侧的动作簇里，并带上实心方块 + 「停止生成」字样 —— 运行中
+                      它和发送并排，但形状 / 颜色 / 文案都不同：发送仍是圆形主题色键，
+                      停止是 danger 描边胶囊（发送不打断运行，可继续排队）。 */}
+                  {onStop && (
+                    <Button
+                      type="button"
+                      variant="plain"
+                      className="h-control flex-none gap-1 rounded-full border border-danger px-2.5 py-0 text-xs text-danger hover:bg-danger-soft disabled:opacity-60"
+                      onClick={onStop}
+                      disabled={stopping}
+                    >
+                      <Icon name="stop" size={12} />
+                      {stopping ? t('chat.run.stopping') : t('chat.composer.stop')}
+                    </Button>
+                  )}
+                  <ComposerSendButton
+                    label={
+                      submitting
+                        ? t('chat.composer.sending')
+                        : uploading
+                          ? t('chat.composer.uploading')
+                          : t('chat.composer.send')
+                    }
+                    disabled={!canSend}
+                    onClick={onSubmit}
+                  />
+                </>
               )
             }
           >

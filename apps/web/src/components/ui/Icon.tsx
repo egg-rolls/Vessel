@@ -24,7 +24,8 @@ export type IconName =
   | 'gitee'
   | 'eye'
   | 'eyeOff'
-  | 'refresh';
+  | 'refresh'
+  | 'stop';
 
 /** 纸飞机：`send`（输入框发送键）与 `resend`（重发消息）共用同一支笔形。 */
 const PLANE = (
@@ -214,6 +215,13 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M2.4 6a6 6 0 0 1 9.9-2.2L15.3 6.7M.7 9.3l3 2.9A6 6 0 0 0 13.6 10" />
     </>
   ),
+  /**
+   * 实心方块：停止键（运行中，发送键左侧的「停止生成」）。
+   *
+   * 媒体键的通用「停」符号 —— 与发送的纸飞机同尺寸，一眼可辨；实心（fill 覆盖
+   * svg 的 `fill="none"`）是为了在 danger 色描边下仍有足够面积，不退化成空心框。
+   */
+  stop: <rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.5" fill="currentColor" />,
 };
 
 export function Icon({
