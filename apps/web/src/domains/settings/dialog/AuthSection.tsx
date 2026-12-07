@@ -44,7 +44,7 @@ function envStatusValue(envName: string, isSet: boolean) {
       <Badge tone={isSet ? 'success' : 'warn'}>
         {isSet ? t('settings.auth.secret.set') : t('settings.auth.secret.unset')}
       </Badge>
-      {envName.trim() !== '' && <span className="font-mono text-xs text-faint">{envName}</span>}
+      {envName.trim() !== '' && <span className="font-mono text-xs text-muted">{envName}</span>}
     </span>
   );
 }
