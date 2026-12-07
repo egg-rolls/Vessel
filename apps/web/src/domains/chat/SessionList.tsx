@@ -15,6 +15,7 @@ import {
   useLongPress,
   usePullToRefresh,
 } from '../../components/ui';
+import { relativeTime } from '../../format';
 import type { NodeRoster } from '../../gateway/team-roster';
 import type { SessionInfo, StatusKind } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
@@ -29,6 +30,8 @@ import {
   sessionRefAddressOf,
   sessionRefPayloadOf,
 } from './session-ref';
+import { sessionPreviewText } from './session-preview';
+import { loadSessionSeen, markSessionsSeen, unreadCountOf } from './session-unread';
 
 // 会话列表的「已停用 · 待移除」徽标集合：实现在零依赖模块里（门禁探针也要用），
 // 这里只做转发，保持原有 import 路径对消费方不变。
@@ -94,6 +97,19 @@ export function sessionAgentAddresses(rosters: readonly NodeRoster[]): ReadonlyM
  *
  * 会话本身永不隐藏（0.51 裁决）：agent 没了但历史还在，隐藏等于把找回入口弄丢。
  */
+
+/**
+ * 卡片上的紧凑相对时间：只到「N 分钟前 / N 小时前 / N 天前 / 刚刚」。
+ *
+ * 复用 format.ts 的 `relativeTime`（纯函数）再走 `t()`；只把「N 小时 M 分」收成
+ * 「N 小时」—— 卡片右上角一个 token 的位置，放不下两个数字。
+ */
+function compactRelative(ts: number | undefined): string | null {
+  const rel = relativeTime(ts);
+  if (rel === null) return null;
+  if (rel.key === 'time.hoursMinutesAgo') return t('time.hoursAgo', { count: rel.params.count });
+  return t(rel.key, 'params' in rel ? rel.params : undefined);
+}
 
 export function SessionList({
   sessions,
@@ -276,6 +292,27 @@ export function SessionList({
   // `.motion-appear`。reset 身份含渲染窗口与查询：showMore 翻出的历史页、搜索换屏
   // 都重认首屏；排序 / 置顶重排不改 key，天然不重播（useStableSessionOrder 冻结位置）。
   const isEntering = useEnteringItemKeys(sessions, (session) => session.session_id, listReset);
+
+  // 未读数（用户反馈：会话列表无未读数）：本浏览器已读基线 → message_count 超出部分。
+  // 语义边界见 session-unread.ts：只对本浏览器成立；首次见到的会话把当前条数记为
+  // 基线（历史消息不算未读）；正在看的会话（active）恒 0 并随刷新持续推到当前条数。
+  const [seen, setSeen] = useState(loadSessionSeen);
+  useEffect(() => {
+    setSeen((prev) => {
+      const firstSight = sessions
+        .filter((session) => !(session.session_id in prev))
+        .map((session) => ({ sessionId: session.session_id, messageCount: session.message_count }));
+      const active = sessions.find((session) => session.session_id === selectedId);
+      const entries =
+        active === undefined
+          ? firstSight
+          : [
+              ...firstSight,
+              { sessionId: active.session_id, messageCount: active.message_count },
+            ];
+      return entries.length === 0 ? prev : markSessionsSeen(prev, entries);
+    });
+  }, [sessions, selectedId]);
 
   useEffect(() => {
     if (!editingId) return;
@@ -562,6 +599,16 @@ export function SessionList({
                     const preview =
                       snippet ??
                       (session.preview && session.preview !== session.title ? session.preview : '');
+                    // 列表卡只有一行副行：原始 markdown 记号与 federation 信封头在这里
+                    // 纯文本化（用户反馈：预览泄漏原始 markdown 与 federation 信封）。
+                    const previewText = sessionPreviewText(preview);
+                    // 最后一条消息的时刻；旧数据无 timestamp 时退会话 updated_at。
+                    const lastAt = session.last_message?.at ?? session.updated_at;
+                    const timeText = compactRelative(lastAt);
+                    // 未读数：active 行恒 0（正在看），其余 = message_count − 本地已读基线。
+                    const unread = active
+                      ? 0
+                      : unreadCountOf(seen, session.session_id, session.message_count);
                     // session-card-title S5 指示 1：卡标题 = agent 名＋@team（会话名转非展示）。
                     // 名复用 cueName（四级派生单源，不新增反查）；无 agent ⇒ 兜底 sessionTitle
                     // （无 @ 段、无 cue，与现态逐字一致）。退役名灰档（is-retired）。
@@ -590,7 +637,7 @@ export function SessionList({
                       : -1;
                     // preview 只进 title tooltip，不再占一行布局。manual 时尾部追加既有
                     // named 文案（零新键）——「已命名」ICON 退出卡面后的线索承载之一。
-                    const titleTooltipBase = preview ? `${title} — ${preview}` : title;
+                    const titleTooltipBase = previewText ? `${title} — ${previewText}` : title;
                     const titleTooltip =
                       session.title_source === 'manual'
                         ? `${titleTooltipBase}｜${t('chat.sessionList.named')}`
@@ -728,6 +775,25 @@ export function SessionList({
                                     </span>
                                   </Tooltip>
                                 )}
+                                {/* 右上角：最后一条消息的相对时间 + 未读数（用户反馈：会话列表
+                                    无时间戳与未读数）。时间不抢标题：--muted、tabular-nums、
+                                    flex-none，靠 margin-left:auto 贴右缘；未读徽标在它右侧。 */}
+                                {timeText !== null && (
+                                  <time
+                                    className="session-time"
+                                    dateTime={new Date(lastAt).toISOString()}
+                                  >
+                                    {timeText}
+                                  </time>
+                                )}
+                                {unread > 0 && (
+                                  <span className="session-unread-badge">
+                                    <span aria-hidden="true">{unread > 99 ? '99+' : unread}</span>
+                                    <span className="sr-only">
+                                      {t('chat.session.unread', { count: unread })}
+                                    </span>
+                                  </span>
+                                )}
                               </span>
                               {/* 副行（Q1=(a) 后端派生 last_message，契约 5db14d4d）：
                                   normal 行第二行 = 最新对话消息 preview。复用既有
@@ -756,7 +822,7 @@ export function SessionList({
                               ) : (
                                 session.last_message && (
                                   <span className="session-preview">
-                                    {session.last_message.text}
+                                    {sessionPreviewText(session.last_message.text)}
                                   </span>
                                 )
                               )}

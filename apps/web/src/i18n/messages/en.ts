@@ -519,6 +519,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.session.running': 'Running',
   'chat.session.queued': 'Queued',
   'chat.session.pending': '{count} pending request(s)',
+  'chat.session.unread': '{count} unread message(s)',
   'chat.session.copyId': 'Copy session ID',
   'chat.session.copiedId': 'Session ID copied',
   'chat.session.copyIdTitle': 'Copy session ID: {title}',

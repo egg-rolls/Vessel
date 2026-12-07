@@ -500,6 +500,7 @@ export const messages = {
   'chat.session.running': '运行中',
   'chat.session.queued': '排队中',
   'chat.session.pending': '有 {count} 个待处理请求',
+  'chat.session.unread': '有 {count} 条未读消息',
   'chat.session.copyId': '复制会话 ID',
   'chat.session.copiedId': '已复制会话 ID',
   'chat.session.copyIdTitle': '复制会话 ID：{title}',

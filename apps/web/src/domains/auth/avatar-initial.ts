@@ -3,8 +3,10 @@
  *
  * 规则（与仓库既有风格一致；无先例处由本单定义）：
  * - **中文**（以及其它非拉丁文字）：只取**第一个字**（`张三` → `张`）；
- * - **英文名**：取前两个词的首字母（`Ada Lovelace` → `AL`）；只有一段时取首字母
- *   （`ada` → `A`）。词分隔认空格与 `.` / `_` / `-`（`ada-lovelace` 也能出 `AL`）；
+ * - **英文名**：取前两个词的首字母（`Ada Lovelace` → `AL`）；只有一段时取**前两个
+ *   字母**（`ada` → `AD`、`main` → `MA`）—— 单字母在同首字母的 agent 之间会撞字
+ *   （用户反馈：会话列表头像撞字），双字母把撞字概率降一个量级，宽度与双词档一致；
+ *   词分隔认空格与 `.` / `_` / `-`（`ada-lovelace` 也能出 `AL`）；
  * - 取的是**码点**不是 UTF-16 单元 —— 否则 CJK / emoji 会被劈开；
  * - 没有 name 时退 id（降级态里可能只有 id）；两者都没有 ⇒ `null`，组件画通用人形，
  *   而不是显示 `?` 那种像报错的东西。
@@ -42,6 +44,13 @@ export function avatarMonogram(name: string | null | undefined, id?: string | nu
     // 第二个词不是字母（`u_1`）时退回单字母：`U1` 像型号，不像人。
     if (secondFirst !== undefined && LATIN.test(secondFirst)) {
       return `${first}${secondFirst}`.toUpperCase();
+    }
+  } else {
+    // 单词（`main` / `ada`）：前两个字母，避免同首字母 agent 撞字；第二个字符不是
+    // 字母（`v2`）时退回单字母，保持「像人名不像型号」。
+    const secondLetter = Array.from(source)[1];
+    if (secondLetter !== undefined && LATIN.test(secondLetter)) {
+      return `${first}${secondLetter}`.toUpperCase();
     }
   }
   return singleChar(source);
