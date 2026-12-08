@@ -59,15 +59,33 @@ export function hasTargeting(options: AgentCallOptions): boolean {
 /** 解析传输并返回统一调用面。失败抛 AgentOwner*Error（与旧 owner 路径同口径）。 */
 export async function resolveAgentCall(options: AgentCallOptions): Promise<AgentCall> {
   if (!hasTargeting(options)) {
-    const record = await resolveAgentOwner(options.dataDir, {
+    const ownerOptions = {
       ...(options.isAlive !== undefined ? { isAlive: options.isAlive } : {}),
-    });
+    };
+    const callOptions = {
+      ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+    };
+    let record = await resolveAgentOwner(options.dataDir, ownerOptions);
     return {
       transport: 'owner',
-      call: (method, params) =>
-        callAgentOwner(record, method, params ?? {}, {
-          ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
-        }),
+      call: async (method, params) => {
+        try {
+          return await callAgentOwner(record, method, params ?? {}, callOptions);
+        } catch (error) {
+          // q-owner-client-401-retry（F-M3-1）：owner 端点 token 周期轮换（默认 10min）后，
+          // 本进程若仍持旧 token 会收到 401 `agent_owner_unauthorized`；**无服务端宽限窗**。
+          // 处理：**重读记录一次 → 用新 token 重试一次**；仍 401 则原样抛出（bounded 1 次·防自旋）。
+          // 非 401 错误一律不重试（避免掩盖真实故障）。
+          if (
+            !(error instanceof AgentOwnerRequestError) ||
+            error.code !== 'agent_owner_unauthorized'
+          ) {
+            throw error;
+          }
+          record = await resolveAgentOwner(options.dataDir, ownerOptions);
+          return callAgentOwner(record, method, params ?? {}, callOptions);
+        }
+      },
       close: async () => {},
     };
   }
