@@ -2,6 +2,12 @@
  * 订阅控制面端口实现（q-sub-unify-p2 M7；q-subscription-control B3 additive；
  * q-subscription-lifecycle B1 additive：S3 死目标真删 + §14 bulkRemove 单源路径）。
  *
+ * ⚠ AP-1/Q4（b2.3·2026-12-08）：`subscription.*` 已加**归属闸**——仅 human/owner 传输与
+ * agent 自身（`agent_id===principal.agent_id`）可用；**in-process 桥面（`connection==='local'`
+ * 且无 owner 身份）一律 forbidden**。因此 **`vessel op=rpc subscription.*` 这类桥面调用不再
+ * 可用**（含 main 与所有 agent）；agent 侧请走 `subscribe` 工具（进程内 per-session store 直改，
+ * 不经该 RPC）。本端口仍服务于 human/owner 传输（WebUI/CLI 经 http/ws）与 agent 自指调用。
+ *
  * vessel op=rpc subscription.list/mute/unmute/add/remove/catalog 的装配侧实现：
  * 注册表唯一真相源是 doc-subscription 插件 store——经静音镜像桥 attach 的**同一实例**
  * （per-session 串行链单写者，无第二实例竞态）；agent_id → 当前 primary body session 经

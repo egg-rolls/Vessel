@@ -22,6 +22,72 @@ import { RpcError, type RpcMethodDefinition } from '../../rpc.js';
 import { isHumanPrincipal } from './agents.js';
 import { stringParam } from './common.js';
 
+/**
+ * AP-1/Q2（伞卡第 2 批 b2.3）：subscription 归属校验。
+ *
+ * 修复前：`subscription.list/mute/unmute/add/remove` 直接取 `params.agent_id`，
+ * **无任何归属校验**（gate2-prep 实证）⇒ 任意调用者可读写**他人**订阅（含 bulk remove）。
+ *
+ * 判定（与 Q4 `isHumanPrivilegedPrincipal` 同口径）：
+ * - **owner 传输**＝有 `agent_id` ∧ `role==='admin'` ∧ `scope==='admin'` ⇒ 放行任意 agent_id；
+ * - **人类**＝无 `agent_id` ∧ 非 `anonymous` ∧ **`connection!=='local'`** ∧ scope∉{control,team}
+ *   ⇒ 放行（含经平台代理的浏览器人类）；
+ * - **agent 面**＝有 `agent_id` 且非 owner 传输 ⇒ **仅允许 `agentId===principal.agent_id`**；
+ * - 其余（in-process 桥面 / 匿名 / team / control / 畸形）⇒ **拒**。
+ */
+function assertSubscriptionAccess(
+  principal: {
+    role: 'read' | 'write' | 'admin';
+    scope?: string;
+    agent_id?: string;
+    anonymous?: boolean;
+  },
+  connection: string | undefined,
+  agentId: string | undefined,
+): void {
+  const scope = principal.scope;
+  const isOwnerTransport =
+    principal.agent_id !== undefined && principal.role === 'admin' && scope === 'admin';
+  if (isOwnerTransport) return;
+  const human =
+    principal.agent_id === undefined &&
+    principal.anonymous !== true &&
+    connection !== 'local' &&
+    scope !== 'control' &&
+    scope !== 'team';
+  if (human) return;
+  if (principal.agent_id !== undefined && agentId !== undefined) {
+    if (agentId === principal.agent_id) return;
+  }
+  throw new RpcError(
+    'forbidden',
+    "subscription operations require self, human or owner transport (other agents' subscriptions are not accessible)",
+  );
+}
+
+/** Q2：bulk 形（target 缺省）仅 human/owner 传输可用的判定（与 assertSubscriptionAccess 同源）。 */
+function isHumanOrOwnerTransport(
+  principal: {
+    role: 'read' | 'write' | 'admin';
+    scope?: string;
+    agent_id?: string;
+    anonymous?: boolean;
+  },
+  connection: string | undefined,
+): boolean {
+  const scope = principal.scope;
+  const isOwnerTransport =
+    principal.agent_id !== undefined && principal.role === 'admin' && scope === 'admin';
+  if (isOwnerTransport) return true;
+  return (
+    principal.agent_id === undefined &&
+    principal.anonymous !== true &&
+    connection !== 'local' &&
+    scope !== 'control' &&
+    scope !== 'team'
+  );
+}
+
 /** 好友边快照（wire 形状；store FriendEdge 同口径） */
 export interface FriendEdgeSnapshot {
   since: number;
@@ -433,9 +499,10 @@ export function createSubscriptionMethods(deps: SubscriptionMethodsDeps): RpcMet
           implicit: { type: 'array', items: implicitSchema },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const port = requirePort();
         const agentId = typeof params.agent_id === 'string' ? params.agent_id : undefined;
+        assertSubscriptionAccess(ctx.principal, ctx.connection, agentId);
         return await port.list(agentId);
       },
     },
@@ -444,11 +511,12 @@ export function createSubscriptionMethods(deps: SubscriptionMethodsDeps): RpcMet
       permission: 'write',
       params_schema: muteParamsSchema,
       result_schema: muteResultSchema,
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const port = requirePort();
         const agentId = stringParam(params, 'agent_id');
         const source = stringParam(params, 'source');
         const target = typeof params.target === 'string' ? params.target : undefined;
+        assertSubscriptionAccess(ctx.principal, ctx.connection, agentId);
         return await port.mute(agentId, source, target);
       },
     },
@@ -457,11 +525,12 @@ export function createSubscriptionMethods(deps: SubscriptionMethodsDeps): RpcMet
       permission: 'write',
       params_schema: muteParamsSchema,
       result_schema: muteResultSchema,
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const port = requirePort();
         const agentId = stringParam(params, 'agent_id');
         const source = stringParam(params, 'source');
         const target = typeof params.target === 'string' ? params.target : undefined;
+        assertSubscriptionAccess(ctx.principal, ctx.connection, agentId);
         return await port.unmute(agentId, source, target);
       },
     },
@@ -470,10 +539,12 @@ export function createSubscriptionMethods(deps: SubscriptionMethodsDeps): RpcMet
       permission: 'write',
       params_schema: explicitParamsSchema,
       result_schema: addResultSchema,
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const port = requirePort();
+        const agentId = stringParam(params, 'agent_id');
+        assertSubscriptionAccess(ctx.principal, ctx.connection, agentId);
         return await port.add(
-          stringParam(params, 'agent_id'),
+          agentId,
           stringParam(params, 'source'),
           stringParam(params, 'target'),
         );
@@ -505,13 +576,22 @@ export function createSubscriptionMethods(deps: SubscriptionMethodsDeps): RpcMet
           ...bulkResultSchema.properties,
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const port = requirePort();
         const agentId = stringParam(params, 'agent_id');
         const target =
           typeof params.target === 'string' && params.target.trim() !== ''
             ? params.target
             : undefined;
+        assertSubscriptionAccess(ctx.principal, ctx.connection, agentId);
+        // Q2：**模糊输入不落 bulk**——agent 面必须给显式 target；
+        // 仅 human/owner 传输保留 bulk（其自带 confirm 闸）。
+        if (target === undefined && !isHumanOrOwnerTransport(ctx.principal, ctx.connection)) {
+          throw new RpcError(
+            'invalid_params',
+            'bulk subscription removal requires an explicit target unless called from a human or owner transport',
+          );
+        }
         if (target !== undefined) {
           return await port.remove(agentId, stringParam(params, 'source'), target);
         }
@@ -535,9 +615,13 @@ export function createSubscriptionMethods(deps: SubscriptionMethodsDeps): RpcMet
         properties: { agent_id: { type: 'string', minLength: 1 } },
       },
       result_schema: bulkResultSchema,
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const port = requirePort();
-        return await port.bulkRemove(stringParam(params, 'agent_id'), { dead_only: true });
+        const agentId = stringParam(params, 'agent_id');
+        // 闸2 必修①：`prune`（write·bulkRemove）是 `remove` 的 bulk 旁路，必须同口径挂闸
+        // （agent 面仅自身；桥面/匿名/team/control 拒）。
+        assertSubscriptionAccess(ctx.principal, ctx.connection, agentId);
+        return await port.bulkRemove(agentId, { dead_only: true });
       },
     },
     {
