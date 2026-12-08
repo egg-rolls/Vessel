@@ -3,7 +3,8 @@
  * 直答「有些头像框有黄色的、有些又没有、有些仅闪烁」：释义图 6 格置顶＋16 态标本
  * （真实 16px＋zoom:4 放大 64px 并排）＋深度/角色/退役/无 agent 矩阵。
  * 单源复用：SESSION_STATUS_DOT_CLASS／normalizeStatus／statusLabel／avatarMonogram／hueOfDepth；
- * 环样式消费 chat.css sct-ring-*（全局 legacy 层），零新色值/零新 token；只读静态数据不发 RPC。
+ * 圆点样式消费 chat.css `.sct-cue-dot`（颜色档 ok/danger/amber/muted＋形态档 hollow/double/slash/sm），
+ * 零新色值/零新 token；只读静态数据不发 RPC。旧 `sct-ring-*` 已删，本页不再引用。
  */
 import type { CSSProperties } from 'react';
 import { normalizeStatus, statusLabel } from '../../../../components/StatusChip';
