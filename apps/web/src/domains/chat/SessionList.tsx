@@ -40,13 +40,13 @@ export { closedAgentSessionIds };
 /**
  * session-card-title S5 指示 2 案 2：状态 → cue 环 class（环色＋环样式微差）。
  * 事实源 = session.status（normalizeStatus 归一，与 StatusGlyph 同一口径）；
- * 环只是派生展示。running 实线＋闪烁 / queued 虚线 / waiting 双环 / completed 细灰环
+ * 环只是派生展示。running 金色实线（**无动效**：用户裁——状态由边框表达，头像本体不做动画） / queued 虚线 / waiting 双环 / completed 细灰环
  * （降噪裁示不用绿）/ failed 实红 / cancelled 虚灰 / pending 族无环（静息）。
- * 退役不叠环（JSX 侧 cueLive 门＋CSS retired 护栏双保险）；闪烁仅 running 消费，
- * reduced-motion 护栏在 chat.css。状态文本通道 = cue aria-label（不丢原 StatusGlyph 语义）。
+ * 退役不叠环（JSX 侧 cueLive 门＋CSS retired 护栏双保险）；`sct-ring-pulse` 现**无消费**
+ * （类与 reduced-motion 护栏保留，作图鉴/回溯用）。状态文本通道 = cue aria-label（不丢原 StatusGlyph 语义）。
  */
 export const SESSION_RING_CLASS: Record<StatusKind, string> = {
-  running: 'sct-ring-amber sct-ring-15 sct-ring-pulse',
+  running: 'sct-ring-amber sct-ring-15',
   queued: 'sct-ring-amber sct-ring-dashed',
   waiting: 'sct-ring-amber sct-ring-double',
   cancelling: 'sct-ring-amber sct-ring-15',
