@@ -151,7 +151,7 @@ export {
   teamMetadataPath,
   teamsDirPath,
 } from './team-store.js';
-export { type AgentToolOptions, createAgentTool } from './tool.js';
+export { ACTIONS, type AgentToolOptions, createAgentTool } from './tool.js';
 export {
   type AdmitInput,
   type AdmitResult,

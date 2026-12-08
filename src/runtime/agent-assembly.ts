@@ -8,7 +8,12 @@
  * 唯一接线改动 = resolveParentSession 一行改读 getter；其余移动体逐字节（整体缩进 -2）。
  */
 
-import type { AgentService, MemberStatus, TeamDeclaration } from '@vessel-agent/agent';
+import {
+  ACTIONS,
+  type AgentService,
+  type MemberStatus,
+  type TeamDeclaration,
+} from '@vessel-agent/agent';
 import { adoptBackgroundJobs, configureBackgroundJobsDataDir } from '@vessel-agent/basic-tools';
 import { parseDocSubscriptionConfig, SubscriptionStore } from '@vessel-agent/doc-subscription';
 import type { EngineClient } from '@vessel-agent/engine-client';
@@ -18,6 +23,7 @@ import {
   type Logger,
   type Runtime,
   sameRestartMarker,
+  type ToolDefinition,
 } from '../../packages/core/src/index';
 import type { ResumeAfterRestart } from '../../packages/core/src/types/session';
 import { createAgentControl } from '../agent/agent-control';
@@ -118,6 +124,31 @@ export interface AgentWiringAssembly {
   feishuTeamId: string | undefined;
   feishuAgentService: AgentService | undefined;
   noticeAgentService: AgentService | undefined;
+}
+
+/**
+ * HC-1（`q-hc1-member-hire-schema-runtime-gap`）方案 B：把内置 `agent` 工具定义**复制**一份、
+ * 仅将 `action.enum` 放宽为 owner∪member 并集（`ACTIONS`），供 **engine 注册**使用。
+ *
+ * 成因：engine 派发前按注册 schema 的 `action.enum` 机械校验，而面向 owner 的枚举不含
+ * `create`（root 无 Team，派 peer 需 Team）⇒ 成员（及持队 owner 代派）经 engine 调
+ * `agent create` 在到达 handler 前即被 `$.action: value is not in enum` 拒——成员身体无法
+ * 创建 peer 成员。逐条语义校验（含「owner 不可 create」→
+ * `create requires a team member caller; owner should use hire`）仍由 handler 单源执行；
+ * 宿主面 `finalPluginHost.registerTool(wiring.tool)` 与内联 schema 保持不变 ⇒ owner 行为不变。
+ * 只改这层 envelope，不改 def 身份不变式（wireTool 就地换的是副本的 handler）。
+ */
+function widenAgentEngineEnvelope(def: ToolDefinition): ToolDefinition {
+  const schema = def.inputSchema;
+  const properties = (schema.properties ?? {}) as Record<string, unknown>;
+  const action = (properties.action ?? {}) as Record<string, unknown>;
+  return {
+    ...def,
+    inputSchema: {
+      ...schema,
+      properties: { ...properties, action: { ...action, enum: [...ACTIONS] } },
+    },
+  };
 }
 
 /**
@@ -476,7 +507,10 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
   // tools-engine P2 批次 3：agent 恒 callback（Team 注册表 / body spawn / SessionStore
   // 状态留 host；内部端点 = 原 handler 闭包）。注册后立即接线，先于 startOwner（spawn
   // 顺序不变式）；喂账本失败只记日志（engine disabled → fail-closed）。
-  engineClient.wireTool(wiring.tool, callbackRoute('agent'));
+  // q-hc1-member-hire-schema-runtime-gap（HC-1·方案 B）：engine 注册用**放宽副本**
+  // （action.enum = owner∪member 并集），避免成员 `agent create` 在 handler 之前被
+  // engine 机械 enum 校验拒；宿主面 def 与 owner 行为见 widenAgentEngineEnvelope 注释。
+  engineClient.wireTool(widenAgentEngineEnvelope(wiring.tool), callbackRoute('agent'));
   try {
     await engineClient.pushRegistry();
   } catch (error) {

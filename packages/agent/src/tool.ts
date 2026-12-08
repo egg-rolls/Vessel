@@ -45,7 +45,17 @@ import {
   TeamError,
 } from './types.js';
 
-const ACTIONS = ['create', 'hire', 'send', 'close', 'list', 'rotate', 'read', 'update'] as const;
+/** owner∪member 并集（引擎注册副本的 action envelope；见 HC-1 方案 B）。 */
+export const ACTIONS = [
+  'create',
+  'hire',
+  'send',
+  'close',
+  'list',
+  'rotate',
+  'read',
+  'update',
+] as const;
 
 /** root owner 可见的动作：root 没有 Team，不暴露 create（派 peer 需要 Team） */
 const OWNER_ACTIONS = ['hire', 'send', 'close', 'list', 'rotate', 'read', 'update'] as const;
