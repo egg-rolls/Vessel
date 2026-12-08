@@ -49,6 +49,7 @@ import {
 } from '../../tool-events.js';
 import { MethodError } from '../errors.js';
 import type { SessionAuthz } from '../session-authz.js';
+import { isHumanPrincipalForChannel } from '../session-authz.js';
 import {
   EMPTY_TIMELINE_HEADS,
   isLegacySessionUnsupported,
@@ -2597,6 +2598,43 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
         // agent 层才发现）；不可用 / 收窄的判定与拒绝码全部收口在 agent 层的
         // `declareProjection` + `assertProjectionModeAllowedForChild`。
         const projectionMode = readProjectionMode(params.projection_mode);
+
+        // F-D9-1（AP-1 依赖已落地·main 终裁(i)）：**非人类**调用者的归属与副作用约束。
+        // - 目标 agent 必须可归属：显式 agent_id ⇒ 仅自身；仅 from_session_id ⇒ 源会话必须可读；
+        // - **禁 `startup_prompt`**（防跨队注入触发 run）；人类/owner 传输不受此限。
+        if (!isHumanPrincipalForChannel(ctx.principal, ctx.connection)) {
+          if (startupPrompt !== undefined) {
+            throw new RpcError(
+              'forbidden',
+              'startup_prompt is only allowed from a human or owner transport',
+            );
+          }
+          if (agentId !== undefined) {
+            if (agentId !== ctx.principal.agent_id) {
+              // 不泄漏他人 agent 存在性。
+              throw new RpcError('not_found', `agent not found: ${agentId}`, {
+                resource: 'agent',
+                id: agentId,
+              });
+            }
+          } else if (fromSessionId !== undefined) {
+            // 闸2 必修①：无 agent_id 的调用者（bridge/匿名）**一律拒**——不能只靠
+            // `canReadSession` 的 human 早退；有 agent_id 者再以「源会话归属该 agent」为证明。
+            if (ctx.principal.agent_id === undefined) {
+              throw new RpcError(
+                'forbidden',
+                'from_session_id requires an agent identity or a human transport',
+              );
+            }
+            if (deps.sessionAuthz?.enabled !== true) {
+              throw new RpcError(
+                'forbidden',
+                'from_session_id is unavailable while session authorization is disabled',
+              );
+            }
+            await deps.sessionAuthz.canReadSession(ctx.principal, fromSessionId);
+          }
+        }
 
         if (fromSessionId === undefined) {
           if (seed !== undefined || keepMessages !== undefined) {
