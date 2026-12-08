@@ -1,8 +1,8 @@
 {
-  "source_head": "00967378d219f81336dc41937cc3f52a99179c59",
-  "generated_at": "2026-12-06T03:06:56.063Z",
-  "schema_hash": "659a0056f8f64d2e4b4730a94900586db356277b6599df10dd7a1be357ea6561",
-  "command_count": 152,
+  "source_head": "8d40522ccba9a8018f4bd8c6280898aa0f2ea74c",
+  "generated_at": "2026-12-08T14:49:48.369Z",
+  "schema_hash": "767105d53328ec267cf25f2d7a66ee15d30924fb1eca7b4501fd07026e74867e",
+  "command_count": 154,
   "commands": [
     {
       "path": ["demo"],
@@ -4828,6 +4828,97 @@
       "has_load": true
     },
     {
+      "path": ["agent", "hire"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.agentHire",
+      "summary": {
+        "zh-CN": "雇佣一名 contractor（idle·不起 run）",
+        "en": "Hire a contractor (idle·no run)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--name",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.name"
+        },
+        {
+          "name": "--model",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<model>",
+          "help_key": "flag.model"
+        },
+        {
+          "name": "--visibility",
+          "type": "enum",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<private|team|tenant>",
+          "help_key": "flag.visibility",
+          "candidates": ["private", "team", "tenant"]
+        },
+        {
+          "name": "--workspace",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.workspace"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
       "path": ["agent", "send"],
       "surface": "one-shot",
       "summary_key": "help.cmd.agentSend",
@@ -4976,6 +5067,72 @@
           "required": false,
           "placeholder": null,
           "help_key": "flag.json"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["agent", "rotate"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.agentRotate",
+      "summary": {
+        "zh-CN": "轮换成员（须精确 member id）",
+        "en": "Rotate a member (exact member id)"
+      },
+      "positionals": "<member>",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--startup-prompt",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<text>",
+          "help_key": "flag.startupPrompt"
         },
         {
           "name": "--connect",

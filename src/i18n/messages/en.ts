@@ -216,6 +216,8 @@ export const en: Record<MessageKey, string> = {
   'help.search.unknownArg': 'Unknown argument for help --search: {arg}',
   'help.search.hint':
     'vessel <command> --help for usage; vessel rpc list for the full RPC manifest.',
+  'help.cmd.agentHire': 'Hire a contractor (idle·no run)',
+  'help.cmd.agentRotate': 'Rotate a member (exact member id)',
   'help.group.agent': 'member lifecycle and message delivery',
   'help.group.auth': 'deployer emergency login credential (master key)',
   'help.group.authMasterKey': 'set / rotate / revoke / reset the master key',

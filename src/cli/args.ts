@@ -265,6 +265,15 @@ export type AgentCommand =
       content: string;
       allowAutoCreate?: boolean;
     }
+  | {
+      kind: 'hire';
+      json: boolean;
+      name?: string;
+      model?: string;
+      visibility?: AgentVisibilityArg;
+      workspace?: string;
+    }
+  | { kind: 'rotate'; json: boolean; member: string; startupPrompt?: string }
   | { kind: 'close'; json: boolean; members: string[] }
   | { kind: 'list'; json: boolean; visibility?: AgentVisibilityArg; state?: AgentStateArg };
 

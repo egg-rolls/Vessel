@@ -93,7 +93,7 @@ function formatCloseResult(result: unknown): string {
   return `${ui.symbol('ok')} closed`;
 }
 
-function methodParams(command: AgentOwnerCommand): {
+export function methodParams(command: AgentOwnerCommand): {
   method: AgentOwnerMethod;
   params: Record<string, unknown>;
 } {
@@ -149,19 +149,48 @@ function methodParams(command: AgentOwnerCommand): {
       },
     };
   }
+  if (command.kind === 'hire') {
+    // 与工具面 hire 一致：kind=contractor、owner/parent 由 owner 服务端固定；
+    // **不传 startup_prompt ⇒ idle（不起 body/run）**，避免污染 calls 归因。
+    return {
+      method: 'agents.create',
+      params: {
+        kind: 'contractor',
+        ...(command.name !== undefined ? { name: command.name } : {}),
+        ...(command.model !== undefined ? { model: command.model } : {}),
+        ...(command.visibility !== undefined ? { visibility: command.visibility } : {}),
+        ...(command.workspace !== undefined ? { workspace: command.workspace } : {}),
+      },
+    };
+  }
   if (command.kind === 'close') {
     return {
       method: 'agents.close',
       params: { agents: command.members.map((agent_id) => ({ agent_id })) },
     };
   }
-  return {
-    method: 'agents.list',
-    params: {
-      ...(command.visibility !== undefined ? { visibility: command.visibility } : {}),
-      ...(command.state !== undefined ? { state: command.state } : {}),
-    },
-  };
+  if (command.kind === 'list') {
+    return {
+      method: 'agents.list',
+      params: {
+        ...(command.visibility !== undefined ? { visibility: command.visibility } : {}),
+        ...(command.state !== undefined ? { state: command.state } : {}),
+      },
+    };
+  }
+  // rotate 在 runAgentCommand 里前置解析成 sessions.restart；到这里属误用。
+  throw new Error('agent rotate must be resolved to sessions.restart before methodParams');
+}
+
+/**
+ * q-cli-agent-hire-rotate-entry：从 roster 里按**精确 member id** 选目标。
+ * 只认 `===` 全等（拒 session id／名称／联邦地址／未知 id）——与 `b133f1be` 的 close 护栏同口径。
+ */
+export function selectRosterMember(
+  statuses: readonly MemberStatus[],
+  input: string,
+): MemberStatus | undefined {
+  return statuses.find((status) => status.id === input);
 }
 
 /** canonical 批量结果的第一条（CLI 单条调用 = 单元素数组）。 */
@@ -191,6 +220,13 @@ function agentList(result: unknown): MemberStatus[] | undefined {
 }
 
 function humanOutput(command: AgentCommand, result: unknown): string {
+  if (command.kind === 'hire') {
+    const status = firstResultStatus(result);
+    return status !== undefined ? formatStatus(status) : JSON.stringify(result, null, 2);
+  }
+  if (command.kind === 'rotate') {
+    return `${ui.symbol('ok')} rotated ${ui.brand(command.member)}`;
+  }
   if (command.kind === 'create') {
     const item = firstResult(result);
     if (item !== undefined && item.ok === true) {

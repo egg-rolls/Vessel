@@ -191,6 +191,8 @@ export const zhCN = {
   'help.search.missingQuery': '用法：vessel help --search <query> [--json]',
   'help.search.unknownArg': 'help --search 无法识别的参数：{arg}',
   'help.search.hint': 'vessel <command> --help 查看用法；vessel rpc list 查看完整 RPC manifest。',
+  'help.cmd.agentHire': '雇佣一名 contractor（idle·不起 run）',
+  'help.cmd.agentRotate': '轮换成员（须精确 member id）',
   'help.group.agent': '成员生命周期与消息投递',
   'help.group.auth': '部署者紧急登录凭据（master key）',
   'help.group.authMasterKey': '设定 / 轮换 / 撤销 / 恢复 master key',

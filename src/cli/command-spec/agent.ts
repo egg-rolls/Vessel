@@ -95,6 +95,59 @@ export const AGENT_SCHEMA: readonly CommandSpec[] = [
     },
   }),
   defineCommand({
+    path: ['agent', 'hire'],
+    surface: 'one-shot',
+    flags: [
+      '--json',
+      '--name',
+      '--model',
+      '--visibility',
+      '--workspace',
+      '--connect',
+      '--connect-token',
+      '--ca',
+      '--node',
+    ],
+    flagOverrides: {
+      '--visibility': {
+        invalidError: (raw) => `Invalid --visibility: ${raw} (expected private|team|tenant)`,
+      },
+    },
+    positionalErrors: { extra: (token) => `Unknown argument for agent hire: ${token}` },
+    validate: (p) => targetingError(p.globals),
+    load: async () => {
+      const { runAgentCommand } = await import('../commands/agent/agent-command');
+      const { printCommandResult, resolveCommandDataDir } = await import('../command-support');
+      return {
+        run: async (parsed) => {
+          const f = parsed.flags;
+          const g = parsed.globals;
+          return printCommandResult(
+            await runAgentCommand(
+              {
+                // q-cli-agent-hire-rotate-entry：与工具面 hire 一致＝contractor＋**idle**，
+                // 不接受 --startup-prompt（要投首条任务请用 `agent create`）。
+                kind: 'hire',
+                json: f['--json'],
+                ...(f['--name'] !== undefined ? { name: f['--name'] } : {}),
+                ...(f['--model'] !== undefined ? { model: f['--model'] } : {}),
+                ...(f['--visibility'] !== undefined ? { visibility: f['--visibility'] } : {}),
+                ...(f['--workspace'] !== undefined ? { workspace: f['--workspace'] } : {}),
+              },
+              {
+                dataDir: await resolveCommandDataDir(),
+                connectUrl: g.connectArg,
+                connectToken: g.connectTokenArg,
+                caFile: g.caArg,
+                nodeId: g.nodeTargetArg,
+              },
+            ),
+          );
+        },
+      };
+    },
+  }),
+  defineCommand({
     path: ['agent', 'send'],
     surface: 'one-shot',
     flags: [
@@ -207,6 +260,51 @@ export const AGENT_SCHEMA: readonly CommandSpec[] = [
           return printCommandResult(
             await runAgentCommand(
               { kind: 'close', json: parsed.flags['--json'], members: [...parsed.positionals] },
+              {
+                dataDir: await resolveCommandDataDir(),
+                connectUrl: g.connectArg,
+                connectToken: g.connectTokenArg,
+                caFile: g.caArg,
+                nodeId: g.nodeTargetArg,
+              },
+            ),
+          );
+        },
+      };
+    },
+  }),
+  defineCommand({
+    path: ['agent', 'rotate'],
+    surface: 'one-shot',
+    flags: ['--json', '--startup-prompt', '--connect', '--connect-token', '--ca', '--node'],
+    positional: '<member>',
+    positionalErrors: { missing: 'agent rotate requires a <member> (exact member id)' },
+    validate: (p) => targetingError(p.globals),
+    load: async () => {
+      const { runAgentCommand } = await import('../commands/agent/agent-command');
+      const { printCommandResult, resolveCommandDataDir } = await import('../command-support');
+      return {
+        run: async (parsed) => {
+          const f = parsed.flags;
+          const g = parsed.globals;
+          const member = parsed.positionals[0];
+          if (member === undefined) {
+            return printCommandResult({
+              exitCode: 2,
+              stdout: '',
+              stderr: 'agent rotate requires a <member>',
+            });
+          }
+          return printCommandResult(
+            await runAgentCommand(
+              {
+                kind: 'rotate',
+                json: f['--json'],
+                member,
+                ...(f['--startup-prompt'] !== undefined
+                  ? { startupPrompt: f['--startup-prompt'] }
+                  : {}),
+              },
               {
                 dataDir: await resolveCommandDataDir(),
                 connectUrl: g.connectArg,
