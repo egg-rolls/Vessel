@@ -105,6 +105,8 @@ import {
   type TraceControl,
   type TraceRecorderFactory,
 } from '../observability/trace-wiring';
+import type { UsageChunkPhase } from '../observability/usage-log';
+import { createUsageLogRecorder, type UsageLogControl } from '../observability/usage-log-wiring';
 import { createUsagePricing } from '../observability/usage-pricing';
 import { createFeishuFromConfig, stopFeishuChannel } from '../plugin/feishu-wiring';
 import { installMcp, type McpControl, type McpPluginLike } from '../plugin/mcp-wiring';
@@ -331,6 +333,11 @@ export interface TenantRuntimeBundle {
   timelineDualWrite?: TimelineDualWrite;
   trace?: TraceControl;
   metrics?: MetricsControlLike;
+  /**
+   * q-gateway-run-level-usage-log（slice 2b）：run 级 usage 写入器控制面。
+   * `usageLog.enabled=false` ⇒ 字段不存在（与 trace/metrics 同风格：关掉即无句柄）。
+   */
+  usageLog?: UsageLogControl;
   /** 组合后的 redactor（core 默认 + ext）；live hub / gateway 使用同一实例 */
   redactor: TraceRedactor;
   /** 0.18：未组合的 ext redactor；factory 透传给所有 tenant（缺省无 ext） */
@@ -381,6 +388,15 @@ const SESSION_TITLE_MAX_TOKENS = 2048;
  * 放宽到与压缩摘要同口径的 15s。
  */
 const SESSION_TITLE_TIMEOUT_MS = 15_000;
+
+/**
+ * per-session 摘要器缓存上限（slice 2b）。
+ *
+ * 每 session 一个绑定 `session_id` 的摘要器（compaction 行归因用）；摘要器本身是
+ * 闭包，但缓存若随历史 session 无限增长就是泄漏。超限按插入序淘汰最旧一条——
+ * 被淘汰的 session 下次压缩时重建（熔断状态随之重置，与「会话久未活动」同义）。
+ */
+const SUMMARIZER_SESSION_CACHE_MAX = 512;
 
 /** 去掉首尾引号 / 反引号（含中英文引号） */
 function stripWrappingQuotes(value: string): string {
@@ -536,17 +552,40 @@ function withPreviousSummary(system: string, previous: string | undefined): stri
 }
 
 /**
+ * 一次摘要 provider 调用的用量样本（slice 2b 接线；**只度量，不改摘要行为**）。
+ *
+ * `chunk_total` 按**本次压缩的 provider 调用总数**计：单块=1；多块=`chunks + 1`（含 reduce），
+ * `chunk_index` 从 0 递增，reduce 为最后一条。
+ */
+export interface SummarizerUsageSample {
+  model: string;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  chunk_index: number;
+  chunk_total: number;
+  chunk_phase: UsageChunkPhase;
+}
+
+/**
  * 用当前 provider 生成真实上下文摘要（0.6.1 E3，0.14.4 分块）。
  *
  * 单块：一次摘要调用（输出预算见 C3；有旧摘要时合并）。
  * 多块：每块一次部分摘要（≤1024），再 reduce 一次（同一输出预算，只在此合并旧摘要）。
  * 分块失败写占位标记继续；reduce 失败拼接部分摘要；全部失败返回空串，
  * 由 core 回退占位摘要。
+ *
+ * `onUsage`（additive·slice 2b）：每次 provider.chat 返回后回调一次用量样本，
+ * **不参与摘要结果**；回调抛错被吞掉（度量绝不改变压缩行为）。
  */
 export function createContextSummarizer(
   resolve: () => { provider: LLMProvider; model: string },
+  onUsage?: (sample: SummarizerUsageSample) => void,
 ): ContextSummarizer {
-  const summarize = async (system: string, user: string, maxTokens: number): Promise<string> => {
+  const summarize = async (
+    system: string,
+    user: string,
+    maxTokens: number,
+    phase: { chunk_index: number; chunk_total: number; chunk_phase: UsageChunkPhase },
+  ): Promise<string> => {
     // P1-w2d：消费与 EU 同一 resolveModel 结果（mock 为常量闭包）——默认模型热应用
     // 后压缩跟随同一厂商，不加独立压缩模型字段（契约 §2.5）。
     const { provider, model } = resolve();
@@ -564,6 +603,19 @@ export function createContextSummarizer(
         temperature: 0,
         signal: deadline.signal,
       });
+      if (onUsage !== undefined) {
+        try {
+          onUsage({
+            model,
+            ...(response.usage !== undefined ? { usage: response.usage } : {}),
+            chunk_index: phase.chunk_index,
+            chunk_total: phase.chunk_total,
+            chunk_phase: phase.chunk_phase,
+          });
+        } catch {
+          // 度量绝不改变压缩行为（钩子内部另行降级）。
+        }
+      }
       return typeof response.content === 'string' ? response.content : '';
     } finally {
       deadline.dispose();
@@ -591,6 +643,7 @@ export function createContextSummarizer(
           withPreviousSummary(SUMMARY_SYSTEM_PROMPT, options.previousSummary),
           chunks[0]?.join('\n\n') ?? '',
           maxOutputTokens,
+          { chunk_index: 0, chunk_total: 1, chunk_phase: 'chunk' },
         );
       } catch {
         return '';
@@ -602,7 +655,13 @@ export function createContextSummarizer(
     for (const [index, chunk] of chunks.entries()) {
       try {
         partials.push(
-          await summarize(PARTIAL_SYSTEM_PROMPT, chunk.join('\n\n'), SUMMARIZER_PARTIAL_MAX_TOKENS),
+          await summarize(
+            PARTIAL_SYSTEM_PROMPT,
+            chunk.join('\n\n'),
+            SUMMARIZER_PARTIAL_MAX_TOKENS,
+            // +1：多块时最后还有一次 reduce，总量按「本次压缩的 provider 调用数」计。
+            { chunk_index: index, chunk_total: chunks.length + 1, chunk_phase: 'chunk' },
+          ),
         );
         succeeded += 1;
       } catch {
@@ -617,6 +676,7 @@ export function createContextSummarizer(
         withPreviousSummary(REDUCE_SYSTEM_PROMPT, options.previousSummary),
         joined,
         maxOutputTokens,
+        { chunk_index: chunks.length, chunk_total: chunks.length + 1, chunk_phase: 'reduce' },
       );
     } catch {
       return truncateToTokenBudget(joined, maxOutputTokens);
@@ -807,16 +867,47 @@ export async function buildTenantRuntime(
   // 0.51：opt-in 计价；两面重构 §10.1 合并视图（entry.pricing 按 wire 名覆盖 pricing.models）。
   const pricing = createUsagePricing(config.pricing, config.models?.entries);
 
+  // q-gateway-run-level-usage-log（slice 2b）：写入器 + 三钩子；事件订阅在 `events`
+  // 建好后挂（`usageLog.attach`）。`usageLog.enabled=false` ⇒ undefined（零副作用）。
+  const usageLog = createUsageLogRecorder({ config, dataDir: tenantPaths.root });
+
   // P1-w2d：summarizer 与 EU 消费同一 resolveModel（默认热应用后压缩跟随）；
   // mock 无 registry → 常量闭包，与今天逐字等价。
-  const summarizer = createContextSummarizer(
+  const resolveSummarizerModel =
     registry !== undefined
       ? () => registry.resolveModel(undefined)
-      : () => ({ provider, model: providerModel }),
-  );
+      : () => ({ provider, model: providerModel });
+  const summarizer = createContextSummarizer(resolveSummarizerModel);
   // R7：熔断按 session 分桶；owner / 成员共享同一份计数，`force` 由 core 传入。
-  const summarizerForSession =
-    summarizer !== undefined ? createSessionBreaker(summarizer) : undefined;
+  //
+  // slice 2b：compaction 行要能归因到会话 ⇒ 每 session 一个**绑定了 session_id** 的
+  // 摘要器；熔断状态仍与旧实现同口径（同 session 多次取用共享一份）。缓存按插入序
+  // 上限淘汰，避免长跑进程按历史 session 数无限增长。usage 关掉时退回单实例（旧路径
+  // 逐字等价，零多余分配）。
+  const sharedSummarizerForSession =
+    usageLog === undefined ? createSessionBreaker(summarizer) : undefined;
+  const summarizerBySession = new Map<string, ContextSummarizer>();
+  const summarizerForSession = (sessionId: string): ContextSummarizer => {
+    if (sharedSummarizerForSession !== undefined) return sharedSummarizerForSession(sessionId);
+    const cached = summarizerBySession.get(sessionId);
+    if (cached !== undefined) return cached;
+    const hooks = usageLog?.hooks;
+    const base = createContextSummarizer(
+      resolveSummarizerModel,
+      hooks === undefined
+        ? undefined
+        : (sample) => {
+            hooks.noteCompaction({ ...sample, session_id: sessionId });
+          },
+    );
+    const withBreaker = createSessionBreaker(base)(sessionId);
+    if (summarizerBySession.size >= SUMMARIZER_SESSION_CACHE_MAX) {
+      const oldest = summarizerBySession.keys().next().value;
+      if (typeof oldest === 'string') summarizerBySession.delete(oldest);
+    }
+    summarizerBySession.set(sessionId, withBreaker);
+    return withBreaker;
+  };
   // 0.54 B（ADR-105 §3 I2 端到端）：timeline 写入开启时，旧链路的广播**降级为发送缓冲**。
   //
   // 顺序有讲究：闸门必须在 `events` 第一次被交出去之前包好，否则早退的订阅者会拿到
@@ -832,6 +923,9 @@ export async function buildTenantRuntime(
   const rawEvents = createEventStream(config);
   const events: EventStream =
     broadcastGate !== undefined ? broadcastGate.wrap(rawEvents) : rawEvents;
+  // q-gateway-run-level-usage-log（slice 2b）：run 生命周期 / `llm.request` 由事件流驱动
+  // （compaction·title 两行不经过事件流，改在调用点直接落）。退订 + 收口在 close() 里。
+  usageLog?.attach(events);
   // 0.27（spec §5.1）：每 tenant 唯一 scheduler，装配层只在此处构造。
   // 所有 body / owner / 成员的执行都经它的 executor，不再有第二套队列。
   // 未配置项沿用 core 缺省（无并发上限 / 队列 100 / per-body 串行），符合 spec §5.1「默认无上限」。
@@ -1559,7 +1653,12 @@ export async function buildTenantRuntime(
       if (input === undefined) return;
       // 0.64：AI 起标题是后台补的，触发时事件循环经常是空的 —— 用会真正触发的截止时间。
       const deadline = startDeadline(SESSION_TITLE_TIMEOUT_MS);
+      const titleStartedAt = Date.now();
       let aiTitle = '';
+      let titleUsage:
+        | { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
+        | undefined;
+      let titleFinish: string | null = null;
       try {
         const response = await provider.chat({
           model: providerModel,
@@ -1572,6 +1671,9 @@ export async function buildTenantRuntime(
           signal: deadline.signal,
         });
         aiTitle = sanitizeGeneratedTitle(response.content);
+        // slice 2b：title 行与 run 行同口径——tokens 缺失即 unknown，不填 0。
+        titleUsage = response.usage;
+        titleFinish = response.finish_reason ?? null;
       } catch (error) {
         // 失败不再静默放弃：warn 之后走下面的派生标题兜底。
         logger.warn('session title generation failed', {
@@ -1581,6 +1683,15 @@ export async function buildTenantRuntime(
       } finally {
         deadline.dispose();
       }
+      // 请求已发出即记一行（成功/失败都记；tokens 未知 ⇒ usage_source='unknown'）。
+      // 只度量，不参与命名判定；钩子内部 try/catch，绝不冒泡。
+      usageLog?.hooks.noteTitle({
+        session_id: sessionId,
+        model: providerModel,
+        ...(titleUsage !== undefined ? { usage: titleUsage } : {}),
+        finish_reason: titleFinish,
+        duration_ms: Date.now() - titleStartedAt,
+      });
       // 生成窗口内可能人工 rename / 已有另一次命名：写前重读，保住人工标题。
       const current = await session.load(sessionId);
       if (current === null) return;
@@ -1763,6 +1874,11 @@ export async function buildTenantRuntime(
       }
     }
 
+    // q-gateway-run-level-usage-log（slice 2b）：退订 + 收口已排队 append（幂等，不抛）。
+    if (usageLog !== undefined) {
+      await runShutdownStep(emit, 'bundle.usageLog.close', () => usageLog.close());
+    }
+
     try {
       session.close?.();
     } catch (error) {
@@ -1822,6 +1938,7 @@ export async function buildTenantRuntime(
     ...(timelineDualWrite !== undefined ? { timelineDualWrite } : {}),
     ...(trace ? { trace } : {}),
     ...(metrics ? { metrics } : {}),
+    ...(usageLog !== undefined ? { usageLog } : {}),
     redactor,
     ...(extRedactor ? { extRedactor } : {}),
     sessionControl,
