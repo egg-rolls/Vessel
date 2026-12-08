@@ -1,0 +1,230 @@
+/**
+ * usage-log 三钩子的**纯逻辑层**（q-gateway-run-level-usage-log·slice 2a）
+ *
+ * 只做「事件/调用 → UsageLogEntry」的组装与内存关联，**不订阅、不接线**（接线＝slice 2b）：
+ * - run 终态：`run.completed|failed|cancelled` ⇒ `trigger='run'`，tokens 逐字段取事件
+ *   `data.usage`（`run.completed` 的 usage 即 RunRecord 累计；`failed/cancelled` 由接线侧
+ *   传入 RunRecord 的 usage，缺失即 `unknown`，**不得 0 冒充**）。
+ * - `models` 聚合：`llm.request.data.model` 逐条记入 per-run Set（**终态后清理**，防泄漏）；
+ *   多值 ⇒ `model_mixed`（写入器侧自动把 `cost_estimate` 置 null）。
+ * - title：`run_id`＝同会话**最近 completed run**（无则 null）。
+ * - compaction：`run_id`＝该会话**在飞 run**（`run.started` 记录、终态清理；无则 null）。
+ * - **绝不冒泡**：每个钩子整体 try/catch ⇒ `usage.log.hook_failed` 降级事件，主流程零感知。
+ *
+ * @module vessel/observability/usage-log-hooks
+ */
+
+import type { UsageChunkPhase, UsageLogEntry, UsageLogWriter } from './usage-log';
+
+/** 事件最小形状（只读字段，便于探针用合成事件驱动）。 */
+export interface UsageHookEvent {
+  type: string;
+  data?: Record<string, unknown> | undefined;
+}
+
+export interface TitleUsageInput {
+  session_id?: string | null;
+  agent_id?: string | null;
+  team_id?: string | null;
+  model?: string | null;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | undefined;
+  finish_reason?: string | null;
+  duration_ms?: number | null;
+}
+
+export interface CompactionUsageInput extends TitleUsageInput {
+  chunk_index?: number;
+  chunk_total?: number;
+  chunk_phase?: UsageChunkPhase;
+}
+
+export interface UsageLogHooksDeps {
+  writer: UsageLogWriter;
+  emit?: (level: 'warn' | 'info', event: string, fields: Record<string, unknown>) => void;
+  /** per-run 模型集合的上限（默认 2000；超出按插入序淘汰，防泄漏）。 */
+  maxTrackedRuns?: number;
+}
+
+export interface UsageLogHooks {
+  /** 订阅侧调用（run 生命周期 / llm.request / 模型聚合）。 */
+  onEvent(event: UsageHookEvent): void;
+  /** title 生成完成后调用（接线侧传 response.usage）。 */
+  noteTitle(input: TitleUsageInput): void;
+  /** 每次压缩 provider 调用后调用（分块/归并各一次）。 */
+  noteCompaction(input: CompactionUsageInput): void;
+  /** 当前跟踪中的 run 数（泄漏自检/探针断言用）。 */
+  trackedRuns(): number;
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function usageOf(data: Record<string, unknown> | undefined): {
+  input_tokens: number | null;
+  output_tokens: number | null;
+  total_tokens: number | null;
+  usage_source: 'provider' | 'unknown';
+} {
+  const usage = data?.usage;
+  if (typeof usage !== 'object' || usage === null) {
+    return { input_tokens: null, output_tokens: null, total_tokens: null, usage_source: 'unknown' };
+  }
+  const record = usage as Record<string, unknown>;
+  const input = num(record.prompt_tokens);
+  const output = num(record.completion_tokens);
+  const total = num(record.total_tokens);
+  const any = input !== null || output !== null || total !== null;
+  return {
+    input_tokens: input,
+    output_tokens: output,
+    total_tokens: total,
+    usage_source: any ? 'provider' : 'unknown',
+  };
+}
+
+export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
+  const maxTrackedRuns = deps.maxTrackedRuns ?? 2000;
+  /** runId → 该 run 出现过的模型（插入序）。 */
+  const modelsByRun = new Map<string, Set<string>>();
+  /** sessionId → 最近 completed run。 */
+  const lastCompletedBySession = new Map<string, string>();
+  /** sessionId → 在飞 run。 */
+  const activeRunBySession = new Map<string, string>();
+
+  const guard = (name: string, fn: () => void): void => {
+    try {
+      fn();
+    } catch (error) {
+      deps.emit?.('warn', 'usage.log.hook_failed', {
+        hook: name,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
+  const track = (runId: string, model: string | null): void => {
+    if (model === null) return;
+    const set = modelsByRun.get(runId) ?? new Set<string>();
+    set.add(model);
+    modelsByRun.set(runId, set);
+    if (modelsByRun.size > maxTrackedRuns) {
+      const oldest = modelsByRun.keys().next().value;
+      if (typeof oldest === 'string') modelsByRun.delete(oldest);
+    }
+  };
+
+  const modelsFor = (runId: string): string[] | undefined => {
+    const set = modelsByRun.get(runId);
+    if (set === undefined || set.size === 0) return undefined;
+    return [...set];
+  };
+
+  const runLine = (event: UsageHookEvent): void => {
+    const data = event.data;
+    const runId = str(data?.run_id);
+    if (runId === null) return;
+    const sessionId = str(data?.session_id);
+    const models = modelsFor(runId);
+    const usage = usageOf(data);
+    const entry: UsageLogEntry = {
+      trigger: 'run',
+      run_id: runId,
+      session_id: sessionId,
+      agent_id: str(data?.agent_id),
+      team_id: str(data?.team_id),
+      model: models !== undefined ? (models[models.length - 1] ?? null) : null,
+      ...(models !== undefined && models.length > 1 ? { models } : {}),
+      input_tokens: usage.input_tokens,
+      output_tokens: usage.output_tokens,
+      total_tokens: usage.total_tokens,
+      usage_source: usage.usage_source,
+      duration_ms: num(data?.duration_ms),
+      tool_calls: num(data?.tool_calls) ?? num(data?.iterations),
+      finish_reason: event.type === 'run.completed' ? 'stop' : 'unknown',
+    };
+    deps.writer.record(entry);
+    modelsByRun.delete(runId);
+    if (event.type === 'run.completed' && sessionId !== null) {
+      lastCompletedBySession.set(sessionId, runId);
+    }
+    if (sessionId !== null && activeRunBySession.get(sessionId) === runId) {
+      activeRunBySession.delete(sessionId);
+    }
+  };
+
+  return {
+    trackedRuns: () => modelsByRun.size,
+    onEvent(event: UsageHookEvent): void {
+      guard('onEvent', () => {
+        switch (event.type) {
+          case 'run.started': {
+            const runId = str(event.data?.run_id);
+            const sessionId = str(event.data?.session_id);
+            if (runId !== null && sessionId !== null) activeRunBySession.set(sessionId, runId);
+            return;
+          }
+          case 'llm.request': {
+            const runId = str(event.data?.run_id);
+            if (runId !== null) track(runId, str(event.data?.model));
+            return;
+          }
+          case 'run.completed':
+          case 'run.failed':
+          case 'run.cancelled':
+            runLine(event);
+            return;
+          default:
+            return;
+        }
+      });
+    },
+    noteTitle(input: TitleUsageInput): void {
+      guard('noteTitle', () => {
+        const sessionId = input.session_id ?? null;
+        const usage = usageOf({ usage: input.usage });
+        deps.writer.record({
+          trigger: 'title',
+          run_id: sessionId === null ? null : (lastCompletedBySession.get(sessionId) ?? null),
+          session_id: sessionId,
+          agent_id: input.agent_id ?? null,
+          team_id: input.team_id ?? null,
+          model: input.model ?? null,
+          input_tokens: usage.input_tokens,
+          output_tokens: usage.output_tokens,
+          total_tokens: usage.total_tokens,
+          usage_source: usage.usage_source,
+          duration_ms: input.duration_ms ?? null,
+          finish_reason: input.finish_reason ?? 'unknown',
+        });
+      });
+    },
+    noteCompaction(input: CompactionUsageInput): void {
+      guard('noteCompaction', () => {
+        const sessionId = input.session_id ?? null;
+        const usage = usageOf({ usage: input.usage });
+        deps.writer.record({
+          trigger: 'compaction',
+          run_id: sessionId === null ? null : (activeRunBySession.get(sessionId) ?? null),
+          session_id: sessionId,
+          agent_id: input.agent_id ?? null,
+          team_id: input.team_id ?? null,
+          model: input.model ?? null,
+          chunk_index: input.chunk_index ?? 0,
+          chunk_total: input.chunk_total ?? 1,
+          chunk_phase: input.chunk_phase ?? 'chunk',
+          input_tokens: usage.input_tokens,
+          output_tokens: usage.output_tokens,
+          total_tokens: usage.total_tokens,
+          usage_source: usage.usage_source,
+          duration_ms: input.duration_ms ?? null,
+          finish_reason: input.finish_reason ?? 'unknown',
+        });
+      });
+    },
+  };
+}
