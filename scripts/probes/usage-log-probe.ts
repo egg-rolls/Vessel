@@ -142,6 +142,47 @@ function runEntry(runId: string, extra: Partial<UsageLogEntry> = {}): UsageLogEn
   await rm(dir, { recursive: true, force: true });
 }
 
+// ── P2b compaction kill-switch（**配置**路径·§5-2）──────────────────────────
+{
+  const dir = await newDir();
+  const degraded: string[] = [];
+  const writer = createUsageLogWriter({
+    dataDir: dir,
+    now: () => NOW,
+    env: {},
+    config: { compaction: { enabled: false } },
+    emit: (_level, event) => degraded.push(event),
+  });
+  writer.record(runEntry('r2b'));
+  writer.record({
+    trigger: 'compaction',
+    session_id: 's-1',
+    model: 'minimax/MiniMax-M4',
+    input_tokens: 50,
+    chunk_index: 0,
+    chunk_total: 1,
+    chunk_phase: 'chunk',
+    prompt_tag: 'chunk',
+  });
+  await writer.flush();
+  const lines = await readLines(dir);
+  check(
+    'P2b config compaction.enabled=false ⇒ 无 compaction 行',
+    lines.every((l) => l.trigger !== 'compaction'),
+    `lines=${lines.length}`,
+  );
+  check(
+    'P2b config 关掉时 run 行照写',
+    lines.some((l) => l.trigger === 'run'),
+  );
+  check(
+    'P2b 关掉是预期行为、不报 schema_violation 降级',
+    !degraded.includes('usage.log.degraded'),
+    `emit=${degraded.join(',')}`,
+  );
+  await rm(dir, { recursive: true, force: true });
+}
+
 // ── P3 enabled:false ⇒ 不建目录、零行 ───────────────────────────────────────
 {
   const dir = await newDir();
