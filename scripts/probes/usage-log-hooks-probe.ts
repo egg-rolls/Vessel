@@ -119,7 +119,16 @@ function byRun(lines: Line[], runId: string): Line | undefined {
     'H1 provider 由 model 解析',
     lines.every((l) => l.model === 'minimax/MiniMax-M4'),
   );
-  check('H1 tool_calls 由 iterations 兜底', r2 !== undefined && r2.tool_calls === 4);
+  check(
+    'H1 iterations 不再冒充 tool_calls（闸2 必修②·缺真值即 null）',
+    r2 !== undefined && r2.tool_calls === null,
+    `tool_calls=${JSON.stringify(r2?.tool_calls)} iterations=4`,
+  );
+  check(
+    'H1 finish_reason 不写死 stop（闸2 必修①·事件无该字段即 null）',
+    r2 !== undefined && r2.finish_reason === null,
+    `got=${JSON.stringify(r2?.finish_reason)}`,
+  );
   check('H1 run 行 prompt_tag 恒 null', r2?.prompt_tag === null);
   check(
     'H1 run 行截断度量占位为 null（聚合未接入·不写 0）',
@@ -333,6 +342,84 @@ function byRun(lines: Line[], runId: string): Line | undefined {
     byRun(lines, 'rr2')?.usage_source === 'provider',
     String(byRun(lines, 'rr2')?.usage_source),
   );
+  await rm(dir, { recursive: true, force: true });
+}
+
+// ── H10 会话关联表有上界（闸2 必修④·FIFO 淘汰·宁缺不臆造）──────────────────
+{
+  const dir = await newDir();
+  const writer = createUsageLogWriter({ dataDir: dir, now: () => NOW, env: {} });
+  const events: string[] = [];
+  const hooks = createUsageLogHooks({
+    writer,
+    maxTrackedSessions: 2,
+    emit: (_level, event) => events.push(event),
+  });
+  for (const [index, sid] of ['s1', 's2', 's3'].entries()) {
+    hooks.onEvent({
+      type: 'run.started',
+      ts: NOW + index,
+      data: { run_id: `run-${sid}`, session_id: sid },
+    });
+    hooks.onEvent({
+      type: 'run.completed',
+      ts: NOW + index,
+      data: { run_id: `run-${sid}`, session_id: sid },
+    });
+  }
+  check(
+    'H10 超上限 ⇒ 上报 session_evicted',
+    events.includes('usage.log.session_evicted'),
+    events.join(','),
+  );
+  hooks.noteTitle({ session_id: 's1', model: 'x/y' }); // 最旧 ⇒ 已被淘汰
+  hooks.noteTitle({ session_id: 's3', model: 'x/y' }); // 最新 ⇒ 仍可归因
+  await writer.flush();
+  const titles = (await readLines(dir)).filter((l) => l.trigger === 'title');
+  check(
+    'H10 被淘汰会话 title run_id=null（宁缺不臆造）',
+    titles.find((t) => t.session_id === 's1')?.run_id === null,
+  );
+  check(
+    'H10 保留会话 title 仍可归因 run-s3',
+    titles.find((t) => t.session_id === 's3')?.run_id === 'run-s3',
+  );
+  check(
+    'H10 未超限的默认值路径不受影响（默认 2000）',
+    createUsageLogHooks({ writer }).trackedRuns() === 0,
+  );
+  await rm(dir, { recursive: true, force: true });
+}
+
+// ── H11 真值字段照用（有才写·闸2 必修①②的正向）────────────────────────────
+{
+  const dir = await newDir();
+  const writer = createUsageLogWriter({ dataDir: dir, now: () => NOW, env: {} });
+  const hooks = createUsageLogHooks({ writer });
+  hooks.onEvent(
+    ev('run.completed', {
+      run_id: 'rv',
+      session_id: 's-1',
+      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+      tool_calls: 7,
+      tool_calls_count: 8,
+      finish_reason: 'length',
+    }),
+  );
+  hooks.onEvent(
+    ev('run.failed', {
+      run_id: 'rv2',
+      session_id: 's-1',
+      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+      tool_calls_count: 8,
+    }),
+  );
+  await writer.flush();
+  const lines = await readLines(dir);
+  const rv = byRun(lines, 'rv');
+  check('H11 tool_calls 取 data.tool_calls（优先于 tool_calls_count）', rv?.tool_calls === 7);
+  check('H11 finish_reason 取真实字段（length）', rv?.finish_reason === 'length');
+  check('H11 无 tool_calls 时用 tool_calls_count', byRun(lines, 'rv2')?.tool_calls === 8);
   await rm(dir, { recursive: true, force: true });
 }
 

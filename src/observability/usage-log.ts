@@ -342,7 +342,10 @@ export function createUsageLogWriter(deps: UsageLogWriterDeps): UsageLogWriter {
       usage_source: usageSource,
       duration_ms: entry.duration_ms ?? null,
       tool_calls: entry.tool_calls ?? null,
-      finish_reason: entry.finish_reason ?? 'unknown',
+      // main 闸2 必修①：run 终态事件**不带** finish_reason（实查 execution-unit.ts grep 0），
+      // 缺失即 null；此前写入器统一兜 `'unknown'`，会让「没测到」看起来像「测到了 unknown」
+      // ——同样是编造，一并去掉。
+      finish_reason: entry.finish_reason ?? null,
     };
     for (const key of Object.keys(payload)) {
       if (!ALLOWED_KEYS.has(key)) return null;

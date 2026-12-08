@@ -56,6 +56,8 @@ export interface UsageLogHooksDeps {
   emit?: (level: 'warn' | 'info', event: string, fields: Record<string, unknown>) => void;
   /** per-run 模型集合的上限（默认 2000；超出按插入序淘汰，防泄漏）。 */
   maxTrackedRuns?: number;
+  /** 会话关联表上限（`lastCompletedBySession`／`activeRunBySession`，默认 2000 FIFO）。 */
+  maxTrackedSessions?: number;
   /**
    * 计价端口（slice3b·可选）。缺省 ⇒ `pricing='unknown'`、`cost_estimate=null`。
    *
@@ -188,10 +190,14 @@ function priceRun(
     unpriced_requests: null,
   };
   if (pricing === undefined || models === undefined || models.length !== 1) return unknown;
-  if (usage.input_tokens === null && usage.output_tokens === null) return unknown;
-  const amount = pricing.costOf(models[0] ?? '', {
-    prompt_tokens: usage.input_tokens ?? 0,
-    completion_tokens: usage.output_tokens ?? 0,
+  // main 闸2 必修③：**两数齐备才计价**。缺任一 ⇒ unknown（全 null）。此前把 null 当 0 计价
+  // 会得 `pricing='known'`＋`unpriced_requests:0`＝**漏算冒充已计价**，比不写更糟。
+  if (usage.input_tokens === null || usage.output_tokens === null) return unknown;
+  const model = models[0];
+  if (model === undefined) return unknown;
+  const amount = pricing.costOf(model, {
+    prompt_tokens: usage.input_tokens,
+    completion_tokens: usage.output_tokens,
     cache_read_input_tokens: usage.cache_hits?.read,
     cache_creation_input_tokens: usage.cache_hits?.creation,
   });
@@ -206,6 +212,15 @@ function priceRun(
 
 export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
   const maxTrackedRuns = deps.maxTrackedRuns ?? 2000;
+  /**
+   * 会话级关联表的上限（`lastCompletedBySession`／`activeRunBySession` 共用）。
+   *
+   * 与 `modelsByRun`（2000 FIFO）同款策略：不设界就是**长跑进程的泄漏面**——
+   * 每次新 session 都会往两张表插一条，而 session 可能永远不再回来。超限按插入序淘汰
+   * 最旧一条（被淘汰的会话下次 title/compaction 归因退回 null，宁缺不臆造）。
+   * 终态仍会主动清 `activeRunBySession`，淘汰只是兜底。
+   */
+  const maxTrackedSessions = deps.maxTrackedSessions ?? 2000;
   /** runId → 该 run 出现过的模型（插入序）。 */
   const modelsByRun = new Map<string, Set<string>>();
   /**
@@ -217,6 +232,15 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
   const lastCompletedBySession = new Map<string, { ts: number; runId: string }>();
   /** sessionId → 在飞 run。 */
   const activeRunBySession = new Map<string, string>();
+
+  /** 插入并做 FIFO 淘汰（两张 session 表共用，避免各自漏界）。 */
+  const rememberSession = <T>(map: Map<string, T>, sessionId: string, value: T): void => {
+    map.set(sessionId, value);
+    if (map.size <= maxTrackedSessions) return;
+    const oldest = map.keys().next().value;
+    if (typeof oldest === 'string') map.delete(oldest);
+    deps.emit?.('info', 'usage.log.session_evicted', { cap: maxTrackedSessions });
+  };
 
   const guard = (name: string, fn: () => void): void => {
     try {
@@ -272,8 +296,13 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
       ...priced,
       ...context,
       duration_ms: num(data?.duration_ms),
-      tool_calls: num(data?.tool_calls) ?? num(data?.iterations),
-      finish_reason: event.type === 'run.completed' ? 'stop' : 'unknown',
+      // ① 真值只在 RunRecord.metadata.tool_calls_count；事件若给 `tool_calls`／
+      //    `tool_calls_count` 才落，否则 **null**——绝不拿 `iterations`（＝LLM 请求数）
+      //    冒名顶替（main 闸2 必修·错标）。
+      tool_calls: num(data?.tool_calls) ?? num(data?.tool_calls_count) ?? null,
+      // ② `finish_reason` 真值来自 provider 响应；run 终态事件**不带**它（实查
+      //    execution-unit.ts grep 0）⇒ 缺失即 null，**不写死 'stop'**（main 闸2 必修·编造）。
+      finish_reason: str(data?.finish_reason),
     };
     deps.writer.record(entry);
     modelsByRun.delete(runId);
@@ -281,7 +310,7 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
       const ts = typeof event.ts === 'number' && Number.isFinite(event.ts) ? event.ts : 0;
       const prev = lastCompletedBySession.get(sessionId);
       const newer = prev === undefined || ts > prev.ts || (ts === prev.ts && runId > prev.runId); // 并列 ⇒ run_id 排序取定值
-      if (newer) lastCompletedBySession.set(sessionId, { ts, runId });
+      if (newer) rememberSession(lastCompletedBySession, sessionId, { ts, runId });
     }
     if (sessionId !== null && activeRunBySession.get(sessionId) === runId) {
       activeRunBySession.delete(sessionId);
@@ -296,7 +325,8 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
           case 'run.started': {
             const runId = str(event.data?.run_id);
             const sessionId = str(event.data?.session_id);
-            if (runId !== null && sessionId !== null) activeRunBySession.set(sessionId, runId);
+            if (runId !== null && sessionId !== null)
+              rememberSession(activeRunBySession, sessionId, runId);
             return;
           }
           case 'llm.request': {
@@ -333,7 +363,7 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
           cache_hits: usage.cache_hits,
           usage_source: usage.usage_source,
           duration_ms: input.duration_ms ?? null,
-          finish_reason: input.finish_reason ?? 'unknown',
+          finish_reason: input.finish_reason ?? null,
         });
       });
     },
@@ -358,7 +388,7 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
           cache_hits: usage.cache_hits,
           usage_source: usage.usage_source,
           duration_ms: input.duration_ms ?? null,
-          finish_reason: input.finish_reason ?? 'unknown',
+          finish_reason: input.finish_reason ?? null,
         });
       });
     },

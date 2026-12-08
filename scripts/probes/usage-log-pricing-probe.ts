@@ -357,6 +357,31 @@ async function run(
     c6?.cost_estimate === null && c6?.pricing === 'unknown',
   );
   check('C6 无 token ⇒ usage_source=unknown', c6?.usage_source === 'unknown');
+
+  // C8（闸2 必修③）：**两数齐备才计价**。只有 input 或只有 output ⇒ unknown，
+  // 不得把缺失侧当 0 算出「known + unpriced_requests:0」——那是漏算冒充已计价。
+  await run(dir, {
+    run_id: 'c8-in-only',
+    session_id: 's-4',
+    usage: { prompt_tokens: 1_000_000, total_tokens: 1_000_000 },
+  });
+  await run(dir, {
+    run_id: 'c8-out-only',
+    session_id: 's-4',
+    usage: { completion_tokens: 1_000_000, total_tokens: 1_000_000 },
+  });
+  const afterC8 = await readLines(dir);
+  for (const id of ['c8-in-only', 'c8-out-only']) {
+    const row = afterC8.find((l) => l.run_id === id);
+    check(
+      `C8 ${id}（单侧 token）⇒ unknown／cost=null／version=null／unpriced=null`,
+      row?.pricing === 'unknown' &&
+        row?.cost_estimate === null &&
+        row?.price_version === null &&
+        row?.unpriced_requests === null,
+      `pricing=${String(row?.pricing)} cost=${String(row?.cost_estimate)} unpriced=${JSON.stringify(row?.unpriced_requests)}`,
+    );
+  }
   await rm(dir, { recursive: true, force: true });
 }
 
