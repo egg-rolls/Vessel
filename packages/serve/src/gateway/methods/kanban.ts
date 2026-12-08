@@ -33,7 +33,8 @@ import type { Stats } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { atomicWrite } from '@vessel-agent/core';
-import { RpcError, type RpcMethodDefinition } from '../../rpc.js';
+import { RpcError, type RpcMethodContext, type RpcMethodDefinition } from '../../rpc.js';
+import { isHumanPrincipalForChannel } from '../session-authz.js';
 import { optionalStringParam, stringParam } from './common.js';
 
 export interface KanbanMethodsDeps {
@@ -354,6 +355,36 @@ function entryHasId(entry: unknown, id: string): boolean {
  */
 export const KANBAN_RPC_NAMESPACES = ['kanban'] as const;
 
+/**
+ * AP-1/Q4·b2.2：`kanban.archive`（write）归属校验。
+ * - human/owner 传输 ⇒ 任意卡；
+ * - agent 面 ⇒ 仅 `task.owner === principal.agent_id`（自己名下的卡）；
+ * - team-scoped／匿名／in-process 桥面 ⇒ 拒（卡片无 team 字段，无法证明同队 ⇒ fail-closed）。
+ */
+function assertArchiveAccess(
+  principal: RpcMethodContext['principal'],
+  connection: string | undefined,
+  taskOwner: string | undefined,
+): void {
+  const scope = principal.scope;
+  const isOwnerTransport =
+    principal.agent_id !== undefined && principal.role === 'admin' && scope === 'admin';
+  if (isOwnerTransport) return;
+  if (isHumanPrincipalForChannel(principal, connection)) return;
+  if (principal.agent_id !== undefined) {
+    // 闸2 条件3（存在性预言机）：agent 面**非本人卡**同样返 not_found
+    // （不泄漏卡是否存在/是否属于他人），避免 forbidden/not_found 构成枚举预言机。
+    if (taskOwner === undefined || taskOwner !== principal.agent_id) {
+      throw new RpcError('not_found', 'kanban task not found', { resource: 'kanban_task' });
+    }
+    return;
+  }
+  throw new RpcError(
+    'forbidden',
+    'kanban.archive requires the card owner, a human or an owner transport',
+  );
+}
+
 export function createKanbanMethods(deps: KanbanMethodsDeps): RpcMethodDefinition[] {
   return [
     {
@@ -542,7 +573,7 @@ export function createKanbanMethods(deps: KanbanMethodsDeps): RpcMethodDefinitio
           size_bytes: { type: 'integer', minimum: 0 },
         },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const boardPath = requireBoardPath(boardPathOf(deps));
         const id = stringParam(params, 'id');
         const cycle = optionalStringParam(params, 'cycle');
@@ -558,6 +589,7 @@ export function createKanbanMethods(deps: KanbanMethodsDeps): RpcMethodDefinitio
               id,
             });
           }
+          assertArchiveAccess(ctx.principal, ctx.connection, task.owner);
           const rawTasks = raw.tasks as unknown[];
           const rawTask = rawTasks.find((item) => entryHasId(item, id));
 
