@@ -290,14 +290,14 @@ export async function prepareAgentOwnerRecord(
     return { kind: 'busy', record: existing, reason: 'agent_owner_in_use' };
   }
 
-  const deleted = await deleteRecordIfOwned(
+  // M3-1：隔离旧记录时**剥离 token**（原 `quarantine: true` 会 rename 保留可用 token）。
+  const deleted = await quarantineAgentOwnerRecordStripped(
     filePath,
-    { pid: existing.pid, started_at: existing.started_at },
     {
-      quarantine: true,
-      ...(options.now !== undefined ? { now: options.now() } : {}),
-      parse: parseAgentOwnerRecord,
+      pid: existing.pid,
+      started_at: existing.started_at,
     },
+    options.now,
   );
   return deleted
     ? { kind: 'proceed' }
@@ -541,6 +541,54 @@ function createOwnerRpc(options: {
 }
 
 /** 启动 loopback 端点并写入 token 文件 */
+
+/**
+ * q-owner-endpoint-token-hardening（M3-1）：隔离旧 owner 记录时**剥离 token**。
+ *
+ * 原实现在 stale 分支用 `deleteRecordIfOwned(..., { quarantine: true })`：通过 `rename` 保留
+ * `.reclaim-<ts>` 副本——**rename 会把 `token` 一并留档**，而该 token 在对应进程仍存活期间
+ * **依然可用于本端点**；记录目录对「同用户任意进程」可读（icacls 实证：SYSTEM/Administrators
+ * ／本用户 (I)(F)·无 Everyone/Users）⇒ 等于把**可用凭据长期留在盘上**。
+ * 本函数改为：读当前记录 → CAS 校验 pid + started_at 未变 → 写**脱敏副本**（`token: ''`）
+ * → unlink 原记录。脱敏副本仍保留 pid/host/port/started_at 供取证。
+ */
+async function quarantineAgentOwnerRecordStripped(
+  filePath: string,
+  owner: { pid: number; started_at: string },
+  now?: () => number,
+): Promise<boolean> {
+  let raw: string;
+  try {
+    raw = await readFile(filePath, 'utf8');
+  } catch {
+    return false;
+  }
+  let current: AgentOwnerRecord | null;
+  try {
+    current = parseAgentOwnerRecord(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+  if (current === null || current.pid !== owner.pid || current.started_at !== owner.started_at) {
+    return false;
+  }
+  const reclaimPath = `${filePath}.reclaim-${now?.() ?? Date.now()}`;
+  const stripped: AgentOwnerRecord = { ...current, token: '' };
+  await mkdir(path.dirname(reclaimPath), { recursive: true, mode: 0o700 });
+  const tmp = `${reclaimPath}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(stripped, null, 2)}\n`, { mode: 0o600 });
+  await rename(tmp, reclaimPath);
+  await unlink(filePath).catch(() => undefined);
+  return true;
+}
+
+/** M3-2：token 周期轮换间隔（ms）。`0`＝禁用；默认 10 分钟；下限 60s。 */
+function resolveOwnerTokenRotateMs(): number {
+  const raw = Number(process.env.VESSEL_OWNER_TOKEN_ROTATE_MS ?? '');
+  if (Number.isFinite(raw) && raw >= 0) return raw === 0 ? 0 : Math.max(60_000, raw);
+  return 10 * 60_000;
+}
+
 export async function startAgentOwnerServer(
   options: StartAgentOwnerServerOptions,
 ): Promise<AgentOwnerServer> {
@@ -557,7 +605,9 @@ export async function startAgentOwnerServer(
   }
 
   const ownerId = options.ownerId ?? 'main';
-  const token = randomBytes(32).toString('hex');
+  // M3-2：token 每会话派生（randomBytes）＋**周期轮换**（默认 10min·`VESSEL_OWNER_TOKEN_ROTATE_MS` 可调·0＝禁用）
+  // ⇒ 同用户进程即便读到记录，可用窗口也被压到 ≤ 轮换间隔；CLI 每次调用重读记录（agent-call.ts），轮换对其透明。
+  let token = randomBytes(32).toString('hex');
   const host = options.host ?? '127.0.0.1';
   const rpc = createOwnerRpc({
     control: options.control,
@@ -670,9 +720,53 @@ export async function startAgentOwnerServer(
   }
 
   let stopped = false;
+
+  // M3-2：周期轮换（CAS 重写记录；失败非致命，保留旧 token）。timer unref ⇒ 不阻止进程退出。
+  const rotateMs = resolveOwnerTokenRotateMs();
+  const rotateOwnerToken = async (): Promise<void> => {
+    if (stopped) return;
+    const fresh = randomBytes(32).toString('hex');
+    try {
+      let raw: string;
+      try {
+        raw = await readFile(agentOwnerPath(options.dataDir), 'utf8');
+      } catch {
+        return;
+      }
+      let current: AgentOwnerRecord | null;
+      try {
+        current = parseAgentOwnerRecord(JSON.parse(raw));
+      } catch {
+        return;
+      }
+      // CAS：只有记录仍是我们这一代（pid + started_at + 当前 token）才轮换，避免覆盖他人接管。
+      if (
+        current === null ||
+        current.pid !== record.pid ||
+        current.started_at !== record.started_at ||
+        current.token !== token
+      ) {
+        return;
+      }
+      await writeAgentOwnerRecord(options.dataDir, { ...record, token: fresh });
+      record.token = fresh;
+      token = fresh;
+    } catch {
+      // 轮换失败非致命：保留旧 token（不把可用性换成「安全感的假象」）。
+    }
+  };
+  const rotateTimer =
+    rotateMs > 0
+      ? setInterval(() => {
+          void rotateOwnerToken();
+        }, rotateMs)
+      : null;
+  rotateTimer?.unref?.();
+
   const stop = async (): Promise<void> => {
     if (stopped) return;
     stopped = true;
+    if (rotateTimer !== null) clearInterval(rotateTimer);
     server.stop(true);
     await removeAgentOwnerRecord(options.dataDir, {
       pid: record.pid,
