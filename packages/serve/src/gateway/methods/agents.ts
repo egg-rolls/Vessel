@@ -34,6 +34,7 @@ import {
 } from '../../rpc.js';
 import type { LiveRunSnapshotLike } from '../../run-control.js';
 import type { TeamControlLike } from '../../team-control.js';
+import { isHumanPrincipalForChannel } from '../session-authz.js';
 import { runInProgressReason, stringParam } from './common.js';
 import {
   agentCardSchema,
@@ -296,13 +297,25 @@ function actorOf(ctx: RpcMethodContext): string {
  */
 async function targetInTeamScope(
   control: AgentControlLike,
-  scope: string | undefined,
+  principal: RpcMethodContext['principal'],
+  connection: string | undefined,
   target: string,
   byName: boolean,
 ): Promise<boolean> {
-  if (scope === undefined) return true;
+  // AP-1/Q4·b2.4：`scope===undefined ⇒ return true` 是「无 scope 凭据零校验」根因之一
+  // （代理静态 token／回环匿名／in-process 桥面皆无 scope ⇒ 跨队可投递）。
+  // 现在：human/owner 传输本身跨队（允许）；其余按**有效 team**（scope 或自身 agent 的 team）
+  // 判定，取不到即 fail-closed。
+  if (isHumanPrincipalForChannel(principal, connection)) return true;
+  const scoped = principal.scope === 'control' || principal.scope === 'team';
+  let teamId = scoped ? principal.team_id : undefined;
+  if (teamId === undefined && principal.agent_id !== undefined) {
+    const self = await control.get(principal.agent_id);
+    teamId = self?.team_id;
+  }
+  if (teamId === undefined) return false;
   const status = byName ? await control.resolve(target) : await control.get(target);
-  return status !== undefined && status.team_id === scope;
+  return status !== undefined && status.team_id === teamId;
 }
 
 /** 可选非空字符串；缺省 undefined，存在但非法 → invalid_params。 */
@@ -1687,7 +1700,6 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
       handler: async (params, ctx) => {
         const control = requireAgentControl(deps.agent);
         const entries = requireObjectEntries(params, 'messages', 'agents.send');
-        const scope = teamScopeOf(ctx);
         const from = actorOf(ctx);
 
         const prepared = await Promise.all(
@@ -1753,7 +1765,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             ) {
               return { failure: fail('invalid_params', 'unsupported_delivery') };
             }
-            if (!(await targetInTeamScope(control, scope, to, false))) {
+            if (!(await targetInTeamScope(control, ctx.principal, ctx.connection, to, false))) {
               return { failure: fail('not_found', `agent not found: ${to}`) };
             }
             const conversationId = optionalEntryString(entry, 'conversation_id', 'agents.send');
@@ -1809,7 +1821,6 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
       handler: async (params, ctx) => {
         const control = requireAgentControl(deps.agent);
         const entries = requireObjectEntries(params, 'messages', 'agents.dispatch');
-        const scope = teamScopeOf(ctx);
         const from = actorOf(ctx);
 
         // 0.41：dispatch 保持 work-only；任何三档字段出现都整体拒绝（结构错误，
@@ -1843,7 +1854,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             ) {
               return { failure: fail('invalid_params', 'allow_auto_create must be a boolean') };
             }
-            if (!(await targetInTeamScope(control, scope, to, true))) {
+            if (!(await targetInTeamScope(control, ctx.principal, ctx.connection, to, true))) {
               return { failure: fail('not_found', `agent not found: ${to}`) };
             }
             const conversationId = optionalEntryString(entry, 'conversation_id', 'agents.dispatch');
