@@ -12,7 +12,9 @@ import type { Logger, Runtime } from '../../packages/core/src/index';
 import {
   type createGatewayEventHub,
   type LocalRpcDispatcher,
+  raceShutdownTimeout,
   runShutdownStep,
+  SHUTDOWN_STEP_EVENT,
   type ShutdownStepEmit,
 } from '../../packages/serve/src/index';
 import type { PeerNoticeRouter } from '../agent/peer-notices';
@@ -80,6 +82,63 @@ export interface ShutdownSequenceContext {
   resolveAutoPrune: () => AutoPruneRunner | undefined;
   clearAutoPrune: () => void;
   clearNoticeAgentService: () => void;
+}
+
+/**
+ * C2-B（q-quiesce-exit-timeout-sigkill·闸2 M-2）：单次停机**总预算**。
+ *
+ * 停止方 `src/gateway/stop-drain.ts:31` 给的是 30s（自 quiesce 证据＝0 run／监听关闭起算），
+ * 本序列自留 20s，余 ≥10s 给进程退出与锁释放。生产 9 次 `stop.forced{reason=quiesce_exit_timeout}`
+ * 的根因就是 `shutdown.autoPrune.idle` 处无界 await（首趟 dry-run 全库扫描实测 8–24min）。
+ */
+const SHUTDOWN_SEQUENCE_BUDGET_MS = 20_000;
+/** 看门狗余量：预算到点后再给 1s 让最后一步收口，然后硬退（可证 20+0+1 = 21s < 30s）。 */
+const SHUTDOWN_WATCHDOG_MARGIN_MS = 1_000;
+/** 预算内单步最小等待：避免 0 预算步空转；**预算耗尽后不再给 floor**（闸2 裁 M-4 (b)）。 */
+const SHUTDOWN_STEP_FLOOR_MS = 500;
+
+/**
+ * C2-B 看门狗：node 的退出是**自然退出**（无 `process.exit`），被弃置的生涯若仍握句柄，
+ * 光靠「不 await」并不能让进程自死。预算＋余量到点仍未退出 ⇒ 打 warn 后硬退，把
+ * 「30s 被停止方 SIGKILL」变成「≤21s 自退」。
+ *
+ * `unref()`：不阻止自然退出（快乐路径行为零变化）；调用方在序列结束 `clearTimeout`。
+ */
+function armShutdownWatchdog(
+  emit: ShutdownStepEmit,
+  deadline: number,
+): ReturnType<typeof setTimeout> {
+  const timer = setTimeout(() => {
+    emit('warn', 'shutdown.budget.watchdog_fire', {
+      budget_ms: SHUTDOWN_SEQUENCE_BUDGET_MS,
+      overshoot_ms: Date.now() - deadline,
+    });
+    process.exit(0);
+  }, SHUTDOWN_SEQUENCE_BUDGET_MS + SHUTDOWN_WATCHDOG_MARGIN_MS);
+  (timer as { unref?: () => void }).unref?.();
+  return timer;
+}
+
+/**
+ * C2-B：按**总预算**有界执行一个退出步。
+ *
+ * - `remaining > 0` ⇒ 既有 `raceShutdownTimeout`（到点打 `timeout_bounded` 并 best-effort 推进）；
+ * - `remaining ≤ 0` ⇒ 记 `budget_exhausted` 后**不再给 floor、不 await**（闸2 裁 M-4 (b)），
+ *   派发后吞掉迟到失败——残余句柄随看门狗硬退终止。
+ */
+async function runBoundedStep(
+  emit: ShutdownStepEmit,
+  deadline: number,
+  step: string,
+  fn: () => Promise<void>,
+): Promise<'done' | 'timeout' | 'budget_exhausted'> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) {
+    emit('warn', SHUTDOWN_STEP_EVENT, { step, status: 'budget_exhausted' });
+    void fn().catch(() => undefined);
+    return 'budget_exhausted';
+  }
+  return raceShutdownTimeout(emit, step, fn, Math.max(SHUTDOWN_STEP_FLOOR_MS, remaining));
 }
 
 export function createShutdownSequence(ctx: ShutdownSequenceContext) {
@@ -289,6 +348,27 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
     // 这里兜住「直接 shutdown() 的路径」——REPL 的 onExit、cleanup、uncaught 收尾。
     await runShutdownStep(emit, 'shutdown.beginDrain', () => beginDrain());
 
+    // C2-B：总预算**自 drain 之后**起算 —— 与停止方 30s 同源（它的倒计时也只在拿到
+    // quiesce 证据＝0 run／监听关闭之后才开始）。`beginDrain` 本身不设界：它等的就是
+    // 活跃 run 的自然终态（run-end/safepoint），不属于「排空后的收尾」。
+    const deadline = Date.now() + SHUTDOWN_SEQUENCE_BUDGET_MS;
+    const watchdog = armShutdownWatchdog(emit, deadline);
+    try {
+      await finishShutdown(shutdownOptions, emit, deadline);
+    } finally {
+      clearTimeout(watchdog);
+    }
+  };
+
+  /**
+   * 退出序列主体（C2-B：预算 deadline 由 `shutdown` 传入；**步骤顺序逐字节保留**）。
+   * 每一步按剩余预算有界执行，见 `runBoundedStep`。
+   */
+  const finishShutdown = async (
+    shutdownOptions: { drain?: boolean },
+    emit: ShutdownStepEmit,
+    deadline: number,
+  ): Promise<void> => {
     try {
       resolveUnsubPermissionPersist()?.();
     } catch {
@@ -356,14 +436,29 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
     // auto-gc P1：先停调度并**等在飞趟收口**再拆 agent 执行面 —— 在线趟会调
     // service.flushSnapshot，若 agent dispose 的终态 flush 先跑，已摘记录会被复活。
     resolveAutoPrune()?.stop();
-    await resolveAutoPrune()?.idle();
+    const idleOutcome = await runBoundedStep(
+      emit,
+      deadline,
+      'shutdown.autoPrune.idle',
+      async () => {
+        await resolveAutoPrune()?.idle();
+      },
+    );
+    if (idleOutcome !== 'done') {
+      // 闸2 裁 B-2（默认①·接受＋warn）：apply 趟仍在飞就继续 dispose ⇒ 已摘记录可能被
+      // dispose 的终态 flush 复活（可见后果＝下趟 prune 再摘一次，非数据损坏）。
+      emit('warn', 'shutdown.autoPrune.idle.revive_risk', {
+        outcome: idleOutcome,
+        in_flight_kind: 'apply',
+      });
+    }
     clearAutoPrune();
     // 0.53 notice-rotate：重解析口的宿主一并摘掉（router 已停，flush 不会再发生）。
     clearNoticeAgentService();
 
     // 0.17：先停 owner 端点，CLI 不再有机会在 teardown 中途入队。
     try {
-      await runShutdownStep(emit, 'shutdown.agent.dispose', async () => {
+      await runBoundedStep(emit, deadline, 'shutdown.agent.dispose', async () => {
         await resolveAgentControl()?.dispose();
       });
     } catch (error) {
@@ -383,7 +478,7 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
     }
 
     try {
-      await runShutdownStep(emit, 'shutdown.plugin.stopAll', () =>
+      await runBoundedStep(emit, deadline, 'shutdown.plugin.stopAll', () =>
         localPluginHostManager.stopAll(),
       );
     } catch (error) {
@@ -401,7 +496,7 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
     // 池 S20：pool 模式 dispose PoolTransport（关连接/定时器；detached engine 归 gateway 生命周期，
     // node 退出不杀池）；child 模式语义不变（engineSupervisor 有值时 optional chain 等价原调用）。
     try {
-      await runShutdownStep(emit, 'shutdown.toolsEngine.stop', async () => {
+      await runBoundedStep(emit, deadline, 'shutdown.toolsEngine.stop', async () => {
         await engineSupervisor?.stop();
         poolTransportRef.current?.dispose();
         engineClient.dispose();
@@ -442,12 +537,16 @@ export function createShutdownSequence(ctx: ShutdownSequenceContext) {
 
     // bundle 关闭顺序：feishu → metrics → MCP → runtime
     // → trace → runStore → session；session 写锁由 bootstrap 在最后释放。
-    await runShutdownStep(emit, 'shutdown.bundle.close', () => bundle.close(shutdownOptions));
+    await runBoundedStep(emit, deadline, 'shutdown.bundle.close', () =>
+      bundle.close(shutdownOptions),
+    );
 
     const sessionLock = resolveProcessSessionLock();
     if (sessionLock) {
       try {
-        await runShutdownStep(emit, 'shutdown.sessionLock.release', () => sessionLock.release());
+        await runBoundedStep(emit, deadline, 'shutdown.sessionLock.release', () =>
+          sessionLock.release(),
+        );
       } catch (error) {
         reportShutdownFailure({
           events: bundle.events,

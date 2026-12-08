@@ -186,6 +186,13 @@ export function startAutoPrune(options: AutoPruneScheduleOptions): AutoPruneRunn
   let stopped = false;
   let first = true;
   let inFlight: Promise<AutoPrunePassReport> | undefined;
+  /**
+   * C2-A（q-quiesce-exit-timeout-sigkill）：在飞趟的类别。dry-run 趟对 Vessel 状态零写
+   * （唯一写面是 `os.tmpdir()` 下的临时目录，见 `docs/dev/reports/q-quiesce-c2ab-readiness-
+   * backend-impl-03.md` §1 逐行核读数），停机时没有理由等它；apply 趟会改 registry，须等
+   * 在飞收口——否则 agent dispose 的终态 flush 先跑会把已摘记录复活。
+   */
+  let inFlightKind: 'dry-run' | 'apply' | undefined;
   let timer: { unref?: () => void } | undefined;
 
   /** 每趟求值最新配置（live resolver）：判老叠加 0 = 纯状态判据（不传 olderThanMs）。 */
@@ -282,12 +289,14 @@ export function startAutoPrune(options: AutoPruneScheduleOptions): AutoPruneRunn
       }
     })();
     inFlight = flight;
+    inFlightKind = effectiveDryRun ? 'dry-run' : 'apply';
     try {
       const report = await flight;
       options.onReport(report);
       return report;
     } finally {
       inFlight = undefined;
+      inFlightKind = undefined;
     }
   };
 
@@ -327,6 +336,9 @@ export function startAutoPrune(options: AutoPruneScheduleOptions): AutoPruneRunn
       if (timer !== undefined) clearTimeout(timer as unknown as ReturnType<typeof setTimeout>);
     },
     async idle() {
+      // C2-A：只等**会改状态**的趟。dry-run 趟零删除 / 零锁 / 零 registry 写，
+      // 等它只会把进程拖过停止方的 30s 预算（生产 9 次 quiesce_exit_timeout 皆此法）。
+      if (inFlightKind !== 'apply') return;
       await inFlight;
     },
     reschedule() {
