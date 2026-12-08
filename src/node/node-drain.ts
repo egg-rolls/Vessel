@@ -41,6 +41,21 @@ const QUIESCE_PROGRESS_MS = 5_000;
 /** safepoint 硬预算缺省（毫秒）：调用方报告截止（drain-safepoint §3.4 裁定③）。 */
 export const SAFEPOINT_BUDGET_MS = 120_000;
 
+/**
+ * drain 尾 flush 的有界等待（毫秒·q-node-drain-flush-bound）。
+ *
+ * 为什么要有界：停止方的 30s 秒表自 **quiesce 证据**起算（`src/gateway/stop-drain.ts`
+ * 的 `activeRunsOf` 只认 `queued`/`running`），而 safepoint 把 run 打成 `paused` 之后，
+ * 本 node 还要走 settle 前的 `flush()`（在途 journal 写入）。`flushStateWrites()` 内部
+ * 是 IO、**没有计时器界** ⇒ 一旦挂住，全链就超出停止方预算并被 SIGKILL。
+ * 取 8s ＝ 9s 理论界（30s − 20s 停机预算 − 1s 看门狗余量）**再留 1s** 给 settle/退出；
+ * 见 `src/runtime/shutdown-sequence.ts` 的「时间界口径」注释。
+ *
+ * 只界**等待**、不界 IO：到点记 `node.drain.flush_timeout_bounded` 后照常 settle
+ * （写操作不会被取消，只是不再等它；现状下挂死必然被 SIGKILL，本改动不劣于现状）。
+ */
+export const FLUSH_TAIL_BOUND_MS = 8_000;
+
 /** drain 模式（node.drain.mode；缺省 safepoint）。 */
 export type NodeDrainMode = 'safepoint' | 'run-end';
 
@@ -375,22 +390,45 @@ export function createNodeDrainer(sources: NodeDrainSources): NodeDrainer {
     };
   }
 
-  /** flush 在途状态写入（失败只记日志，绝不让退出卡住）。 */
+  /**
+   * flush 在途状态写入（失败只记日志，绝不让退出卡住）。
+   *
+   * q-node-drain-flush-bound：**失败**与**挂起**都要兜。失败（reject）逐条 catch 后仍完成；
+   * 挂起（promise 永不 settle）此前没有任何计时器界 ⇒ 用 `FLUSH_TAIL_BOUND_MS` 界住
+   * **等待**（不取消写），到点记 `node.drain.flush_timeout_bounded` 后照常 settle。
+   * 迟到的 settle/reject 由已挂好的 catch 吞掉，不会成为 unhandled rejection。
+   */
   async function flush(): Promise<void> {
     const flushes = sources
       .units()
       .map((unit) => unit.flushStateWrites?.())
       .filter((pending): pending is Promise<void> => pending !== undefined);
     if (flushes.length === 0) return;
-    await Promise.all(
-      flushes.map((pending) =>
-        pending.catch((error: unknown) => {
+    const settled = Promise.all(
+      flushes.map((pendingWrite) =>
+        pendingWrite.catch((error: unknown) => {
           warn('node.drain.flush_failed', {
             error: error instanceof Error ? error.message : String(error),
           });
         }),
       ),
     );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const bounded = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => {
+        warn('node.drain.flush_timeout_bounded', {
+          bound_ms: FLUSH_TAIL_BOUND_MS,
+          units: flushes.length,
+        });
+        resolve('timeout');
+      }, FLUSH_TAIL_BOUND_MS);
+      (timer as { unref?: () => void }).unref?.();
+    });
+    try {
+      await Promise.race([settled, bounded]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   /**
