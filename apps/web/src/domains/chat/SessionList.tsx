@@ -46,7 +46,7 @@ export { closedAgentSessionIds };
  * （类与 reduced-motion 护栏保留，作图鉴/回溯用）。状态文本通道 = cue aria-label（不丢原 StatusGlyph 语义）。
  */
 export const SESSION_RING_CLASS: Record<StatusKind, string> = {
-  running: 'sct-ring-amber sct-ring-15',
+  running: 'sct-ring-amber sct-ring-3',
   queued: 'sct-ring-amber sct-ring-dashed',
   waiting: 'sct-ring-amber sct-ring-double',
   cancelling: 'sct-ring-amber sct-ring-15',

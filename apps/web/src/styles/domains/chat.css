@@ -207,7 +207,7 @@
 /* ── session-card-title S5 指示 2 案 2：状态环（环色＋环样式微差）──
    StatusGlyph 退出卡标题行，状态由 cue 头像的环表达。环 = box-shadow 外环（不占布局、
    不吃填充）；虚线 = outline dashed（随 border-radius）；双环 = 两层 box-shadow 夹 surface 缝。
-   环宽 1.5px（completed 细灰环 1px，降噪裁示不用绿）；黄 = 既有 --amber（「还没完成」语义）。
+   环宽 1.5px（completed 细灰环 1px，降噪裁示不用绿；running 3px — 用户裁加粗）；黄 = 既有 --amber（「还没完成」语义）。
    环样式 = 非颜色辅证（WCAG 1.4.1）；状态文本走 cue role=img aria-label＋tooltip。
    环色全部既有 token，零新色值。 */
 .session-agent-cue.sct-ring-1 {
@@ -215,6 +215,11 @@
 }
 .session-agent-cue.sct-ring-15 {
   box-shadow: 0 0 0 1.5px var(--ring-c);
+}
+/* running 环加粗到 3px（用户裁：1.5px 太窄看不清）。只加宽「在跑」一档，
+   其余 1.5 档（cancelling/resuming/interrupted/connected/failed/disconnected）不动。 */
+.session-agent-cue.sct-ring-3 {
+  box-shadow: 0 0 0 3px var(--ring-c);
 }
 .session-agent-cue.sct-ring-dashed {
   outline: 1.5px dashed var(--ring-c);
@@ -249,6 +254,7 @@
 }
 /* 退役规则（lead 裁定）：空心 muted 圆保留，不叠状态环（双环几何冲突；状态走 aria/tooltip）。 */
 .session-agent-cue.retired.sct-ring-1,
+.session-agent-cue.retired.sct-ring-3,
 .session-agent-cue.retired.sct-ring-15,
 .session-agent-cue.retired.sct-ring-dashed,
 .session-agent-cue.retired.sct-ring-double {
