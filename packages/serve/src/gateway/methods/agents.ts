@@ -9,6 +9,7 @@
  * @module @vessel-agent/serve
  */
 
+import { isAbsolute, relative, resolve } from 'node:path';
 import { projectedKeepCount, type SessionStore } from '@vessel-agent/core';
 import type {
   AgentControlLike,
@@ -229,6 +230,12 @@ function requireAgentControl(agent: AgentControlLike | undefined): AgentControlL
 /** team-scoped control token 的 team 作用域；非 team-scoped 返回 undefined。 */
 function teamScopeOf(ctx: RpcMethodContext): string | undefined {
   return isTeamScopedPrincipal(ctx.principal) ? ctx.principal.team_id : undefined;
+}
+
+/** `candidate` 是否与 `root` 相同或位于其内（active_workspace「目录属己」判定用）。 */
+function isWithin(root: string, candidate: string): boolean {
+  const rel = relative(resolve(root), resolve(candidate));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
 function fail(code: string, error: string): AgentLifecycleFailLike {
@@ -1174,11 +1181,13 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
               'active_workspace',
               'agents.create',
             );
-            if (rawActiveWorkspace !== undefined && ownerId === undefined) {
+            // M1（AP-1 R5）：create 时目标尚不存在，self-only 无意义；approval_id 第二因子
+            // 原语**未落地**（main 裁：本批不扩协议面）⇒ create 带 active_workspace 一律拒。
+            if (rawActiveWorkspace !== undefined) {
               return {
                 failure: fail(
                   'invalid_params',
-                  'active_workspace is only allowed for the owner transport',
+                  'active_workspace on create requires an out-of-band approval (approval_id primitive not implemented)',
                 ),
               };
             }
@@ -1467,6 +1476,9 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
         const scope = teamScopeOf(ctx);
         // 显式工作区绑定是 owner 传输特权（与 agents.create 的 workspace 同闸）。
         const ownerId = ctx.principal.agent_id;
+        const roster = new Map(
+          (await control.list().catch(() => [])).map((agent) => [agent.id, agent]),
+        );
 
         const prepared = await Promise.all(
           entries.map(async (entry): Promise<Prepared<AgentUpdateLikeInput>> => {
@@ -1487,13 +1499,30 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             if (hasActiveWorkspace && typeof rawActive !== 'string') {
               return { failure: fail('invalid_params', 'active_workspace must be a string') };
             }
-            if (hasActiveWorkspace && ownerId === undefined) {
-              return {
-                failure: fail(
+            // M1（AP-1 R5）：self-only ＋ 目录属己；approval_id 原语未落地（main 裁）。
+            if (hasActiveWorkspace) {
+              const target = roster.get(agentId);
+              const selfOnly = ownerId !== undefined && target?.id === ownerId;
+              let decision: AgentLifecycleFailLike | undefined;
+              if (!selfOnly) {
+                decision = fail(
                   'invalid_params',
-                  'active_workspace is only allowed for the owner transport',
-                ),
-              };
+                  'active_workspace is only allowed for self-binding (approval_id primitive not implemented)',
+                );
+              } else if (rawActive !== '') {
+                let ownRoot: string | undefined;
+                if (target?.team_id !== undefined && deps.teams !== undefined) {
+                  const teams = await deps.teams.list().catch(() => []);
+                  ownRoot = teams.find((team) => team.team_id === target.team_id)?.workspace;
+                }
+                if (ownRoot === undefined || !isWithin(ownRoot, rawActive as string)) {
+                  decision = fail(
+                    'invalid_params',
+                    'active_workspace must stay inside the caller own worktree (approval_id primitive not implemented)',
+                  );
+                }
+              }
+              if (decision !== undefined) return { failure: decision };
             }
             if (
               name === undefined &&
