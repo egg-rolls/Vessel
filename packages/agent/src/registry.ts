@@ -245,6 +245,10 @@ export function toMemberStatus(record: MemberRecord): MemberStatus {
     ...(record.model !== undefined ? { model: record.model } : {}),
     // 显式 thinking 档位只读外露（q-thinking-agent-level-b2，照 model pin）；缺省不写键。
     ...(record.thinkingLevel !== undefined ? { thinking_level: record.thinkingLevel } : {}),
+    // AP-1 R5：成员自身 cwd／显式工作区只读外露（供归属敏感闸判「目录属己」）。
+    // 缺 key ＝ 未设置（旧快照兼容）；不得在此做任何派生/回落。
+    ...(record.cwd !== undefined ? { cwd: record.cwd } : {}),
+    ...(record.activeWorkspace !== undefined ? { active_workspace: record.activeWorkspace } : {}),
   };
 }
 

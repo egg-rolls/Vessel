@@ -134,6 +134,13 @@ export interface MemberStatus {
    * 写路径走 agents.create/update（thinking_level）；插件经宿主端口读同一记录。
    */
   thinking_level?: string;
+  /**
+   * AP-1 R5：成员自身 cwd 快照（create 时显式选中 Team 的 workspace；只读外露）。
+   * 缺省＝未设置（工具退回 agent.cwd / process.cwd）。**不在此派生**。
+   */
+  cwd?: string;
+  /** AP-1 R5：显式工作区绑定（只读外露）；缺省＝未绑定。 */
+  active_workspace?: string;
   /** 进程内 presence（DTO 派生，不落盘） */
   presence?: MemberPresence;
   /** 归属（DTO 派生，持久化在 PersistedAgentRecord） */
