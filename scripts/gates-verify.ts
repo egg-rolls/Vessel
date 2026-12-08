@@ -226,7 +226,10 @@ function assertGateSixPresent(): void {
   const source = readFileSync(file, 'utf8');
   const missing: string[] = [];
   if (!source.includes('--with-tests')) missing.push('--with-tests 分支');
-  if (!source.includes('[6/6]')) missing.push('[6/6] 输出字面量');
+  // 用 `[6/` 而非 `[6/6]`：源码里动态输出是 `'[6/%s]'`，锚全量字面量会恒红。
+  if (!source.includes('[6/')) missing.push('[6/ 输出标签');
+  // 锚住**被测命令本体**，防「开关在、门被改名/缩小（如只跑某文件）」仍然绿。
+  if (!source.includes('bun test scripts/tests')) missing.push('bun test scripts/tests 命令');
   if (!existsSync(join(ROOT, 'scripts/tests'))) missing.push('scripts/tests 目录');
   if (missing.length > 0) {
     throw new EnvError(`门 6 存在性断言失败：缺少 ${missing.join(' / ')}`);
