@@ -120,6 +120,7 @@ function byRun(lines: Line[], runId: string): Line | undefined {
     lines.every((l) => l.model === 'minimax/MiniMax-M4'),
   );
   check('H1 tool_calls 由 iterations 兜底', r2 !== undefined && r2.tool_calls === 4);
+  check('H1 run 行 prompt_tag 恒 null', r2?.prompt_tag === null);
   check('H1 终态后跟踪清空', hooks.trackedRuns() === 0, `tracked=${hooks.trackedRuns()}`);
   await rm(dir, { recursive: true, force: true });
 }
@@ -249,6 +250,51 @@ function byRun(lines: Line[], runId: string): Line | undefined {
     failed.every((d) => typeof d.fields.hook === 'string'),
     `hooks=${failed.map((d) => String(d.fields.hook)).join(',')}`,
   );
+}
+
+// ── H8 cache_hits 与 prompt_tag（§2 schema / §7.B-3）──────────────────────
+{
+  const dir = await newDir();
+  const writer = createUsageLogWriter({ dataDir: dir, now: () => NOW, env: {} });
+  const hooks = createUsageLogHooks({ writer });
+  hooks.onEvent(ev('run.started', { run_id: 'rc1', session_id: 's-c' }));
+  hooks.onEvent(
+    ev('llm.request', { run_id: 'rc1', session_id: 's-c', model: 'minimax/MiniMax-M4' }),
+  );
+  hooks.onEvent(
+    ev('run.completed', {
+      run_id: 'rc1',
+      session_id: 's-c',
+      usage: {
+        prompt_tokens: 100,
+        completion_tokens: 20,
+        total_tokens: 120,
+        cache_read_input_tokens: 80,
+        cache_creation_input_tokens: 5,
+      },
+    }),
+  );
+  hooks.noteCompaction({
+    session_id: 's-c',
+    model: 'minimax/MiniMax-M4',
+    chunk_phase: 'reduce',
+    chunk_index: 2,
+    chunk_total: 3,
+    usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+  });
+  await writer.flush();
+  const lines = await readLines(dir);
+  const run = byRun(lines, 'rc1');
+  const hits = run?.cache_hits as { read?: number; creation?: number } | null | undefined;
+  check(
+    'H8 缓存命中两字段都落（read/creation）',
+    hits !== null && hits !== undefined && hits.read === 80 && hits.creation === 5,
+    JSON.stringify(run?.cache_hits),
+  );
+  const comp = lines.find((l) => l.trigger === 'compaction');
+  check('H8 reduce ⇒ prompt_tag=reduce（由阶段推导）', comp?.prompt_tag === 'reduce');
+  check('H8 compaction 未给缓存字段 ⇒ cache_hits=null（不填 0）', comp?.cache_hits === null);
+  await rm(dir, { recursive: true, force: true });
 }
 
 // ── H6 run_id 关联（compaction=在飞 / title=最近 completed）+ H7 不伪造 ────

@@ -7,7 +7,7 @@
  *      `close()` 后**不再**产生新行（退订生效）。
  *   W2 `usageLog.enabled=false` ⇒ `createUsageLogRecorder` 返回 undefined、零副作用
  *      （不建 `usage/` 目录）。
- *   W3 `createContextSummarizer` 的 usage 回调：单块=1 次（0/1 chunk）；
+ *   W3 `createUsageReportingSummarizer` 的 usage 回调：单块=1 次（0/1 chunk）；
  *      多块=`chunks+1` 次（末条为 reduce）；回调抛错**不改变**摘要返回（度量不参与）。
  *   W4 端到端形状：summarizer 样本 → `noteCompaction` → 落盘 compaction 行（run_id=null）。
  *
@@ -25,7 +25,7 @@ import {
   createUsageLogRecorder,
 } from '../../src/observability/usage-log-wiring';
 import {
-  createContextSummarizer,
+  createUsageReportingSummarizer,
   type SummarizerUsageSample,
 } from '../../src/runtime/tenant-runtime-factory';
 
@@ -173,7 +173,7 @@ function userMessage(chars: number): Message {
 {
   const provider = fakeProvider();
   const single: SummarizerUsageSample[] = [];
-  const summarizer = createContextSummarizer(
+  const summarizer = createUsageReportingSummarizer(
     () => ({ provider, model: 'minimax/MiniMax-M4' }),
     (s) => single.push(s),
   );
@@ -191,7 +191,7 @@ function userMessage(chars: number): Message {
 
   // 多块：每条消息独占一 chunk（单条超预算），maxTokens=16000 ⇒ chunk 预算 2000。
   const multi: SummarizerUsageSample[] = [];
-  const multiSummarizer = createContextSummarizer(
+  const multiSummarizer = createUsageReportingSummarizer(
     () => ({ provider, model: 'minimax/MiniMax-M4' }),
     (s) => multi.push(s),
   );
@@ -215,7 +215,7 @@ function userMessage(chars: number): Message {
     `got=${multi.map((s) => s.chunk_index).join(',')}`,
   );
 
-  const boom = createContextSummarizer(
+  const boom = createUsageReportingSummarizer(
     () => ({ provider, model: 'minimax/MiniMax-M4' }),
     () => {
       throw new Error('metrics boom');
@@ -245,7 +245,7 @@ function userMessage(chars: number): Message {
   if (usage !== undefined) {
     attachUsageLogEvents(events, usage);
     const provider = fakeProvider();
-    const summarizer = createContextSummarizer(
+    const summarizer = createUsageReportingSummarizer(
       () => ({ provider, model: 'minimax/MiniMax-M4' }),
       (sample) => usage.hooks.noteCompaction({ ...sample, session_id: 's-9' }),
     );

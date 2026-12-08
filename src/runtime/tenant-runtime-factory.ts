@@ -573,10 +573,14 @@ export interface SummarizerUsageSample {
  * 分块失败写占位标记继续；reduce 失败拼接部分摘要；全部失败返回空串，
  * 由 core 回退占位摘要。
  *
- * `onUsage`（additive·slice 2b）：每次 provider.chat 返回后回调一次用量样本，
- * **不参与摘要结果**；回调抛错被吞掉（度量绝不改变压缩行为）。
+ * **不改 `ContextSummarizer` 类型/签名**（契约 §3 注）：用量注入走**本模块私有**的
+ * `createSummarizerCore`，对外的 `createContextSummarizer` 签名保持 `(resolve)` 不变；
+ * 需要归因的装配点用 `createUsageReportingSummarizer`（同文件新符号，零跨包。
+ *
+ * `onUsage`：每次 provider.chat 返回后回调一次用量样本，**不参与摘要结果**；
+ * 回调抛错被吞掉（度量绝不改变压缩行为）。
  */
-export function createContextSummarizer(
+function createSummarizerCore(
   resolve: () => { provider: LLMProvider; model: string },
   onUsage?: (sample: SummarizerUsageSample) => void,
 ): ContextSummarizer {
@@ -682,6 +686,34 @@ export function createContextSummarizer(
       return truncateToTokenBudget(joined, maxOutputTokens);
     }
   };
+}
+
+/**
+ * 真实上下文摘要器（对外签名不变：`ContextSummarizer` 契约）。
+ *
+ * 需要按调用归因用量（usage-log slice 2b）时用 `createUsageReportingSummarizer`。
+ */
+export function createContextSummarizer(
+  resolve: () => {
+    provider: LLMProvider;
+    model: string;
+  },
+): ContextSummarizer {
+  return createSummarizerCore(resolve);
+}
+
+/**
+ * 带用量回调的摘要器（usage-log slice 2b·additive 新符号）。
+ *
+ * 与 `createContextSummarizer` 同一实现；差别只有每次 provider.chat 后回调样本。
+ * 之所以另开一个符号而不是加形参：契约定「不改 `ContextSummarizer` 签名」，且
+ * 回调需要 `chunk_phase` 这类只有摘要闭包内部才知道的阶段信息。
+ */
+export function createUsageReportingSummarizer(
+  resolve: () => { provider: LLMProvider; model: string },
+  onUsage: (sample: SummarizerUsageSample) => void,
+): ContextSummarizer {
+  return createSummarizerCore(resolve, onUsage);
 }
 
 /** 每 tenant 的上下文配置（含真实 summarizer）；供 owner 与成员共用。 */
@@ -892,14 +924,12 @@ export async function buildTenantRuntime(
     const cached = summarizerBySession.get(sessionId);
     if (cached !== undefined) return cached;
     const hooks = usageLog?.hooks;
-    const base = createContextSummarizer(
-      resolveSummarizerModel,
+    const base =
       hooks === undefined
-        ? undefined
-        : (sample) => {
+        ? summarizer
+        : createUsageReportingSummarizer(resolveSummarizerModel, (sample) => {
             hooks.noteCompaction({ ...sample, session_id: sessionId });
-          },
-    );
+          });
     const withBreaker = createSessionBreaker(base)(sessionId);
     if (summarizerBySession.size >= SUMMARIZER_SESSION_CACHE_MAX) {
       const oldest = summarizerBySession.keys().next().value;
@@ -1688,6 +1718,8 @@ export async function buildTenantRuntime(
       usageLog?.hooks.noteTitle({
         session_id: sessionId,
         model: providerModel,
+        // §7.B-3：打标由调用点显式给（不解析文本、不落正文）。
+        prompt_tag: 'title',
         ...(titleUsage !== undefined ? { usage: titleUsage } : {}),
         finish_reason: titleFinish,
         duration_ms: Date.now() - titleStartedAt,

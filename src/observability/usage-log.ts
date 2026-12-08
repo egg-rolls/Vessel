@@ -32,6 +32,13 @@ export const USAGE_LOG_DEFAULT_MAX_FILE_BYTES = 64 * 1024 * 1024;
 
 export type UsageTrigger = 'run' | 'title' | 'compaction' | 'notify-wake' | 'other';
 export type UsageChunkPhase = 'chunk' | 'reduce';
+/**
+ * 压缩/命名请求的打标（§7.B-3：**由调用点显式传入，不解析文本、不落正文**）。
+ *
+ * 值域与 stub `system_head` 前缀一一对照，A9/A11 以它为主断言，stub join 作旁证。
+ * `run` 行恒 `null`。
+ */
+export type UsagePromptTag = 'title' | 'chunk' | 'reduce';
 
 /** 一行 usage（写入器只认这些键；越界键一律拒写）。 */
 export interface UsageLogEntry {
@@ -47,6 +54,8 @@ export interface UsageLogEntry {
   chunk_index?: number;
   chunk_total?: number;
   chunk_phase?: UsageChunkPhase;
+  /** 打标（title/chunk/reduce）；run 行缺省 null。 */
+  prompt_tag?: UsagePromptTag | null;
   input_tokens?: number | null;
   output_tokens?: number | null;
   total_tokens?: number | null;
@@ -103,6 +112,7 @@ const ALLOWED_KEYS = new Set([
   'chunk_index',
   'chunk_total',
   'chunk_phase',
+  'prompt_tag',
   'input_tokens',
   'output_tokens',
   'total_tokens',
@@ -257,6 +267,7 @@ export function createUsageLogWriter(deps: UsageLogWriterDeps): UsageLogWriter {
       ...(entry.chunk_index === undefined ? {} : { chunk_index: entry.chunk_index }),
       ...(entry.chunk_total === undefined ? {} : { chunk_total: entry.chunk_total }),
       ...(entry.chunk_phase === undefined ? {} : { chunk_phase: entry.chunk_phase }),
+      prompt_tag: entry.prompt_tag ?? null,
       input_tokens: entry.input_tokens ?? null,
       output_tokens: entry.output_tokens ?? null,
       total_tokens: entry.total_tokens ?? null,

@@ -14,12 +14,14 @@
  * @module vessel/observability/usage-log-hooks
  */
 
-import type { UsageChunkPhase, UsageLogEntry, UsageLogWriter } from './usage-log';
+import type { UsageChunkPhase, UsageLogEntry, UsageLogWriter, UsagePromptTag } from './usage-log';
 
 /** 事件最小形状（只读字段，便于探针用合成事件驱动）。 */
 export interface UsageHookEvent {
   type: string;
   data?: Record<string, unknown> | undefined;
+  /** 事件时间（ms）；title 归因的确定性并列判定要用，缺省按「更早」处理。 */
+  ts?: number | undefined;
 }
 
 export interface TitleUsageInput {
@@ -27,9 +29,19 @@ export interface TitleUsageInput {
   agent_id?: string | null;
   team_id?: string | null;
   model?: string | null;
-  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | undefined;
+  usage?:
+    | {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        total_tokens?: number;
+        cache_read_input_tokens?: number;
+        cache_creation_input_tokens?: number;
+      }
+    | undefined;
   finish_reason?: string | null;
   duration_ms?: number | null;
+  /** 打标，缺省 `'title'`（§7.B-3：调用点显式给，不解析文本）。 */
+  prompt_tag?: UsagePromptTag | null;
 }
 
 export interface CompactionUsageInput extends TitleUsageInput {
@@ -68,21 +80,36 @@ function usageOf(data: Record<string, unknown> | undefined): {
   input_tokens: number | null;
   output_tokens: number | null;
   total_tokens: number | null;
+  cache_hits: { read?: number; creation?: number } | null;
   usage_source: 'provider' | 'unknown';
 } {
   const usage = data?.usage;
   if (typeof usage !== 'object' || usage === null) {
-    return { input_tokens: null, output_tokens: null, total_tokens: null, usage_source: 'unknown' };
+    return {
+      input_tokens: null,
+      output_tokens: null,
+      total_tokens: null,
+      cache_hits: null,
+      usage_source: 'unknown',
+    };
   }
   const record = usage as Record<string, unknown>;
   const input = num(record.prompt_tokens);
   const output = num(record.completion_tokens);
   const total = num(record.total_tokens);
+  // 缓存命中（provider 侧字段名不统一，两种都认；都没有 ⇒ null·不填 0）。
+  const read = num(record.cache_read_input_tokens);
+  const creation = num(record.cache_creation_input_tokens);
+  const cache_hits =
+    read === null && creation === null
+      ? null
+      : { ...(read === null ? {} : { read }), ...(creation === null ? {} : { creation }) };
   const any = input !== null || output !== null || total !== null;
   return {
     input_tokens: input,
     output_tokens: output,
     total_tokens: total,
+    cache_hits,
     usage_source: any ? 'provider' : 'unknown',
   };
 }
@@ -91,8 +118,13 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
   const maxTrackedRuns = deps.maxTrackedRuns ?? 2000;
   /** runId → 该 run 出现过的模型（插入序）。 */
   const modelsByRun = new Map<string, Set<string>>();
-  /** sessionId → 最近 completed run。 */
-  const lastCompletedBySession = new Map<string, string>();
+  /**
+   * sessionId → 最近 completed run。
+   *
+   * 带上 ts：同一 session 的 completed 事件若 `ts` 并列，**按 `run_id` 字典序取定值**
+   * （§7.B-2 确定性要求，避免墙钟同毫秒时归因 flaky）。
+   */
+  const lastCompletedBySession = new Map<string, { ts: number; runId: string }>();
   /** sessionId → 在飞 run。 */
   const activeRunBySession = new Map<string, string>();
 
@@ -142,6 +174,8 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
       input_tokens: usage.input_tokens,
       output_tokens: usage.output_tokens,
       total_tokens: usage.total_tokens,
+      cache_hits: usage.cache_hits,
+      prompt_tag: null,
       usage_source: usage.usage_source,
       duration_ms: num(data?.duration_ms),
       tool_calls: num(data?.tool_calls) ?? num(data?.iterations),
@@ -150,7 +184,10 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
     deps.writer.record(entry);
     modelsByRun.delete(runId);
     if (event.type === 'run.completed' && sessionId !== null) {
-      lastCompletedBySession.set(sessionId, runId);
+      const ts = typeof event.ts === 'number' && Number.isFinite(event.ts) ? event.ts : 0;
+      const prev = lastCompletedBySession.get(sessionId);
+      const newer = prev === undefined || ts > prev.ts || (ts === prev.ts && runId > prev.runId); // 并列 ⇒ run_id 排序取定值
+      if (newer) lastCompletedBySession.set(sessionId, { ts, runId });
     }
     if (sessionId !== null && activeRunBySession.get(sessionId) === runId) {
       activeRunBySession.delete(sessionId);
@@ -189,14 +226,17 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
         const usage = usageOf({ usage: input.usage });
         deps.writer.record({
           trigger: 'title',
-          run_id: sessionId === null ? null : (lastCompletedBySession.get(sessionId) ?? null),
+          run_id:
+            sessionId === null ? null : (lastCompletedBySession.get(sessionId)?.runId ?? null),
           session_id: sessionId,
           agent_id: input.agent_id ?? null,
           team_id: input.team_id ?? null,
           model: input.model ?? null,
+          prompt_tag: input.prompt_tag ?? 'title',
           input_tokens: usage.input_tokens,
           output_tokens: usage.output_tokens,
           total_tokens: usage.total_tokens,
+          cache_hits: usage.cache_hits,
           usage_source: usage.usage_source,
           duration_ms: input.duration_ms ?? null,
           finish_reason: input.finish_reason ?? 'unknown',
@@ -217,9 +257,11 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
           chunk_index: input.chunk_index ?? 0,
           chunk_total: input.chunk_total ?? 1,
           chunk_phase: input.chunk_phase ?? 'chunk',
+          prompt_tag: input.prompt_tag ?? (input.chunk_phase === 'reduce' ? 'reduce' : 'chunk'),
           input_tokens: usage.input_tokens,
           output_tokens: usage.output_tokens,
           total_tokens: usage.total_tokens,
+          cache_hits: usage.cache_hits,
           usage_source: usage.usage_source,
           duration_ms: input.duration_ms ?? null,
           finish_reason: input.finish_reason ?? 'unknown',

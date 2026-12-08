@@ -98,7 +98,12 @@ export function createUsageLogRecorder(
     attach: (events) => {
       detach();
       unsubscribe = events.subscribe((event) => {
-        hooks.onEvent({ type: event.type, data: event.data as Record<string, unknown> });
+        control.hooks.onEvent({
+          type: event.type,
+          data: event.data as Record<string, unknown>,
+          // title 归因要按「最近 completed run」定值：事件 ts 是唯一时间来源。
+          ...(typeof event.ts === 'number' ? { ts: event.ts } : {}),
+        });
       });
     },
     flush: async () => {
