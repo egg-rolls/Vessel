@@ -90,9 +90,16 @@ export interface ShutdownSequenceContext {
  * 停止方 `src/gateway/stop-drain.ts:31` 给的是 30s（自 quiesce 证据＝0 run／监听关闭起算），
  * 本序列自留 20s，余 ≥10s 给进程退出与锁释放。生产 9 次 `stop.forced{reason=quiesce_exit_timeout}`
  * 的根因就是 `shutdown.autoPrune.idle` 处无界 await（首趟 dry-run 全库扫描实测 8–24min）。
+ *
+ * **时间界口径（闸1 M-1 修正·勿再简写成「21s < 30s」）**：本预算只覆盖 `beginDrain`
+ * **之后**的收尾段；drain 自身也在停止方计秒窗内——`safepoint` 下
+ * `src/node/node-drain.ts` 在 `active.length === 0` 后仍 `await flush()`（等在途 journal
+ * 写入，**无计时器界**），而停止方 `activeRunsOf` 只认 `queued`／`running` ⇒ run 转
+ * `paused` 即起 30s 秒表。⇒ 精确口径＝「**drain 尾（含 `flush()`）＋ ≤21s**，须
+ * `flush() < 9s` 才严格 < 30s」。
  */
 const SHUTDOWN_SEQUENCE_BUDGET_MS = 20_000;
-/** 看门狗余量：预算到点后再给 1s 让最后一步收口，然后硬退（可证 20+0+1 = 21s < 30s）。 */
+/** 看门狗余量：预算到点后再给 1s 让最后一步收口，然后硬退（看门狗界＝20+0+1＝**21s**·**不含 drain 尾**，口径见上方注释）。 */
 const SHUTDOWN_WATCHDOG_MARGIN_MS = 1_000;
 /** 预算内单步最小等待：避免 0 预算步空转；**预算耗尽后不再给 floor**（闸2 裁 M-4 (b)）。 */
 const SHUTDOWN_STEP_FLOOR_MS = 500;
@@ -100,7 +107,8 @@ const SHUTDOWN_STEP_FLOOR_MS = 500;
 /**
  * C2-B 看门狗：node 的退出是**自然退出**（无 `process.exit`），被弃置的生涯若仍握句柄，
  * 光靠「不 await」并不能让进程自死。预算＋余量到点仍未退出 ⇒ 打 warn 后硬退，把
- * 「30s 被停止方 SIGKILL」变成「≤21s 自退」。
+ * 「30s 被停止方 SIGKILL」变成「drain 尾（含 `flush()`，无计时器界）＋ ≤21s 自退」
+ * （严格 < 30s 须 `flush() < 9s`）。
  *
  * `unref()`：不阻止自然退出（快乐路径行为零变化）；调用方在序列结束 `clearTimeout`。
  */
