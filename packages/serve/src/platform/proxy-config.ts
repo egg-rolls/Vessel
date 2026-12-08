@@ -90,9 +90,17 @@ const ALLOWED_RPC_NAMESPACES: ReadonlySet<string> = NODE_RPC_NAMESPACES;
  * q-rpc-namespace-single-source：命名空间白名单改为单源派生后，node 命名空间整体在位，
  * 进程生死方法必须显式列全——node.restart.self（admin 自重启预约，q-restart-p2b）此前
  * 靠「node 命名空间不在手动白名单」隐式拒绝，派生化后该隐式屏障消失，故显式入表，
- * 保持「进程生死方法无论命名空间命中都拒」不变量。drain.abort / gateway.reload 等
- * admin 方法不改变进程生死，沿用 gateway.reload 先例：命名空间放行 + node 侧 admin
- * rank 闸对浏览器会话拒绝（permission 闸仍执行）。
+ * 保持「进程生死方法无论命名空间命中都拒」不变量。
+ *
+ * G1（代理面 admin 泄漏封闭）：`drain.abort` / `gateway.reload` / `trace.prune` /
+ * `engine.status` 这四个 admin 方法**经代理亦拒绝**——补核（**读码级·未实跑**）：代理面注入
+ * 凭据＝node 静态 gateway token，node 侧 principal 解析为 `{ role: 'admin' }`，故 node 侧
+ * admin rank 闸对代理请求**不拦**（permission 闸虽仍执行，但 principal 已是 admin）
+ * ⇒ 只能在代理层显式拒绝。诚实界：5 项未核（node configured/loopback 取值·
+ * matchAgentCredential 字段组合·`engine_web_control.enabled` 与 auth 装配部署值·
+ * `deps.reload`/`drainAbort`/`trace.prune` 是否注入·`platform.nodes.credentials` 与代理共用
+ * `resolveNodeCredential` 时浏览器是否仍可读）⇒ **须隔离环境实跑复核（禁生产）**。
+ * 根因方案（静态 admin-rank 投影派生 DENIED）另立卡 `q-proxy-admin-rank-derived-deny`，不阻塞本批。
  *
  * 批C 幽灵方法实化（q-lifecycle-restart-implementation-brief §4/§11③）：node.shutdown /
  * node.restart / node.update / gateway.install-service 已是 node 侧真方法（gateway/methods/
@@ -110,9 +118,15 @@ const DENIED_RPC_METHODS: ReadonlySet<string> = new Set([
   'node.restart',
   'node.restart.self',
   'node.update',
+  // G1：代理面 admin 泄漏封闭——四个 admin 方法**经代理亦拒绝**（判据见上「G1」段）。
+  'gateway.reload',
+  'drain.abort',
+  'trace.prune',
+  'engine.status',
   // M4 P1 预登记（brief §1-4）：P2 引擎变更方法**尚未实现**亦先列占位——
-  // engine 命名空间已入单源白名单（engine.status 只读），防未来 P2 方法因命名空间
-  // 命中而被代理误放行；P2 落地时须显式评审解除本闸（不删表，只按裁示改）。
+  // engine 命名空间已入单源白名单，防未来 P2 方法因命名空间命中而被代理误放行；
+  // P2 落地时须显式评审解除本闸（不删表，只按裁示改）。`engine.status`（只读）已按 G1
+  // 一并入表（见上）。
   'engine.start',
   'engine.stop',
   'engine.restart',

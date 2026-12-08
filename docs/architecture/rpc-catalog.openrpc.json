@@ -534,7 +534,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": false
+      "x-denied": true
     },
     {
       "name": "sessions.list",
@@ -3249,7 +3249,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": false
+      "x-denied": true
     },
     {
       "name": "permission.respond",
@@ -4081,7 +4081,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": false
+      "x-denied": true
     },
     {
       "name": "gateway.shutdown",
@@ -4193,7 +4193,7 @@
       },
       "x-permission": "admin",
       "x-declared": false,
-      "x-denied": false
+      "x-denied": true
     },
     {
       "name": "node.restart.self",
@@ -9229,7 +9229,7 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:00b46715c7e8027c86037b9c5f5479ae9f2c3d46e1b7181404852d7128880bd2",
+  "x-schema-hash": "sha256:ba18f8d8665244f72f6ae5c7c87b50208814d4c944ba773d68c16fe7b6a71985",
   "x-config-schema-version": 1,
   "x-ghosts": [
     {

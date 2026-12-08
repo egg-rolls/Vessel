@@ -1,12 +1,12 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:00b46715c7e8027c86037b9c5f5479ae9f2c3d46e1b7181404852d7128880bd2",
+  "schema_hash": "sha256:ba18f8d8665244f72f6ae5c7c87b50208814d4c944ba773d68c16fe7b6a71985",
   "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
     "implemented": 96,
     "declared": 79,
-    "denied": 11,
+    "denied": 15,
     "ghosts": 4,
     "unregistered": 17
   },
@@ -190,17 +190,21 @@
     "trace.prune"
   ],
   "denied": [
+    "drain.abort",
     "engine.restart",
     "engine.start",
+    "engine.status",
     "engine.stop",
     "gateway.install-service",
     "gateway.install.service",
+    "gateway.reload",
     "gateway.restart",
     "gateway.shutdown",
     "node.restart",
     "node.restart.self",
     "node.shutdown",
-    "node.update"
+    "node.update",
+    "trace.prune"
   ],
   "ghosts": [
     {
@@ -714,7 +718,7 @@
         }
       },
       "declared": true,
-      "denied": false
+      "denied": true
     },
     {
       "name": "sessions.list",
@@ -3159,7 +3163,7 @@
         }
       },
       "declared": true,
-      "denied": false
+      "denied": true
     },
     {
       "name": "permission.respond",
@@ -3919,7 +3923,7 @@
         }
       },
       "declared": true,
-      "denied": false
+      "denied": true
     },
     {
       "name": "gateway.shutdown",
@@ -4013,7 +4017,7 @@
         }
       },
       "declared": false,
-      "denied": false
+      "denied": true
     },
     {
       "name": "node.restart.self",
