@@ -40,7 +40,17 @@ export interface PlatformConnection {
    * 非 null 时：`nodeToken` 恒为空串、`nodeCredentials` 恒为空数组（**不取凭据**），
    * 数据面 URL 用 `proxyBaseUrl`（`<platform origin>/nodes/<node_id>`）。
    */
-  proxy: { baseUrl: string; platformOrigin: string } | null;
+  proxy: {
+    /** 当前选中节点的数据面基址（既有语义·不变）。 */
+    baseUrl: string;
+    platformOrigin: string;
+    /**
+     * G1 plumbing：**每个 registry 节点**的数据面基址（`<platform origin><base_path>/<node_id>`）。
+     * 逐节点派生是本批新增；消费侧（`fetchNodeRpc` 的 read 守卫）在方法性质源落地前
+     * 仍走直连，故本字段当前不影响用户可见行为。
+     */
+    baseUrlByNode: Record<string, string>;
+  } | null;
   /** 选择结果：`fallback` 非空表示持久化节点失效后的回退。 */
   selection: {
     preferredNodeId: string | null;
@@ -127,6 +137,13 @@ export async function bootstrapPlatform(
         proxy: {
           baseUrl: `${platformOrigin}${basePath}/${encodeURIComponent(node.node_id)}`,
           platformOrigin,
+          // 逐节点派生（G1 plumbing）：只做 URL 拼接，不再多发任何 RPC/鉴权请求。
+          baseUrlByNode: Object.fromEntries(
+            nodes.map((candidate) => [
+              candidate.node_id,
+              `${platformOrigin}${basePath}/${encodeURIComponent(candidate.node_id)}`,
+            ]),
+          ),
         },
         selection: {
           preferredNodeId,

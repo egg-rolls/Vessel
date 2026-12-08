@@ -47,6 +47,12 @@ export interface ConnectionContextValue {
   platformUrl: string;
   /** 当前 node origin；空串 = 同源（legacy）。 */
   nodeUrl: string;
+  /**
+   * G1 plumbing：代理模式下**逐节点**的数据面基址（`node_id → <platform><base_path>/<id>`）。
+   * 直连模式为空表。消费侧（`fetchNodeRpc`）只在方法性质为 `read` 时才使用，
+   * 性质源落地前恒直连。
+   */
+  proxyNodeBaseUrls: Readonly<Record<string, string>>;
   /** 平台 token 槽（sessionStorage）。 */
   platformToken: string;
   /** 当前 node token；空串 + anonymous = node 回环匿名。 */

@@ -8,7 +8,7 @@
 import { unwrapAgentResult } from './agent-result';
 import type { AttachmentListParams, AttachmentListResult } from './node/attachments';
 import { projectionEnvelopeOf } from './node/sessions';
-import { fetchNodeRpc, type NodeConfig } from './nodes';
+import { fetchNodeRpc, type NodeConfig, type NodeProxyRoute } from './nodes';
 import type {
   AgentBatchResponse,
   AgentCreateInput,
@@ -112,13 +112,16 @@ export interface TeamControl {
   subscriptionCatalog(): Promise<SubscriptionCatalogResult>;
 }
 
-/** 额外节点的适配器；`resolveToken` 在每次请求时读取该节点自己的凭据。 */
+/** 额外节点的适配器；`resolveToken` 在每次请求时读取该节点自己的凭据。
+ * `proxy` 为 G1 plumbing 的代理地址提示（有地址也不代表会走代理：`fetchNodeRpc`
+ * 仍要求方法性质为 `read`，性质源未落地前一律直连）。 */
 export function createRemoteTeamControl(
   node: NodeConfig,
   resolveToken: () => string | undefined,
+  proxy?: NodeProxyRoute,
 ): TeamControl {
   const call = <T>(method: string, params?: unknown): Promise<T> =>
-    fetchNodeRpc<T>(node, method, params, resolveToken());
+    fetchNodeRpc<T>(node, method, params, resolveToken(), { proxy });
 
   return {
     async listTeams() {

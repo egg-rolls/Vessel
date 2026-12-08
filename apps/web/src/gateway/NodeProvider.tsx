@@ -35,6 +35,7 @@ import {
   type NodeDraft,
   type NodeDraftCheck,
   type NodeDraftError,
+  type NodeProxyRoute,
   NodeRpcError,
   nodeTokenIdentity,
   readNodeToken,
@@ -108,6 +109,7 @@ export function NodeProvider({ children }: { children: ReactNode }) {
     selectedNodeId,
     eventStore,
     connectionState,
+    proxyNodeBaseUrls,
   } = useConnection();
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -150,6 +152,18 @@ export function NodeProvider({ children }: { children: ReactNode }) {
     return readNodeToken(nodeTokenIdentity(node)) ?? undefined;
   }, []);
 
+  // G1 plumbing：该节点的平台代理数据面地址（代理开启且已逐节点派生时才有）。
+  // **有地址≠走代理**：是否走代理由 `fetchNodeRpc` 的 `nature === 'read'` 守卫决定，
+  // 性质源未落地前一律直连（行为与现状等价）。
+  const proxyRouteFor = useCallback(
+    (node: NodeView): NodeProxyRoute | undefined => {
+      const key = node.nodeId ?? node.name;
+      const baseUrl = proxyNodeBaseUrls[key];
+      return baseUrl === undefined || baseUrl === '' ? undefined : { baseUrl };
+    },
+    [proxyNodeBaseUrls],
+  );
+
   // 当前节点走活连接（与 teamControl 同口径）：代理模式下浏览器没有 node token，
   // 直连 api_url 必然 401；数据面必须经 GatewayClient（直连 = node origin，
   // 代理 = <platform>/nodes/<id>）。额外节点才读 sessionStorage 直连。
@@ -157,8 +171,10 @@ export function NodeProvider({ children }: { children: ReactNode }) {
     (node: NodeView) =>
       node.current
         ? client.getHealth()
-        : fetchNodeRpc<HealthResponse>(node, 'health.get', {}, tokenFor(node)),
-    [tokenFor, client],
+        : fetchNodeRpc<HealthResponse>(node, 'health.get', {}, tokenFor(node), {
+            proxy: proxyRouteFor(node),
+          }),
+    [tokenFor, client, proxyRouteFor],
   );
 
   // 平台模式 Nodes 页只在当前节点上做 health.get；其它节点的健康来自
@@ -304,9 +320,10 @@ export function NodeProvider({ children }: { children: ReactNode }) {
       return createRemoteTeamControl(
         node,
         () => readNodeToken(nodeTokenIdentity(node)) ?? undefined,
+        proxyRouteFor(node),
       );
     },
-    [client],
+    [client, proxyRouteFor],
   );
 
   const hasTokenFor = useCallback(

@@ -212,26 +212,74 @@ interface NodeRpcEnvelope<T> {
 }
 
 /**
+ * 方法性质（G1 plumbing）：读面迁移的唯一判据来源。
+ * 服务端目前**没有**下发「方法 → permission」的 RPC（`capabilities.list` 是工具/能力面，
+ * `config.ts` 的 `{name,permission}` 是工具策略入参 schema），因此本批一律留空 ⇒
+ * 调用保持直连（行为与现状等价）。性质源落地后由调用方填入，无需改本函数。
+ */
+export type NodeMethodNature = 'read' | 'write';
+
+/** 经平台代理的节点数据面地址（`<platform origin>/nodes/<id>`）；未派生时不传。 */
+export interface NodeProxyRoute {
+  baseUrl: string;
+}
+
+/** `fetchNodeRpc` 的路由提示（缺省＝直连，fail-closed）。 */
+export interface NodeRpcRouting {
+  nature?: NodeMethodNature;
+  proxy?: NodeProxyRoute;
+}
+
+/**
+ * 「有代理地址但性质未知」的 warn 去重（每方法一条，避免轮询刷屏）。
+ * 静默降级可观测化：性质源长期不落地时，至少日志里能看见读面从未生效。
+ */
+const unknownNatureWarned = new Set<string>();
+
+function warnUnknownNature(method: string): void {
+  if (unknownNatureWarned.has(method)) return;
+  unknownNatureWarned.add(method);
+  console.warn(
+    `[node-rpc] 方法性质未知（G1 plumbing），${method} 走直连；读面迁移待方法性质源落地`,
+  );
+}
+
+/**
  * 单节点 JSON-RPC（POST /v1/rpc + Bearer）。
  * `token` 由调用方注入当前连接 token；缺省读该节点的 sessionStorage token
  * （node_id 优先）。token 为空时不发 Authorization——平台 credentials
  * `mode:'none'` 时 node 走回环匿名语义，是否接受由服务端判定。
+ *
+ * **G1 读面守卫（运行时·fail-closed）**：只有 `routing.nature === 'read'` 且该节点已有
+ * 代理地址时才走 `<platform>/nodes/<id>/v1/rpc`（平台会话鉴权，**不注入 node Bearer**）；
+ * `write` 与**未知**一律直连。未知情形**不抛错**（代理部署下直连本即失败＝既有行为），
+ * 只打一条 warn。
  */
 export async function fetchNodeRpc<T = unknown>(
   node: NodeConfig,
   method: string,
   params?: unknown,
   token?: string,
+  routing?: NodeRpcRouting,
 ): Promise<T> {
-  const bearer = token?.trim() || readNodeToken(nodeTokenIdentity(node)) || '';
+  const proxyBase = routing?.proxy?.baseUrl ?? '';
+  const nature = routing?.nature;
+  const viaProxy = nature === 'read' && proxyBase !== '';
+  if (!viaProxy && proxyBase !== '' && nature !== 'write') warnUnknownNature(method);
+
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (bearer !== '') headers.Authorization = `Bearer ${bearer}`;
+  if (!viaProxy) {
+    const bearer = token?.trim() || readNodeToken(nodeTokenIdentity(node)) || '';
+    if (bearer !== '') headers.Authorization = `Bearer ${bearer}`;
+  }
 
   let response: Response;
   try {
-    response = await fetch(`${baseUrl(node.url)}/v1/rpc`, {
+    response = await fetch(viaProxy ? `${proxyBase}/v1/rpc` : `${baseUrl(node.url)}/v1/rpc`, {
       method: 'POST',
       headers,
+      // 代理面鉴权＝平台会话（同源 cookie），必须带 credentials；直连沿用既有语义。
+      ...(viaProxy ? { credentials: 'same-origin' as const } : {}),
       body: JSON.stringify({
         v: 1,
         id: crypto.randomUUID(),

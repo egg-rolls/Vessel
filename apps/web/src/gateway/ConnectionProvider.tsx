@@ -124,6 +124,11 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
    * 浏览器永远不持有 node token —— bootstrap 连 credentials 都不取。
    */
   const [proxyMode, setProxyMode] = useState(false);
+  /**
+   * G1 plumbing：代理模式下**每个 registry 节点**的数据面基址（`<platform>/nodes/<id>`）。
+   * 仅暴露给 `fetchNodeRpc` 的路由守卫；性质源落地前守卫恒直连，故当前无用户可见影响。
+   */
+  const [proxyNodeBaseUrls, setProxyNodeBaseUrls] = useState<Record<string, string>>({});
   const [nodeIdentity, setNodeIdentity] = useState<NodeIdentity | null>(null);
   const [mode, setMode] = useState<ConnectionMode>('pending');
   const [bootstrapSeq, setBootstrapSeq] = useState(0);
@@ -341,6 +346,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           setNodeSelection(connection.selection);
           setNodeIdentity(identity);
           setProxyMode(true);
+          setProxyNodeBaseUrls(connection.proxy.baseUrlByNode ?? {});
           setNodeUrl(connection.proxy.baseUrl);
           // 平台 token 只用于平台鉴权（cookie 登录时可以是空串）。
           setNodeToken(platformToken.trim());
@@ -349,6 +355,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           return;
         }
         setProxyMode(false);
+        // 直连模式下不存在代理地址（避免上一轮代理态残留）。
+        setProxyNodeBaseUrls({});
         // 每个节点按 node_id 分槽写 sessionStorage；选中节点写“生效 token”
         // （可能来自手填覆盖），其它节点写各自 credentials 结果。
         // token 不落 localStorage / URL / 日志。生效 token 为空（mode:'none' /
@@ -676,6 +684,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       nodeLabel: hello?.node.name ?? hello?.node.node_id?.slice(0, 12) ?? '',
       platformUrl,
       nodeUrl: nodeUrl ?? '',
+      proxyNodeBaseUrls,
       platformToken,
       nodeToken,
       mode,
@@ -766,6 +775,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       respondAsk,
       ackNotify,
       rotateCandidate,
+      proxyNodeBaseUrls,
     ],
   );
 
