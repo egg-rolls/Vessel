@@ -14,8 +14,10 @@
 #   [3] biome check .（全量）
 #   [4] bun scripts/gen-rpc-catalog.ts --check   （1=陈旧；产物缺失另由 [5] 口径覆盖）
 #   [5] bun scripts/gen-cli-table.ts --check      （0=新鲜；1=陈旧；2=产物缺失/IO）
-#   [6] bun test scripts/tests                    （**仅 --with-tests 时**·合并前跑·目标 <2min；
-#        目录不存在 ⇒ SKIP 不算红）
+#   [6] bun test scripts/tests                    （**仅 --with-tests 时**·合并前跑·目标 <2min）
+#        **容器存在性＝门的完整性**：`scripts/tests/` **缺失 ⇒ FAIL**（门被拆掉/重构丢了）；
+#        **存在但为空 ⇒ SKIP**（不算红）。不带 `--with-tests` 时**打印一行「门 6 未跑」**，防合并漏跑。
+#        门 1–5 以 `gates-verify` 为基线权威；**门 6 为加固门·不入基线比对，但其存在性由 gates-verify 断言**。
 #
 # 正控（默认开）：把 `const __pcSentinel: number = 'pc-should-fail';` 临时**追加**到
 #   --pc-file（默认 src/node/node-drain.ts），断言 root tsc：EXIT≠0 ＋ ≥1 条 error TS ＋
@@ -130,7 +132,15 @@ run_gate 3 "$TOTAL" "biome check .（全量）"     "$LOG.biome"   bun x @biomej
 run_gate 4 "$TOTAL" "gen-rpc-catalog --check"  "$LOG.rpc"     bun scripts/gen-rpc-catalog.ts --check
 run_gate 5 "$TOTAL" "gen-cli-table --check"    "$LOG.cli"     bun scripts/gen-cli-table.ts --check
 if [ "$TESTS_ON" -eq 1 ]; then
-  if [ -d "$ROOT/scripts/tests" ]; then
+  if [ ! -d "$ROOT/scripts/tests" ]; then
+    # 容器缺失＝门失效（不是「还没写测试」）⇒ 红。
+    printf '[6/%s] %-38s exit=1 dur=0ms\n' "$TOTAL" "bun test scripts/tests" | tee -a "$LOG"
+    echo "      first: scripts/tests 容器缺失 ⇒ 门 6 失效（恢复该目录，或显式移除门 6）" | tee -a "$LOG"
+    FAILED=1
+  elif [ -z "$(ls -A "$ROOT/scripts/tests" 2>/dev/null)" ]; then
+    # 容器在、内容空 ⇒ 真 SKIP（不算红）。
+    printf '[6/%s] %-38s SKIP（容器存在但为空）\n' "$TOTAL" "bun test scripts/tests" | tee -a "$LOG"
+  else
     run_gate 6 "$TOTAL" "bun test scripts/tests" "$LOG.tests" bun test scripts/tests
     # 门 6 的失败可读性（architect 口径）：必须给**失败用例名 + 首错归属 file:line**，
     # 不能只给退出码。
@@ -145,9 +155,10 @@ if [ "$TESTS_ON" -eq 1 ]; then
         [ -n "$t_first" ] && echo "[6] first error: $t_first" | tee -a "$LOG"
       fi
     fi
-  else
-    printf '[6/%s] %-38s SKIP（无 scripts/tests）\n' "$TOTAL" "bun test scripts/tests" | tee -a "$LOG"
   fi
+else
+  # 未带 --with-tests：必须显式提示，防合并时漏跑（merge-runner 记录须含该 flag）。
+  printf '[6/6] %-38s SKIP（merge-only·需 --with-tests）\n' "bun test scripts/tests" | tee -a "$LOG"
 fi
 
 PC_RESULT="SKIPPED"

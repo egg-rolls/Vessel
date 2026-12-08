@@ -212,6 +212,26 @@ function collectChanges(base: string, head: string, worktree: boolean): ChangeSe
   }
   return { files, commits, numstatRaw, shortstatRaw, untracked };
 }
+/**
+ * 门 6（加固门）**存在性断言**：`gate-check.sh` 必须保留 `--with-tests` 分支与 `[6/` 输出字面量。
+ *
+ * 目的：防「门 6 被删/被重构掉，而 gates-verify 仍绿」＝静默退化。
+ * 边界：门 6 的**数值**不入本脚本基线比对（它不是基线门）；本函数只断言它**存在**。
+ */
+function assertGateSixPresent(): void {
+  const file = join(ROOT, 'scripts/gate-check.sh');
+  if (!existsSync(file)) {
+    throw new EnvError('scripts/gate-check.sh 缺失：门 6 存在性断言无法执行');
+  }
+  const source = readFileSync(file, 'utf8');
+  const missing: string[] = [];
+  if (!source.includes('--with-tests')) missing.push('--with-tests 分支');
+  if (!source.includes('[6/')) missing.push('[6/ 输出字面量');
+  if (missing.length > 0) {
+    throw new EnvError(`门 6 存在性断言失败：gate-check.sh 缺少 ${missing.join(' / ')}`);
+  }
+}
+
 function assertToolchain(): void {
   for (const p of ['node_modules/typescript', 'node_modules/@biomejs/biome']) {
     if (!existsSync(join(ROOT, p))) {
@@ -435,10 +455,12 @@ function verifyGates(
 ): number {
   let code = 0;
   const changed = new Set(cs.files.map((f) => f.path));
-  const testFiles = cs.files.filter((f) => f.isTest);
+  // 宪法04（zero-test）在**门 6 引入后**的边界：`scripts/tests/**` 是门 6 的测试容器，
+  // 由 `gate-check --with-tests` 管理；其余位置仍维持 zero-test（用户裁＋main 预批门禁变更）。
+  const testFiles = cs.files.filter((f) => f.isTest && !f.path.startsWith('scripts/tests/'));
   const webFiles = cs.files.filter((f) => f.isWeb);
   say(
-    `[gate] zero-test（宪法04）EXIT ${testFiles.length === 0 ? 0 : 1}（test/spec 文件=${testFiles.length}）`,
+    `[gate] zero-test（宪法04·scripts/tests 由门 6 管理）EXIT ${testFiles.length === 0 ? 0 : 1}（test/spec 文件=${testFiles.length}）`,
   );
   if (testFiles.length > 0) {
     code = 1;
@@ -515,6 +537,7 @@ function main(): number {
   let code = 0;
   try {
     assertToolchain();
+    assertGateSixPresent();
     const cs = collectChanges(args.base, args.head, args.worktree);
     const counts = independentCounts(cs);
     const range = args.worktree ? 'worktree(vs HEAD，含未跟踪)' : `${args.base}..${args.head}`;
