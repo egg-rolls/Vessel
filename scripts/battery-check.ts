@@ -19,7 +19,8 @@
 import { spawnSync } from 'node:child_process';
 
 const LOW_THRESHOLD = 20;
-const WARNING = '电量低于 20%，请保存工作并考虑关闭 vessel';
+const WARNING =
+  '电量低于 20%：请用 vessel 工具执行 node.shutdown（at=run-end）关闭本节点，并先停本地舰队';
 
 /**
  * 纯函数：解析 `(Get-CimInstance Win32_Battery).EstimatedChargeRemaining` 的 stdout
