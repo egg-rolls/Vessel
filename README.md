@@ -184,6 +184,22 @@ bun run dev:web                     # development: http://127.0.0.1:5173
 
 Once the console is open: if authentication is configured (`auth.backends`) you get a login page (password / TOTP / third-party login); `#token=` / `#bootstrap=` in the URL are **one-time bootstrap codes** (single use + 10 minutes) for first-run setup, not a regular login method. By default the platform proxies node traffic (`gateway.proxy_nodes`): the browser only connects to the platform port, and node tokens never leave the gateway. Supported: run submit / cancel, event timeline, session list, tool list, inline per-run permission cards, `ask` forms, team list / group chat / member sidebar / `@` completion / body history, kanban (`#/kanban`), and a VSCode-style settings modal (plugin settings domains appear as soon as the plugin is installed).
 
+Main routes (hash router, all under `#/`):
+
+| Route | Page |
+|---|---|
+| `#/chat` | sessions list, conversation, composer with inline reference cards |
+| `#/agents` | agent roster — create / edit / close, model pin, team |
+| `#/teams` | team hierarchy, shared log, budget and visibility |
+| `#/nodes` | node registry, health and versions (local / remote) |
+| `#/pending` | pending inbox strip for the selected agent |
+| `#/kanban` | board: todo / in progress / done |
+| `#/tools` · `#/mcp` | tools with permission labels · connected MCP servers |
+| `#/plugins` · `#/integrations` · `#/channels` | marketplace and installed plugins · integrations · channels |
+| `#/observe` · `#/runs` | runs, timing, usage and logs |
+| `#/capabilities` | capability boundaries (implemented / partial / not implemented) |
+| `#/settings` | display · appearance · connection · gateway · language |
+
 ### Headless ask (exit code 3)
 
 When the model calls `ask` during `vessel --run`, the process does not wait for a human: the request is written to
@@ -355,6 +371,7 @@ Two **non-bypassable** product invariants (full text in [docs/architecture/messa
 
 - **Discovery**: local roster via `agent(list)`; cross-node via `vessel federation team-info` (opt-in) or the Hub directory. No first-class agent-discovery tool.
 - **Event / file subscriptions**: explicit file-level subscription (`subscribe`) is implemented; directory / event subscriptions and run-boundary auto diff injection are not.
+- **Proxy mode (`gateway.proxy_nodes`) write path**: in proxy mode the browser holds **no node credentials** (they never leave the gateway), so **cross-node writes cannot be completed from the browser** — those entry points are disabled with an explicit reason, and direct mode is unaffected. Read-only traffic is being migrated onto the platform proxy (method-nature derivation); until that lands, cross-node reads still use direct connections. **Known gap**: the proxy layer itself does **not yet** deny write methods (it forwards RPCs whose namespace is known), so treat proxy mode as *read-oriented*, not as an enforced write barrier. Note `proxy_method_not_allowed` currently means "**not proxied**" (unknown RPC namespace, or an HTTP method other than `GET`/`HEAD`/`POST`) — it is not a write-rejection code.
 
 ### Not implemented (no promises yet)
 
@@ -394,6 +411,18 @@ The model called `ask`; the run is suspended waiting for a human answer. Follow 
 ```bash
 cd apps/web && bun run build
 ```
+
+### Why is a write action disabled in proxy mode?
+
+With `gateway.proxy_nodes` enabled the browser talks **only** to the platform port and never receives node
+credentials. Cross-node writes therefore cannot be authorized from the browser: those entry points are disabled with
+an explicit reason, and **nothing is lost** — the action simply did not run. Use direct mode (browser talks to the
+node port) for writes.
+
+**Known gap**: the proxy layer does **not yet** reject write methods (it forwards RPCs whose namespace is known), so
+proxy mode is *read-oriented* rather than an enforced write barrier; per-method write denial is in progress.
+Separately, `proxy_method_not_allowed` currently means "**not proxied**" — an unknown RPC namespace, or an HTTP
+method other than `GET`/`HEAD`/`POST` — it is not a write-rejection code.
 
 ### How do I enable remote access?
 

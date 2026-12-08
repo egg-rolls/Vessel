@@ -186,6 +186,22 @@ bun run dev:web                     # 开发：http://127.0.0.1:5173
 
 打开控制台后，配置了认证（`auth.backends`）就走登录页（口令 / TOTP / 第三方登录）；URL 里的 `#token=` / `#bootstrap=` 只是**一次性引导码**（单次 + 10 分钟），用于首次引导设置，不是常规登录方式。缺省平台代理 node 流量（`gateway.proxy_nodes`）：浏览器只连平台端口，node token 不出网关。支持运行提交 / 取消、事件时间线、会话列表、工具列表、run 内联权限卡片、`ask` 表单、Team 列表 / 群聊 / 成员侧栏 / `@` 补全 / Body 历史、看板（`#/kanban`）与 VSCode 式设置弹窗（插件设置域装上即出现）。
 
+主要路由（hash 路由，均在 `#/` 下）：
+
+| 路由 | 页面 |
+|---|---|
+| `#/chat` | 会话列表、对话、带引用卡片的输入框 |
+| `#/agents` | Agent 花名册——新建 / 编辑 / 关闭、模型 pin、团队 |
+| `#/teams` | 团队层级、共享日志、预算与可见性 |
+| `#/nodes` | 节点注册表、健康与版本（本机 / 远端） |
+| `#/pending` | 选中 agent 的待处理消息条带 |
+| `#/kanban` | 看板：待办 / 进行中 / 已完成 |
+| `#/tools` · `#/mcp` | 工具（带权限标注）· 已连接 MCP 服务 |
+| `#/plugins` · `#/integrations` · `#/channels` | 插件市场与已装插件 · 集成 · 渠道 |
+| `#/observe` · `#/runs` | 运行、耗时、用量与日志 |
+| `#/capabilities` | 能力边界（已实现 / 部分实现 / 未实现） |
+| `#/settings` | 显示 · 外观 · 连接 · 网关 · 语言 |
+
 ### Headless 提问（退出码 3）
 
 `vessel --run` 中模型调用 `ask` 时，进程不等待人类：请求写入
@@ -364,6 +380,7 @@ Assembly → Runtime（per-node 无状态工厂）→ ExecutionUnit（per-sessio
 
 - **发现**：本机 roster 用 `agent(list)`；跨节点用 `vessel federation team-info`（opt-in）或 Hub 目录。没有一等公民的 Agent 发现工具。
 - **事件 / 文件订阅**：文件级显式订阅（`subscribe`）已实现；目录 / 事件订阅与 run 边界自动 diff 注入未实现。
+- **代理模式（`gateway.proxy_nodes`）写面**：代理模式下浏览器**不持有 node 凭据**（凭据不出网关），因此**跨节点写无法在浏览器侧完成**——相应入口会置灰并给出原因，直连模式不受影响。读面正在迁移到平台代理（按方法性质派生）；迁移落地前跨节点读仍走直连。**已知缺口**：代理层**尚未**按方法性质拒写（目前对已知命名空间的 RPC 一律转发），所以代理模式应理解为**读向**而非已生效的写屏障。另：`proxy_method_not_allowed` 当前语义是「**未被代理**」（未知 RPC 命名空间，或 HTTP 方法不是 `GET`/`HEAD`/`POST`），**不是**写拒码。
 
 ### 未实现（暂不承诺）
 
@@ -403,6 +420,15 @@ Assembly → Runtime（per-node 无状态工厂）→ ExecutionUnit（per-sessio
 ```bash
 cd apps/web && bun run build
 ```
+
+### 代理模式下为什么某个写操作是灰的？
+
+开启 `gateway.proxy_nodes` 后浏览器**只与平台端口通信**，拿不到 node 凭据，因此**跨节点写无法在浏览器侧授权**：
+相应入口会置灰并给出原因，**数据不会丢失**——操作只是没有执行。需要写操作请用直连模式（浏览器直连 node 端口）。
+
+**已知缺口**：代理层**尚未**拒写（目前对已知命名空间的 RPC 一律转发），所以代理模式是**读向**、而不是已生效的写
+屏障；按方法性质的写拒绝在推进中。另：`proxy_method_not_allowed` 当前语义是「**未被代理**」——未知 RPC
+命名空间，或 HTTP 方法不是 `GET`/`HEAD`/`POST`——**不是**写拒码。
 
 ### 怎么开放远程访问？
 
