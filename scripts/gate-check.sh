@@ -14,6 +14,8 @@
 #   [3] biome check .（全量）
 #   [4] bun scripts/gen-rpc-catalog.ts --check   （1=陈旧；产物缺失另由 [5] 口径覆盖）
 #   [5] bun scripts/gen-cli-table.ts --check      （0=新鲜；1=陈旧；2=产物缺失/IO）
+#   [6] bun test scripts/tests                    （**仅 --with-tests 时**·合并前跑·目标 <2min；
+#        目录不存在 ⇒ SKIP 不算红）
 #
 # 正控（默认开）：把 `const __pcSentinel: number = 'pc-should-fail';` 临时**追加**到
 #   --pc-file（默认 src/node/node-drain.ts），断言 root tsc：EXIT≠0 ＋ ≥1 条 error TS ＋
@@ -47,6 +49,7 @@ PC_FILE="src/node/node-drain.ts"
 PC_EXPECT=""
 PC_BIOME=0
 PC_ON=1
+TESTS_ON=0
 LABEL="gate-check"
 OUT=""
 QUIET=0
@@ -57,6 +60,7 @@ while [ $# -gt 0 ]; do
     --pc-expect-first-error) PC_EXPECT="${2:-}"; shift 2 ;;
     --pc-biome) PC_BIOME=1; shift ;;
     --no-pc) PC_ON=0; shift ;;
+    --with-tests) TESTS_ON=1; shift ;;
     --label) LABEL="${2:-}"; shift 2 ;;
     --out) OUT="${2:-}"; shift 2 ;;
     --quiet|-q) QUIET=1; shift ;;
@@ -118,11 +122,20 @@ run_gate() {
   GATE_EXIT=$exit_code
 }
 
-run_gate 1 5 "root tsc --noEmit"        "$LOG.tsc"     bun x tsc --noEmit
-run_gate 2 5 "examples tsc -p examples" "$LOG.ex"      bun x tsc -p examples --noEmit
-run_gate 3 5 "biome check .（全量）"     "$LOG.biome"   bun x @biomejs/biome check .
-run_gate 4 5 "gen-rpc-catalog --check"  "$LOG.rpc"     bun scripts/gen-rpc-catalog.ts --check
-run_gate 5 5 "gen-cli-table --check"    "$LOG.cli"     bun scripts/gen-cli-table.ts --check
+TOTAL=5
+[ "$TESTS_ON" -eq 1 ] && TOTAL=6
+run_gate 1 "$TOTAL" "root tsc --noEmit"        "$LOG.tsc"     bun x tsc --noEmit
+run_gate 2 "$TOTAL" "examples tsc -p examples" "$LOG.ex"      bun x tsc -p examples --noEmit
+run_gate 3 "$TOTAL" "biome check .（全量）"     "$LOG.biome"   bun x @biomejs/biome check .
+run_gate 4 "$TOTAL" "gen-rpc-catalog --check"  "$LOG.rpc"     bun scripts/gen-rpc-catalog.ts --check
+run_gate 5 "$TOTAL" "gen-cli-table --check"    "$LOG.cli"     bun scripts/gen-cli-table.ts --check
+if [ "$TESTS_ON" -eq 1 ]; then
+  if [ -d "$ROOT/scripts/tests" ]; then
+    run_gate 6 "$TOTAL" "bun test scripts/tests" "$LOG.tests" bun test scripts/tests
+  else
+    printf '[6/%s] %-38s SKIP（无 scripts/tests）\n' "$TOTAL" "bun test scripts/tests" | tee -a "$LOG"
+  fi
+fi
 
 PC_RESULT="SKIPPED"
 PC_DETAIL=""
