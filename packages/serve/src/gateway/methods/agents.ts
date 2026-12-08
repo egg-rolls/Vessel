@@ -1307,11 +1307,15 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
               };
             }
             if (rawWorkspace !== undefined) {
-              if (ownerId === undefined) {
+              // 必修②：workspace 仅 **owner 传输**（`scope==='admin'` 且带 agent_id）可设；
+              // 成员桥面注入后虽带 agent_id 但无 scope ⇒ 拒绝（否则成员可建指向内仓根/
+              // 他人 worktree/生产 dataDir 的 puppet）。
+              const isOwnerTransport = ownerId !== undefined && ctx.principal.scope === 'admin';
+              if (!isOwnerTransport) {
                 return {
                   failure: fail(
                     'invalid_params',
-                    'workspace is only allowed for the owner transport',
+                    'workspace on create is only allowed for the owner transport',
                   ),
                 };
               }
@@ -1500,20 +1504,22 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             if (hasActiveWorkspace && typeof rawActive !== 'string') {
               return { failure: fail('invalid_params', 'active_workspace must be a string') };
             }
-            // R2（AP-1）：目标归属校验——人类通道（agent_id 缺省）视为 owner 端点/CLI；
-            // 成员 agent 只能改「自己」或「自己名下」的 agent（owner === 自身 id）。
-            if (target !== undefined) {
-              const ownedByCaller =
-                ownerId === undefined ||
-                target.id === ownerId ||
-                (target.owner !== undefined && target.owner === ownerId);
-              if (!ownedByCaller) {
-                return {
-                  failure: fail('forbidden', 'agent is not owned by the caller'),
-                };
-              }
+            // R2（AP-1）：**fail-closed**——目标不在 roster（含 roster 取空/读取失败）一律拒，
+            // 不得因 target===undefined 跳过归属校验（main 闸2 必修①）。
+            if (target === undefined) {
+              return { failure: fail('not_found', 'agent not found') };
+            }
+            const ownedByCaller =
+              ownerId === undefined ||
+              target.id === ownerId ||
+              (target.owner !== undefined && target.owner === ownerId);
+            if (!ownedByCaller) {
+              return { failure: fail('forbidden', 'agent is not owned by the caller') };
             }
             // M1（AP-1 R5）：self-only ＋ 目录属己；approval_id 原语未落地（main 裁）。
+            // 自身根 = 该 agent 自己的 cwd 快照（缺省回退其当前 active_workspace）。
+            // 不采用 Team.workspace：生产上它是内仓根（源码树），成员 worktree 在其之外
+            // （main 闸2 必修③）。
             if (hasActiveWorkspace) {
               const selfOnly = ownerId !== undefined && target?.id === ownerId;
               let decision: AgentLifecycleFailLike | undefined;
@@ -1523,12 +1529,8 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                   'active_workspace is only allowed for self-binding (approval_id primitive not implemented)',
                 );
               } else if (rawActive !== '') {
-                let ownRoot: string | undefined;
-                if (target?.team_id !== undefined && deps.teams !== undefined) {
-                  const teams = await deps.teams.list().catch(() => []);
-                  ownRoot = teams.find((team) => team.team_id === target.team_id)?.workspace;
-                }
-                if (ownRoot === undefined || !isWithin(ownRoot, rawActive as string)) {
+                const ownRoot = target.cwd ?? target.active_workspace ?? undefined;
+                if (ownRoot === undefined || !isWithin(ownRoot, rawActive)) {
                   decision = fail(
                     'invalid_params',
                     'active_workspace must stay inside the caller own worktree (approval_id primitive not implemented)',

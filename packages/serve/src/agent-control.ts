@@ -51,6 +51,10 @@ export interface AgentStatusLike {
   presence?: 'live' | 'gone';
   membership?: 'present' | 'left';
   team_id?: string;
+  /** 成员自身 cwd 根（create 时显式选中 Team 的 workspace 快照；缺省=未设）。 */
+  cwd?: string;
+  /** 显式工作区绑定（缺省=未绑定）。 */
+  active_workspace?: string | null;
   epoch?: number;
   current_tool?: string;
   last_seen?: number;
