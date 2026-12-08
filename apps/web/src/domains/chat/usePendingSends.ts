@@ -24,7 +24,7 @@
  * @module
  */
 
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { StoredEvent } from '../../state/events';
 import { queuedMessageOf } from './pending-placement';
 import { type PendingSend, pendingSends } from './pending-sends';
@@ -164,23 +164,39 @@ export function usePendingSends(options: {
     watermark.current = next;
   }, [options.entries, options.sessionId]);
 
-  return {
-    pending,
-    sentMessageIds,
-    retry: (item) => {
-      // 真正的重发在 `useChatSubmit`（它手里有 client / 草稿 / refs）；这里只把状态复位。
-      // 复位放在重发之前，避免「重发立刻失败」时气泡还停在 failed 一眼看不出在重试。
-      pendingSends.create({ sessionId: item.sessionId, text: item.text, reuseId: item.id });
-      options.onRetry?.(item);
-    },
-    dismiss: (item) => {
-      pendingSends.remove(item.id);
-    },
-    reconcile: (input) => {
-      pendingSends.reconcileWithServer(input);
-    },
-    attachMessage: (pendingId, messageId) => {
-      pendingSends.attachMessage(pendingId, messageId);
-    },
-  };
+  // 回调身份必须稳定：调用方（`PendingStrip` 的 `load`/attach effect）把它们放进 deps，
+  // 每次渲染换新闭包会让那些 effect **每次渲染都重跑**（读盘 debounce 被反复重置 →
+  // 渲染→读盘→落地的自激节拍）——这是 P0「投放 2s 内数百次 root commit」的结构因之一。
+  // ⚠ 这里**有意**用 ref 读 `options` 以断开 deps 漂移，**勿改回闭包捕获**；
+  // 同步 effect **不设 deps**（每个 commit 都刷新），避免「本次 commit 读旧 options」窗口。
+  // 行为等价性：四个回调中只有 `onRetry` 读 options，且为**同步**读取（无 await 之后再读）；
+  // `dismiss`/`reconcile`/`attachMessage` 完全不读 options。
+  const optionsRef = useRef(options);
+  useEffect(() => {
+    optionsRef.current = options;
+  });
+
+  const retry = useCallback((item: PendingSend) => {
+    // 真正的重发在 `useChatSubmit`（它手里有 client / 草稿 / refs）；这里只把状态复位。
+    // 复位放在重发之前，避免「重发立刻失败」时气泡还停在 failed 一眼看不出在重试。
+    pendingSends.create({ sessionId: item.sessionId, text: item.text, reuseId: item.id });
+    optionsRef.current.onRetry?.(item);
+  }, []);
+
+  const dismiss = useCallback((item: PendingSend) => {
+    pendingSends.remove(item.id);
+  }, []);
+
+  const reconcile = useCallback((input: Parameters<typeof pendingSends.reconcileWithServer>[0]) => {
+    pendingSends.reconcileWithServer(input);
+  }, []);
+
+  const attachMessage = useCallback((pendingId: string, messageId: string) => {
+    pendingSends.attachMessage(pendingId, messageId);
+  }, []);
+
+  return useMemo(
+    () => ({ pending, sentMessageIds, retry, dismiss, reconcile, attachMessage }),
+    [pending, sentMessageIds, retry, dismiss, reconcile, attachMessage],
+  );
 }
