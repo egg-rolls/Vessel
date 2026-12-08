@@ -100,7 +100,11 @@ const ALLOWED_RPC_NAMESPACES: ReadonlySet<string> = NODE_RPC_NAMESPACES;
  * matchAgentCredential 字段组合·`engine_web_control.enabled` 与 auth 装配部署值·
  * `deps.reload`/`drainAbort`/`trace.prune` 是否注入·`platform.nodes.credentials` 与代理共用
  * `resolveNodeCredential` 时浏览器是否仍可读）⇒ **须隔离环境实跑复核（禁生产）**。
- * 根因方案（静态 admin-rank 投影派生 DENIED）另立卡 `q-proxy-admin-rank-derived-deny`，不阻塞本批。
+ * 根因卡 `q-proxy-admin-rank-derived-deny`：main 已裁 **DENIED 表不派生**（静态 admin-rank 投影派生方案
+ * **不采**，与本表 deliberate curated 语义冲突）⇒ 形态为 **(a′) 一致性守卫**：闸0/canary 断言「所有
+ * `permission:'admin'` 的 node 侧实方法必须出现在 `DENIED_RPC_METHODS` 内·缺一即 FAIL 并列出缺失方法名」；
+ * permission 字段**缺失或缺省**的方法守卫 **fail-closed**（视为 admin ⇒ 未入 DENIED 即 FAIL）；代理面对
+ * `plugin.*` 命名空间**显式白名单制**（未列入一律拒绝）。不阻塞本批。
  *
  * 批C 幽灵方法实化（q-lifecycle-restart-implementation-brief §4/§11③）：node.shutdown /
  * node.restart / node.update / gateway.install-service 已是 node 侧真方法（gateway/methods/
