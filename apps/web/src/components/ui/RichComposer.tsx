@@ -31,6 +31,20 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { applyAtomicCardAttrs } from './rich-atomic-card';
+import {
+  captureSelection,
+  domRangeFromExternalOffset,
+  externalOffsetFromDomPoint,
+  hitTestPoint,
+  isAtomicSpan,
+  isTransientSpan,
+  normalizedSelection,
+  restoreSelection,
+  serializeRoot,
+  serializeSelectionText,
+  spansInRange,
+} from './rich-composer-dom';
 
 /** 原子卡片渲染器收到的 props（插件组件；宿主只传形状，不认识内容）。 */
 export interface AtomicCardProps {
@@ -47,10 +61,17 @@ export interface AtomicCardProps {
   onRemove: () => void;
 }
 
-/** 一个已注册的原子 scheme：token 前缀 → 卡片渲染器。 */
+/**
+ * 一个已注册的原子 scheme：token 前缀 → 卡片渲染器。
+ *
+ * `paste`：粘贴时的复水合策略（缺省 `rehydrate`）。`plain` = **降级为纯文本**并由宿主汇总提示
+ * （裁 A：本批 `vessel-ref` 走此档——token→refs 派生未实现，见后续卡 S-6；「卡片可见但附件不发」
+ * 的静默丢失不可接受，故降级必须给可见提示）。
+ */
 export interface AtomicScheme {
   scheme: string;
   render: ComponentType<AtomicCardProps>;
+  paste?: 'rehydrate' | 'plain';
 }
 
 /** 瞬态节点句柄（上传占位 → 落定 / 更新 / 删除）。 */
@@ -101,6 +122,11 @@ export interface RichComposerProps {
   onPasteFiles?: (files: File[]) => void;
   /** 上传中瞬态占位卡存在性变化（q-composer-inline-card-lifecycle 裁⑥a：上传中 send 阻断）。 */
   onUploadingChange?: (uploading: boolean) => void;
+  /**
+   * 粘贴降级计数（裁 A：`paste:'plain'` 的 scheme 命中数；**一次粘贴动作回调一次**）。
+   * 宿主据此给**可见提示**（不阻塞输入·不抢焦点）。
+   */
+  onPasteDowngrade?: (count: number) => void;
   /** 已注册的原子 scheme（缺省 = 纯文本编辑，token 按原文显示）。 */
   atomicSchemes?: readonly AtomicScheme[];
   /** 传给卡片渲染器的宿主编辑端口（不透明）。 */
@@ -160,210 +186,7 @@ export function parseAtomicToken(
   const match = TOKEN_RE.exec(token);
   if (match === null || match[0] !== token) return null;
   return { scheme: match[2] ?? '', name: match[1] ?? '', target: match[3] ?? '' };
-} // ── DOM ⇄ 序列化 ────────────────────────────────────────────────────────
-
-function isAtomicSpan(node: Node): node is HTMLSpanElement {
-  return node instanceof HTMLSpanElement && node.dataset.token !== undefined;
-}
-
-function isTransientSpan(node: Node): node is HTMLSpanElement {
-  return node instanceof HTMLSpanElement && node.dataset.transient !== undefined;
-}
-
-/** 节点序列化长度（文本 = 字数；原子 = token 长；瞬态 = 0；BR = 1）。 */
-function nodeLength(node: Node): number {
-  if (node.nodeType === Node.TEXT_NODE) return node.textContent?.length ?? 0;
-  if (isAtomicSpan(node)) return node.dataset.token?.length ?? 0;
-  if (isTransientSpan(node)) return 0;
-  if (node instanceof HTMLBRElement) return 1;
-  let total = 0;
-  node.childNodes.forEach((child) => {
-    total += nodeLength(child);
-  });
-  return total;
-}
-
-/** DOM → 序列化文本（瞬态节点跳过；块级边界补换行）。 */
-function serializeRoot(root: HTMLElement): string {
-  const parts: string[] = [];
-  const walk = (node: Node): void => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      parts.push(node.textContent ?? '');
-      return;
-    }
-    if (isAtomicSpan(node)) {
-      parts.push(node.dataset.token ?? '');
-      return;
-    }
-    if (isTransientSpan(node)) return;
-    if (node instanceof HTMLBRElement) {
-      parts.push('\n');
-      return;
-    }
-    if (node instanceof HTMLDivElement || node instanceof HTMLParagraphElement) {
-      const joined = parts.join('');
-      if (joined.length > 0 && !joined.endsWith('\n')) parts.push('\n');
-    }
-    node.childNodes.forEach(walk);
-  };
-  root.childNodes.forEach(walk);
-  return parts.join('');
-}
-
-/** 序列化 + 光标偏移（光标不在编辑面内时回退 fallback）。 */
-function serializeWithCaret(root: HTMLElement, fallback: number): { text: string; caret: number } {
-  const selection = window.getSelection();
-  let caret = fallback;
-  if (selection !== null && selection.rangeCount > 0) {
-    const anchorNode = selection.anchorNode;
-    if (anchorNode !== null && root.contains(anchorNode)) {
-      let offset = 0;
-      let found = false;
-      const walk = (node: Node): void => {
-        if (found) return;
-        if (node === anchorNode) {
-          if (node.nodeType === Node.TEXT_NODE) {
-            offset += Math.min(selection.anchorOffset, node.textContent?.length ?? 0);
-          } else {
-            // 元素锚点：offset 是子节点下标，累加其前子节点长度。
-            const limit = Math.min(selection.anchorOffset, node.childNodes.length);
-            for (let index = 0; index < limit; index += 1) {
-              const child = node.childNodes[index];
-              if (child !== undefined) offset += nodeLength(child);
-            }
-          }
-          found = true;
-          return;
-        }
-        if (
-          node.nodeType === Node.TEXT_NODE ||
-          isAtomicSpan(node) ||
-          node instanceof HTMLBRElement
-        ) {
-          offset += nodeLength(node);
-          return;
-        }
-        if (isTransientSpan(node)) return;
-        node.childNodes.forEach(walk);
-      };
-      root.childNodes.forEach(walk);
-      if (found) caret = offset;
-    }
-  }
-  return { text: serializeRoot(root), caret };
-}
-
-/** 把光标放到序列化偏移处（原子 token 边界落在 span 前/后）。 */
-function setCaretOffset(root: HTMLElement, offset: number): void {
-  const selection = window.getSelection();
-  if (selection === null) return;
-  const range = document.createRange();
-  let remaining = Math.max(0, offset);
-  let placed = false;
-  const walk = (node: Node): void => {
-    if (placed) return;
-    if (node.nodeType === Node.TEXT_NODE) {
-      const length = node.textContent?.length ?? 0;
-      if (remaining <= length) {
-        range.setStart(node, remaining);
-        placed = true;
-        return;
-      }
-      remaining -= length;
-      return;
-    }
-    if (isAtomicSpan(node)) {
-      const length = node.dataset.token?.length ?? 0;
-      if (remaining <= 0) {
-        range.setStartBefore(node);
-        placed = true;
-        return;
-      }
-      if (remaining < length) {
-        // 落在 token 内部：放到 span 之后（原子不可分割）。
-        range.setStartAfter(node);
-        placed = true;
-        return;
-      }
-      remaining -= length;
-      return;
-    }
-    if (isTransientSpan(node)) return;
-    if (node instanceof HTMLBRElement) {
-      if (remaining <= 0) {
-        range.setStartBefore(node);
-        placed = true;
-        return;
-      }
-      remaining -= 1;
-      return;
-    }
-    node.childNodes.forEach(walk);
-  };
-  root.childNodes.forEach(walk);
-  if (!placed) {
-    range.selectNodeContents(root);
-    range.collapse(false);
-  } else {
-    range.collapse(true);
-  }
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-
-/** 指针坐标 → 编辑面内序列化偏移（Chrome caretRangeFromPoint / FF caretPositionFromPoint）。 */
-function caretOffsetFromPoint(root: HTMLElement, x: number, y: number): number | null {
-  let node: Node | null = null;
-  let nodeOffset = 0;
-  const doc = document as Document & {
-    caretRangeFromPoint?: (x: number, y: number) => Range | null;
-    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-  };
-  if (typeof doc.caretRangeFromPoint === 'function') {
-    const range = doc.caretRangeFromPoint(x, y);
-    if (range === null) return null;
-    node = range.startContainer;
-    nodeOffset = range.startOffset;
-  } else if (typeof doc.caretPositionFromPoint === 'function') {
-    const position = doc.caretPositionFromPoint(x, y);
-    if (position === null) return null;
-    node = position.offsetNode;
-    nodeOffset = position.offset;
-  }
-  if (node === null || !root.contains(node)) return null;
-  let offset = 0;
-  let found = false;
-  const walk = (current: Node): void => {
-    if (found) return;
-    if (current === node) {
-      if (current.nodeType === Node.TEXT_NODE) {
-        offset += Math.min(nodeOffset, current.textContent?.length ?? 0);
-      } else if (isAtomicSpan(current)) {
-        offset += nodeLength(current);
-      } else {
-        const limit = Math.min(nodeOffset, current.childNodes.length);
-        for (let index = 0; index < limit; index += 1) {
-          const child = current.childNodes[index];
-          if (child !== undefined) offset += nodeLength(child);
-        }
-      }
-      found = true;
-      return;
-    }
-    if (
-      current.nodeType === Node.TEXT_NODE ||
-      isAtomicSpan(current) ||
-      current instanceof HTMLBRElement
-    ) {
-      offset += nodeLength(current);
-      return;
-    }
-    if (isTransientSpan(current)) return;
-    current.childNodes.forEach(walk);
-  };
-  root.childNodes.forEach(walk);
-  return found ? offset : null;
-}
+} // ── DOM ⇄ 序列化：全部收敛到 `./rich-composer-dom`（单一偏移换算 seam）──────
 
 function parsePx(value: string): number | null {
   const trimmed = value.trim();
@@ -413,6 +236,7 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
     onCompositionEnd,
     onPasteFiles,
     onUploadingChange,
+    onPasteDowngrade,
     atomicSchemes = [],
     atomicPort,
     ...aria
@@ -451,10 +275,19 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
     onCaretChange,
     onKeyDown,
     onPasteFiles,
+    onPasteDowngrade,
     atomicSchemes,
     disabled,
   });
-  live.current = { onChange, onCaretChange, onKeyDown, onPasteFiles, atomicSchemes, disabled };
+  live.current = {
+    onChange,
+    onCaretChange,
+    onKeyDown,
+    onPasteFiles,
+    onPasteDowngrade,
+    atomicSchemes,
+    disabled,
+  };
 
   const resize = useCallback(() => {
     const element = rootRef.current;
@@ -481,6 +314,38 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
     setPortals((current) => current.filter((item) => item.key !== key));
   }, []);
 
+  /** 把光标放到对外字符串偏移处（**经 seam 唯一换算**，勿在组件内自建第二套）。 */
+  const placeCaretAt = useCallback((offset: number): void => {
+    const root = rootRef.current;
+    if (root === null) return;
+    const selection = window.getSelection();
+    if (selection === null) return;
+    selection.removeAllRanges();
+    selection.addRange(domRangeFromExternalOffset(root, offset));
+  }, []);
+
+  /** 读 live 选区对应的对外字符串偏移（**经 seam 唯一换算**；选区不在面内 = caretRef）。 */
+  const readCaret = useCallback((): number => {
+    const root = rootRef.current;
+    if (root === null) return caretRef.current;
+    const selection = window.getSelection();
+    const point =
+      selection !== null && selection.rangeCount > 0 && selection.anchorNode !== null
+        ? { node: selection.anchorNode, offset: selection.anchorOffset }
+        : null;
+    return externalOffsetFromDomPoint(root, point, caretRef.current);
+  }, []);
+
+  /** 移除一个原子 / 瞬态 span 并注销其 portal 条目（选区删除 / cut 清理用）。 */
+  const removeSpanEl = useCallback(
+    (el: HTMLSpanElement): void => {
+      const entry = [...portalMapRef.current.values()].find((item) => item.el === el);
+      el.remove();
+      if (entry !== undefined) unregisterPortal(entry.key);
+    },
+    [unregisterPortal],
+  );
+
   /** 建一个原子 span（同时登记 portal 条目）。 */
   const makeAtomicSpan = useCallback(
     (segment: {
@@ -494,7 +359,12 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
     } => {
       const el = document.createElement('span');
       el.contentEditable = 'false';
-      el.className = 'rich-atomic';
+      // S-5 共享行为基座：三类卡共用同一容器契约（data-atomic-* 钩子，不动序列化判定属性）。
+      applyAtomicCardAttrs(el, {
+        scheme: segment.scheme,
+        target: segment.target,
+        transient: false,
+      });
       el.dataset.token = segment.token;
       el.dataset.scheme = segment.scheme;
       portalSeqRef.current += 1;
@@ -531,11 +401,11 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
       setPortals(entries);
       lastValueRef.current = nextValue;
       caretRef.current = caret;
-      setCaretOffset(root, caret);
+      placeCaretAt(caret);
       updateEmpty();
       resize();
     },
-    [makeAtomicSpan, resize, updateEmpty],
+    [makeAtomicSpan, placeCaretAt, resize, updateEmpty],
   );
 
   /** 序列化结果发出 + undo 入栈（coalesce：连续敲字合并成一条）。 */
@@ -573,10 +443,9 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
     (coalesce: boolean) => {
       const root = rootRef.current;
       if (root === null) return;
-      const { text, caret } = serializeWithCaret(root, caretRef.current);
-      emit(text, caret, coalesce);
+      emit(serializeRoot(root), readCaret(), coalesce);
     },
-    [emit],
+    [emit, readCaret],
   );
   const applySnapshot = useCallback(
     (entry: UndoEntry) => {
@@ -603,36 +472,63 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
     if (entry !== undefined) applySnapshot(entry);
   }, [applySnapshot]);
 
-  /** 在指定偏移插入节点（先删选区内容），光标落到插入内容之后。 */
+  /**
+   * 在指定偏移（或 live 选区）插入节点：先删选区内容，光标**以 DOM 级收尾**落到最后一个
+   * 插入节点之后（不再用 text offset 重映射 ⇒ 插卡后 caretRef 真正前进）。
+   *
+   * `offset === null` = 用 live 选区（粘贴替换选区 / 无显式位置的插入）；显式偏移经 seam 换算。
+   */
   const insertNodesAt = useCallback(
-    (offset: number, nodes: Node[], insertedLength: number, entries: PortalEntry[]) => {
+    (offset: number | null, nodes: Node[], entries: PortalEntry[]) => {
       const root = rootRef.current;
       if (root === null) return;
       root.focus();
-      setCaretOffset(root, offset);
       const selection = window.getSelection();
-      if (selection !== null && selection.rangeCount > 0) {
-        const range = selection.getRangeAt(0);
-        range.deleteContents();
-        // insertNode 逐个插入会逆序：用 fragment 一次插入保持顺序。
-        const fragment = document.createDocumentFragment();
-        for (const node of nodes) fragment.appendChild(node);
-        range.insertNode(fragment);
+      if (selection === null) return;
+      let range: Range;
+      if (offset === null) {
+        // live 选区（经 seam 夹到 token 边界）⇒ 先删选区内容（粘贴替换选区）；
+        // 选区不在面内 ⇒ 回落 caretRef。
+        const normalized = normalizedSelection(root);
+        if (normalized !== null) {
+          range = normalized.range;
+          selection.removeAllRanges();
+          selection.addRange(range);
+          // 选区内的原子 / 瞬态 span 先按 portal 正规移除（否则删 DOM 留孤儿 portal）。
+          for (const span of spansInRange(root, range)) removeSpanEl(span);
+        } else {
+          range = domRangeFromExternalOffset(root, caretRef.current);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
       } else {
-        for (const node of nodes) root.appendChild(node);
+        range = domRangeFromExternalOffset(root, offset);
+        selection.removeAllRanges();
+        selection.addRange(range);
       }
+      range.deleteContents();
+      // insertNode 逐个插入会逆序：用 fragment 一次插入保持顺序。
+      const fragment = document.createDocumentFragment();
+      for (const node of nodes) fragment.appendChild(node);
+      range.insertNode(fragment);
       for (const entry of entries) registerPortal(entry);
-      setCaretOffset(root, offset + insertedLength);
+      const last = nodes[nodes.length - 1];
+      if (last !== undefined) {
+        const end = document.createRange();
+        end.setStartAfter(last);
+        end.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(end);
+      }
       emitFromDom(false);
     },
-    [emitFromDom, registerPortal],
+    [emitFromDom, registerPortal, removeSpanEl],
   );
 
   const insertText = useCallback(
     (text: string, at?: number) => {
       if (text.length === 0) return;
-      const offset = at ?? caretRef.current;
-      insertNodesAt(offset, [document.createTextNode(text)], text.length, []);
+      insertNodesAt(at ?? null, [document.createTextNode(text)], []);
     },
     [insertNodesAt],
   );
@@ -648,7 +544,7 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
         return;
       }
       const { el, entry } = makeAtomicSpan({ token, ...parsed });
-      insertNodesAt(at ?? caretRef.current, [el], token.length, [entry]);
+      insertNodesAt(at ?? null, [el], [entry]);
     },
     [insertNodesAt, insertText, makeAtomicSpan],
   );
@@ -673,7 +569,7 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
       if (!live.current.atomicSchemes.some((entry) => entry.scheme === scheme)) return null;
       const el = document.createElement('span');
       el.contentEditable = 'false';
-      el.className = 'rich-atomic';
+      applyAtomicCardAttrs(el, { scheme, target: '', transient: true });
       portalSeqRef.current += 1;
       const key = `t${String(portalSeqRef.current)}`;
       el.dataset.transient = key;
@@ -683,11 +579,11 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
       // 连续粘贴（stageFiles 多文件）：无显式偏移时用**当前 DOM 选区**（上一张卡之后），
       // 勿从 caretRef 重映射——瞬态 0 长度，text offset 重映射会落到上一张瞬态卡之前 → 序倒置。
       if (at !== undefined) {
-        setCaretOffset(root, at);
+        placeCaretAt(at);
       } else {
         const sel = window.getSelection();
         if (sel === null || sel.rangeCount === 0 || !root.contains(sel.anchorNode)) {
-          setCaretOffset(root, caretRef.current);
+          placeCaretAt(caretRef.current);
         }
       }
       const selection = window.getSelection();
@@ -704,7 +600,7 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
       }
       // 插入后同步 caretRef 为 live DOM 序列化光标（瞬态 0 长度 text offset 不变，但 DOM
       // 选区已在 el 之后；后续无偏移插入据此 DOM 选区续插，保粘贴序≡文本 token 序）。
-      caretRef.current = serializeWithCaret(root, caretRef.current).caret;
+      caretRef.current = readCaret();
       registerPortal(entry);
       updateEmpty();
       resize();
@@ -712,6 +608,8 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
         settle(token: string) {
           const parsed = parseAtomicToken(token);
           if (parsed === null || !el.isConnected) return;
+          // S-4：落定改 token（0 长 → token 长）会移动文本偏移 ⇒ 先捕获选区，改完再恢复。
+          const snapshot = captureSelection(root);
           delete el.dataset.transient;
           el.dataset.token = token;
           const current = portalMapRef.current.get(key);
@@ -721,20 +619,23 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
             current.data = undefined;
             setPortals((items) => [...items]);
           }
+          restoreSelection(snapshot);
           emitFromDom(false);
         },
         update(nextData: unknown) {
+          const snapshot = captureSelection(root);
           const current = portalMapRef.current.get(key);
           if (current === undefined) return;
           current.data = nextData;
           setPortals((items) => [...items]);
+          restoreSelection(snapshot);
         },
         remove() {
           removeSpanByKey(key);
         },
       };
     },
-    [emitFromDom, registerPortal, removeSpanByKey, resize, updateEmpty],
+    [emitFromDom, placeCaretAt, readCaret, registerPortal, removeSpanByKey, resize, updateEmpty],
   );
   useImperativeHandle(
     forwardedRef,
@@ -746,27 +647,27 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
         // toolbar 点击后聚焦：恢复上次光标位（caretRef 既有接缝，勿造第二套）。浏览器
         // contenteditable .focus() 默认 caret 置 start → toolbar 点击后光标跑最前；据此
         // 恢复 caretRef.current（末位/上次位），正常输入/粘贴序零回归（q-composer 光标微修）。
-        setCaretOffset(root, caretRef.current);
+        placeCaretAt(caretRef.current);
       },
       element() {
         return rootRef.current;
       },
       getCaretOffset() {
-        const root = rootRef.current;
-        if (root === null) return caretRef.current;
-        const { caret } = serializeWithCaret(root, caretRef.current);
-        return caret;
+        return readCaret();
       },
       caretOffsetFromPoint(x: number, y: number) {
         const root = rootRef.current;
         if (root === null) return null;
-        return caretOffsetFromPoint(root, x, y);
+        const point = hitTestPoint(root, x, y);
+        if (point === null) return null;
+        // 命中测试（**非换算**）后经**同一** seam 换算 ⇒ 零第二套 walker。
+        return externalOffsetFromDomPoint(root, point, caretRef.current);
       },
       insertText,
       insertAtomic,
       insertTransient,
     }),
-    [insertText, insertAtomic, insertTransient],
+    [insertText, insertAtomic, insertTransient, placeCaretAt, readCaret],
   );
 
   // 外部 value / caretRequest 同步（IME 期间挂起，compositionend 后补）。
@@ -776,7 +677,7 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
     if (caretRequest !== null && caretRequest.nonce !== lastNonceRef.current) {
       lastNonceRef.current = caretRequest.nonce;
       if (value === lastValueRef.current) {
-        setCaretOffset(root, caretRequest.offset);
+        placeCaretAt(caretRequest.offset);
         caretRef.current = caretRequest.offset;
         return;
       }
@@ -796,7 +697,7 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
       // undo 栈底 = 初始草稿（第一次敲字可撤回到这里）。
       undoRef.current = { entries: [{ value, caret }], index: 0, lastPush: 0 };
     }
-  }, [value, caretRequest, rebuild]);
+  }, [value, caretRequest, placeCaretAt, rebuild]);
 
   // scheme 注册变化（插件加载 / 撤离）：按当前值重解析（token ⇄ 纯文本）。
   const schemesKey = atomicSchemes.map((entry) => entry.scheme).join(',');
@@ -841,12 +742,10 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
   }, []);
 
   const syncCaret = useCallback(() => {
-    const root = rootRef.current;
-    if (root === null) return;
-    const { caret } = serializeWithCaret(root, caretRef.current);
+    const caret = readCaret();
     caretRef.current = caret;
     live.current.onCaretChange?.(caret);
-  }, []);
+  }, [readCaret]);
 
   const handleInput = useCallback(() => {
     if (composingRef.current) return;
@@ -923,6 +822,36 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
     [emitFromDom, insertText, redo, removeSpanByKey, undo],
   );
 
+  /**
+   * S-1 复制：选区序列化写 `text/plain`（原子卡按 token 整块进出，瞬态占位卡不进剪贴板）。
+   *
+   * 无选区 / 选区不在编辑面内 ⇒ 不接管（浏览器默认）。
+   */
+  const handleCopy = useCallback((event: ReactClipboardEvent<HTMLDivElement>) => {
+    const root = rootRef.current;
+    if (root === null) return;
+    const serialized = serializeSelectionText(root);
+    if (serialized === null) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', serialized.text);
+  }, []);
+
+  /** S-1 剪切：同复制序列化 + 正规移除选区内的原子 / 瞬态 span（不残留孤儿 portal）。 */
+  const handleCut = useCallback(
+    (event: ReactClipboardEvent<HTMLDivElement>) => {
+      const root = rootRef.current;
+      if (root === null) return;
+      const serialized = serializeSelectionText(root);
+      if (serialized === null) return;
+      event.preventDefault();
+      event.clipboardData.setData('text/plain', serialized.text);
+      for (const span of spansInRange(root, serialized.range)) removeSpanEl(span);
+      serialized.range.deleteContents();
+      emitFromDom(false);
+    },
+    [emitFromDom, removeSpanEl],
+  );
+
   const handlePaste = useCallback(
     (event: ReactClipboardEvent<HTMLDivElement>) => {
       if (live.current.disabled) return;
@@ -935,25 +864,34 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
       const text = event.clipboardData?.getData('text/plain');
       if (text === undefined || text === '') return;
       event.preventDefault();
-      // 纯文本化 + token 还原卡片（卡片粘贴走 token 解析）。
+      // 纯文本化 + token 还原卡片（卡片粘贴走 token 解析）；**用 live 选区**（S-2′：
+      // 粘贴替换选区内容，勿用陈旧 caretRef 偏移重映射）。
       const root = rootRef.current;
       if (root === null) return;
-      const offset = caretRef.current;
       const nodes: Node[] = [];
       const entries: PortalEntry[] = [];
-      let length = 0;
+      let downgraded = 0;
       for (const segment of parseSegments(text, live.current.atomicSchemes)) {
         if (segment.type === 'text') {
           nodes.push(document.createTextNode(segment.text));
-          length += segment.text.length;
-        } else {
-          const { el, entry } = makeAtomicSpan(segment);
-          nodes.push(el);
-          entries.push(entry);
-          length += segment.token.length;
+          continue;
         }
+        const registered = live.current.atomicSchemes.find(
+          (entry) => entry.scheme === segment.scheme,
+        );
+        if (registered?.paste === 'plain') {
+          // 裁 A：本批 `vessel-ref` 粘贴降级纯文本（token→refs 派生未实现，见后续卡 S-6）；
+          // 降级必须给可见提示 ⇒ 宿主汇总计数后一次回调（不静默丢附件）。
+          nodes.push(document.createTextNode(segment.token));
+          downgraded += 1;
+          continue;
+        }
+        const { el, entry } = makeAtomicSpan(segment);
+        nodes.push(el);
+        entries.push(entry);
       }
-      insertNodesAt(offset, nodes, length, entries);
+      insertNodesAt(null, nodes, entries);
+      if (downgraded > 0) live.current.onPasteDowngrade?.(downgraded);
     },
     [insertNodesAt, makeAtomicSpan],
   );
@@ -971,9 +909,10 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
       if (text === '') return;
       event.preventDefault();
       const root = rootRef.current;
+      const point = root !== null ? hitTestPoint(root, event.clientX, event.clientY) : null;
       const offset =
-        root !== null
-          ? (caretOffsetFromPoint(root, event.clientX, event.clientY) ?? caretRef.current)
+        root !== null && point !== null
+          ? externalOffsetFromDomPoint(root, point, caretRef.current)
           : caretRef.current;
       insertText(text, offset);
     },
@@ -1004,6 +943,8 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(fu
         onCompositionStart={handleCompositionStart}
         onCompositionEnd={handleCompositionEnd}
         onPaste={handlePaste}
+        onCopy={handleCopy}
+        onCut={handleCut}
         onDrop={handleDrop}
         onSelect={syncCaret}
         onClick={syncCaret}

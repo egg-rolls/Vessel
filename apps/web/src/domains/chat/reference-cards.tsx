@@ -23,6 +23,7 @@ import {
   buildAtomicToken,
   segmentByKnownSchemes,
 } from '../../components/ui/RichComposer';
+import { AtomicCardRemoveButton } from '../../components/ui/rich-atomic-card';
 import { t } from '../../i18n';
 import type { ComposerQuote, ComposerSessionRef } from '../../stores/composerDraftStore';
 import { QuoteSummary } from './QuoteBlock';
@@ -77,6 +78,18 @@ export function stripSchemeTokens(text: string, scheme: string): string {
  * 无 messageId ⇒ 只剥旧锚不插新（回落上方行）。返回新正文，调用方一次 onChange。
  */
 export function replaceQuoteToken(value: string, quote: ComposerQuote, caret: number): string {
+  return replaceQuoteTokenWithCaret(value, quote, caret).value;
+}
+
+/**
+ * quote 单槽顶替插锚 **＋ 插后光标**（S-3′ D3：宿主据此 `caretRequest` 把光标推进到新锚之后；
+ * 值路径插入若不推进，RichComposer rebuild 会用旧 caretRef ⇒ 光标落在新卡**之前**）。
+ */
+export function replaceQuoteTokenWithCaret(
+  value: string,
+  quote: ComposerQuote,
+  caret: number,
+): { value: string; caret: number } {
   const known = new Set([QUOTE_SCHEME]);
   let out = '';
   let consumed = 0;
@@ -94,9 +107,9 @@ export function replaceQuoteToken(value: string, quote: ComposerQuote, caret: nu
   }
   if (!caretPlaced) mappedCaret = out.length;
   const token = quoteTokenOf(quote);
-  if (token === null) return out;
+  if (token === null) return { value: out, caret: mappedCaret };
   const at = Math.max(0, Math.min(mappedCaret, out.length));
-  return out.slice(0, at) + token + out.slice(at);
+  return { value: out.slice(0, at) + token + out.slice(at), caret: at + token.length };
 }
 
 // ── 宿主数据 context（卡片经 portal 渲染，保留 React 树上下文）──────────────
@@ -123,31 +136,6 @@ export function ReferenceCardsProvider({
 }
 
 /** × 删除（行内卡共用）：先回写 store 字段，再删 token（照 FileRefCard.remove 范式）。 */
-function RemoveButton({ label, onRemove }: { label: string; onRemove: () => void }) {
-  return (
-    <button
-      type="button"
-      className="reference-card-remove"
-      onClick={onRemove}
-      aria-label={label}
-      title={label}
-    >
-      <svg
-        width={11}
-        height={11}
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.8}
-        strokeLinecap="round"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />
-      </svg>
-    </button>
-  );
-}
 
 /**
  * quote 行内原子卡：复用 {@link QuoteSummary} 条身（图标 + 来源 + 一行摘要）+ ×。
@@ -167,7 +155,7 @@ function QuoteRefCard({ target, onRemove }: AtomicCardProps) {
   return (
     <span className="reference-card quote-ref-card" title={quote.snippet}>
       <QuoteSummary quote={quote} onJump={ctx.onJumpQuote} />{' '}
-      <RemoveButton label={t('chat.quote.remove')} onRemove={remove} />
+      <AtomicCardRemoveButton label={t('chat.quote.remove')} onRemove={remove} />
     </span>
   );
 }
@@ -203,7 +191,10 @@ function SessionRefCard({ target, onRemove }: AtomicCardProps) {
           {badge}
         </span>
       ))}
-      <RemoveButton label={t('chat.sessionRef.remove', { name: chip.title })} onRemove={remove} />
+      <AtomicCardRemoveButton
+        label={t('chat.sessionRef.remove', { name: chip.title })}
+        onRemove={remove}
+      />
     </span>
   );
 }

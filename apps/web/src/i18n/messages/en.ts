@@ -1864,6 +1864,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.composer.placeholder': 'Enter a prompt',
   'chat.composer.sending': 'Sending',
   'chat.composer.uploading': 'Uploading attachment…',
+  'chat.composer.pasteRefDowngraded':
+    'Attachment reference pasted as plain text; the file was not attached. Re-add the file to send it.',
   'chat.composer.expiredFiltered': '{count} expired attachment(s) were not sent.',
   'chat.composer.send': 'Send',
   'chat.composer.stop': 'Stop generating',

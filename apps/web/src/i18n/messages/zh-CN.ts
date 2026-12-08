@@ -1769,6 +1769,7 @@ export const messages = {
   'chat.composer.placeholder': '输入消息',
   'chat.composer.sending': '发送中',
   'chat.composer.uploading': '附件上传中…',
+  'chat.composer.pasteRefDowngraded': '附件引用已转为纯文本，未附带文件；如需发送文件请重新添加。',
   'chat.composer.expiredFiltered': '{count} 个附件已过期，未发送。',
   'chat.composer.send': '发送',
   'chat.composer.stop': '停止生成',

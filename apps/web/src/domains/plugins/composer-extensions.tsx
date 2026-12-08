@@ -226,10 +226,14 @@ function ComposerPluginBridge({
         continue;
       }
       // refs 槽：包一层注入 host / port（卡片组件拿到的是 sdk 契约形状）。
+      // **桥适配层（裁 A）**：插件贡献的 refs 卡粘贴走 `paste:'plain'`（降级纯文本＋宿主汇总提示）——
+      // token→refs 派生未实现（后续卡 S-6），「卡片可见但附件不发」的静默丢失不可接受；
+      // 插件零改（`plugins/tools/file-refs` 不动），宿主共享层单点策略。
       const Card = exported as ComponentType<ComposerCardProps>;
       const scheme = item.scheme;
       schemes.push({
         scheme,
+        paste: 'plain',
         render: (props: AtomicCardProps) => (
           <Card
             scheme={props.scheme}

@@ -1,5 +1,6 @@
 import type { ComposerAttachment } from '@vessel-agent/plugin-ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useToast } from '../../components/ToastProvider';
 import { Tooltip } from '../../components/Tooltip';
 import {
   Button,
@@ -28,7 +29,7 @@ import {
   QUOTE_SCHEME,
   type ReferenceCardsContextValue,
   ReferenceCardsProvider,
-  replaceQuoteToken,
+  replaceQuoteTokenWithCaret,
   SESSION_SCHEME,
   sessionTokenOf,
   stripReferenceTokens,
@@ -179,6 +180,10 @@ export function Composer({
   const [dropActive, setDropActive] = useState(false);
   /** 上传中瞬态占位卡存在（裁⑥a：上传中 send 阻断，待落定才发，零静默丢附件）。 */
   const [uploading, setUploading] = useState(false);
+  /** 粘贴降级提示（裁 A）：`vessel-ref` 粘贴转纯文本时给**可见提示**（不阻塞输入·不抢焦点）。 */
+  const toast = useToast();
+  /** 值路径插锚后的光标请求（S-3′ D3：把光标推进到新锚之后）。 */
+  const [caretRequest, setCaretRequest] = useState<{ offset: number; nonce: number } | null>(null);
   // canSend 按**剥引用锚 token 后**的正文判（q-reference-card-unify 裁点①）：
   // quote-only / session-only 草稿不因 token 文本算正文而变可发送（保住「必须有正文」现语义）。
   // 上传中（uploading）阻断发送（裁⑥a）：附件未落定不发，待落定解阻；失败 chip retry/删后解阻不永久锁。
@@ -230,12 +235,17 @@ export function Composer({
     const activeQuote = quoteRef.current;
     const caret = inputRef.current?.getCaretOffset() ?? current.length;
     const next =
-      activeQuote === undefined ? current : replaceQuoteToken(current, activeQuote, caret);
-    if (next !== current) {
-      onChangeRef.current(next);
+      activeQuote === undefined
+        ? { value: current, caret }
+        : replaceQuoteTokenWithCaret(current, activeQuote, caret);
+    if (next.value !== current) {
+      onChangeRef.current(next.value);
       // 同步推进 live ref：同一 effect flush 里随后的孤儿守卫读到插锚后的值，
       // 不会把刚插的新锚当孤儿剥掉（顶替竞态守卫）。
-      valueRef.current = next;
+      valueRef.current = next.value;
+      // S-3′ D3：值路径插锚后把光标推进到**新锚之后**（否则 rebuild 用旧 caretRef ⇒
+      // 光标落在新卡之前，即用户报的「插入后光标未后移」）。
+      setCaretRequest({ offset: next.caret, nonce: quoteSignal });
     }
   }, [quoteSignal]);
 
@@ -574,6 +584,11 @@ export function Composer({
               className="composer-input"
               value={value}
               onChange={onChange}
+              caretRequest={caretRequest}
+              onPasteDowngrade={() => {
+                // 裁 A：一次粘贴动作一条提示（多 token 合并；宿主侧计数已汇总，不刷屏）。
+                toast.info(t('chat.composer.pasteRefDowngraded'));
+              }}
               onCompositionEnd={() => {
                 compositionEndRef.current = Date.now();
               }}
