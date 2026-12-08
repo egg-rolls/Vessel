@@ -132,6 +132,19 @@ run_gate 5 "$TOTAL" "gen-cli-table --check"    "$LOG.cli"     bun scripts/gen-cl
 if [ "$TESTS_ON" -eq 1 ]; then
   if [ -d "$ROOT/scripts/tests" ]; then
     run_gate 6 "$TOTAL" "bun test scripts/tests" "$LOG.tests" bun test scripts/tests
+    # 门 6 的失败可读性（architect 口径）：必须给**失败用例名 + 首错归属 file:line**，
+    # 不能只给退出码。
+    if [ "$GATE_EXIT" -ne 0 ]; then
+      echo "[6] failed cases:" | tee -a "$LOG"
+      grep -E '^\(fail\)' "$LOG.tests" | sed 's/^/      /' | head -n 20 | tee -a "$LOG"
+      t_first=$(grep -m1 -E '\.(ts|tsx):[0-9]+:[0-9]+' "$LOG.tests" | cut -c1-160)
+      if [ -n "$t_first" ]; then
+        echo "[6] first error: $t_first" | tee -a "$LOG"
+      else
+        t_first=$(grep -m1 -E 'at .*:[0-9]+:[0-9]+' "$LOG.tests" | cut -c1-160)
+        [ -n "$t_first" ] && echo "[6] first error: $t_first" | tee -a "$LOG"
+      fi
+    fi
   else
     printf '[6/%s] %-38s SKIP（无 scripts/tests）\n' "$TOTAL" "bun test scripts/tests" | tee -a "$LOG"
   fi
