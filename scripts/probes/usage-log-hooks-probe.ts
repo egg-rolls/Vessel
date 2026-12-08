@@ -121,6 +121,12 @@ function byRun(lines: Line[], runId: string): Line | undefined {
   );
   check('H1 tool_calls 由 iterations 兜底', r2 !== undefined && r2.tool_calls === 4);
   check('H1 run 行 prompt_tag 恒 null', r2?.prompt_tag === null);
+  check(
+    'H1 run 行截断度量占位为 null（聚合未接入·不写 0）',
+    r2?.retained_context_tokens === null &&
+      r2?.tool_truncated_tokens === null &&
+      r2?.tool_truncations === null,
+  );
   check('H1 终态后跟踪清空', hooks.trackedRuns() === 0, `tracked=${hooks.trackedRuns()}`);
   await rm(dir, { recursive: true, force: true });
 }

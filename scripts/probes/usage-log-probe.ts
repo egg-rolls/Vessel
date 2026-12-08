@@ -247,5 +247,103 @@ function runEntry(runId: string, extra: Partial<UsageLogEntry> = {}): UsageLogEn
   await rm(dir, { recursive: true, force: true });
 }
 
+// ── P9 §9/§10 预留位：截断度量与计价字段**恒 null、不写 0**（slice3 预留）───────
+{
+  const dir = await newDir();
+  const writer = createUsageLogWriter({ dataDir: dir, now: () => NOW, env: {} });
+  writer.record(
+    runEntry('r9', { cost_estimate: undefined, pricing: undefined, unpriced_requests: undefined }),
+  );
+  writer.record({
+    trigger: 'compaction',
+    session_id: 's-1',
+    model: 'minimax/MiniMax-M4',
+    input_tokens: 10,
+    chunk_index: 0,
+    chunk_total: 1,
+    chunk_phase: 'chunk',
+  });
+  await writer.flush();
+  const lines = await readLines(dir);
+  const run = lines.find((l) => l.trigger === 'run' && l.run_id === 'r9');
+  const comp = lines.find((l) => l.trigger === 'compaction');
+
+  const expectedKeys = [
+    'schema_version',
+    'ts',
+    'trigger',
+    'run_id',
+    'session_id',
+    'agent_id',
+    'team_id',
+    'provider',
+    'model',
+    'prompt_tag',
+    'input_tokens',
+    'output_tokens',
+    'total_tokens',
+    'cache_hits',
+    'cost_estimate',
+    'pricing',
+    'unpriced_requests',
+    'price_version',
+    'retained_context_tokens',
+    'tool_truncated_tokens',
+    'tool_truncations',
+    'placeholder_cleared_tokens',
+    'projection_mode',
+    'usage_source',
+    'duration_ms',
+    'tool_calls',
+    'finish_reason',
+  ];
+  const actual = run === undefined ? [] : Object.keys(run).sort();
+  check(
+    'P9 run 行键集＝白名单（无正文键、无多余键）',
+    actual.join(',') === [...expectedKeys].sort().join(','),
+    `missing=${expectedKeys.filter((k) => !actual.includes(k)).join('|') || 'none'} extra=${actual.filter((k) => !expectedKeys.includes(k)).join('|') || 'none'}`,
+  );
+  check('P9 schema_version 仍为 1（字段位是 additive）', run?.schema_version === 1);
+
+  const truncationKeys = [
+    'retained_context_tokens',
+    'tool_truncated_tokens',
+    'tool_truncations',
+    'placeholder_cleared_tokens',
+    'projection_mode',
+  ];
+  check(
+    'P9 截断度量五字段在 run 行**恒 null**（聚合未接入·不写 0）',
+    run !== undefined && truncationKeys.every((k) => run[k] === null),
+    truncationKeys.map((k) => `${k}=${JSON.stringify(run?.[k])}`).join(' '),
+  );
+  check(
+    'P9 compaction 行同占位（null·非 0）',
+    comp !== undefined && truncationKeys.every((k) => comp[k] === null),
+  );
+  check('P9 price_version 未计价 ⇒ null', run?.price_version === null);
+  check(
+    'P9 pricing=unknown ⇒ unpriced_requests=null（不写 0 冒充）',
+    run?.pricing === 'unknown' && run?.unpriced_requests === null,
+    `pricing=${String(run?.pricing)} unpriced=${JSON.stringify(run?.unpriced_requests)}`,
+  );
+  await rm(dir, { recursive: true, force: true });
+}
+
+// ── P9b 已完成计价的行：unpriced_requests=0（与 null 区分）──────────────────
+{
+  const dir = await newDir();
+  const writer = createUsageLogWriter({ dataDir: dir, now: () => NOW, env: {} });
+  writer.record(runEntry('r9c', { cost_estimate: 0.02, pricing: 'known', unpriced_requests: 0 }));
+  await writer.flush();
+  const [line] = await readLines(dir);
+  check(
+    'P9b 已计价 ⇒ pricing=known / unpriced_requests=0 / cost 非 null',
+    line?.pricing === 'known' && line?.unpriced_requests === 0 && line?.cost_estimate === 0.02,
+    `pricing=${String(line?.pricing)} unpriced=${JSON.stringify(line?.unpriced_requests)}`,
+  );
+  await rm(dir, { recursive: true, force: true });
+}
+
 console.log(`\nprobe: checks=${checks} failures=${failures}`);
 process.exit(failures === 0 ? 0 : 1);

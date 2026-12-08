@@ -62,7 +62,28 @@ export interface UsageLogEntry {
   cache_hits?: { read?: number; creation?: number } | null;
   cost_estimate?: number | null;
   pricing?: 'known' | 'unknown';
-  unpriced_requests?: number;
+  unpriced_requests?: number | null;
+  /**
+   * 价目版本（slice3 预留位）。
+   *
+   * 未计价 / 无版本 ⇒ `null`（**禁 0**、禁用 `''` 冒充）。
+   */
+  price_version?: string | null;
+  /**
+   * ── 截断度量（§9·slice3 预留位，**归 `q-run-truncation-token-metrics` slice2 产聚合**）──
+   *
+   * 本卡只**预留字段位**：聚合接入前恒 `null`（**禁 0 冒充**——0 表示「已度量且为零」，
+   * null 表示「未度量」，两者语义不同）。
+   * - `retained_context_tokens`＝Σ`keptTokens`（含 `originalUnknown` 行）
+   * - `tool_truncated_tokens`＝Σ`droppedTokens`（`originalUnknown` 不计）
+   * - `tool_truncations`＝count(`droppedTokens>0`)
+   * - `placeholder_cleared_tokens`／`projection_mode` 值域由聚合卡定稿。
+   */
+  retained_context_tokens?: number | null;
+  tool_truncated_tokens?: number | null;
+  tool_truncations?: number | null;
+  placeholder_cleared_tokens?: number | null;
+  projection_mode?: string | null;
   usage_source?: 'provider' | 'unknown';
   duration_ms?: number | null;
   tool_calls?: number | null;
@@ -120,6 +141,12 @@ const ALLOWED_KEYS = new Set([
   'cost_estimate',
   'pricing',
   'unpriced_requests',
+  'price_version',
+  'retained_context_tokens',
+  'tool_truncated_tokens',
+  'tool_truncations',
+  'placeholder_cleared_tokens',
+  'projection_mode',
   'usage_source',
   'duration_ms',
   'tool_calls',
@@ -253,6 +280,10 @@ export function createUsageLogWriter(deps: UsageLogWriterDeps): UsageLogWriter {
       (typeof entry.input_tokens === 'number' || typeof entry.output_tokens === 'number'
         ? 'provider'
         : 'unknown');
+    // 计价（slice3 预留）：`pricing` 与 `unpriced_requests` 同源，避免「unknown 却说 0 条未定价」。
+    const pricing: 'known' | 'unknown' = modelMixed
+      ? 'unknown'
+      : (entry.pricing ?? (entry.cost_estimate == null ? 'unknown' : 'known'));
     const payload: Record<string, unknown> = {
       schema_version: USAGE_LOG_SCHEMA_VERSION,
       ts,
@@ -274,10 +305,16 @@ export function createUsageLogWriter(deps: UsageLogWriterDeps): UsageLogWriter {
       cache_hits: entry.cache_hits ?? null,
       // model_mixed ⇒ 不能按末段模型计价（backend-steward 裁 1）。
       cost_estimate: modelMixed ? null : (entry.cost_estimate ?? null),
-      pricing: modelMixed
-        ? 'unknown'
-        : (entry.pricing ?? (entry.cost_estimate == null ? 'unknown' : 'known')),
-      unpriced_requests: entry.unpriced_requests ?? 0,
+      pricing,
+      // 未计价（pricing='unknown'）⇒ null，不写 0（0 表示「已计价且无未定价请求」）。
+      unpriced_requests: entry.unpriced_requests ?? (pricing === 'unknown' ? null : 0),
+      price_version: entry.price_version ?? null,
+      // §9 截断度量：聚合由 `q-run-truncation-token-metrics` slice2 产出；接入前恒 null。
+      retained_context_tokens: entry.retained_context_tokens ?? null,
+      tool_truncated_tokens: entry.tool_truncated_tokens ?? null,
+      tool_truncations: entry.tool_truncations ?? null,
+      placeholder_cleared_tokens: entry.placeholder_cleared_tokens ?? null,
+      projection_mode: entry.projection_mode ?? null,
       usage_source: usageSource,
       duration_ms: entry.duration_ms ?? null,
       tool_calls: entry.tool_calls ?? null,
