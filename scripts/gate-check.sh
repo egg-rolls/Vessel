@@ -14,7 +14,7 @@
 #   [3] biome check .（全量）
 #   [4] bun scripts/gen-rpc-catalog.ts --check   （1=陈旧；产物缺失另由 [5] 口径覆盖）
 #   [5] bun scripts/gen-cli-table.ts --check      （0=新鲜；1=陈旧；2=产物缺失/IO）
-#   [6] bun test scripts/tests                    （**仅 --with-tests 时**·合并前跑·目标 <2min）
+#   [6] bun test scripts/tests                    （**merge-only·仅合并前跑**：须带 `--with-tests`；目标 <2min）
 #        **容器存在性＝门的完整性**：`scripts/tests/` **缺失 ⇒ FAIL**（门被拆掉/重构丢了）；
 #        **存在但为空 ⇒ SKIP**（不算红）。不带 `--with-tests` 时**打印一行「门 6 未跑」**，防合并漏跑。
 #        门 1–5 以 `gates-verify` 为基线权威；**门 6 为加固门·不入基线比对，但其存在性由 gates-verify 断言**。
@@ -146,8 +146,9 @@ if [ "$TESTS_ON" -eq 1 ]; then
     # 不能只给退出码。
     if [ "$GATE_EXIT" -ne 0 ]; then
       echo "[6] failed cases:" | tee -a "$LOG"
-      grep -E '^\(fail\)' "$LOG.tests" | sed 's/^/      /' | head -n 20 | tee -a "$LOG"
-      t_first=$(grep -m1 -E '\.(ts|tsx):[0-9]+:[0-9]+' "$LOG.tests" | cut -c1-160)
+      # bun 的 TAP 输出带 ANSI 色码（`(fail)` 被染色）⇒ 先剥色再匹配。
+      sed 's/\x1b\[[0-9;]*m//g' "$LOG.tests" | grep -E '\(fail\)' | sed 's/^/      /' | head -n 20 | tee -a "$LOG"
+      t_first=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG.tests" | grep -m1 -E '\.(ts|tsx):[0-9]+:[0-9]+' | cut -c1-160)
       if [ -n "$t_first" ]; then
         echo "[6] first error: $t_first" | tee -a "$LOG"
       else

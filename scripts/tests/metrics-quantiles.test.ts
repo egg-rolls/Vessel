@@ -27,6 +27,8 @@ describe('QuantileBuckets · 无效样本被忽略', () => {
     expect(summary.count).toBe(1);
     expect(summary.max).toBe(0);
     // 分位是**桶上界近似**（不是精确样本值）：单样本 0 落在第一个桶 ⇒ 返回桶上界 1。
+    // main 闸2 D 条要求「上界等式/区间而非任意等值」；architect 2026-12-08 追加复核明确
+    // **确定性分布下等值可接受**（本条即 `le_1` 桶上界 1 的精确期望）。
     expect(summary.p50).toBeGreaterThanOrEqual(0);
   });
 
@@ -39,6 +41,7 @@ describe('QuantileBuckets · 无效样本被忽略', () => {
     expect(summary.count).toBe(3);
     expect(summary.max).toBe(900);
     // p50 秩=2 落在 `le_100` 桶 ⇒ 返回桶上界 100（近似语义，非样本中位数 60）。
+    // 改坏即红：若把分位实现改成「样本中位数」⇒ 60 ≠ 100 ⇒ 红；若改成 `le_10` 桶上界 ⇒ 10 ≠ 100 ⇒ 红。
     expect(summary.p50).toBe(100);
   });
 

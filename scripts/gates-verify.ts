@@ -226,9 +226,10 @@ function assertGateSixPresent(): void {
   const source = readFileSync(file, 'utf8');
   const missing: string[] = [];
   if (!source.includes('--with-tests')) missing.push('--with-tests 分支');
-  if (!source.includes('[6/')) missing.push('[6/ 输出字面量');
+  if (!source.includes('[6/6]')) missing.push('[6/6] 输出字面量');
+  if (!existsSync(join(ROOT, 'scripts/tests'))) missing.push('scripts/tests 目录');
   if (missing.length > 0) {
-    throw new EnvError(`门 6 存在性断言失败：gate-check.sh 缺少 ${missing.join(' / ')}`);
+    throw new EnvError(`门 6 存在性断言失败：缺少 ${missing.join(' / ')}`);
   }
 }
 
