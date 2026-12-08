@@ -2920,46 +2920,45 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'designLab.preview.queued.desc':
     'Queued card: amber band with a waiting chip; the round icon keys (take back to edit, cancel, mark as handled) sit on the line below the message text, on a translucent white 10% fill; an agent-source card has no keys at all.',
   // Session avatar & status-ring gallery (batch B T1; design doc §6, 50 keys, mirrors zh-CN)
-  'designLab.preview.sessionAgentCue.title': 'Session avatar & status-ring gallery',
+  'designLab.preview.sessionAgentCue.title': 'Session avatar & status dot gallery',
   'designLab.preview.sessionAgentCue.desc':
-    'The session-card avatar cue in all 16 states: actual 16px beside a 4× zoom. Amber = not-done family, no ring = pending, pulse = running only.',
-  'designLab.preview.sessionAgentCue.legend.title': 'Read the rings at a glance',
+    '16-state **status dot** reference for session-card avatars: real 16px alongside 4×; amber = unfinished family, no dot = not started; no animation by default.',
+  'designLab.preview.sessionAgentCue.legend.title': 'Reading the status dot',
   'designLab.preview.sessionAgentCue.legend.amber': 'Amber = in-progress family',
   'designLab.preview.sessionAgentCue.legend.amberNote':
-    'running solid + pulse · queued dashed · waiting double',
-  'designLab.preview.sessionAgentCue.legend.none': 'No ring = pending / not started',
+    'running = solid · queued = hollow · waiting = doubled',
+  'designLab.preview.sessionAgentCue.legend.none': 'No dot = pending / not started',
   'designLab.preview.sessionAgentCue.legend.noneNote':
-    'pending · skipped · disabled · unavailable at rest',
-  'designLab.preview.sessionAgentCue.legend.pulse': 'Pulse = running',
+    'pending · skipped · disabled · unavailable (element not rendered)',
+  'designLab.preview.sessionAgentCue.legend.pulse': 'No animation by default',
   'designLab.preview.sessionAgentCue.legend.pulseNote':
-    'Pulse is an extra motion channel on the running solid ring, not a separate state; static under reduced-motion',
-  'designLab.preview.sessionAgentCue.legend.completed': 'Thin grey ring = completed',
+    'User ruling: neither avatar body nor dot animates; reduced-motion satisfied inherently',
+  'designLab.preview.sessionAgentCue.legend.completed': 'Small grey dot = completed',
   'designLab.preview.sessionAgentCue.legend.completedNote':
-    '1px thin solid; completion is grey, not green',
+    '1px smaller than running states; completed stays grey, never green',
   'designLab.preview.sessionAgentCue.legend.danger': 'Red = failed / connection error',
   'designLab.preview.sessionAgentCue.legend.dangerNote':
-    'failed · disconnected solid · unreachable dashed',
-  'designLab.preview.sessionAgentCue.legend.cancelled': 'Dashed grey = cancelled',
+    'failed · disconnected solid · unreachable hollow with slash (broken link)',
+  'designLab.preview.sessionAgentCue.legend.cancelled': 'Hollow grey dot = cancelled',
   'designLab.preview.sessionAgentCue.legend.cancelledNote':
-    "Neutral end state, distinct from completed's thin solid",
-  'designLab.preview.sessionAgentCue.field.ring': 'Ring',
+    'Neutral end state, distinct from completed (small solid grey)',
+  'designLab.preview.sessionAgentCue.field.dot': 'Dot form',
+  'designLab.preview.sessionAgentCue.dot.solid': 'Solid (context size)',
+  'designLab.preview.sessionAgentCue.dot.solidSm': 'Solid, 1px smaller',
+  'designLab.preview.sessionAgentCue.dot.hollow': 'Hollow (no slash)',
+  'designLab.preview.sessionAgentCue.dot.double': 'Doubled (outer ring + core)',
+  'designLab.preview.sessionAgentCue.dot.slash': 'Hollow + slash (broken link)',
+  'designLab.preview.sessionAgentCue.dot.none': 'No dot',
   'designLab.preview.sessionAgentCue.field.color': 'Color token',
   'designLab.preview.sessionAgentCue.field.motion': 'Motion',
   'designLab.preview.sessionAgentCue.field.when': 'When',
   'designLab.preview.sessionAgentCue.field.a11y': 'Accessibility',
-  'designLab.preview.sessionAgentCue.ring.solid15': 'solid 1.5px',
-  'designLab.preview.sessionAgentCue.ring.solid1': 'solid 1px',
-  'designLab.preview.sessionAgentCue.ring.dashed': 'dashed 1.5px · offset 1px',
-  'designLab.preview.sessionAgentCue.ring.double': 'double 1/2.5/3.5px',
-  'designLab.preview.sessionAgentCue.ring.none': 'no ring',
-  'designLab.preview.sessionAgentCue.motion.pulse':
-    'pulse 1.6s · running only; static under reduced-motion',
-  'designLab.preview.sessionAgentCue.motion.static': 'static',
+  'designLab.preview.sessionAgentCue.motion.static': 'Static',
   'designLab.preview.sessionAgentCue.matrix.title': 'Depth · role · retired · no agent',
   'designLab.preview.sessionAgentCue.matrix.depthNote':
     'hueOf(depth)=(172.6+depth×137.508) mod 360; falls back to accent-ink',
   'designLab.preview.sessionAgentCue.matrix.temporary': 'Temporary member opacity .6',
-  'designLab.preview.sessionAgentCue.matrix.retired': 'Retired: hollow, no ring',
+  'designLab.preview.sessionAgentCue.matrix.retired': 'Retired: hollow, no dot',
   'designLab.preview.sessionAgentCue.matrix.retiredNote':
     'aria-hidden; status stays in the tooltip',
   'designLab.preview.sessionAgentCue.matrix.noAgent': 'No agent: no cue drawn',

@@ -2,7 +2,7 @@
  * 会话头像与状态环图鉴（批B T1；设计稿 docs/dev/design/q-avatar-ring-gallery-design.md）。
  * 直答「有些头像框有黄色的、有些又没有、有些仅闪烁」：释义图 6 格置顶＋16 态标本
  * （真实 16px＋zoom:4 放大 64px 并排）＋深度/角色/退役/无 agent 矩阵。
- * 单源复用：SESSION_RING_CLASS／normalizeStatus／statusLabel／avatarMonogram／hueOfDepth；
+ * 单源复用：SESSION_STATUS_DOT_CLASS／normalizeStatus／statusLabel／avatarMonogram／hueOfDepth；
  * 环样式消费 chat.css sct-ring-*（全局 legacy 层），零新色值/零新 token；只读静态数据不发 RPC。
  */
 import type { CSSProperties } from 'react';
@@ -11,7 +11,7 @@ import type { StatusKind } from '../../../../gateway/types';
 import { t } from '../../../../i18n';
 import { DEPTH_COLOR_DEFAULTS, hueOfDepth } from '../../../../state/depth-color';
 import { avatarMonogram } from '../../../auth/avatar-initial';
-import { SESSION_RING_CLASS } from '../../../chat/SessionList';
+import { SESSION_STATUS_DOT_CLASS } from '../../../chat/SessionList';
 import type { PreviewMeta } from '../../preview-registry';
 
 export const preview: PreviewMeta = {
@@ -23,25 +23,27 @@ export const preview: PreviewMeta = {
 };
 
 const K = 'designLab.preview.sessionAgentCue.';
-/** 16 态表序＝SESSION_RING_CLASS 字面量键序（单源，不维护第二份清单）。 */
-const STATES = Object.keys(SESSION_RING_CLASS) as StatusKind[];
+/** 16 态表序＝SESSION_STATUS_DOT_CLASS 字面量键序（单源，不维护第二份清单）。 */
+const STATES = Object.keys(SESSION_STATUS_DOT_CLASS) as StatusKind[];
 /** 样例 agent（设计稿 §3）：monogram 走生产 avatarMonogram 双字母规则 ⇒ AL。 */
 const NAME = 'Ada Lovelace';
 const MONOGRAM = avatarMonogram(NAME) ?? '';
 
-/** 环形态 i18n 键：由环类组合派生（判定序同原型 ringShape；-15 先于 -1 防子串误判）。 */
-function ringShapeKey(cls: string): string {
-  if (cls.includes('sct-ring-double')) return `${K}ring.double`;
-  if (cls.includes('sct-ring-dashed')) return `${K}ring.dashed`;
-  if (cls.includes('sct-ring-15')) return `${K}ring.solid15`;
-  if (cls.includes('sct-ring-1')) return `${K}ring.solid1`;
-  return `${K}ring.none`;
+/** 圆点形态 i18n 键：由圆点类组合派生（判定序：slash > double > hollow > sm > solid）。
+ *  用户新裁后状态**不再用边框环**，图鉴同步改为解析 `sct-cue-*`。 */
+function dotShapeKey(cls: string): string {
+  if (cls.includes('sct-cue-slash')) return `${K}dot.slash`;
+  if (cls.includes('sct-cue-double')) return `${K}dot.double`;
+  if (cls.includes('sct-cue-hollow')) return `${K}dot.hollow`;
+  if (cls.includes('sct-cue-sm')) return `${K}dot.solidSm`;
+  if (cls.includes('sct-cue-dot')) return `${K}dot.solid`;
+  return `${K}dot.none`;
 }
 
-/** 颜色 token 名：由 sct-ring-<tone> 派生（全既有 token，零新色值）。 */
-function ringToken(cls: string): string | undefined {
+/** 颜色 token 名：由 sct-cue-<tone> 派生（全既有 token，零新色值）。 */
+function dotToken(cls: string): string | undefined {
   for (const tone of ['amber', 'danger', 'ok', 'muted']) {
-    if (cls.includes(`sct-ring-${tone}`)) return `--${tone}`;
+    if (cls.includes(`sct-cue-${tone}`)) return `--${tone}`;
   }
   return undefined;
 }
@@ -53,7 +55,7 @@ interface CueOpts {
 }
 
 function Cue({ kind, opts = {} }: { kind: StatusKind; opts?: CueOpts }) {
-  const ringClass = SESSION_RING_CLASS[normalizeStatus(kind)];
+  const ringClass = SESSION_STATUS_DOT_CLASS[normalizeStatus(kind)];
   const depthHue =
     opts.depth === undefined ? undefined : hueOfDepth(opts.depth, DEPTH_COLOR_DEFAULTS);
   const depthProps =
@@ -184,14 +186,15 @@ function Legend() {
 
 /** 16 态标本格（§3）：双视图＋状态名（复用 status.*）＋kind＋五字段。 */
 function SpecCell({ kind }: { kind: StatusKind }) {
-  const cls = SESSION_RING_CLASS[normalizeStatus(kind)];
-  const token = ringToken(cls);
+  const cls = SESSION_STATUS_DOT_CLASS[normalizeStatus(kind)];
+  const token = dotToken(cls);
   const rows = [
-    { label: t(`${K}field.ring`), value: t(ringShapeKey(cls)) },
+    { label: t(`${K}field.dot`), value: t(dotShapeKey(cls)) },
     { label: t(`${K}field.color`), value: token ?? '—', token },
     {
       label: t(`${K}field.motion`),
-      value: t(cls.includes('sct-ring-pulse') ? `${K}motion.pulse` : `${K}motion.static`),
+      // 用户裁「默认无动效」：圆点恒为静态，图鉴固定展示静态（不再有 pulse 判定）。
+      value: t(`${K}motion.static`),
     },
     { label: t(`${K}field.when`), value: t(`${K}when.${kind}`) },
     { label: t(`${K}field.a11y`), value: `${statusLabel(kind)}（${NAME}）` },

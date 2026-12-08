@@ -38,33 +38,67 @@ import { loadSessionSeen, markSessionsSeen, unreadCountOf } from './session-unre
 export { closedAgentSessionIds };
 
 /**
- * session-card-title S5 指示 2 案 2：状态 → cue 环 class（环色＋环样式微差）。
- * 事实源 = session.status（normalizeStatus 归一，与 StatusGlyph 同一口径）；
- * 环只是派生展示。running 金色实线（**无动效**：用户裁——状态由边框表达，头像本体不做动画） / queued 虚线 / waiting 双环 / completed 细灰环
- * （降噪裁示不用绿）/ failed 实红 / cancelled 虚灰 / pending 族无环（静息）。
- * 退役不叠环（JSX 侧 cueLive 门＋CSS retired 护栏双保险）；`sct-ring-pulse` 现**无消费**
- * （类与 reduced-motion 护栏保留，作图鉴/回溯用）。状态文本通道 = cue aria-label（不丢原 StatusGlyph 语义）。
+ * 状态 → 头像**右上角圆点** class（用户新裁：圆点取代边框环·全部状态）。
+ * 事实源＝`session.status`（`normalizeStatus` 归一，与 `StatusGlyph` 同一口径）；圆点只是派生展示。
+ * 语义靠「颜色 × 形态」双通道：amber 未完成族／danger 错误族／ok 就绪／muted 中性终态；
+ * 实心 vs 空心（未开始/不可达）vs 双层（等待确认）vs 尺寸档（进行中转场更小、终态更小）。
+ * **零新色值**、**默认无动效**（用户裁：头像本体不做动画）；状态文本通道＝cue `aria-label`（不丢 `StatusGlyph` 语义）。
+ * 退役 body 不叠点（JSX 侧 `cueLive` 门 ＋ CSS `.retired` 护栏双保险）。
+ * 旧 `sct-ring-*` 环（含 running 3px 金环、`sct-ring-pulse`）已随本裁移除。
  */
-export const SESSION_RING_CLASS: Record<StatusKind, string> = {
-  running: 'sct-ring-amber sct-ring-3',
-  queued: 'sct-ring-amber sct-ring-dashed',
-  waiting: 'sct-ring-amber sct-ring-double',
-  cancelling: 'sct-ring-amber sct-ring-15',
-  resuming: 'sct-ring-amber sct-ring-15',
-  interrupted: 'sct-ring-amber sct-ring-15',
-  completed: 'sct-ring-muted sct-ring-1',
-  connected: 'sct-ring-ok sct-ring-15',
-  failed: 'sct-ring-danger sct-ring-15',
-  disconnected: 'sct-ring-danger sct-ring-15',
-  unreachable: 'sct-ring-danger sct-ring-dashed',
-  cancelled: 'sct-ring-muted sct-ring-dashed',
+/**
+ * ## 16 态映射表（可及性决策凭据·闸1 R-1 要求进仓内权威处）
+ *
+ * 通道＝①形状（实心/空心/双层/斜杠）②尺寸（上下文 −1px）③颜色（amber/danger/ok/muted）
+ * ④文本（cue `role=img` aria-label ＋ tooltip，既有通道不变）。
+ *
+ * | 状态 | 形状 | 尺寸 | 颜色 | 非颜色辅证 | 备注 |
+ * |---|---|---|---|---|---|
+ * | running | 实心 | 上下文(5/8px) | amber | 实心本体 | 与 connected/failed **仅颜色不同**⇒文本兜底 |
+ * | queued | 空心 | 上下文 | amber | 空心（无斜杠） | 与 unreachable 由斜杠区分 |
+ * | waiting | 双层 | 上下文 | amber | 外环+芯 | 唯一双层 |
+ * | cancelling / resuming / interrupted | 实心 | 上下文 −1px | amber | 尺寸档 | 与 running 靠尺寸；三者彼此**仅文本区分** |
+ * | completed | 实心 | 上下文 −1px | muted | 尺寸+中性色 | 与 cancelling **仅颜色不同**⇒文本兜底 |
+ * | connected | 实心 | 上下文 | ok | — | 与 running/failed **仅颜色不同**⇒文本兜底 |
+ * | failed / disconnected | 实心 | 上下文 | danger | — | 同上；两者彼此**仅文本区分** |
+ * | unreachable | 空心+**斜杠** | max(上下文,6px) | danger | 斜杠＝断线 | 与 queued 由斜杠区分（**必需**非颜色通道） |
+ * | cancelled | 空心 | 上下文 | muted | 空心+中性 | 与 queued **仅颜色不同**⇒文本兜底 |
+ * | skipped / pending / disabled / unavailable | **无点** | — | — | 空串不渲染 | 「有/无点」本身即非颜色通道 |
+ *
+ * **分层原则**（闸1 收窄后的口径）：只有「用户需在作业中即时判别取舍」的成对状态
+ * （`queued`↔`unreachable`、有↔无点）**必须**非颜色通道；其余仅颜色不同者**允许**，
+ * 但必须在此表**显式记账**并由文本通道兜底 —— 不得默认静默。
+ * 可辨性最终结论归**闸3 canary 视觉判件**（需 1× DPI 截图：running / queued /
+ * unreachable(斜杠) / cancelled / 无点档 / waiting 双层 各一张）。
+ */
+export const SESSION_STATUS_DOT_CLASS: Record<StatusKind, string> = {
+  // 进行中：实心 amber（默认尺寸＝随头像上下文：16px 头像 5px／32px 头像 8px）
+  running: 'sct-cue-dot sct-cue-amber',
+  // 排队（未开始）：空心 ⇒ 与实心区分，不依赖色相
+  queued: 'sct-cue-dot sct-cue-amber sct-cue-hollow',
+  // 等待确认：双层（外环＋芯）
+  waiting: 'sct-cue-dot sct-cue-amber sct-cue-double',
+  // 转场（取消中/恢复中/被中断）：实心 amber 小一档
+  cancelling: 'sct-cue-dot sct-cue-amber sct-cue-sm',
+  resuming: 'sct-cue-dot sct-cue-amber sct-cue-sm',
+  interrupted: 'sct-cue-dot sct-cue-amber sct-cue-sm',
+  // 已完成：muted 小一档（中性终态，弱化）
+  completed: 'sct-cue-dot sct-cue-muted sct-cue-sm',
+  // 就绪/在线
+  connected: 'sct-cue-dot sct-cue-ok',
+  // 错误族：实心 danger
+  failed: 'sct-cue-dot sct-cue-danger',
+  disconnected: 'sct-cue-dot sct-cue-danger',
+  // 不可达：空心 + 斜杠（「断线」第二通道；闸1 M-1，最小 6px 保证斜杠可见）
+  unreachable: 'sct-cue-dot sct-cue-danger sct-cue-hollow sct-cue-slash',
+  // 已取消：空心 muted
+  cancelled: 'sct-cue-dot sct-cue-muted sct-cue-hollow',
+  // 以下四态**无点**（空串＝不渲染点元素；CSS 亦要求 `.sct-cue-dot` 才显示）
   skipped: '',
   pending: '',
   disabled: '',
   unavailable: '',
-};
-
-/**
+}; /**
  * 会话 → agent 地址 `name@node:team`。
  *
  * 只认当前节点的 roster，且成员必须显式 `role: 'member'`、带 session_id / name /
@@ -624,7 +658,7 @@ export function SessionList({
                     // 指示 2 案 2：状态环 class（退役不叠环）＋状态文本通道（cue aria-label，
                     // 不丢原 StatusGlyph 可及语义）。
                     const ringClass = cueLive
-                      ? SESSION_RING_CLASS[normalizeStatus(session.status)]
+                      ? SESSION_STATUS_DOT_CLASS[normalizeStatus(session.status)]
                       : '';
                     // S5 搜索命中提示：query 命中会话名而卡面显 agent 名 ⇒ 副行临时改显
                     // 会话名＋mark（清 query 恢复 last_message）；搜索逻辑本身零改。

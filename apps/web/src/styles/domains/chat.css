@@ -126,6 +126,7 @@
    同算法同 tokens）；首字母复用 avatarMonogram（domains/auth/avatar-initial）
    ——零新色值 / 零新 token / 零新组件。实心 fill 本身即身份标记（非文本对比 ≥3:1）。 */
 .session-agent-cue {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -204,70 +205,101 @@
   color: var(--muted);
 }
 
-/* ── session-card-title S5 指示 2 案 2：状态环（环色＋环样式微差）──
-   StatusGlyph 退出卡标题行，状态由 cue 头像的环表达。环 = box-shadow 外环（不占布局、
-   不吃填充）；虚线 = outline dashed（随 border-radius）；双环 = 两层 box-shadow 夹 surface 缝。
-   环宽 1.5px（completed 细灰环 1px，降噪裁示不用绿；running 3px — 用户裁加粗）；黄 = 既有 --amber（「还没完成」语义）。
-   环样式 = 非颜色辅证（WCAG 1.4.1）；状态文本走 cue role=img aria-label＋tooltip。
-   环色全部既有 token，零新色值。 */
-.session-agent-cue.sct-ring-1 {
-  box-shadow: 0 0 0 1px var(--ring-c);
+/* ── 状态圆点（用户新裁：右上角圆点**取代**边框环·全部状态）──
+   动机：会话树深度 1 的会话头像为紫色，色相与金色状态环接近 ⇒ 环难以辨认。
+   可及性：语义走「**颜色 × 形态 × 尺寸**」三通道 + 文本通道（cue `role=img` aria-label）；
+   形态通道负责「同色系内可分」（实心/空心/双层/斜杠），尺寸通道区分进行中转场与终态。
+   用户裁「默认无动效」已遵守（圆点纯静态）。零新色值（全部既有 token）。
+   退役 body 不叠点：JSX 侧 `cueLive` 门（无点集合返回空串）+ CSS `.retired::after` 双保险。
+   旧 `sct-ring-*` 环与 `sct-ring-pulse`（无生产消费）随本裁移除。 */
+
+/* 尺寸上下文：圆点尺寸必须随头像尺寸走，否则 16px 头像上 8px 点会占 50% 遮挡主体。
+   包含块结论（闸1 M-3）：唯一包含块＝cue 自身——基类 `position: relative`、
+   `.session-main .session-agent-cue` 为 `position: absolute`，二者均为定位元素；
+   `[data-depth]`/`[data-role="temporary"]`/`.retired` 三个变体**不改 position** ⇒
+   圆点恒定位到「该头像自身」的右上角，不随档位跳动。 */
+.session-agent-cue {
+  --cue-size: 5px;
+  --cue-seam: 1px;
 }
-.session-agent-cue.sct-ring-15 {
-  box-shadow: 0 0 0 1.5px var(--ring-c);
+.session-main .session-agent-cue {
+  --cue-size: 8px;
+  --cue-seam: 1.5px;
 }
-/* running 环加粗到 3px（用户裁：1.5px 太窄看不清）。只加宽「在跑」一档，
-   其余 1.5 档（cancelling/resuming/interrupted/connected/failed/disconnected）不动。 */
-.session-agent-cue.sct-ring-3 {
-  box-shadow: 0 0 0 3px var(--ring-c);
+
+.session-agent-cue::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: var(--cue-size);
+  height: var(--cue-size);
+  border-radius: var(--radius-pill);
+  background: var(--cue-c, transparent);
+  /* 与头像之间的分离缝（surface 底色），避免深色/紫色头像吃色 */
+  box-shadow: 0 0 0 var(--cue-seam) var(--surface);
+  display: none;
 }
-.session-agent-cue.sct-ring-dashed {
-  outline: 1.5px dashed var(--ring-c);
-  outline-offset: 1px;
+.session-agent-cue.sct-cue-dot::after {
+  display: block;
 }
-.session-agent-cue.sct-ring-double {
+/* 形态档 1：空心（未开始/不可达/已取消；与实心区分，不依赖色相） */
+.session-agent-cue.sct-cue-hollow::after {
+  background: transparent;
+  border: max(1px, var(--cue-seam)) solid var(--cue-c);
+  box-sizing: border-box;
+}
+/* 形态档 2：双层（等待确认；外环 + 实心芯） */
+.session-agent-cue.sct-cue-double::after {
+  background: var(--cue-c);
   box-shadow:
-    0 0 0 1px var(--ring-c),
-    0 0 0 2.5px var(--surface),
-    0 0 0 3.5px var(--ring-c);
+    0 0 0 var(--cue-seam) var(--surface),
+    0 0 0 calc(var(--cue-seam) + 1.5px) var(--cue-c);
 }
-.session-agent-cue.sct-ring-pulse {
-  animation: sct-ring-pulse 1.6s ease-in-out infinite;
+/* 形态档 3：斜杠（不可达＝「断线」；闸1 M-1：颜色之外的第二通道，dashed 在 8px 不可靠已弃用） */
+.session-agent-cue.sct-cue-slash::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: max(var(--cue-size), 6px);
+  height: max(var(--cue-size), 6px);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 0.75px),
+    var(--cue-c) calc(50% - 0.75px),
+    var(--cue-c) calc(50% + 0.75px),
+    transparent calc(50% + 0.75px)
+  );
+  display: none;
 }
-@keyframes sct-ring-pulse {
-  50% {
-    opacity: 0.35;
-  }
+.session-agent-cue.sct-cue-slash::before {
+  display: block;
 }
-/* 环色语义档（全部既有 token）：amber=未完成族 / danger=错误族 / ok=就绪 / muted=中性终态。 */
-.session-agent-cue.sct-ring-ok {
-  --ring-c: var(--ok);
+/* 尺寸档：比当前上下文的默认点小 1px（进行中转场 / 终态，弱于 active 族） */
+.session-agent-cue.sct-cue-sm::after,
+.session-agent-cue.sct-cue-sm::before {
+  width: calc(max(var(--cue-size), 6px) - 1px);
+  height: calc(max(var(--cue-size), 6px) - 1px);
 }
-.session-agent-cue.sct-ring-danger {
-  --ring-c: var(--danger);
+/* 颜色档（全部既有 token）：amber＝未完成族 / danger＝错误族 / ok＝就绪 / muted＝中性终态 */
+.session-agent-cue.sct-cue-ok {
+  --cue-c: var(--ok);
 }
-.session-agent-cue.sct-ring-amber {
-  --ring-c: var(--amber);
+.session-agent-cue.sct-cue-danger {
+  --cue-c: var(--danger);
 }
-.session-agent-cue.sct-ring-muted {
-  --ring-c: var(--muted);
+.session-agent-cue.sct-cue-amber {
+  --cue-c: var(--amber);
 }
-/* 退役规则（lead 裁定）：空心 muted 圆保留，不叠状态环（双环几何冲突；状态走 aria/tooltip）。 */
-.session-agent-cue.retired.sct-ring-1,
-.session-agent-cue.retired.sct-ring-3,
-.session-agent-cue.retired.sct-ring-15,
-.session-agent-cue.retired.sct-ring-dashed,
-.session-agent-cue.retired.sct-ring-double {
-  box-shadow: none;
-  outline: none;
+.session-agent-cue.sct-cue-muted {
+  --cue-c: var(--muted);
 }
-/* 闪烁护栏：`sct-ring-pulse` 现**无生产消费**（用户裁：running 状态改由金色实线边框表达、
-   头像本体零动画；类与护栏保留作图鉴/回溯）；waiting=双环无闪烁（见 SESSION_RING_CLASS）；
-   reduce 档静止（base.css 全局护栏之外再显式压一道，与原型断言同口径）。 */
-@media (prefers-reduced-motion: reduce) {
-  .session-agent-cue.sct-ring-pulse {
-    animation: none;
-  }
+/* 退役规则（既有护栏等效保留到圆点侧）：空心 muted 圆保留，不叠状态点 */
+.session-agent-cue.retired::after,
+.session-agent-cue.retired::before {
+  display: none;
 }
 
 .session-row.active .session-title {
