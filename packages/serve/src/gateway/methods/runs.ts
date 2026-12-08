@@ -23,6 +23,7 @@ import { RpcError, type RpcMethodDefinition } from '../../rpc.js';
 import type { LiveRunSnapshotLike, RunControlLike } from '../../run-control.js';
 import { mapTenantError } from '../../tenant.js';
 import type { SessionAuthz, SessionAuthzPrincipal } from '../session-authz.js';
+import { isHumanPrincipalForChannel } from '../session-authz.js';
 import { stringParam } from './common.js';
 import { messageRefSchema, readRefsParam, runStatusSchema } from './schemas.js';
 
@@ -104,6 +105,50 @@ function recencyOf(run: Record<string, unknown>): number {
  * `gateway/methods/rpc-namespaces.ts` 从这里派生——新增命名空间只改这一处。
  */
 export const RUNS_RPC_NAMESPACES = ['runs'] as const;
+
+/**
+ * AP-1/Q4·b2.1（伞卡第 2 批）：run 控制面的归属校验。
+ *
+ * 修复前：`runs.cancel`/`runs.start` 无任何归属校验（gate2-prep 实证）⇒ 任意调用者
+ * （含匿名/代理/in-process 桥面）可取消或启动他人 run。
+ *
+ * 判定（与 `session-authz.isHumanPrincipalForChannel` 同口径）：
+ * - **owner 传输**＝有 `agent_id` ∧ `role==='admin'` ∧ `scope==='admin'` ⇒ 允许任意；
+ * - **人类**＝无 `agent_id` ∧ 非 `anonymous` ∧ `connection!=='local'` ∧ scope∉{control,team}
+ *   ⇒ 允许任意（含经平台代理的浏览器人类）；
+ * - **agent 面** ⇒ 仅当目标 agent 就是自己（`targetAgentId===principal.agent_id`）；
+ * - **team-scoped / 匿名 / in-process 桥面** ⇒ **拒**（fail-closed；team→session 映射
+ *   尚不在 deps 内，按 Q1 口径先收紧，后续批次补 resolver 再放开 team 归属）。
+ */
+function assertRunControlAccess(
+  principal: {
+    role: 'read' | 'write' | 'admin';
+    scope?: string;
+    agent_id?: string;
+    anonymous?: boolean;
+  },
+  connection: string | undefined,
+  targetAgentId: string | undefined,
+): void {
+  const scope = principal.scope;
+  const isOwnerTransport =
+    principal.agent_id !== undefined && principal.role === 'admin' && scope === 'admin';
+  if (isOwnerTransport) return;
+  const human =
+    principal.agent_id === undefined &&
+    principal.anonymous !== true &&
+    connection !== 'local' &&
+    scope !== 'control' &&
+    scope !== 'team';
+  if (human) return;
+  if (principal.agent_id !== undefined && targetAgentId !== undefined) {
+    if (targetAgentId === principal.agent_id) return;
+  }
+  throw new RpcError(
+    'forbidden',
+    'run control requires the run owner, a human or an owner transport',
+  );
+}
 
 export function createRunMethods(deps: RunMethodsDeps): RpcMethodDefinition[] {
   const { runControl, requireRunControl, durable, reserveResume, releaseResume, sessionAuthz } =
@@ -299,6 +344,33 @@ export function createRunMethods(deps: RunMethodsDeps): RpcMethodDefinition[] {
         // （`read` / `media` 的 `evaluatePath`），用户引用不在这里被提前拒。
         // file-ref-ux A6：带上正文跑一致性闸（token ⊆ refs，越界仅 warn 不拒收）。
         const refs = readRefsParam(params.refs, params.input);
+        // b2.1：run 启动归属校验。
+        // - 显式 agent_id ⇒ owner/human 任意；agent 面仅目标＝自己；
+        // - 仅 session_id ⇒ 以「该 session 可读」为必要归属证明（自绑/同队）；
+        // - 两者都无 ⇒ 只有 human/owner 可启动（无目标 agent 可归属）。
+        if (agentId !== undefined) {
+          assertRunControlAccess(ctx.principal, ctx.connection, agentId);
+        } else if (requestedSession !== undefined) {
+          // 必修①（闸2）：session-only 形态**先判通道**——桥面/匿名不得借 canReadSession
+          // 的 human 早退放行；sessionAuthz 未启用时同形态 fail-closed（无法证明归属）。
+          const agentFace = ctx.principal.agent_id !== undefined;
+          const humanOrOwner = isHumanPrincipalForChannel(ctx.principal, ctx.connection);
+          if (!agentFace && !humanOrOwner) {
+            throw new RpcError(
+              'forbidden',
+              'runs.start by session requires the session owner or a human transport',
+            );
+          }
+          if (deps.sessionAuthz?.enabled !== true && !humanOrOwner) {
+            throw new RpcError(
+              'forbidden',
+              'runs.start by session is unavailable while session authorization is disabled',
+            );
+          }
+          await assertRunReadable(ctx.principal, requestedSession, 'runs.start');
+        } else {
+          assertRunControlAccess(ctx.principal, ctx.connection, undefined);
+        }
         const result = await control.start({
           input: stringParam(params, 'input'),
           ...(agentId !== undefined ? { agent_id: agentId } : {}),
@@ -347,7 +419,7 @@ export function createRunMethods(deps: RunMethodsDeps): RpcMethodDefinition[] {
         required: ['cancelled'],
         properties: { cancelled: { type: 'boolean' } },
       },
-      handler: async (params) => {
+      handler: async (params, ctx) => {
         const runId = stringParam(params, 'run_id');
         const control = runControl();
         if (control === undefined) {
@@ -364,6 +436,8 @@ export function createRunMethods(deps: RunMethodsDeps): RpcMethodDefinition[] {
             id: runId,
           });
         }
+        // b2.1：取消归属校验（owner/human 任意；agent 面仅自己的 run；team/匿名/桥面拒）。
+        assertRunControlAccess(ctx.principal, ctx.connection, target.agent_id);
         const cancelled = await control.cancel(runId);
         // scheduler 不会为 queued-cancel 产出 core 事件，也就没有 RunRecord；
         // 补一条终态 RunRecord，否则该 run 会从列表消失。
