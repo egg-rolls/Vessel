@@ -4,7 +4,8 @@
  * battery-check —— 订阅检测脚本（doc-subscription script 源，q-battery-subscription）：
  * Windows 电量检查，低于 20% 输出固定警告串，否则 stdout 全空。零存储零状态零依赖
  * （Bun 内置 + powershell Get-CimInstance Win32_Battery）；信息性非 gate，永不 exit 1，
- * 不接 CI / hook。提醒归提醒，不执行任何关机/休眠动作（归用户手动）。
+ * 不接 CI / hook。提醒归提醒，不执行任何关机/休眠动作（停机由各舰队队长经主机侧 CLI 人工执行；
+ * 不得经 vessel 工具 admin RPC；队长不得 stop 自身 runtime 所依的舰队）。
  *
  * 订阅契约（docs/architecture/subscription-scripts.md）：没问题就不输出。
  * 警告串固定、不带百分比数字——diff 去重下越限只通知一次（首次全量）；
@@ -19,8 +20,20 @@
 import { spawnSync } from 'node:child_process';
 
 const LOW_THRESHOLD = 20;
-const WARNING =
-  '电量低于 20%：请用 vessel 工具执行 node.shutdown（at=run-end）关闭本节点，并先停本地舰队';
+/**
+ * 固定警告串（main 裁示 M-1 定稿·用户裁 5371e232 优先）：
+ * ①立即停工＋通知各舰队队长 ②队长走主机侧 CLI（bash）执行 `vessel stop`，**不得经 vessel 工具
+ * admin RPC**（`auto_approve[vessel]` 属未授权变更，不得依赖）③自限：不得 stop 自身 runtime
+ * 所依的舰队（自身舰队上报 main／用户按端口 PID 兜底）④执行前后各上报 main 与用户一次。
+ * 串固定、不带实际读数百分比；本脚本只输出提醒，不执行任何停机动作。
+ */
+const WARNING = [
+  '电量低于 20%：立即停止在飞作业、不启动新作业，并通知各舰队队长。',
+  '队长经主机侧 CLI（bash）执行 vessel stop；不得经 vessel 工具 admin RPC。',
+  '自限：不得 stop 自身 runtime 所依的舰队；自身舰队上报 main／用户按端口 PID 兜底。',
+  '执行前后各上报 main 与用户一次。',
+  '用户侧兜底命令：vessel stop（远端舰队须在目标主机执行）。',
+].join('');
 
 /**
  * 纯函数：解析 `(Get-CimInstance Win32_Battery).EstimatedChargeRemaining` 的 stdout
