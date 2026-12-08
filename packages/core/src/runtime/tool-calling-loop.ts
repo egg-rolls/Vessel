@@ -809,6 +809,13 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
     const toolCalls = response.tool_calls;
     const hasToolCalls = toolCalls !== undefined && toolCalls.length > 0;
     const blankResponse = !hasToolCalls && (response.content ?? '').trim().length === 0;
+    // C1-B（q-llm-empty-response-recurrence）additive 读数：空轮被丢弃（seamless）或改写窗口
+    // （nudge/exhausted）时都不落 `llm.response`，事件层此前没有 usage/model ⇒「输出预算耗尽」
+    // 与「模型真的吐空」不可判、空轮成本也无出处。四个兜底 emit 共用这一份读数。
+    const emptyResponseAccounting = {
+      model: ctx.model,
+      ...(response.usage !== undefined ? { usage: response.usage } : {}),
+    };
 
     // q-output-truncation：`finish_reason=length` = 输出预算耗尽。在「思考与输出共用同一个
     // max_tokens」的 provider 上（MiniMax 官方文档：思考 token 也计入此上限，设置过小会
@@ -893,6 +900,7 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
               max_retries: maxRetries,
               finish_reason: response.finish_reason,
               action: 'seamless',
+              ...emptyResponseAccounting,
             },
             ts: Date.now(),
           });
@@ -913,6 +921,7 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
               finish_reason: response.finish_reason,
               action: 'nudge',
               escalated: true,
+              ...emptyResponseAccounting,
             },
             ts: Date.now(),
           });
@@ -1000,6 +1009,7 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
             max_retries: maxRetries,
             finish_reason: response.finish_reason,
             action: 'nudge',
+            ...emptyResponseAccounting,
           },
           ts: Date.now(),
         });
@@ -1042,6 +1052,7 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
             max_retries: maxRetries,
             finish_reason: response.finish_reason,
             action: 'exhausted',
+            ...emptyResponseAccounting,
           },
           ts: Date.now(),
         });

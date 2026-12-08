@@ -163,6 +163,29 @@ export interface LlmEmptyResponsePayload extends BaseEventPayload {
   action: 'seamless' | 'nudge' | 'exhausted';
   /** nudge 是否为无感重试耗尽后的升级兜底（true = 打破空模式的最后一击） */
   escalated?: boolean;
+  /**
+   * 本轮实际模型（`ctx.model`，C1-B additive）。跨模型复现时用来区分「哪台模型吐空」，
+   * 旧事件无此字段，消费端按缺省处理。
+   */
+  model?: string;
+  /**
+   * 本轮用量（provider 上报；`completion_tokens` 含思考 token，与
+   * `llm.output_truncated.completion_tokens` 同口径）。
+   *
+   * C1-B（q-llm-empty-response-recurrence）additive：seamless 空轮被丢弃 ⇒ **不落
+   * `llm.response`**，事件层此前没有任何 usage 读数 ⇒ 「输出预算耗尽（completion 撞
+   * max_tokens）」与「模型真的吐空（completion 远小于预算）」**不可判**。四个兜底 emit
+   * 统一携带本字段；缺省（provider 未上报）时省略，不回填 0。
+   */
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+    /** CONTRACT-0.29 §3：缓存读计数（`prompt_tokens` 的子集；缺省=provider 未上报） */
+    cache_read_input_tokens?: number;
+    /** CONTRACT-0.29 §3：缓存写计数（`prompt_tokens` 的子集；缺省=provider 未上报） */
+    cache_creation_input_tokens?: number;
+  };
 }
 
 /**
