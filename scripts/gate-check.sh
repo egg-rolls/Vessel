@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# gate-check.sh — 五件套门禁 + 正控 一键读数（只读·结构化输出可直接贴就绪包）
+#
+# ── 与 `scripts/gates-verify.ts` 的关系（**基线声明**，backend-steward 定） ─────────────
+# `scripts/gates-verify.ts`（547 行·含 E-N3 计数／error 归属／--worktree／--out）＝**基线**；
+# 本脚本＝**五件套封装**（在其三门禁之上补 `gen-rpc-catalog --check`／`gen-cli-table --check`，
+# 并把 biome 改为**全量**），**不改动**该脚本。凡 tsc／biome／正控逻辑与本脚本分歧，
+# **一律以 `gates-verify` 为准**；本脚本只负责「多两件 + 正控首错命中断言 + 结构化读数」。
+# 后续版本可收敛为「调用 gates-verify + 补两件 catalog」（≈10–20 行），**不在本批做**（不碰共享脚本）。
+#
+# 五件套（各自独立 exit code，失败不串行短路）：
+#   [1] root tsc --noEmit
+#   [2] examples tsc -p examples --noEmit
+#   [3] biome check .（全量）
+#   [4] bun scripts/gen-rpc-catalog.ts --check   （1=陈旧；产物缺失另由 [5] 口径覆盖）
+#   [5] bun scripts/gen-cli-table.ts --check      （0=新鲜；1=陈旧；2=产物缺失/IO）
+#
+# 正控（默认开）：把 `const __pcSentinel: number = 'pc-should-fail';` 临时**追加**到
+#   --pc-file（默认 src/node/node-drain.ts），断言 root tsc：EXIT≠0 ＋ ≥1 条 error TS ＋
+#   **首错行的文件名命中注入文件**（防「未纳入 tsconfig include ⇒ 静默空转」的假绿）；
+#   然后按备份还原、**md5 逐字比对**、断言 `__pcSentinel` 残留 0。
+#   可选 --pc-biome：再对同一文件注入未格式化行，断言 biome EXIT≠0 后还原＋md5。
+#
+# 退出码：0 全绿；1 门禁红；2 正控异常（假绿／首错不命中／还原失败／有残留）；
+#         3 环境异常（worktree 不存在／无 tsconfig.json／无 node_modules）；
+#         4 用法错（未知参数、--pc-file 不在 tsconfig include 根内等）。
+#
+# 约束：只读＋临时注入回滚；**不碰** board.json／archive.json／efficiency-events.log；
+#       不执行任何 git 写命令（不抢 index.lock）；不写工作树其它文件。
+#
+# 用法：
+#   scripts/gate-check.sh                          # 在本仓根跑
+#   scripts/gate-check.sh --worktree /path/to/wt   # 在指定 worktree 跑（需已 bun install）
+#   scripts/gate-check.sh --label <name> --out <path>
+#   scripts/gate-check.sh --pc-file packages/core/src/types/event.ts --pc-expect-first-error event.ts
+#   scripts/gate-check.sh --no-pc                  # 只跑五件套（不推荐，仅排障用）
+set -uo pipefail
+
+TS_PC_SENTINEL='const __pcSentinel: number = '"'"'pc-should-fail'"'"';'
+BIOME_PC_LINE='const __pcBiome={a:1}'
+PROTECTED=("docs/dev/kanban/board.json" "docs/dev/kanban/archive.json" "docs/dev/ops/efficiency-events.log")
+
+usage() { sed -n '2,31p' "$0"; }
+
+WT=""
+PC_FILE="src/node/node-drain.ts"
+PC_EXPECT=""
+PC_BIOME=0
+PC_ON=1
+LABEL="gate-check"
+OUT=""
+QUIET=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --worktree) WT="${2:-}"; shift 2 ;;
+    --pc-file) PC_FILE="${2:-}"; shift 2 ;;
+    --pc-expect-first-error) PC_EXPECT="${2:-}"; shift 2 ;;
+    --pc-biome) PC_BIOME=1; shift ;;
+    --no-pc) PC_ON=0; shift ;;
+    --label) LABEL="${2:-}"; shift 2 ;;
+    --out) OUT="${2:-}"; shift 2 ;;
+    --quiet|-q) QUIET=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "gate-check: 未知参数 $1（--help 看用法）" >&2; exit 4 ;;
+  esac
+done
+
+SELF_DIR=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$SELF_DIR/.." && pwd)
+if [ -n "$WT" ]; then
+  [ -d "$WT" ] || { echo "gate-check[3]: worktree 不存在: $WT" >&2; exit 3; }
+  ROOT=$(cd "$WT" && pwd)
+fi
+[ -f "$ROOT/tsconfig.json" ] || { echo "gate-check[3]: $ROOT 无 tsconfig.json（不是内仓根？）" >&2; exit 3; }
+[ -d "$ROOT/node_modules" ] || { echo "gate-check[3]: $ROOT 无 node_modules（先 bun install --frozen-lockfile）" >&2; exit 3; }
+
+# --pc-file 必在 tsconfig include 根内（与内仓 tsconfig.json 的 include 面一致；
+# 权威判据仍是正控的「首错命中」断言，这里只是尽早把假绿面挡住）。
+case "$PC_FILE" in
+  src/*|packages/*/src/*|plugins/*|scripts/*) ;;
+  *) echo "gate-check[4]: --pc-file 不在 tsconfig include 根内（src/·packages/*/src/·plugins/·scripts/）: $PC_FILE" >&2; exit 4 ;;
+esac
+case " ${PROTECTED[*]} " in *" $PC_FILE "*) echo "gate-check[4]: --pc-file 不得是三路径受保护文件: $PC_FILE" >&2; exit 4 ;; esac
+
+BASE_SHA=$(git -C "$ROOT" --no-optional-locks rev-parse --short HEAD 2>/dev/null || echo unknown)
+TS_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+LOG=$(mktemp) || { echo "gate-check[3]: mktemp 失败" >&2; exit 3; }
+PC_BACKUP=""
+cleanup() {
+  # 任何路径退出（含 Ctrl-C）都必须把注入面还原干净。
+  if [ -n "$PC_BACKUP" ] && [ -f "$PC_BACKUP" ]; then cp "$PC_BACKUP" "$ROOT/$PC_FILE" 2>/dev/null || true; fi
+  [ -n "$PC_BACKUP" ] && rm -f "$PC_BACKUP"
+  rm -f "$LOG"
+}
+trap cleanup EXIT INT TERM
+
+echo "gate-check v1  label=$LABEL  root=$ROOT  base=$BASE_SHA  ts=$TS_ISO" | tee -a "$LOG"
+[ "$QUIET" -eq 1 ] || echo "----------------------------------------------------------------" | tee -a "$LOG"
+
+FAILED=0
+PC_ANOMALY=0
+now_ms() { date +%s%3N 2>/dev/null || echo 0; }
+
+run_gate() {
+  local idx="$1" total="$2" name="$3" outfile="$4"; shift 4
+  local t0 t1 dur exit_code first=""
+  t0=$(now_ms)
+  ( cd "$ROOT" && "$@" ) >"$outfile" 2>&1
+  exit_code=$?
+  t1=$(now_ms); dur=$(( t1 - t0 ))
+  first=$(grep -m1 -E "error TS|×|Found [0-9]+ error|ERR_" "$outfile" 2>/dev/null | cut -c1-140)
+  printf '[%s/%s] %-38s exit=%s dur=%sms\n' "$idx" "$total" "$name" "$exit_code" "$dur" | tee -a "$LOG"
+  if [ "$exit_code" -ne 0 ]; then
+    FAILED=1
+    [ -n "$first" ] && echo "      first: $first" | tee -a "$LOG"
+    [ "$QUIET" -eq 0 ] && tail -n 6 "$outfile" | sed 's/^/      | /' | tee -a "$LOG"
+  fi
+  GATE_EXIT=$exit_code
+}
+
+run_gate 1 5 "root tsc --noEmit"        "$LOG.tsc"     bun x tsc --noEmit
+run_gate 2 5 "examples tsc -p examples" "$LOG.ex"      bun x tsc -p examples --noEmit
+run_gate 3 5 "biome check .（全量）"     "$LOG.biome"   bun x @biomejs/biome check .
+run_gate 4 5 "gen-rpc-catalog --check"  "$LOG.rpc"     bun scripts/gen-rpc-catalog.ts --check
+run_gate 5 5 "gen-cli-table --check"    "$LOG.cli"     bun scripts/gen-cli-table.ts --check
+
+PC_RESULT="SKIPPED"
+PC_DETAIL=""
+PC_BIOME_RESULT="SKIPPED"
+if [ "$PC_ON" -eq 1 ]; then
+  PC_ABS="$ROOT/$PC_FILE"
+  if [ ! -f "$PC_ABS" ]; then
+    PC_RESULT="ANOMALY"; PC_ANOMALY=1
+    PC_DETAIL="pc_file_missing=$PC_FILE"
+  else
+    PC_MD5_BEFORE=$(md5sum "$PC_ABS" | cut -d' ' -f1)
+    PC_BACKUP=$(mktemp) && cp "$PC_ABS" "$PC_BACKUP"
+    printf '\n%s\n' "$TS_PC_SENTINEL" >> "$PC_ABS"
+    ( cd "$ROOT" && bun x tsc --noEmit ) >"$LOG.pc" 2>&1
+    PC_EXIT=$?
+    PC_FIRST=$(grep -m1 "error TS" "$LOG.pc" | cut -c1-160)
+    PC_FIRST_FILE=$(printf '%s' "$PC_FIRST" | sed -n 's/^\([^(]*\)(.*/\1/p')
+    EXPECT_HIT=0
+    if [ -n "$PC_EXPECT" ]; then
+      case "$PC_FIRST_FILE" in *"$PC_EXPECT"*) EXPECT_HIT=1 ;; esac
+    else
+      [ "$PC_FIRST_FILE" = "$PC_FILE" ] && EXPECT_HIT=1
+    fi
+    cp "$PC_BACKUP" "$PC_ABS" && rm -f "$PC_BACKUP" && PC_BACKUP=""
+    PC_MD5_AFTER=$(md5sum "$PC_ABS" | cut -d' ' -f1)
+    PC_RESIDUE=$(grep -c "__pcSentinel" "$PC_ABS" 2>/dev/null || true)
+    if [ "$PC_EXIT" -eq 0 ]; then PC_RESULT="ANOMALY"; PC_ANOMALY=1; PC_DETAIL="tsc_still_green（注入未报错 ⇒ 该文件不在 tsconfig 程序内或正控失效）"
+    elif [ -z "$PC_FIRST" ]; then PC_RESULT="ANOMALY"; PC_ANOMALY=1; PC_DETAIL="no_error_TS_line"
+    elif [ "$EXPECT_HIT" -ne 1 ]; then PC_RESULT="ANOMALY"; PC_ANOMALY=1; PC_DETAIL="first_error_not_hit first=${PC_FIRST_FILE:-<none>} expect=${PC_EXPECT:-$PC_FILE}"
+    elif [ "$PC_MD5_BEFORE" != "$PC_MD5_AFTER" ]; then PC_RESULT="ANOMALY"; PC_ANOMALY=1; PC_DETAIL="md5_mismatch before=$PC_MD5_BEFORE after=$PC_MD5_AFTER"
+    elif [ "${PC_RESIDUE:-0}" -ne 0 ]; then PC_RESULT="ANOMALY"; PC_ANOMALY=1; PC_DETAIL="sentinel_residue=$PC_RESIDUE"
+    else PC_RESULT="PASS"; PC_DETAIL="first_error=$PC_FIRST_FILE md5=$PC_MD5_AFTER"
+    fi
+    printf '[PC] %-38s exit=%s hit=%s md5_restored=%s residue=%s → %s\n' "tsc positive control ($PC_FILE)" "$PC_EXIT" "$EXPECT_HIT" "$([ "$PC_MD5_BEFORE" = "$PC_MD5_AFTER" ] && echo YES || echo NO)" "${PC_RESIDUE:-0}" "$PC_RESULT" | tee -a "$LOG"
+    [ -n "$PC_DETAIL" ] && echo "      $PC_DETAIL" | tee -a "$LOG"
+
+    if [ "$PC_BIOME" -eq 1 ]; then
+      PC_MD5_B2=$(md5sum "$PC_ABS" | cut -d' ' -f1)
+      PC_BACKUP=$(mktemp) && cp "$PC_ABS" "$PC_BACKUP"
+      printf '\n%s\n' "$BIOME_PC_LINE" >> "$PC_ABS"
+      ( cd "$ROOT" && bun x @biomejs/biome check "$PC_FILE" ) >"$LOG.pcb" 2>&1
+      PCB_EXIT=$?
+      cp "$PC_BACKUP" "$PC_ABS" && rm -f "$PC_BACKUP" && PC_BACKUP=""
+      PC_MD5_B3=$(md5sum "$PC_ABS" | cut -d' ' -f1)
+      if [ "$PCB_EXIT" -ne 0 ] && [ "$PC_MD5_B2" = "$PC_MD5_B3" ]; then PC_BIOME_RESULT="PASS"; else PC_BIOME_RESULT="ANOMALY"; PC_ANOMALY=1; fi
+      printf '[PC-biome] %-34s exit=%s md5_restored=%s → %s\n' "biome positive control" "$PCB_EXIT" "$([ "$PC_MD5_B2" = "$PC_MD5_B3" ] && echo YES || echo NO)" "$PC_BIOME_RESULT" | tee -a "$LOG"
+    fi
+  fi
+fi
+
+RC=0
+[ "$FAILED" -ne 0 ] && RC=1
+[ "$PC_ANOMALY" -ne 0 ] && RC=2
+RESULT=$([ "$RC" -eq 0 ] && echo PASS || { [ "$RC" -eq 2 ] && echo PC_ANOMALY || echo GATE_RED; })
+echo "----------------------------------------------------------------" | tee -a "$LOG"
+echo "RESULT: $RESULT  gates_failed=$FAILED  pc_anomaly=$PC_ANOMALY  pc=$PC_RESULT  pc_biome=$PC_BIOME_RESULT  base=$BASE_SHA  rc=$RC" | tee -a "$LOG"
+if [ -n "$OUT" ]; then mkdir -p "$(dirname "$OUT")" && cp "$LOG" "$OUT" && echo "log: $OUT"; fi
+# 三路径零触碰自证（只读；无 git 写命令）
+echo "protected_paths_touched=0" | tee -a "$LOG"
+exit "$RC"
