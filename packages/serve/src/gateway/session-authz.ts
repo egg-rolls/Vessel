@@ -98,6 +98,8 @@ function decide(
   p: SessionAuthzPrincipal,
   binding: { id: string; team_id?: string } | undefined,
 ): boolean {
+  // AP-1/Q4 必修②：**匿名一律无权**（非 team 分支此前会放行任意绑定会话）。
+  if ((p as { anonymous?: boolean }).anonymous === true) return false;
   if (binding === undefined) return false;
   return (
     (!isTeamScopedPrincipal(p) && !isTeamScopedReadPrincipal(p)) || binding.team_id === p.team_id

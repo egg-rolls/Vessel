@@ -93,6 +93,8 @@ const CLAIM_MAX_IDS = 20;
  * 抽取列 P1，闸1 C4 互引）。
  */
 export function isHumanAdmin(ctx: RpcMethodContext): boolean {
+  // AP-1/Q4 必修②：匿名不得获得 admin-only 能力（回环无凭据＝任意本机进程）。
+  if (ctx.principal.anonymous === true) return false;
   return ctx.principal.role === 'admin' && ctx.principal.agent_id === undefined;
 }
 
@@ -106,7 +108,18 @@ export function isHumanAdmin(ctx: RpcMethodContext): boolean {
  */
 export function isHumanPrincipal(principal: RpcMethodContext['principal']): boolean {
   const scope: string | undefined = principal.scope;
-  return principal.agent_id === undefined && scope !== 'control' && scope !== 'team';
+  // AP-1/Q4 必修②（系统性·2026-12-08）：必须显式排除**匿名**。
+  // 未解析到 agent 的 in-process 桥面 principal 就是 `{role:'admin',anonymous:true}`
+  // （local.ts:49 `dispatchAs`），而 `canReadSession`/`filterVisible` 的 human 早退
+  // 只看本谓词 ⇒ 若不排除匿名，桥面/匿名将获得 human-full（跨会话读、可 fork 任意会话）。
+  // 排除后：configured 部署的 node token（非匿名）与经代理浏览器人类不受影响；
+  // 无 token 的回环匿名（含未配置的 TUI）按 main 已接受的取舍收紧。
+  return (
+    principal.agent_id === undefined &&
+    principal.anonymous !== true &&
+    scope !== 'control' &&
+    scope !== 'team'
+  );
 }
 
 function collectAgents(deps: AgentMethodsDeps): Map<string, AgentRegistryEntry> {
