@@ -23,7 +23,7 @@ const LOW_THRESHOLD = 20;
 /**
  * 固定警告串（main 裁示 M-1 定稿·用户裁 5371e232 优先）：
  * ①立即停工＋通知各舰队队长 ②队长走主机侧 CLI（bash）执行 `vessel stop`，**不得经 vessel 工具
- * admin RPC**（`auto_approve[vessel]` 属未授权变更，不得依赖）③自限：不得 stop 自身 runtime
+ * admin RPC**（vessel 工具 admin RPC 属人工批准面；且 vessel 桥只能操作本机平台）③自限：不得 stop 自身 runtime
  * 所依的舰队（自身舰队上报 main／用户按端口 PID 兜底）④执行前后各上报 main 与用户一次。
  * 串固定、不带实际读数百分比；本脚本只输出提醒，不执行任何停机动作。
  */
