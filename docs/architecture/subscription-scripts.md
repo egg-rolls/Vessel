@@ -122,6 +122,9 @@ fail-closed 快照缺失/stat 非 ENOENT 失败/registry 读失败不判死，�
   `Get-CimInstance Win32_Battery` → `EstimatedChargeRemaining`，多电池取最小值）；
   **<20 输出固定警告串**（不带百分比数字——diff 去重下越限只通知一次；恢复 ≥20 空输出
   清基线，再次跌破按首次全量重投）；≥20 / 无电池 / 非 Windows ⇒ stdout 全空；
-  powershell 失败 ⇒ exit 2（ScriptRunner 静默记录执行事实）。只提醒不关机（归用户手动）。
+  powershell 失败 ⇒ exit 2（ScriptRunner 静默记录执行事实）。**只提醒不关机**：停机由
+  **各舰队队长经主机侧 CLI（bash）执行 `vessel stop`**——**不得经 vessel 工具 admin RPC**
+  （admin 属人工批准面）；**自限**：不得 stop 自身 runtime 所依的舰队（自身舰队上报 main／
+  用户按端口 PID 兜底）；**执行前后各上报 main 与用户一次**。
   scope 用通用兜底词 `script`（未登记专词，勿扩词表）。
 - 三脚本零存储零状态零依赖（Bun 内置 + git / powershell），永不 exit 1，不接 CI/hook。
