@@ -53,6 +53,8 @@ export interface ConnectionContextValue {
    * 性质源落地前恒直连。
    */
   proxyNodeBaseUrls: Readonly<Record<string, string>>;
+  /** 是否处于代理模式（平台托管 node 数据面）。写面门 `useProxyWriteGate` 依赖此位。 */
+  proxyMode: boolean;
   /** 平台 token 槽（sessionStorage）。 */
   platformToken: string;
   /** 当前 node token；空串 + anonymous = node 回环匿名。 */

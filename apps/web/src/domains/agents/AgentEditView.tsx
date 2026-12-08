@@ -15,6 +15,7 @@ import { useToast } from '../../components/ToastProvider';
 import { Button, Field, Input, Section, Textarea } from '../../components/ui';
 import { type NodeView, useNodes } from '../../gateway/NodeProvider';
 import { nodeKeyOf } from '../../gateway/nodes';
+import { useProxyWriteGate } from '../../gateway/proxy-write-gate';
 import type { RosterAgent } from '../../gateway/team-roster';
 import type { AgentUpdateInput } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
@@ -66,6 +67,10 @@ export function AgentEditView({
     setDraft((prev) => ({ ...prev, [key]: value }));
     setError(null);
   };
+
+  // 代理模式写面门（G1 · P2 档1）：保存 agent 属写操作。
+  const writeGate = useProxyWriteGate();
+  const writeBlocked = writeGate.allWritesDisabled || writeGate.crossNodeWriteDisabled;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -197,9 +202,9 @@ export function AgentEditView({
               </Field>
             </div>
 
-            {error && (
+            {(error ?? (writeBlocked ? t('proxy.write.disabled') : null)) && (
               <p className="form-error" role="alert">
-                {error}
+                {error ?? t('proxy.write.disabled')}
               </p>
             )}
 
@@ -207,7 +212,7 @@ export function AgentEditView({
               <Button onClick={onBack} disabled={busy}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" variant="primary" disabled={busy}>
+              <Button type="submit" variant="primary" disabled={busy || writeBlocked}>
                 {busy ? t('common.processing') : t('team.form.submitEdit')}
               </Button>
             </div>

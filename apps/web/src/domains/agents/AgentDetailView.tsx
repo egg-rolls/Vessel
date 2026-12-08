@@ -14,6 +14,7 @@ import { Badge, Button, EntityHeader, KeyValueList, Section } from '../../compon
 import { useConnection, useEventSnapshot } from '../../gateway/ConnectionProvider';
 import { type NodeView, useNodes } from '../../gateway/NodeProvider';
 import { nodeKeyOf } from '../../gateway/nodes';
+import { useProxyWriteGate } from '../../gateway/proxy-write-gate';
 import type { RosterAgent } from '../../gateway/team-roster';
 import { t, useLocale } from '../../i18n';
 import { isClosedAgent, pendingRemovalNoticeKey } from '../../state/archive-visibility';
@@ -59,7 +60,13 @@ export function AgentDetailView({
   // 否则详情页看起来和活着的 agent 一模一样。
   const closedNoticeKey = pendingRemovalNoticeKey('agent', isClosedAgent(member));
 
+  // 代理模式写面门（G1 · P2 档1）：关闭 agent 属写操作。
+  const writeGate = useProxyWriteGate();
+  const writeBlocked =
+    writeGate.allWritesDisabled || (writeGate.crossNodeWriteDisabled && !node.current);
+
   const confirmClose = async () => {
+    if (writeBlocked) return;
     setClosing(true);
     setCloseError(null);
     try {

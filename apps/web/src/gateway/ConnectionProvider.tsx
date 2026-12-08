@@ -685,6 +685,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       platformUrl,
       nodeUrl: nodeUrl ?? '',
       proxyNodeBaseUrls,
+      proxyMode,
       platformToken,
       nodeToken,
       mode,
@@ -776,6 +777,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       ackNotify,
       rotateCandidate,
       proxyNodeBaseUrls,
+      proxyMode,
     ],
   );
 

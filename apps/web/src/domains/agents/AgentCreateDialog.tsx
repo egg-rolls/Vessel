@@ -12,6 +12,7 @@ import { useToast } from '../../components/ToastProvider';
 import { Button, Field, Input, Select, Textarea } from '../../components/ui';
 import { type NodeView, useNodes } from '../../gateway/NodeProvider';
 import { nodeKeyOf } from '../../gateway/nodes';
+import { useProxyWriteGate } from '../../gateway/proxy-write-gate';
 import type { TeamSummary } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
 import { useNodeNames } from '../nodes/useNodeNames';
@@ -60,6 +61,11 @@ export function AgentCreateDialog({
   const [error, setError] = useState<string | null>(null);
 
   const node = nodes.find((item) => nodeKeyOf(item) === nodeKey);
+  // 代理模式写面门（G1 · P2 档1）：跨节点写在代理部署下今日必失败 ⇒ 置灰并给出原因。
+  const writeGate = useProxyWriteGate();
+  const writeBlocked =
+    writeGate.allWritesDisabled ||
+    (writeGate.crossNodeWriteDisabled && node !== undefined && !node.current);
   const teams = node ? teamsForNode(nodeKeyOf(node)) : [];
   const title = t('agents.create.title');
   const peerNeedsTeam = agentCreateError(draft) === 'peer_requires_team';
@@ -71,7 +77,7 @@ export function AgentCreateDialog({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || !node || peerNeedsTeam) return;
+    if (busy || !node || peerNeedsTeam || writeBlocked) return;
     setBusy(true);
     setError(null);
     try {
@@ -200,9 +206,9 @@ export function AgentCreateDialog({
           </Field>
         </div>
 
-        {error && (
+        {(error ?? (writeBlocked ? t('proxy.write.disabled') : null)) && (
           <p className="form-error" role="alert">
-            {error}
+            {error ?? t('proxy.write.disabled')}
           </p>
         )}
 
@@ -210,7 +216,11 @@ export function AgentCreateDialog({
           <Button onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" variant="primary" disabled={busy || !node || peerNeedsTeam}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy || !node || peerNeedsTeam || writeBlocked}
+          >
             {busy ? t('common.processing') : t('team.form.submitCreate')}
           </Button>
         </div>
