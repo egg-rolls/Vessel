@@ -15,6 +15,7 @@
  */
 
 import type { UsageChunkPhase, UsageLogEntry, UsageLogWriter, UsagePromptTag } from './usage-log';
+import type { UsageLogPricing } from './usage-pricing';
 
 /** 事件最小形状（只读字段，便于探针用合成事件驱动）。 */
 export interface UsageHookEvent {
@@ -55,6 +56,13 @@ export interface UsageLogHooksDeps {
   emit?: (level: 'warn' | 'info', event: string, fields: Record<string, unknown>) => void;
   /** per-run 模型集合的上限（默认 2000；超出按插入序淘汰，防泄漏）。 */
   maxTrackedRuns?: number;
+  /**
+   * 计价端口（slice3b·可选）。缺省 ⇒ `pricing='unknown'`、`cost_estimate=null`。
+   *
+   * 只在 run 终态、**单模型**且能拿到 token 时计价；多模型（model_mixed）或无 token
+   * 一律 unknown（写入器侧同样强制 `model_mixed ⇒ cost=null`）。
+   */
+  pricing?: UsageLogPricing;
 }
 
 export interface UsageLogHooks {
@@ -118,6 +126,84 @@ function usageOf(data: Record<string, unknown> | undefined): {
   };
 }
 
+/**
+ * 截断聚合载荷读取（`q-run-truncation-token-metrics` slice2·`9afe6115`）。
+ *
+ * 事件带 `data.context` ⇒ **照抄**（此处 `0` 是真实值：表示已度量且为零）；
+ * 不带该字段（旧节点/未升级）⇒ 五项全 `null`（**未度量·禁 0 冒充**）。
+ * `projection_mode` 只认 `'placeholder'|'passthrough'`，其余值不采信（不自造第三值）。
+ */
+function contextOf(data: Record<string, unknown> | undefined): {
+  retained_context_tokens: number | null;
+  tool_truncated_tokens: number | null;
+  tool_truncations: number | null;
+  placeholder_cleared_tokens: number | null;
+  projection_mode: 'placeholder' | 'passthrough' | null;
+} {
+  const raw = data?.context;
+  if (typeof raw !== 'object' || raw === null) {
+    return {
+      retained_context_tokens: null,
+      tool_truncated_tokens: null,
+      tool_truncations: null,
+      placeholder_cleared_tokens: null,
+      projection_mode: null,
+    };
+  }
+  const ctx = raw as Record<string, unknown>;
+  const mode = ctx.projection_mode;
+  return {
+    retained_context_tokens: num(ctx.retained_context_tokens),
+    tool_truncated_tokens: num(ctx.tool_truncated_tokens),
+    tool_truncations: num(ctx.tool_truncations),
+    placeholder_cleared_tokens: num(ctx.placeholder_cleared_tokens),
+    projection_mode: mode === 'placeholder' || mode === 'passthrough' ? mode : null,
+  };
+}
+
+/**
+ * run 终态的计价判定（slice3b）。
+ *
+ * 只有「单模型 ＋ 有 token ＋ 该 wire 名有价目」才出金额；其余一律
+ * `pricing='unknown'`＋`cost_estimate=null`＋`price_version=null`（**禁 0**）。
+ */
+function priceRun(
+  pricing: UsageLogPricing | undefined,
+  models: string[] | undefined,
+  usage: {
+    input_tokens: number | null;
+    output_tokens: number | null;
+    cache_hits: { read?: number; creation?: number } | null;
+  },
+): {
+  cost_estimate: number | null;
+  pricing: 'known' | 'unknown';
+  price_version: string | null;
+  unpriced_requests: number | null;
+} {
+  const unknown = {
+    cost_estimate: null,
+    pricing: 'unknown' as const,
+    price_version: null,
+    unpriced_requests: null,
+  };
+  if (pricing === undefined || models === undefined || models.length !== 1) return unknown;
+  if (usage.input_tokens === null && usage.output_tokens === null) return unknown;
+  const amount = pricing.costOf(models[0] ?? '', {
+    prompt_tokens: usage.input_tokens ?? 0,
+    completion_tokens: usage.output_tokens ?? 0,
+    cache_read_input_tokens: usage.cache_hits?.read,
+    cache_creation_input_tokens: usage.cache_hits?.creation,
+  });
+  if (amount === undefined) return unknown;
+  return {
+    cost_estimate: amount,
+    pricing: 'known',
+    price_version: pricing.version,
+    unpriced_requests: 0,
+  };
+}
+
 export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
   const maxTrackedRuns = deps.maxTrackedRuns ?? 2000;
   /** runId → 该 run 出现过的模型（插入序）。 */
@@ -167,6 +253,8 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
     const sessionId = str(data?.session_id);
     const models = modelsFor(runId);
     const usage = usageOf(data);
+    const context = contextOf(data);
+    const priced = priceRun(deps.pricing, models, usage);
     const entry: UsageLogEntry = {
       trigger: 'run',
       run_id: runId,
@@ -181,6 +269,8 @@ export function createUsageLogHooks(deps: UsageLogHooksDeps): UsageLogHooks {
       cache_hits: usage.cache_hits,
       prompt_tag: null,
       usage_source: usage.usage_source,
+      ...priced,
+      ...context,
       duration_ms: num(data?.duration_ms),
       tool_calls: num(data?.tool_calls) ?? num(data?.iterations),
       finish_reason: event.type === 'run.completed' ? 'stop' : 'unknown',

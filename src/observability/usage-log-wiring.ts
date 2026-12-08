@@ -19,6 +19,7 @@ import { logEvent } from '../../packages/serve/src/log-event';
 import { usageLogConfigOf } from '../config/usage-log-settings';
 import { createUsageLogWriter, type UsageLogWriter } from './usage-log';
 import { createUsageLogHooks, type UsageLogHooks } from './usage-log-hooks';
+import { createUsageLogPricing } from './usage-pricing';
 
 /** 装配结果（bundle / 探针 / shutdown 消费）。 */
 export interface UsageLogControl {
@@ -77,7 +78,19 @@ export function createUsageLogRecorder(
     ...(options.now !== undefined ? { now: options.now } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
   });
-  const hooks = createUsageLogHooks({ writer, emit });
+  // slice3b：计价端口与 core／usage 插件**同源**（同一份 `resolveModelPrices` 合并视图）；
+  // 未配置任何价目 ⇒ undefined ⇒ 行里 pricing='unknown'、cost_estimate=null（禁 0）。
+  const pricing = createUsageLogPricing({
+    ...(options.config.pricing !== undefined ? { pricing: options.config.pricing } : {}),
+    ...(options.config.models?.entries !== undefined
+      ? { models: { entries: options.config.models.entries } }
+      : {}),
+  });
+  const hooks = createUsageLogHooks({
+    writer,
+    emit,
+    ...(pricing !== undefined ? { pricing } : {}),
+  });
 
   let unsubscribe: Unsubscribe | undefined;
   let closed = false;

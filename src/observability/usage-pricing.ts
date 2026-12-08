@@ -155,3 +155,67 @@ export function usagePluginPrices(
   }
   return table;
 }
+
+/** usage-log 计价端口（**与 core／usage 插件同源**：同一份 `resolveModelPrices` 合并视图）。 */
+export interface UsageLogPricing {
+  /**
+   * 价目表稳定指纹（`p1:<8hex>`），价目未配置时 `null`。
+   *
+   * 为什么是派生指纹而不是配置键：`PricingConfig` **没有** version 字段（实查
+   * `packages/config/src/types/models.ts:144`），本卡不新增配置面（不新增 RPC/配置键），
+   * 又必须让「同一笔钱是按哪份价目算的」可追溯——于是对合并视图求稳定哈希：
+   * 价目一改指纹就变，同价目永远同指纹，可跨进程/跨机比对。
+   */
+  version: string | null;
+  /** 单模型计价；该 wire 名无价目 ⇒ `undefined`（**未定价，调用方必须写 null、禁 0**）。 */
+  costOf(model: string, usage: Usage): number | undefined;
+}
+
+/** 合并视图 → 稳定指纹（FNV-1a·32bit·按模型名排序，与顺序无关）。 */
+function priceTableVersion(models: Record<string, ModelPrice>): string {
+  const lines = Object.keys(models)
+    .sort()
+    .map((model) => {
+      const price = models[model];
+      if (price === undefined) return model;
+      return [
+        model,
+        price.inputPerMillion,
+        price.outputPerMillion,
+        price.cacheReadPerMillion ?? '-',
+        price.cacheWritePerMillion ?? '-',
+      ].join(':');
+    });
+  let hash = 0x811c9dc5;
+  for (const ch of lines.join('\n')) {
+    hash ^= ch.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `p1:${hash.toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * usage-log 计价（slice3b）。
+ *
+ * 复用 `createUsagePricing`（不复制任何费率/回落规则）：四项单价里
+ * `inputPerMillion` 是 **cache-miss（fresh input）** 单价，`cacheReadPerMillion`／
+ * `cacheWritePerMillion` 各自单列，`costOf` 里按
+ * `prompt_tokens - cache_read - cache_creation` 拆出 fresh input 后分别计价——
+ * **不与 cache-hit 混算**（混算会把命中读成 miss，金额系统性偏高）。
+ *
+ * `cache_break_cost` 口径（本卡不落字段·只记前提）：约等于
+ * `post_truncation_input_tokens × input 单价`，其前提是「截断点之后的上下文在每次
+ * 请求里都会作为 fresh input 重算一次」；命中缓存的场景应改用 `cacheReadPerMillion`，
+ * 两者不可互换。
+ */
+export function createUsageLogPricing(config: {
+  pricing?: PricingConfig;
+  models?: { entries?: Record<string, ModelEntry> };
+}): UsageLogPricing | undefined {
+  const models = resolveModelPrices(config.pricing, config.models?.entries);
+  if (Object.keys(models).length === 0) return undefined;
+  const compiled = createUsagePricing(config.pricing, config.models?.entries);
+  if (compiled === undefined) return undefined;
+  const version = priceTableVersion(models);
+  return { version, costOf: (model, usage) => compiled.costOf(model, usage) };
+}
