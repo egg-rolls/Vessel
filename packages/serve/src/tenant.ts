@@ -25,6 +25,11 @@ export interface TenantPrincipal {
    * 只供审计归属（`human-anonymous` vs `human`），**不得用于授权判定**。
    */
   anonymous?: boolean;
+  /**
+   * 通道标（AP-1/Q4，additive）：请求经**平台代理**转发时由 gateway 打 `'proxy'`。
+   * 与 `anonymous` 一样**只用于收紧**，不得用于放宽；人类特权判定须显式排除它。
+   */
+  channel?: 'proxy';
 }
 
 /**

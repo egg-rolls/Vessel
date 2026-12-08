@@ -35,6 +35,7 @@ import {
   type RpcMethodContext,
   type RpcMethodDefinition,
 } from '../../rpc.js';
+import { isHumanPrincipalForChannel } from '../session-authz.js';
 import { stringParam } from './common.js';
 
 /**
@@ -579,6 +580,39 @@ export function createInteractionMethods(deps: InteractionMethodsDeps): RpcMetho
     }
   }
 
+  /**
+   * AP-1/Q4（收缩面·additive）：交互应答的人类特权判定。
+   *
+   * 修复前：`permission.respond`/`ask.respond` 只在 team-scoped principal 下校验，
+   * 代理静态 token（`{role:'admin'}`）、回环匿名、owner 传输**三者皆跳过校验**⇒
+   * 代理面可代答人类许可（提权面）。
+   *
+   * 判定（main 闸2 必修后定稿）：
+   * - **人类**＝无 `agent_id` ∧ 非 `anonymous` ∧ `connection !== 'local'` ∧ scope ∉ {control,team}；
+   *   经平台代理的浏览器人类（`connection:'http'|'ws'`）**仍算人类**（生产 `proxy.enabled:true`
+   *   下这是人类批准/回答的唯一可用路径·不得误拒）；
+   * - **owner 传输**＝有 `agent_id` ∧ `role==='admin'` ∧ `scope==='admin'`（唯一生产者
+   *   `agent-owner-server` 的 `ownerPrincipal`·其 connection 为 `'local'`·须放行）。
+   * - **in-process 桥面**（`connection==='local'` 且无 owner 身份）⇒ **一律拒**：agent 的
+   *   `vessel op=rpc` 走 `dispatchFor(localPrincipal,'local')`·`localPrincipal` 在 auth 配置下
+   *   就是 `{role:'admin'}`（无 agent_id/scope/匿名）⇒ 若按「无 agent_id 即人类」会漏。
+   * - 其余（匿名/team/control/畸形）一律**拒**。
+   *
+   * 残留洞（已立卡·不在本批声称闭合）：**直连 node gateway + 静态 admin token**
+   * （`connection:'http'`·无 agent_id）仍判人类——node token 是共享 secret（同 H2）。
+   */
+  function assertHumanOrOwner(
+    principal: RpcMethodContext['principal'],
+    connection: string | undefined,
+  ): void {
+    if (!isHumanPrincipalForChannel(principal, connection)) {
+      throw new RpcError(
+        'forbidden',
+        'interaction responses require a human or owner transport (in-process bridge/anonymous cannot answer prompts)',
+      );
+    }
+  }
+
   return [
     {
       name: 'permission.respond',
@@ -624,6 +658,8 @@ export function createInteractionMethods(deps: InteractionMethodsDeps): RpcMetho
           throw new RpcError('invalid_params', "scope must be 'once', 'session' or 'always'");
         }
         assertTeamAccess(rawRequestId, ctx.principal);
+        // AP-1/Q4：人类许可只能由人类/owner 传输应答（代理面/匿名一律拒·防提权）。
+        assertHumanOrOwner(ctx.principal, ctx.connection);
         return respondPermission(
           rawRequestId,
           decision,
@@ -708,6 +744,10 @@ export function createInteractionMethods(deps: InteractionMethodsDeps): RpcMetho
           answered_via: 'rpc' | 'cli';
           responder_agent_id?: string;
         };
+        if (responderSessionId === undefined) {
+          // AP-1/Q4：人类应答路径只能由人类/owner 传输发起（代理面/匿名一律拒·防提权）。
+          assertHumanOrOwner(ctx.principal, ctx.connection);
+        }
         if (responderSessionId !== undefined) {
           if (askAgentAnswer === undefined) {
             throw new RpcError('forbidden', 'Agent answer not supported by this assembly');

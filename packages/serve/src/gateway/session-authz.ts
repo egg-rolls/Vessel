@@ -12,6 +12,30 @@ import type { PrincipalScope } from '@vessel-agent/config';
 import type { AgentControlLike } from '../agent-control.js';
 import { isTeamScopedPrincipal, isTeamScopedReadPrincipal, RpcError } from '../rpc.js';
 import { ADMIN_VIEWER, isHumanPrincipal } from './methods/agents.js';
+/**
+ * AP-1/Q4：**人类特权判定**（收缩面·canonical·interactions 与后续批次共用）。
+ *
+ * - **人类**＝无 `agent_id` ∧ 非 `anonymous` ∧ **`connection!=='local'`** ∧ scope∉{control,team}
+ *   ⇒ 浏览器人类经平台代理（http/ws）仍算人类；回环匿名与 in-process 桥面不算。
+ * - **owner 传输**＝有 `agent_id` ∧ `role==='admin'` ∧ `scope==='admin'`
+ *   （唯一生产者 `agent-owner-server.ownerPrincipal`·connection 为 `local` 也放行）。
+ *
+ * 残留洞（不由此函数闭合）：node token／平台凭据属**共享 secret**，持之者直连或以
+ * `connection:'http'` 调用仍判人类（见 `q-static-admin-token-human-face`）。
+ */
+export function isHumanPrincipalForChannel(
+  principal: SessionAuthzPrincipal & { anonymous?: boolean },
+  connection: string | undefined,
+): boolean {
+  const scope = principal.scope as string | undefined;
+  if (principal.agent_id !== undefined) {
+    return principal.role === 'admin' && scope === 'admin';
+  }
+  if (principal.anonymous === true) return false;
+  if (connection === 'local') return false;
+  return scope !== 'control' && scope !== 'team';
+}
+
 export interface SessionAuthzPrincipal {
   role: 'read' | 'write' | 'admin';
   scope?: PrincipalScope;

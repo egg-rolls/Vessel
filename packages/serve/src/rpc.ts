@@ -106,6 +106,11 @@ export interface RpcMethodContext {
      * 只供审计归属区分 `human-anonymous` 与 `human`；**不得用于授权判定**。
      */
     anonymous?: boolean;
+    /**
+     * 通道标（AP-1/Q4，additive）：经平台代理（`x-vessel-via` 头存在）时打 `'proxy'`。
+     * 只用于**收紧**人类特权判定，不得用于放宽。
+     */
+    channel?: 'proxy';
   };
   isAdmin: boolean;
   connection: 'http' | 'ws' | 'local';

@@ -742,6 +742,8 @@ interface WsData {
    * 配置后，首帧不带 token 的 auth 只有在它为 true 时才被当成匿名本机客户端。
    */
   proxyAuthed?: boolean;
+  /** AP-1/Q4（additive）：upgrade 请求带 `x-vessel-via`（经平台代理）⇒ principal 打 channel='proxy'。 */
+  viaProxy?: boolean;
   authTimer?: ReturnType<typeof setTimeout>;
   backpressure: ClientBackpressure;
   /** 0.5：token 解析出的 principal；未鉴权时为 undefined */
@@ -3257,7 +3259,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
         return;
       }
       ws.data.authed = true;
-      ws.data.principal = principal;
+      ws.data.principal =
+        ws.data.viaProxy === true ? { ...principal, channel: 'proxy' as const } : principal;
       if (ws.data.authTimer) clearTimeout(ws.data.authTimer);
       if (typeof frame.since === 'number' && frame.since > 0) ws.data.since = frame.since;
       // P0：连接级 ?allow_global=1 仅 admin（upgrade 时 principal 未知，此处规范化；非静默空流）。
@@ -3468,13 +3471,27 @@ export function startGateway(opts: GatewayOptions): Gateway {
   function principalForRequest(req: Request, url: URL, path: string): TenantPrincipal | null {
     const queryToken = queryTokenAllowed(req, path) ? url.searchParams.get('token') : null;
     const raw = extractToken(req.headers.get('authorization'), queryToken);
-    return resolvePrincipal(opts.auth, raw, token);
+    return tagProxyChannel(resolvePrincipal(opts.auth, raw, token), req);
+  }
+
+  /**
+   * AP-1/Q4（additive）：经平台代理（`x-vessel-via` 头存在）的请求打 `channel:'proxy'`。
+   * 只用于**收紧**人类特权判定（`permission.respond`/`ask.respond` 等），不得用于放宽。
+   */
+  function tagProxyChannel(
+    principal: TenantPrincipal | null,
+    req: Request,
+  ): TenantPrincipal | null {
+    if (principal === null) return null;
+    return req.headers.get('x-vessel-via') === null
+      ? principal
+      : { ...principal, channel: 'proxy' as const };
   }
 
   /** 只认 Authorization 头的请求（健康检查等非 EventSource 端点）。 */
   function headerPrincipal(req: Request): TenantPrincipal | null {
     const raw = extractToken(req.headers.get('authorization'), null);
-    return resolvePrincipal(opts.auth, raw, token);
+    return tagProxyChannel(resolvePrincipal(opts.auth, raw, token), req);
   }
 
   function authorized(req: Request): boolean {
@@ -4618,6 +4635,7 @@ export function startGateway(opts: GatewayOptions): Gateway {
             alive: true,
             // 0.55 P0：反代密钥在 upgrade 时定值（首帧才带 token，来不及再判）。
             proxyAuthed: proxySecretAllowed(req, opts.proxySecret),
+            viaProxy: req.headers.get('x-vessel-via') !== null,
             backpressure: new ClientBackpressure({
               high: WS_BACKPRESSURE_HIGH,
               low: WS_BACKPRESSURE_LOW,
