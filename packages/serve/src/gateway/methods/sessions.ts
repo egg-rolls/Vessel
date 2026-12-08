@@ -856,7 +856,7 @@ const MESSAGE_CURSOR_VERSION = 1;
 
 /**
  * `sessions.events` 的分页（0.53）：与 `sessions.get.message_limit` / `events.list`
- * 同一个风格 —— 默认 100、硬顶 2000，超限按游标翻页，不一次性把日志塞进一帧。
+ * 同一个风格 —— 默认 100、硬顶 1000，超限按游标翻页，不一次性把日志塞进一帧。
  *
  * 0.57：硬顶 500 → **2000**。首屏要的就是 2000 条（`TIMELINE_TAIL_WINDOW_EVENTS` 一段），
  * 硬顶 500 时客户端必须**串行翻 4 页**（每页都要等上一页的 `next_seq`），而 4 页拿到的
@@ -2194,7 +2194,7 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
           // **排他**游标：只回 seq > since_seq；缺省 = 0（从头）。分页/补洞都靠它，
           // 客户端把上一页的 next_seq 原样传回来即可，不重不漏。
           since_seq: { type: 'integer', minimum: 0, maximum: MAX_SAFE_SEQ },
-          // 默认 100、硬顶 2000（0.57 起；同 sessions.get.message_limit / events.list 风格）。
+          // 默认 100、硬顶 1000（5f0f5b6b 起从 2000 收到 1000，单帧体积余量；同 sessions.get.message_limit / events.list 风格）。
           limit: { type: 'integer', minimum: 1, maximum: MAX_SESSION_EVENTS_LIMIT },
           // 事件类型过滤；`tool.*` 这种 `*` 后缀 = 前缀匹配（同 events.subscribe）。
           types: {
