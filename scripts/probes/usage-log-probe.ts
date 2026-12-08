@@ -17,11 +17,13 @@
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ProjectionRuntimeMode } from '../../packages/core/src/index';
 import {
   createUsageLogWriter,
   USAGE_LOG_COMPACTION_ENV,
   USAGE_LOG_SCHEMA_VERSION,
   type UsageLogEntry,
+  type UsageLogWriter,
 } from '../../src/observability/usage-log';
 
 const NOW = Date.parse('2026-12-08T10:00:00.000Z');
@@ -29,6 +31,7 @@ const NOW = Date.parse('2026-12-08T10:00:00.000Z');
 interface Line {
   schema_version?: number;
   trigger?: string;
+  projection_mode?: ProjectionRuntimeMode | null;
   [key: string]: unknown;
 }
 
@@ -42,6 +45,15 @@ function check(name: string, ok: boolean, detail = ''): void {
 
 async function newDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'vessel-usage-probe-'));
+}
+
+/**
+ * 故意越界写（正文键／未知键）——绕过类型面，模拟「调用方塞了不在白名单的字段」。
+ *
+ * 只有负断言该用它；正常路径一律走类型化的 `writer.record`。
+ */
+function recordRaw(writer: UsageLogWriter, entry: Record<string, unknown>): void {
+  (writer.record as unknown as (e: Record<string, unknown>) => void)(entry);
 }
 
 async function readLines(dir: string): Promise<Line[]> {
@@ -321,6 +333,13 @@ function runEntry(runId: string, extra: Partial<UsageLogEntry> = {}): UsageLogEn
     'P9 compaction 行同占位（null·非 0）',
     comp !== undefined && truncationKeys.every((k) => comp[k] === null),
   );
+  // 类型面断言：值域只能是 `ProjectionRuntimeMode | null`（改域/自造第三值 ⇒ tsc 失败）。
+  const projectionMode: ProjectionRuntimeMode | null = run?.projection_mode ?? null;
+  check(
+    "P9 projection_mode 值域＝ProjectionRuntimeMode（'placeholder'|'passthrough'·当前恒 null）",
+    projectionMode === null,
+    String(projectionMode),
+  );
   check('P9 price_version 未计价 ⇒ null', run?.price_version === null);
   check(
     'P9 pricing=unknown ⇒ unpriced_requests=null（不写 0 冒充）',
@@ -341,6 +360,55 @@ function runEntry(runId: string, extra: Partial<UsageLogEntry> = {}): UsageLogEn
     'P9b 已计价 ⇒ pricing=known / unpriced_requests=0 / cost 非 null',
     line?.pricing === 'known' && line?.unpriced_requests === 0 && line?.cost_estimate === 0.02,
     `pricing=${String(line?.pricing)} unpriced=${JSON.stringify(line?.unpriced_requests)}`,
+  );
+  await rm(dir, { recursive: true, force: true });
+}
+
+// ── P10 未知入口键：拒写整行＋点名 `usage.log.rejected_key`（每键一次·有上限）──
+{
+  const dir = await newDir();
+  const events: Array<{ event: string; fields: Record<string, unknown> }> = [];
+  const writer = createUsageLogWriter({
+    dataDir: dir,
+    now: () => NOW,
+    env: {},
+    emit: (_level, event, fields) => events.push({ event, fields }),
+  });
+  const rejected = (): Array<Record<string, unknown>> =>
+    events.filter((e) => e.event === 'usage.log.rejected_key').map((e) => e.fields);
+
+  // 忘进白名单的新字段（拼写近似）→ 整行拒写并点名
+  recordRaw(writer, {
+    trigger: 'run',
+    run_id: 'rx',
+    retained_context_token: 5, // 少了 s：故意不在白名单
+  });
+  check('P10 未知键 ⇒ 不落行', (await readLines(dir)).length === 0);
+  check(
+    'P10 点名被拒键（不是静默丢）',
+    rejected().length === 1 && rejected()[0]?.key === 'retained_context_token',
+    JSON.stringify(rejected()),
+  );
+  check(
+    'P10 同时仍报 schema_violation 降级',
+    events.some((e) => e.event === 'usage.log.degraded'),
+  );
+
+  recordRaw(writer, { trigger: 'run', run_id: 'ry', prompt: 'BODY' });
+  check('P10 正文键同样拒写', (await readLines(dir)).length === 0);
+  check('P10 同键只报一次（prompt 是新键 ⇒ 第 2 条）', rejected().length === 2);
+
+  recordRaw(writer, { trigger: 'run', run_id: 'ry2', prompt: 'BODY-again' });
+  check('P10 重复键不再刷屏', rejected().length === 2, `got=${rejected().length}`);
+
+  // 上限：灌 20 个新键 ⇒ 上报 ≤ 16（行仍照旧拒写）
+  for (let i = 0; i < 20; i += 1) {
+    recordRaw(writer, { trigger: 'run', run_id: `rk${i}`, [`unknown_${i}`]: 1 });
+  }
+  check(
+    'P10 上报上限生效（≤16·含已报 2 后不再涨）',
+    rejected().length <= 16,
+    `got=${rejected().length}`,
   );
   await rm(dir, { recursive: true, force: true });
 }

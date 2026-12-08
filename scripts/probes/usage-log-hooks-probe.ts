@@ -303,6 +303,39 @@ function byRun(lines: Line[], runId: string): Line | undefined {
   await rm(dir, { recursive: true, force: true });
 }
 
+// ── H9 `usage_source='record'` 透传（终态显式来源标记·脏值不采信）────────────
+{
+  const dir = await newDir();
+  const writer = createUsageLogWriter({ dataDir: dir, now: () => NOW, env: {} });
+  const hooks = createUsageLogHooks({ writer });
+  hooks.onEvent(
+    ev('run.failed', {
+      run_id: 'rr',
+      session_id: 's-1',
+      usage: { prompt_tokens: 9, completion_tokens: 1, total_tokens: 10 },
+      usage_source: 'record',
+    }),
+  );
+  hooks.onEvent(
+    ev('run.failed', {
+      run_id: 'rr2',
+      session_id: 's-1',
+      usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
+      usage_source: 'provider-ish', // 非法值 ⇒ 不采信
+    }),
+  );
+  await writer.flush();
+  const lines = await readLines(dir);
+  check('H9 record 来源透传', byRun(lines, 'rr')?.usage_source === 'record');
+  check('H9 record 行 tokens 照落', byRun(lines, 'rr')?.total_tokens === 10);
+  check(
+    'H9 非法来源值不采信（回落到 provider）',
+    byRun(lines, 'rr2')?.usage_source === 'provider',
+    String(byRun(lines, 'rr2')?.usage_source),
+  );
+  await rm(dir, { recursive: true, force: true });
+}
+
 // ── H6 run_id 关联（compaction=在飞 / title=最近 completed）+ H7 不伪造 ────
 {
   const dir = await newDir();

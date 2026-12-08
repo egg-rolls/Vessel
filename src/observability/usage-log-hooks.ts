@@ -81,7 +81,7 @@ function usageOf(data: Record<string, unknown> | undefined): {
   output_tokens: number | null;
   total_tokens: number | null;
   cache_hits: { read?: number; creation?: number } | null;
-  usage_source: 'provider' | 'unknown';
+  usage_source: 'provider' | 'record' | 'unknown';
 } {
   const usage = data?.usage;
   if (typeof usage !== 'object' || usage === null) {
@@ -105,12 +105,16 @@ function usageOf(data: Record<string, unknown> | undefined): {
       ? null
       : { ...(read === null ? {} : { read }), ...(creation === null ? {} : { creation }) };
   const any = input !== null || output !== null || total !== null;
+  // 终态若显式标了来源（core 将来在 failed/cancelled 携带 RunRecord.usage 时用），照用。
+  const declared = data?.usage_source;
+  const declaredSource: 'provider' | 'record' | 'unknown' | null =
+    declared === 'provider' || declared === 'record' || declared === 'unknown' ? declared : null;
   return {
     input_tokens: input,
     output_tokens: output,
     total_tokens: total,
     cache_hits,
-    usage_source: any ? 'provider' : 'unknown',
+    usage_source: declaredSource ?? (any ? 'provider' : 'unknown'),
   };
 }
 

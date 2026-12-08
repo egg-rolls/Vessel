@@ -20,9 +20,13 @@
 
 import { appendFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { ProjectionRuntimeMode } from '../../packages/core/src/index';
 
 /** 行 schema 版本：加字段不破老读者（每行都带）。 */
 export const USAGE_LOG_SCHEMA_VERSION = 1;
+
+/** 拒绝键上报上限（每键一次；超限后不再发事件，行仍照旧拒写）。 */
+const REJECTED_KEY_REPORT_MAX = 16;
 /** compaction 行的热旁路（每次写入前读一次；`0`/`false` 即停记）。 */
 export const USAGE_LOG_COMPACTION_ENV = 'VESSEL_USAGE_LOG_COMPACTION';
 /** 保留天数缺省（backend-steward 裁：14）。 */
@@ -77,14 +81,21 @@ export interface UsageLogEntry {
    * - `retained_context_tokens`＝Σ`keptTokens`（含 `originalUnknown` 行）
    * - `tool_truncated_tokens`＝Σ`droppedTokens`（`originalUnknown` 不计）
    * - `tool_truncations`＝count(`droppedTokens>0`)
-   * - `placeholder_cleared_tokens`／`projection_mode` 值域由聚合卡定稿。
+   * - `placeholder_cleared_tokens` 口径由聚合卡定稿；
+   * - `projection_mode` 值域 **`ProjectionRuntimeMode`＝`'placeholder' | 'passthrough'`**
+   *   （对齐 `packages/core/src/context/context-manager.ts`·backend-steward 定稿，**不自造第三值**）。
    */
   retained_context_tokens?: number | null;
   tool_truncated_tokens?: number | null;
   tool_truncations?: number | null;
   placeholder_cleared_tokens?: number | null;
-  projection_mode?: string | null;
-  usage_source?: 'provider' | 'unknown';
+  projection_mode?: ProjectionRuntimeMode | null;
+  /**
+   * `provider`＝run 内 provider 累计（当前唯一有生产者的一档）；
+   * `record`＝终态直接取 `RunRecord.usage` 快照（**当前无生产者**：`run.failed|cancelled`
+   *   的 data 实查不含 usage，见 §11.4 决策记录）；`unknown`＝没拿到数字。
+   */
+  usage_source?: 'provider' | 'record' | 'unknown';
   duration_ms?: number | null;
   tool_calls?: number | null;
   finish_reason?: string | null;
@@ -200,6 +211,8 @@ export function createUsageLogWriter(deps: UsageLogWriterDeps): UsageLogWriter {
   let degraded = false;
   let sweptDay = '';
   let pending: Promise<void> = Promise.resolve();
+  /** 已上报过的拒绝键（每键一次·上限 `REJECTED_KEY_REPORT_MAX`·防日志刷屏）。 */
+  const rejectedKeys = new Set<string>();
 
   const degrade = (reason: string, detail?: string): void => {
     if (!degraded) {
@@ -209,6 +222,14 @@ export function createUsageLogWriter(deps: UsageLogWriterDeps): UsageLogWriter {
         ...(detail === undefined ? {} : { detail }),
       });
     }
+  };
+
+  const reportRejectedKey = (key: string, trigger: UsageLogEntry['trigger']): void => {
+    // 未知入口键 ⇒ 整行拒写（契约：越界即降级）。这里额外点名**是哪个键**，
+    // 否则「新加字段忘进白名单」只会表现为神秘丢行。每键只报一次（防刷屏）。
+    if (rejectedKeys.size >= REJECTED_KEY_REPORT_MAX || rejectedKeys.has(key)) return;
+    rejectedKeys.add(key);
+    deps.emit?.('warn', 'usage.log.rejected_key', { key, trigger });
   };
 
   const compactionEnabled = (): boolean => {
@@ -267,7 +288,10 @@ export function createUsageLogWriter(deps: UsageLogWriterDeps): UsageLogWriter {
     if (entry.trigger === 'compaction' && !compactionEnabled()) return null;
     // 入口白名单：正文类键（content/messages/prompt/response/tool_arguments…）一律拒写。
     for (const key of Object.keys(entry)) {
-      if (!ALLOWED_INPUT_KEYS.has(key)) return null;
+      if (!ALLOWED_INPUT_KEYS.has(key)) {
+        reportRejectedKey(key, entry.trigger);
+        return null;
+      }
     }
     const ts = new Date(now()).toISOString();
     const models = entry.models !== undefined && entry.models.length > 1 ? entry.models : undefined;
@@ -275,7 +299,7 @@ export function createUsageLogWriter(deps: UsageLogWriterDeps): UsageLogWriter {
     const model =
       entry.model ?? (models === undefined ? null : (models[models.length - 1] ?? null));
     const provider = entry.provider ?? parseProvider(model);
-    const usageSource: 'provider' | 'unknown' =
+    const usageSource: 'provider' | 'record' | 'unknown' =
       entry.usage_source ??
       (typeof entry.input_tokens === 'number' || typeof entry.output_tokens === 'number'
         ? 'provider'
