@@ -1483,6 +1483,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
         const prepared = await Promise.all(
           entries.map(async (entry): Promise<Prepared<AgentUpdateLikeInput>> => {
             const agentId = optionalEntryString(entry, 'agent_id', 'agents.update');
+            const target = agentId !== undefined ? roster.get(agentId) : undefined;
             if (agentId === undefined) {
               return { failure: fail('invalid_params', 'agent_id must be a non-empty string') };
             }
@@ -1499,9 +1500,21 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             if (hasActiveWorkspace && typeof rawActive !== 'string') {
               return { failure: fail('invalid_params', 'active_workspace must be a string') };
             }
+            // R2（AP-1）：目标归属校验——人类通道（agent_id 缺省）视为 owner 端点/CLI；
+            // 成员 agent 只能改「自己」或「自己名下」的 agent（owner === 自身 id）。
+            if (target !== undefined) {
+              const ownedByCaller =
+                ownerId === undefined ||
+                target.id === ownerId ||
+                (target.owner !== undefined && target.owner === ownerId);
+              if (!ownedByCaller) {
+                return {
+                  failure: fail('forbidden', 'agent is not owned by the caller'),
+                };
+              }
+            }
             // M1（AP-1 R5）：self-only ＋ 目录属己；approval_id 原语未落地（main 裁）。
             if (hasActiveWorkspace) {
-              const target = roster.get(agentId);
               const selfOnly = ownerId !== undefined && target?.id === ownerId;
               let decision: AgentLifecycleFailLike | undefined;
               if (!selfOnly) {
