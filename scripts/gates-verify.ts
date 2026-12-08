@@ -229,7 +229,16 @@ function assertGateSixPresent(): void {
   // 用 `[6/` 而非 `[6/6]`：源码里动态输出是 `'[6/%s]'`，锚全量字面量会恒红。
   if (!source.includes('[6/')) missing.push('[6/ 输出标签');
   // 锚住**被测命令本体**，防「开关在、门被改名/缩小（如只跑某文件）」仍然绿。
-  if (!source.includes('bun test scripts/tests')) missing.push('bun test scripts/tests 命令');
+  // 必须**只认执行行**：注释/printf/echo 里出现同一字符串不算（architect ③ 形态）。
+  // **整串边界匹配**：`bun test scripts/tests/only-one`／`--filter` 等「缩小门」不得算通过。
+  const CALL = /(^|\s)bun test scripts\/tests(\s|$)/;
+  const callLines = source
+    .split('\n')
+    .filter((line) => !/^\s*(#|printf|echo)/.test(line))
+    .filter((line) => CALL.test(line));
+  if (callLines.length === 0) {
+    missing.push('门 6 调用行（`bun test scripts/tests` 整串·未被注释/printf/echo 包裹）');
+  }
   if (!existsSync(join(ROOT, 'scripts/tests'))) missing.push('scripts/tests 目录');
   if (missing.length > 0) {
     throw new EnvError(`门 6 存在性断言失败：缺少 ${missing.join(' / ')}`);
