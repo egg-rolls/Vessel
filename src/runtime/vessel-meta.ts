@@ -38,7 +38,12 @@ import {
   type ToolDefinition,
 } from '../../packages/core/src/index';
 import { isWhitelistedConfigKey } from '../../packages/serve/src/gateway/methods/config';
-import type { CapabilityManifest, RpcDispatcher, RpcResponse } from '../../packages/serve/src/rpc';
+import type {
+  CapabilityManifest,
+  RpcDispatcher,
+  RpcRequest,
+  RpcResponse,
+} from '../../packages/serve/src/rpc';
 import { buildConfigApprovalPreview, configWriteTargetOf } from './config-approval-preview';
 
 /** 模型面桥工具名（常驻 tools[]，snake_case 合规；单工具面，无第二执行器）。 */
@@ -68,6 +73,11 @@ const RPC_SELF_SERVICE_DENYLIST: ReadonlySet<string> = new Set([
 export interface VesselRpcPort {
   dispatch: RpcDispatcher;
   manifest: () => CapabilityManifest;
+  /**
+   * AP-1（A 身份注入·additive）：以覆盖 principal 派发（connection 仍 `'local'`）。
+   * 缺省＝无注入（与旧行为逐字一致）；仅桥面在解析出调用成员时使用。
+   */
+  dispatchAs?: (patch: { agent_id?: string }, request: RpcRequest) => Promise<RpcResponse>;
 }
 
 export interface VesselMetaOptions {
@@ -84,6 +94,13 @@ export interface VesselMetaOptions {
    * （M4 现态）。**serve 权威资格闸恒在**——桥放行不是授权。
    */
   getAskAgentAnswerEnabled?: () => boolean;
+  /**
+   * AP-1（A 身份注入）：`ctx.session_id → agent_id` 解析器。
+   * 解析到成员时，桥面 op=rpc 以该 `agent_id` 派发（`dispatchAs`），使 serve 的
+   * `principal.agent_id` 键控闸（active_workspace/归属）能区分「成员桥面」与「人类通道」；
+   * 缺省/解析不到 ⇒ 维持匿名 admin 派发（CLI/无会话桥面零回归）。
+   */
+  resolveAgentId?: (sessionId: string) => Promise<string | undefined>;
 }
 
 /** O2 配置归一：只留非空字符串，去重（别名解析在匹配时做，表唯一真源 core）。 */
@@ -150,6 +167,10 @@ async function executeRpc(
   rpc: VesselRpcPort | undefined,
   method: string | undefined,
   params: unknown,
+  caller?: {
+    sessionId?: string;
+    resolveAgentId?: (sessionId: string) => Promise<string | undefined>;
+  },
 ): Promise<string> {
   if (method === undefined) {
     return 'Error: invalid vessel arguments: method must be a non-empty string';
@@ -157,15 +178,28 @@ async function executeRpc(
   if (rpc === undefined) {
     return 'Error: RPC control plane is not available at this entry (not_supported)';
   }
+  const request = {
+    v: 1 as const,
+    id: randomUUID(),
+    method,
+    ...(params !== undefined ? { params } : {}),
+  };
+  // AP-1（A）：解析到调用成员时以其身份派发；解析不到/无 resolver ⇒ 匿名 admin（零回归）。
+  let agentId: string | undefined;
+  if (
+    caller?.sessionId !== undefined &&
+    caller.sessionId !== '' &&
+    caller.resolveAgentId !== undefined
+  ) {
+    agentId = await caller.resolveAgentId(caller.sessionId).catch(() => undefined);
+  }
   // params 原样透传：形状校验交给 dispatcher 的 normalizeParams / params_schema（不另造一份）。
   let response: RpcResponse;
   try {
-    response = await rpc.dispatch({
-      v: 1,
-      id: randomUUID(),
-      method,
-      ...(params !== undefined ? { params } : {}),
-    });
+    response =
+      agentId !== undefined && rpc.dispatchAs !== undefined
+        ? await rpc.dispatchAs({ agent_id: agentId }, request)
+        : await rpc.dispatch(request);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return `Error: RPC ${method} failed: [internal] ${message}`;
@@ -513,7 +547,10 @@ export function createVesselMetaSurface(options: VesselMetaOptions): VesselMetaS
               : {}),
           };
         }
-        return executeRpc(options.getLocalRpc(), method, params);
+        return executeRpc(options.getLocalRpc(), method, params, {
+          sessionId: ctx.session_id,
+          resolveAgentId: options.resolveAgentId,
+        });
       }
       if (op === 'set_config') {
         return executeRpc(options.getLocalRpc(), 'config.set', {

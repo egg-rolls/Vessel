@@ -578,6 +578,14 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
   const vesselMeta = createVesselMetaSurface({
     getLocalRpc: () => vesselRpcPort,
     getBridgeDeny: () => bridgeDenyRef.current,
+    // AP-1（A 身份注入）：会话 → 成员 id；解析不到（CLI/无会话）⇒ undefined ⇒ 匿名 admin 派发。
+    resolveAgentId: async (sessionId) => {
+      const members = await agentControl?.service.list().catch(() => []);
+      const match = members?.find(
+        (member) => member.session_id === sessionId || member.id === sessionId,
+      );
+      return match?.id;
+    },
     // capability-approval M5：ask 上级应答开关活引用（缺省 false＝M4 现态；
     // cli 热应用同步 liveConfigRef 后即生效）。serve 权威资格闸恒在。
     getAskAgentAnswerEnabled: () => liveConfigRef.current.ask?.agentAnswer?.enabled === true,

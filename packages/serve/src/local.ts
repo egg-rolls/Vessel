@@ -9,7 +9,8 @@
  */
 
 import { type GatewayOptions, startGateway } from './gateway.js';
-import type { CapabilityManifest, RpcDispatcher } from './rpc.js';
+import type { CapabilityManifest, RpcDispatcher, RpcRequest, RpcResponse } from './rpc.js';
+import type { TenantPrincipal } from './tenant.js';
 
 /** 本地 dispatcher 选项：GatewayOptions 去掉网络字段 */
 export type LocalRpcOptions = Omit<
@@ -22,6 +23,11 @@ export interface LocalRpcDispatcher {
   /** 与 asm `RpcDispatcher` 结构一致，可直接交给 LocalRpcClient */
   dispatch: RpcDispatcher;
   manifest: () => CapabilityManifest;
+  /**
+   * AP-1（A 身份注入·additive）：以覆盖的 principal 字段派发，connection 仍为 `'local'`。
+   * 仅供**本进程内**桥面（vessel 工具）注入调用成员身份；不改 `dispatch` 默认语义。
+   */
+  dispatchAs: (patch: { agent_id?: string }, request: RpcRequest) => Promise<RpcResponse>;
   /** 释放事件订阅与队列（additive；本地模式建议在退出时调用） */
   dispose(): void;
 }
@@ -40,9 +46,11 @@ export function createLocalRpcDispatcher(opts: LocalRpcOptions): LocalRpcDispatc
     allowRemote: false,
     localOnly: true,
   });
+  const anonymousAdmin: TenantPrincipal = { role: 'admin', anonymous: true };
   return {
     dispatch: gateway.rpc,
     manifest: gateway.manifest,
+    dispatchAs: (patch, request) => gateway.rpcAs(request, { ...anonymousAdmin, ...patch }),
     dispose: () => gateway.stop(),
   };
 }

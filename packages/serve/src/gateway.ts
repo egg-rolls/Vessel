@@ -718,6 +718,11 @@ export interface Gateway {
    * asm 用它构造 `LocalRpcClient`；principal 缺省为本地 default/admin。
    */
   rpc: RpcDispatcher;
+  /**
+   * AP-1（A 身份注入）：以覆盖 principal 派发，connection 固定 `'local'`。
+   * 仅供**本进程内**桥面（vessel 工具）注入调用成员身份；`rpc` 默认行为不变。
+   */
+  rpcAs(request: RpcRequest, principal: TenantPrincipal): Promise<RpcResponse>;
   /** 当前 capability manifest（capabilities.list 同源） */
   manifest(): CapabilityManifest;
   /**
@@ -5251,6 +5256,7 @@ export function startGateway(opts: GatewayOptions): Gateway {
     reconfigure,
     notifyPluginChanged: broadcastPluginChanged,
     rpc: dispatcher.dispatch,
+    rpcAs: (request, principal) => dispatcher.dispatchFor(request, principal, 'local'),
     manifest,
     stop() {
       stopPromise ??= shutdown();
