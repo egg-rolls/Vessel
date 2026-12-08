@@ -10,6 +10,7 @@ import type {
   ConfigValidationError,
   EmptyResponseConfig,
   MobileConfig,
+  UsageLogConfig,
   VisionConfig,
 } from '../types.js';
 import { absoluteBaseUrlError, isPlainObject, NODE_ID_RE, validateEnvName } from './shared.js';
@@ -267,6 +268,72 @@ export function validateMobileSettings(
         path: 'mobile.bottomNav',
         message: `mobile.bottomNav ${result.reason}`,
         value: bottomNav,
+      });
+    }
+  }
+  return errors;
+}
+
+/**
+ * 校验 `usage_log` 段（q-gateway-run-level-usage-log）。
+ *
+ * 只判形状与范围：布尔 / 保留 1–365 天 / 单文件 1KiB–512MiB / compaction 子开关布尔。
+ * 段整体可缺省（读取器落缺省：启用、14 天、64MB、compaction 启用）。
+ */
+export function validateUsageLogConfig(
+  usageLog: UsageLogConfig | undefined,
+  errors: ConfigValidationError[] = [],
+): ConfigValidationError[] {
+  if (usageLog === undefined) return errors;
+  const enabled = usageLog.enabled;
+  if (enabled !== undefined && typeof enabled !== 'boolean') {
+    errors.push({
+      path: 'usageLog.enabled',
+      message: 'usageLog.enabled must be a boolean',
+      value: enabled,
+    });
+  }
+  const retentionDays = usageLog.retentionDays;
+  if (
+    retentionDays !== undefined &&
+    (typeof retentionDays !== 'number' ||
+      !Number.isInteger(retentionDays) ||
+      retentionDays < 1 ||
+      retentionDays > 365)
+  ) {
+    errors.push({
+      path: 'usageLog.retentionDays',
+      message: 'usageLog.retentionDays must be an integer in [1, 365]',
+      value: retentionDays,
+    });
+  }
+  const maxFileBytes = usageLog.maxFileBytes;
+  if (
+    maxFileBytes !== undefined &&
+    (typeof maxFileBytes !== 'number' ||
+      !Number.isInteger(maxFileBytes) ||
+      maxFileBytes < 1024 ||
+      maxFileBytes > 512 * 1024 * 1024)
+  ) {
+    errors.push({
+      path: 'usageLog.maxFileBytes',
+      message: 'usageLog.maxFileBytes must be an integer in [1024, 536870912]',
+      value: maxFileBytes,
+    });
+  }
+  const compaction = usageLog.compaction;
+  if (compaction !== undefined) {
+    if (!isPlainObject(compaction)) {
+      errors.push({
+        path: 'usageLog.compaction',
+        message: 'usageLog.compaction must be an object',
+        value: compaction,
+      });
+    } else if (compaction.enabled !== undefined && typeof compaction.enabled !== 'boolean') {
+      errors.push({
+        path: 'usageLog.compaction.enabled',
+        message: 'usageLog.compaction.enabled must be a boolean',
+        value: compaction.enabled,
       });
     }
   }

@@ -46,6 +46,18 @@ import type { PermissionConfig, SecurityConfig } from './security.js';
 import type { FederationConfig, TeamConfigInput } from './team.js';
 import type { UiConfig } from './ui.js';
 
+/** run 级 usage JSONL 段（q-gateway-run-level-usage-log；YAML `usage_log`）。 */
+export interface UsageLogConfig {
+  /** 总开关（缺省 true；低开销 additive）。 */
+  enabled?: boolean;
+  /** 保留天数（缺省 14；1–365）。 */
+  retentionDays?: number;
+  /** 单文件上限（缺省 64MB；溢出滚动 `-N.jsonl`）。 */
+  maxFileBytes?: number;
+  /** compaction 行的独立 kill-switch（缺省 true；另可由 `VESSEL_USAGE_LOG_COMPACTION=0` 热关）。 */
+  compaction?: { enabled?: boolean };
+}
+
 /** Vessel 配置 */
 export interface VesselConfig {
   apiKey?: string;
@@ -73,6 +85,8 @@ export interface VesselConfig {
    * 显式写它启动 fail-loud 拒收）。
    */
   timeline?: TimelineConfig;
+  /** run 级 usage JSONL（q-gateway-run-level-usage-log）；缺省启用、14 天、64MB。 */
+  usageLog?: UsageLogConfig;
   provider?: ProviderConfig;
   /** models 注册表（厂商 / 模型 / 别名元数据，无密钥值）；缺省 = 纯 legacy provider.* 行为 */
   models?: ModelsConfig;

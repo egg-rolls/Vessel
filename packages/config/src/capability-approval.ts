@@ -158,6 +158,7 @@ const B_TIER_RUNTIME_BLOCKS: ReadonlySet<string> = new Set([
   'envInjection',
   'vision',
   'emptyResponse',
+  'usageLog',
   'autoPrune',
   'trace',
   'timeline',

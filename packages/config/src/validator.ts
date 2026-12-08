@@ -50,6 +50,7 @@ import {
   validateAutoPruneConfig,
   validateEmptyResponseConfig,
   validateMobileSettings,
+  validateUsageLogConfig,
   validateVisionConfig,
 } from './validator/settings.js';
 import {
@@ -95,6 +96,7 @@ export {
   validateMcpServer,
   validateModels,
   validateServeSettings,
+  validateUsageLogConfig,
   validateVisionConfig,
 };
 
@@ -425,6 +427,9 @@ export function validateConfig(
 
   // q-empty-response：空响应兜底段（缺省即启用；这里只夹形状与范围）。
   validateEmptyResponseConfig(config.emptyResponse, errors);
+
+  // q-gateway-run-level-usage-log：run 级 usage JSONL 段（缺省启用；这里只夹形状与范围）。
+  validateUsageLogConfig(config.usageLog, errors);
 
   // 校验 API Key
   if (config.apiKey !== undefined) {

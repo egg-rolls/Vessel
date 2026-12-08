@@ -215,6 +215,9 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
   ],
   // q-empty-response：空响应兜底（开关 / 重试上限 / nudge 文案）。
   emptyResponse: ['enabled', 'seamless', 'maxRetries', 'nudge'],
+  // q-gateway-run-level-usage-log：run 级 usage JSONL（总开关/保留/单文件上限/compaction 子开关）。
+  usageLog: ['enabled', 'retentionDays', 'maxFileBytes', 'compaction'],
+  'usageLog.compaction': ['enabled'],
   // auto-gc P1：自动回收（总开关 / 间隔 / 判老叠加 / 观察模式）。
   autoPrune: ['enabled', 'intervalHours', 'olderThanHours', 'dryRun'],
   // q-mobile-ui-restructure D-1：移动底导配置（YAML mobile.bottom_nav，string 携 JSON
@@ -443,6 +446,8 @@ export const KNOWN_CONFIG_KEYS = [
   'autoPrune',
   // q-empty-response：空响应兜底段（YAML `empty_response`；缺省 = 启用、重试 2 次）。
   'emptyResponse',
+  // q-gateway-run-level-usage-log：run 级 usage JSONL（YAML `usage_log`；缺省启用）。
+  'usageLog',
   'permission',
   'plugins',
   'update',
