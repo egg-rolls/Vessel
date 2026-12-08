@@ -34,6 +34,8 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   legacy_session_unsupported: 'error.hint.legacy_session_unsupported',
   timeline_unavailable: 'error.hint.timeline_unavailable',
   method_not_found: 'error.hint.method_not_found',
+  // G1 P2：代理层拒绝写方法（proxy-config 的 DENIED/派生闸生成，区别于 forbidden）。
+  proxy_method_not_allowed: 'error.hint.proxy_method_not_allowed',
   // ── 可达领域码（message 前缀 / details.domain_code；四段指引） ──
   run_already_running: 'error.hint.run_already_running',
   run_not_found: 'error.hint.run_not_found',

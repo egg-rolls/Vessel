@@ -3085,6 +3085,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
     'What happened: the request was rejected by the permission policy.\nWhy: the token permission level is insufficient for this method.\nHow to fix: use a token with sufficient permission, or adjust the method requirement.\nWhere to look: vessel errors --id <error_id>; vessel doctor.',
   'error.hint.not_found':
     'What happened: the target resource does not exist.\nWhy: the id is wrong or the resource was deleted.\nHow to fix: verify the id in the matching list; pick from candidates when present.\nWhere to look: vessel errors --id <error_id> for details.candidates.',
+  'error.hint.proxy_method_not_allowed':
+    'What happened: proxy mode rejected this write (writes never go through the proxy).\nWhy: the proxy face denies write methods by default; writes are direct-connection only.\nHow to fix: **nothing was lost and nothing ran**; direct mode is unaffected; proxy-mode write recovery is tracked by q-current-node-direct-write.\nWhere to look: vessel errors --id <error_id> for details.',
   'error.hint.invalid_params':
     'What happened: RPC parameters failed validation.\nWhy: a required field is missing, a type is wrong, or exclusive fields were both given.\nHow to fix: check the schema with vessel rpc list <method> and fix the parameters.\nWhere to look: vessel errors --id <error_id> for details.',
   'error.hint.data_locked':

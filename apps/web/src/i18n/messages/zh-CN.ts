@@ -2915,6 +2915,8 @@ export const messages = {
     '发生了什么：请求被权限策略拒绝。\n为什么：token 权限级不足以调用该方法。\n怎么修：换用权限足够的 token，或调整方法权限要求。\n去哪看：vessel errors --id <error_id>；vessel doctor。',
   'error.hint.not_found':
     '发生了什么：目标资源不存在。\n为什么：id 错误或资源已删除。\n怎么修：用对应列表核对 id；有候选时从候选中选。\n去哪看：vessel errors --id <error_id> 看 details.candidates。',
+  'error.hint.proxy_method_not_allowed':
+    '发生了什么：代理模式拒绝了这次写操作（写方法不经代理）。\n为什么：代理面对写入方法默认拒绝；写面只允许直连。\n怎么修：**数据没有丢失，操作未执行**；直连模式下不受影响；代理模式的写面恢复见 q-current-node-direct-write。\n去哪看：vessel errors --id <error_id> 看 details。',
   'error.hint.invalid_params':
     '发生了什么：RPC 参数未通过校验。\n为什么：缺必填字段、类型不符或互斥字段同给。\n怎么修：vessel rpc list <method> 查 schema 修正参数。\n去哪看：vessel errors --id <error_id> 看 details。',
   'error.hint.data_locked':
