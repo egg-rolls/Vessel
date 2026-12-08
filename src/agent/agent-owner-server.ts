@@ -582,11 +582,22 @@ async function quarantineAgentOwnerRecordStripped(
   return true;
 }
 
-/** M3-2：token 周期轮换间隔（ms）。`0`＝禁用；默认 10 分钟；下限 60s。 */
-function resolveOwnerTokenRotateMs(): number {
-  const raw = Number(process.env.VESSEL_OWNER_TOKEN_ROTATE_MS ?? '');
-  if (Number.isFinite(raw) && raw >= 0) return raw === 0 ? 0 : Math.max(60_000, raw);
-  return 10 * 60_000;
+/**
+ * M3-2：token 周期轮换间隔（ms）。
+ *
+ * **仅显式 `'0'` 禁用**；未设／空串／非法／负数 ⇒ 默认 **600000（10 分钟）**；其余正数下限 **60s**。
+ * 导出供 canary 三例断言（unset⇒600000／`'0'`⇒0／`'60000'`⇒60000）。
+ * 注：旧实现 `Number(env ?? '')` 在未设时得 0 ⇒ 误命中「禁用」分支，使默认轮换失效（main 闸2 必修①）。
+ */
+export function resolveOwnerTokenRotateMs(
+  envValue: string | undefined = process.env.VESSEL_OWNER_TOKEN_ROTATE_MS,
+): number {
+  const raw = envValue?.trim();
+  if (raw === undefined || raw === '') return 600_000;
+  if (raw === '0') return 0;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 600_000;
+  return Math.max(60_000, parsed);
 }
 
 export async function startAgentOwnerServer(
