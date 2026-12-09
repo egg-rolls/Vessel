@@ -522,6 +522,8 @@ export interface SelfRestartReserveInput {
     run_id: string;
     orchestrator_pid: number;
     wait_timeout_ms: number;
+    /** 恢复链方向②：与在飞编排者合并（未另 spawn）。 */
+    coalesced?: boolean;
   }) => void;
 }
 
@@ -622,6 +624,32 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
       ),
     );
     return 1;
+  }
+
+  // 恢复链方向②（arch-lead 裁·ops 更正后真因＝startup 期二次 restart）：
+  // **与在飞预约/编排者合并（coalesce）**——交接文件未陈旧且编排者存活 ⇒ 不再 spawn 第二个，
+  // 判据「一次用户重启意图⇒至多一轮 drain+spawn」。留话已在预约面投递，此处不重复。
+  const inflight = await readSelfRestartHandoff(dataDir);
+  if (
+    inflight !== null &&
+    !isSelfRestartHandoffStale(inflight) &&
+    inflight.orchestrator_pid !== undefined &&
+    isProcessAlive(inflight.orchestrator_pid)
+  ) {
+    printErr(
+      ui.warn(
+        `restart --self: coalesced into in-flight orchestrator pid=${inflight.orchestrator_pid} ` +
+          `(session=${inflight.session_id} run=${inflight.run_id}); no second drain/spawn`,
+      ),
+    );
+    input.onReserved?.({
+      session_id: inflight.session_id,
+      run_id: inflight.run_id,
+      orchestrator_pid: inflight.orchestrator_pid,
+      wait_timeout_ms: inflight.wait_timeout_ms,
+      coalesced: true,
+    });
+    return 0;
   }
 
   const handoff: SelfRestartHandoff = {
