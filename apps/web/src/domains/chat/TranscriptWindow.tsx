@@ -344,7 +344,12 @@ export function TranscriptWindow({
       if (entry.event.type !== 'agent.inbox.changed') continue;
       const data = entry.event.data as { reason?: unknown; message_ids?: unknown } | undefined;
       const reason = typeof data?.reason === 'string' ? data.reason : '';
-      if (reason !== 'discarded' && reason !== 'consumed' && reason !== 'claimed') continue;
+      // **只认 discarded**：它是终态且**没有后续 user.message**，只能靠这里撤下。
+      // consumed/claimed 都有后续 user.message，而 changed 帧实测**早到约 3.4s**
+      // （contractor 影子前端 e2e：changed +1721ms vs user.message +5123ms）⇒
+      // 提前撤下会造成「行消失 → 3.4s 后消息才出现」的跳变。故这两者一律等
+      // settledInboxIds（user.message 兄弟键）原位归并，不做任何提前撤下。
+      if (reason !== 'discarded') continue;
       const list = data?.message_ids;
       if (!Array.isArray(list)) continue;
       for (const id of list) if (typeof id === 'string' && id.length > 0) ids.add(id);

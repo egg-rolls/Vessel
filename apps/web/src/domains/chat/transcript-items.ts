@@ -734,8 +734,9 @@ export interface TranscriptBuildInput {
    *
    * 该帧载荷带 `reason`（consumed/discarded/claimed/recalled）＋`message_ids`（条目 id 数组），
    * 但它**不进 run 分组**（agent 级、无 run_id）⇒ 由调用方从原始事件缓冲算好传入。
-   * 用途：`discarded` 没有后续 `user.message`，只能靠这里撤下；consumed/claimed 作漏接兜底
-   * （与 `settledInboxIds` 同为「跳过 pending 行」，不会双撤双插）。
+   * 用途：**只收 `discarded`** —— 它是终态且没有后续 `user.message`，只能靠这里撤下。
+   * `consumed`/`claimed` **不收**：它们有后续 `user.message`，而 changed 帧实测早到约 3.4s，
+   * 提前撤下会造成「行消失 → 数秒后消息才出现」的跳变 ⇒ 一律等 `settledInboxIds` 原位归并。
    */
   withdrawnInboxIds?: ReadonlySet<string>;
   /** 可见窗口首条消息的 ts：更早的 live item 落到末尾。 */
