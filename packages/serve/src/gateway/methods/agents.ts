@@ -1136,6 +1136,12 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 keep_messages: { type: 'integer', minimum: 0 },
                 // q-hire-prompt：可选启动任务（非空校验 / 字节上限由 service 统一做）。
                 startup_prompt: { type: 'string' },
+                projection_mode: {
+                  type: 'string',
+                  description:
+                    'Optional projection mode for the first session (placeholder|passthrough); ' +
+                    'validated by the agent layer; default placeholder.',
+                },
               },
             },
           },
@@ -1191,6 +1197,10 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
         };
 
         const activeWorkspaces: Array<string | undefined> = [];
+        // 灰度A：逐条读 projection_mode（词表/父收窄校验在 agent 层）。
+        const projectionModes = entries.map((entry) =>
+          optionalEntryString(entry, 'projection_mode', 'agents.create'),
+        );
         const prepared = await Promise.all(
           entries.map(async (entry, index): Promise<Prepared<AgentCreateLikeInput>> => {
             const rawKind = entry.kind;
@@ -1424,6 +1434,10 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                     // 分支已在上方逐条拒绝。
                     ...(activeWorkspaces[index] !== undefined
                       ? { active_workspace: activeWorkspaces[index] }
+                      : {}),
+                    // 灰度A（main 裁 a·additive）：spawn 时声明投射模式，单点注入。
+                    ...(projectionModes[index] !== undefined
+                      ? { projection: projectionModes[index] }
                       : {}),
                   },
                 ]

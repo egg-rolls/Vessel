@@ -2,8 +2,8 @@
 title: CLI 命令目录（自动生成）
 kind: current
 triggers: [cli, catalog, 命令表, command-spec, 自动生成, cli-catalog, flags, positionals, schema_hash]
-keywords: [cli-catalog, command-spec, K1c, C-a, schema_hash, 自动生成, 2026-12-08]
-date: 2026-12-08
+keywords: [cli-catalog, command-spec, K1c, C-a, schema_hash, 自动生成, 2026-12-09]
+date: 2026-12-09
 paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.ts]
 ---
 
@@ -11,7 +11,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 
 # CLI 命令目录（command-spec 单源自动生成）
 
-> source_head: `8d40522ccba9a8018f4bd8c6280898aa0f2ea74c` ｜ schema_hash: `767105d53328ec267cf25f2d7a66ee15d30924fb1eca7b4501fd07026e74867e` ｜ 命令数: 154
+> source_head: `6779dc33cbc14088cc79cbced6961d8443aa765c` ｜ schema_hash: `767105d53328ec267cf25f2d7a66ee15d30924fb1eca7b4501fd07026e74867e` ｜ 命令数: 154
 > 单源＝`src/cli/command-spec/` 各域 `*_SCHEMA`（runtime import，零 codegen 依赖）；flag 语义复用 `src/cli/project.ts` 投射。
 > 本批＝C-a（纯读命令面）；lifecycle 标注（C-b）与幽灵检测（C-c）未含。陈旧检测：`bun run scripts/gen-cli-table.ts --check`。
 

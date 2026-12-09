@@ -108,6 +108,12 @@ export interface AgentCreateLikeInput {
   name?: string;
   /** q-session-naming：首会话显式标题（同 create/hire 工具口径；缺省由 service 决定）。 */
   title?: string;
+  /**
+   * 灰度A（main 裁 a·additive 可选参数）：spawn 时声明首会话投射模式
+   * （`placeholder`/`passthrough`）。词表/父收窄校验在 agent 层
+   * `declareSessionProjection`；缺省＝placeholder（旧行为不变）。
+   */
+  projection_mode?: string;
   model?: string;
   /** 显式 thinking 档位（q-thinking-agent-level-b2）；auto/缺省 = 跟随默认链，不物化。 */
   thinking_level?: string;

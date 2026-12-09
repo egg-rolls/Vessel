@@ -305,7 +305,7 @@ function readBatch(record: Record<string, unknown>, key: string, action: string)
  * kind / owner / parentId / teamId / spawnedBy 由 handler 固定，模型不能伪造。
  * 值不做类型校验：batch 要由 AgentService 逐条拒绝，不能在映射阶段整批抛错。
  */
-function mapDerived(
+export function mapDerived(
   record: Record<string, unknown>,
   fixed: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -319,6 +319,9 @@ function mapDerived(
   if (record.system_prompt !== undefined) input.systemPrompt = record.system_prompt;
   // q-hire-prompt：可选启动任务（形状校验在 service 逐条做，batch 不整批抛错）。
   if (record.startup_prompt !== undefined) input.startup_prompt = record.startup_prompt;
+  // 灰度A（main 裁 a·additive）：hire 可在 spawn 时声明首会话投射模式；
+  // 词表/父收窄校验在 service declareSessionProjection，缺省 placeholder。
+  if (record.projection_mode !== undefined) input.projection = record.projection_mode;
   // kind:"peer" 的 visibility 由 service 强制 team；传了非 team 值时由 service 逐条拒绝。
   if (record.visibility !== undefined) input.visibility = record.visibility;
   return input;
@@ -610,10 +613,10 @@ export function createAgentTool(
             type: ['string', 'object'],
             description:
               'close: a member id or session id string; ' +
-              'hire: an object {name?, model?, thinking_level?, system_prompt?, visibility?, title?, startup_prompt?, kind?}',
+              'hire: an object {name?, model?, thinking_level?, system_prompt?, visibility?, title?, startup_prompt?, projection_mode?, kind?}',
           },
           description:
-            'hire: [{name?, model?, thinking_level?, system_prompt?, visibility?, title?, startup_prompt?, kind?}] ' +
+            'hire: [{name?, model?, thinking_level?, system_prompt?, visibility?, title?, startup_prompt?, projection_mode?, kind?}] ' +
             '(model = explicit pin, omit to follow the node default model; ' +
             'thinking_level = auto|off|low|medium|high, omit/auto to follow the default chain; ' +
             'kind = "contractor" (default) | "peer" — "peer" requires a team member caller); ' +
@@ -713,6 +716,12 @@ export function createAgentTool(
             `(default ${RELEASED_MEMBER_DEFAULT_FIELDS.join(', ')})`,
         },
         member: { type: 'string', description: 'close: member id or session id' },
+        projection_mode: {
+          type: 'string',
+          description:
+            'hire: optional projection mode for the new member first session ' +
+            '(placeholder|passthrough); validated by the agent layer; default placeholder',
+        },
         startup_prompt: {
           type: 'string',
           // 成员侧 schema 沿用这一份（runtime 的 MEMBER_AGENT_PROPERTIES 只做 fallback），
