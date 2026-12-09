@@ -2973,18 +2973,44 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
   for (const item of history.items) collectSettledInboxId(item);
   for (const item of live) collectSettledInboxId(item);
 
+  /**
+   * R-02 F3 撤回账本：backend 在 recall/discard 时复用同事件带 `reason:'recalled'`
+   * （additive reason 值·同 envelope）⇒ 该 `message_id` 的待执行行整条撤下。
+   * `reason:'busy'` 插入、`'recalled'` 撤下；撤回事件本身**不渲染**。
+   */
+  const recalledInboxIds = new Set<string>();
+  for (const item of live) {
+    if (
+      item.kind === 'notice' &&
+      item.event.type === 'agent.inbox.pending' &&
+      item.event.data?.reason === 'recalled'
+    ) {
+      const id = String(item.event.data?.message_id ?? '');
+      if (id) recalledInboxIds.add(id);
+    }
+  }
+  /** 幂等：同 `message_id` 的多次 busy 事件只留一行（key 上插）。 */
+  const seenPendingIds = new Set<string>();
+
   /** live 侧已经产出过的消息 id（同一帧内 live 自己重复 ⇒ 也是重复，不是合并）。 */
   const emittedLiveMessageIds = new Set<string>();
   for (const item of live) {
     const runId = 'runId' in item ? item.runId : undefined;
 
-    // R-02 F3：待执行行已被真 user.message 承接 ⇒ 本行撤下（原位替换，不重排）。
-    if (
-      item.kind === 'notice' &&
-      item.event.type === 'agent.inbox.pending' &&
-      settledInboxIds.has(String(item.event.data?.message_id ?? ''))
-    ) {
-      continue;
+    // R-02 F3 待执行行的三条撤下口径＋幂等：
+    // ①同键 user.message 已到达（历史那份胜·原位替换不重排）②backend 显式撤回（reason:'recalled'）
+    // ③撤回事件本身不渲染；另同 message_id 的重复 busy 事件只留一行。
+    if (item.kind === 'notice' && item.event.type === 'agent.inbox.pending') {
+      const mid = String(item.event.data?.message_id ?? '');
+      if (
+        item.event.data?.reason === 'recalled' ||
+        settledInboxIds.has(mid) ||
+        recalledInboxIds.has(mid) ||
+        (mid !== '' && seenPendingIds.has(mid))
+      ) {
+        continue;
+      }
+      if (mid !== '') seenPendingIds.add(mid);
     }
 
     // 环境卡可见性（q-env-card-visibility-fix）：live 侧与历史侧 `isHiddenMessage` 同口径。
