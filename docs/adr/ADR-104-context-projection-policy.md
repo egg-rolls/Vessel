@@ -818,6 +818,14 @@ mode"这件事只发生在**会话创建之前**；任何"创建之后再改"的
   - **判据须辨「无父会话」（规则1·根）vs「父会话存在但 mode 未知」（规则3·保守）**：旧码 `strictest ?? 'placeholder'`
     把两者混同；实现须以「parentSessionIds 是否含**真实会话 id**」判定，`spawnedBy` owner principal 不触发收窄
     （owner 实现批负责·回归见 §10.1 行13）。
+  - **「真实会话 id」判据（item1 ratify·ADR owner·2026-12-09T07:48:44Z）**：`isSession`＝本机识别——live body
+    session（`registry.getBySession`）∥ 已退役 session（`registry.isRetiredSession`）∥ 本进程已声明投射
+    （`knownProjectionDeclaration`）；reserved principal（`human`/`system`·`isReservedPrincipal`）与**未登记 id**
+    一律**非会话**⇒不计入父集合⇒规则1（根）。（实现锚 `projection-parents.ts:44-54` `memberProjectionSessionProbe`。）
+  - **跨节点父 id（本机 registry 不可识）⇒规则1放行·非规则3保守**（item1 ratify）：`parentSessionIds` 源
+    （`from_session_id`/`primaryBinding`）均本机·投影策略 per-node·跨节点父正常不出现；未登记 id 多为退役/无效。
+    **保守黑名单（未登记⇒规则3）不取**：会误拒合法根（未登记父 id 的根会话）＋重混「无父会话」与「父 mode 未知」
+    两维（即原 gap）。理论边缘（真实跨节点父会话本机不可读 mode）非阻 canary 主路径·node `allowed_modes` 正交闸仍在。
 - **严格度全序（仅用于规则3保守兜底与降级目标·不再用于「子比父松」拒绝）**：
   `passthrough` **<** `placeholder` **≈** `archive_notice` **<** `externalize`（未实现，恒被拒）。
   - `archive_notice` 与 `placeholder` **同层**（都丢正文，差别只在可不可寻址）；未列出的 mode 不得默认插序（须 ADR 补行）。
