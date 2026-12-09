@@ -431,6 +431,15 @@ function normalizeCreateFailure(item: AgentLifecycleFailLike): AgentLifecycleFai
       return { ok: false, code: 'quota_exceeded', error: text };
     case 'spawn_failed':
       return { ok: false, code: 'internal', error: text };
+    // 0.53 U1（ADR-104 §6.4）投射声明的三条拒绝码：域码原样出 wire，保持机器可读。
+    // 修①（适配器白名单补 projection）之后这三条拒路径**首次可达**——此前网关注入被
+    // 丢弃、校验从不运行；若落进 default 分支会被吞成 internal，客户端只能看到「内部错误」
+    // 而拿不到「词表非法 / 模式不可用 / 父收窄」的区别。码是契约（见 projection-policy.ts
+    // 的 ProjectionErrorCode 词表），故不在网关层改名，也不降级成 invalid_params。
+    case 'projection_declaration_invalid':
+    case 'projection_mode_unavailable':
+    case 'projection_mode_not_allowed':
+      return { ok: false, code: item.code, error: text };
     case 'not_found':
     case 'not_visible':
     case 'invalid_params':
@@ -1436,8 +1445,11 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                       ? { active_workspace: activeWorkspaces[index] }
                       : {}),
                     // 灰度A（main 裁 a·additive）：spawn 时声明投射模式，单点注入。
+                    // 键名用端口契约的 `projection_mode`（`AgentCreateLikeInput` 声明面）；
+                    // 到 service 的 `projection` 键名对齐只发生在 app 适配器
+                    // （`src/agent/agent-control.ts` 的 create 白名单），不在这里越级改名。
                     ...(projectionModes[index] !== undefined
-                      ? { projection: projectionModes[index] }
+                      ? { projection_mode: projectionModes[index] }
                       : {}),
                   },
                 ]

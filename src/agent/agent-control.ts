@@ -198,6 +198,13 @@ export function createAgentControl(
           ...(input.keep_messages !== undefined ? { keep_messages: input.keep_messages } : {}),
           // q-hire-prompt：可选启动任务，原样透传（形状校验在 service 逐条做）。
           ...(input.startup_prompt !== undefined ? { startup_prompt: input.startup_prompt } : {}),
+          // 0.53 U1 / 灰度A（ADR-104 §8.3）：spawn 首会话的上下文投射模式。
+          // **键名唯一对齐点**：控制面端口（本适配器入参）用 `projection_mode`（与
+          // `SessionCreateLikeInput` 同口径），service 的 create 入参键名是 `projection`
+          // （`service.createOne` → `declareSessionProjection({requested: input.projection})`）。
+          // 白名单漏这一行 = 网关注入被静默丢弃 ⇒ 首会话恒 placeholder（闸3 缺陷根因）。
+          // 缺省不写键 = 旧行为不变（service 按 placeholder + default 兜底）。
+          ...(input.projection_mode !== undefined ? { projection: input.projection_mode } : {}),
           // q-error-e3 §3.7：RPC correlation 透传（缺省不写键）。
           ...(input.triggered_by !== undefined ? { triggered_by: input.triggered_by } : {}),
         })),
