@@ -63,6 +63,7 @@ import type { Message, MessageRef, ProjectionView, RunEvent } from '../../gatewa
 import type { SessionDetail } from '../../gateway/types/sessions';
 import type { ErrorMeta } from '../../state/error-visibility';
 import type { RunGroup } from '../../state/events';
+import type { InboxPendingEntry } from '../../state/inbox-signals';
 import type { HandoverRequest } from '../../state/live-items';
 import { isRuntimeMessageVisible, type RuntimeVisibility } from '../../state/runtime-kinds';
 import { agentSenderOfName, senderOfName } from './agent-sender';
@@ -741,6 +742,14 @@ export interface TranscriptBuildInput {
    * 提前撤下会造成「行消失 → 数秒后消息才出现」的跳变 ⇒ 一律等 `settledInboxIds` 原位归并。
    */
   withdrawnInboxIds?: ReadonlySet<string>;
+  /**
+   * R-02 F3：收件箱**独立小仓**里的待执行暂态行（`agent.inbox.pending{busy}`）。
+   *
+   * 这些帧走 node 级 ring 编号，**不进 chat timeline 的 EventStore**（单游标 seq 域会把
+   * 它们判成缺口 ⇒ 整条 transcript 变空）。所以由独立仓给出，这里合成 notice item 追加。
+   * 撤下：同 `inbox_message_id` 的真 `user.message` 到达（settled）或被点名撤下（withdrawn）。
+   */
+  inboxPending?: readonly InboxPendingEntry[];
   /** 可见窗口首条消息的 ts：更早的 live item 落到末尾。 */
   windowStartTs?: number;
   /** 历史消息是否应被隐藏（runtime 上下文可见性开关）；隐藏的仍参与下标与认领。 */
@@ -3221,6 +3230,29 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
         ts: record.answeredAt,
       });
     }
+  }
+
+  // R-02 F3：把独立仓里的「待执行」暂态行合成 notice item 追加到末尾。
+  // 它们是「刚刚排队」的最新事件，按 ts 排序后自然落在尾部；真 user.message 到达即让位。
+  for (const pending of input.inboxPending ?? []) {
+    if (settledInboxIds.has(pending.messageId)) continue;
+    if (input.withdrawnInboxIds?.has(pending.messageId) === true) continue;
+    items.push({
+      kind: 'notice',
+      key: `inbox-pending:${pending.messageId}`,
+      event: {
+        type: 'agent.inbox.pending',
+        ts: pending.queuedAt,
+        data: {
+          message_id: pending.messageId,
+          reason: 'busy',
+          summary: pending.summary,
+          ...(pending.from !== undefined ? { from: pending.from } : {}),
+          ...(pending.fromName !== undefined ? { from_name: pending.fromName } : {}),
+        },
+      } as unknown as RunEvent,
+      ts: pending.queuedAt,
+    });
   }
 
   const historyKeys = derived.historyKeys;

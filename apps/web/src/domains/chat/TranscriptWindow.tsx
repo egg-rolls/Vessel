@@ -7,6 +7,7 @@ import { t } from '../../i18n';
 import type { AgentNode } from '../../state/agents';
 import type { ErrorVisibility } from '../../state/error-visibility';
 import type { RunGroup, StoredEvent } from '../../state/events';
+import type { InboxSignalSnapshot } from '../../state/inbox-signals';
 import { useRuntimeVisibility } from '../../state/runtime-visibility';
 import type { Verbosity } from '../../state/visibility';
 import { SESSION_NOT_FOUND_MESSAGE as NOT_FOUND_MESSAGE } from '../../stores/sessionStore';
@@ -176,6 +177,7 @@ function useEnteringItems(
  * 触发器与同一个锚点回填 —— **不新增任何控件 / 提示条**（用户口径：前端要清爽）。
  */
 export function TranscriptWindow({
+  inboxSignals,
   hasToken,
   selectedId,
   activeAgent,
@@ -238,6 +240,8 @@ export function TranscriptWindow({
    * 事件时间线还没补到 seq 1（首屏只加载尾部窗口，见 `EventStore#hasEarlier`）。
    */
   hasEarlier: boolean;
+  /** R-02 F3：收件箱独立小仓快照（pending 暂态行 + 已撤下 id）。 */
+  inboxSignals: InboxSignalSnapshot;
   visibleGroups: readonly RunGroup[];
   renderedGroups: readonly RunGroup[];
   transcriptWindow: { shown: Message[]; hiddenCount: number };
@@ -338,27 +342,10 @@ export function TranscriptWindow({
    * 但载荷带 `reason` ＋ `message_ids`，足以点名撤下哪条「待执行」行 —— 无需 inbox 快照。
    * `discarded` 没有后续 user.message，只能靠这里；consumed/claimed 作漏接兜底。
    */
-  const withdrawnInboxIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const entry of entries) {
-      if (entry.event.type !== 'agent.inbox.changed') continue;
-      const data = entry.event.data as { reason?: unknown; message_ids?: unknown } | undefined;
-      const reason = typeof data?.reason === 'string' ? data.reason : '';
-      // 撤下集＝{discarded, claimed}：两者都**没有后续 user.message** ⇒ changed 帧是唯一撤下信号，
-      // 撤下后不会 append，故无跳变风险。
-      // - discarded：清理丢弃（终态）。
-      // - claimed：主动拿走正文 —— claim 走 store.claim ＋ beforeClaim/withdrawQueuedRuns
-      //   （取消 queued run，**不起新 run**）⇒ 正文不作为新 run input ⇒ 无 user.message。
-      // **consumed 排除**：真 run 起来了会有 user.message，而 changed{consumed} 实测早到约 3.4s
-      // （changed +1721ms vs user.message +5123ms）⇒ 提前撤下会造成「行消失→数秒后消息才出现」跳变；
-      // 一律等 settledInboxIds（user.message 兄弟键）原位归并。
-      if (reason !== 'discarded' && reason !== 'claimed') continue;
-      const list = data?.message_ids;
-      if (!Array.isArray(list)) continue;
-      for (const id of list) if (typeof id === 'string' && id.length > 0) ids.add(id);
-    }
-    return ids;
-  }, [entries]);
+  // R-02 F3：撤下集直接取**收件箱独立小仓**的快照。
+  // inbox 帧走 node 级 ring 编号，不能进 chat timeline 的 EventStore（单游标 seq 域），
+  // 否则会被判成缺口 ⇒ 整条 transcript 变空（canary 行为级实测的回归）。
+  const withdrawnInboxIds = inboxSignals.withdrawn;
 
   // 单一 item 流：历史消息、live 事件、排队提交先合成 item，再按 kind 选组件渲染。
   // 身份 / 去重 / 排序都在 transcript-items.ts（纯函数 + 门禁），这里只做渲染映射。
@@ -378,6 +365,7 @@ export function TranscriptWindow({
         runtimeVisibility,
         // 子 agent 详情占位时（liveGroups 被清空）不补主会话的失败卡 / 系统消息卡 / 已答提问：
         // 那一屏讲的是另一个 run。几路补的都按自己的身份去重（见 transcript-items.ts）。
+        inboxPending: inboxSignals.pending,
         ...(activeAgent ? {} : { sessionFailure, sessionSystemContext, answeredAsks }),
       }),
     [
@@ -386,6 +374,7 @@ export function TranscriptWindow({
       activeAgent,
       renderedGroups,
       withdrawnInboxIds,
+      inboxSignals,
       windowStartTs,
       historyIndex,
       isHiddenMessage,

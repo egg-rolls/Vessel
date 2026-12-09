@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { RAIL_MAX_WIDTH } from '../../app/layout';
 import type { Route } from '../../app/router';
 import { useDrawerA11y } from '../../app/useDrawerA11y';
@@ -14,6 +14,7 @@ import type { AskUserAnswer, Message, PermissionScope, SessionInfo } from '../..
 import { useInboxSignalStream } from '../../gateway/use-inbox-signal-stream';
 import { t } from '../../i18n';
 import type { StoredEvent } from '../../state/events';
+import { InboxSignalStore } from '../../state/inbox-signals';
 import { useRuntimeVisibility } from '../../state/runtime-visibility';
 import { sessionTitle } from '../../state/sessions';
 import { resourceData } from '../../state/useResource';
@@ -127,7 +128,6 @@ export function ChatView({
     connectionState,
     nodeUrl,
     nodeToken,
-    eventStore,
     epoch,
     features,
     permissions,
@@ -304,6 +304,7 @@ export function ChatView({
   // R-02 F3：`agent.inbox.*` 走**独立 ring 订阅**（老 epoch）。chat 作用域是 timeline epoch，
   // 而 inbox 帧按设计不进会话 timeline ⇒ 那条连接结构性收不到（补 types 白名单也没用）。
   // 本流把帧原样喂进同一个 eventStore，下游 transcript / PendingStrip 处理器一行不改。
+  const inboxSignals = useMemo(() => new InboxSignalStore(), []);
   useInboxSignalStream({
     nodeUrl,
     token: nodeToken,
@@ -313,8 +314,9 @@ export function ChatView({
     // 往往只发过 agent.queue.entered（无 session_id）⇒ activeAgent 恒 undefined ⇒ 本流永不激活。
     // `?agent=<id>` 才是「我在看谁的收件箱」的权威来源。
     agentId: route.agent ?? transcriptApi.activeAgent?.id,
-    eventStore,
+    inboxStore: inboxSignals,
   });
+  const inboxSnapshot = useSyncExternalStore(inboxSignals.subscribe, inboxSignals.getSnapshot);
 
   // 0.56 乐观渲染：本地待确认的灰气泡。数据源是**事件流**（`snapshot.entries`，与
   // `LiveItemStore` 同一条），回显一到就撤；没回显且调度器对该会话已无在飞工作时转失败态
@@ -709,6 +711,7 @@ export function ChatView({
                     sessionId={sessionsApi.sessionDetail?.session_id ?? selectedId ?? undefined}
                   >
                     <TranscriptWindow
+                      inboxSignals={inboxSnapshot}
                       hasToken={hasToken}
                       selectedId={selectedId}
                       activeAgent={transcriptApi.activeAgent}

@@ -8,14 +8,14 @@
  *
  * 本流不带 `after_timeline_seq`（老 epoch）⇒ 不触发该短路；`types` 显式只要
  * `agent.inbox.*`，客户端再按 `agent_id` 过滤（与 §6.3 可见性口径一致）。
- * 收到的帧**直接喂既有 eventStore**，下游 transcript / PendingStrip 的处理器一行不改。
+ * 收到的帧喂**独立小仓** `InboxSignalStore`（不进 chat timeline 的 seq 域），渲染层按快照取用。
  *
  * 零 gateway / 协议改动：ring 的 `acceptsEvent` 本来就放行 types-only 订阅。
  * 降级：auth.enabled 下 types-only 只放行 human admin ⇒ forbidden 即停用本流，
  * 不重试刷屏（与 health-signal 流同口径）。
  */
 import { useEffect, useRef } from 'react';
-import type { EventStore } from '../state/event-store';
+import type { InboxSignalStore } from '../state/inbox-signals';
 import { nextReconnectDelay } from './backoff';
 import { GatewayClient, GatewayHttpError } from './node';
 import { classifyCloseCode } from './reconnect';
@@ -35,8 +35,12 @@ export interface InboxSignalStreamInput {
   active: boolean;
   /** 只收这具 agent 的帧；undefined ⇒ 本流不建连（避免把别人的收件箱正文灌进本地）。 */
   agentId: string | undefined;
-  /** 既有事件缓冲：收到的帧原样 push，下游处理器不变。 */
-  eventStore: EventStore;
+  /**
+   * 收件箱**独立小仓**（不是 chat timeline 的 EventStore）。
+   * inbox 走 node 级 ring 编号，与 timeline_seq 不是同一套；推进 EventStore 会被 I5 单游标
+   * 判成缺口 ⇒ 整条 transcript 变空（canary 实测回归）。故这里只喂独立仓。
+   */
+  inboxStore: InboxSignalStore;
 }
 
 export function useInboxSignalStream({
@@ -44,7 +48,7 @@ export function useInboxSignalStream({
   token,
   active,
   agentId,
-  eventStore,
+  inboxStore,
 }: InboxSignalStreamInput): void {
   const agentIdRef = useRef(agentId);
   agentIdRef.current = agentId;
@@ -57,13 +61,13 @@ export function useInboxSignalStream({
     let attempt = 0;
     let retryTimer: number | undefined;
 
-    const offEvent = client.onEvent((event: RunEvent, meta) => {
+    const offEvent = client.onEvent((event: RunEvent) => {
       const target = agentIdRef.current;
       if (target === undefined) return;
       const data = event.data as { agent_id?: unknown } | undefined;
       // 可见性：只收当前这具 agent 的帧（ring 是 node 级广播）。
       if (typeof data?.agent_id !== 'string' || data.agent_id !== target) return;
-      eventStore.push(event, meta);
+      inboxStore.apply(event);
     });
 
     const scheduleRetry = () => {
@@ -118,5 +122,5 @@ export function useInboxSignalStream({
       window.clearTimeout(retryTimer);
       client.close();
     };
-  }, [nodeUrl, token, active, agentId, eventStore]);
+  }, [nodeUrl, token, active, agentId, inboxStore]);
 }
