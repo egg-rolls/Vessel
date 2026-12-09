@@ -189,6 +189,10 @@ import {
 } from './plugin/plugin-host-assembly';
 import { FACTORY_PLUGINS } from './plugin/plugin-loader';
 import { createPluginSurface } from './plugin/plugin-surface';
+import {
+  type OrphanRunReconcilerHandle,
+  startOrphanRunReconciler,
+} from './run/orphan-run-reconciler';
 import { assertResumableRun, createResumeGuardDeps } from './run/resume-guard';
 import { createRunControl } from './run/run-control';
 import { resolveDurableOptions, resolveRunStorePath } from './run/run-record-store-factory';
@@ -888,6 +892,12 @@ async function runWithConfig(result: BootstrapResult) {
    * 只读零写（`readdir` + `readFile`）、无 RPC 面、定时器 unref；退出时在 activeCleanup 停。
    */
   let staleRunInspector: StaleRunInspectorHandle | undefined;
+  /**
+   * M-2（q-zombie-runs-finalize-hardening）：run 级孤儿收口句柄（**写状态面**）。
+   * 默认关闭（`VESSEL_STALE_RUN_RECONCILE=1` 开启：开启即会把存量僵死 run 落终态，
+   * 属 ops/用户授权范畴）；`VESSEL_STALE_RUN_RECONCILE_DRY_RUN=1` 只判死不写。
+   */
+  let orphanRunReconciler: OrphanRunReconcilerHandle | undefined;
 
   // 0.6 A4：connect 模式下展示远端 node。headless 写 stderr，避免污染 stdout。
   if (result.remote) {
@@ -1141,6 +1151,27 @@ async function runWithConfig(result: BootstrapResult) {
       });
       if (durable.enabled && durable.backend === 'file') {
         staleRunInspector = startStaleRunInspector({ dir: resolveRunStorePath(durable.path) });
+      }
+    }
+    // M-2（q-zombie-runs-finalize-hardening）：run 级孤儿收口（**写状态面**）。
+    // 会话级 reconcile 只看 `status=running` 的会话 + 该会话 `last_run_id`，而僵死 run 恰恰挂在
+    // `status=cancelled` ＋ `last_run_id=None` 的会话下 ⇒ 永远扫不到（根因报告 §1.2 决定性缺口）。
+    // 这里按 **run 维度**判死（lease 主判据、与 resume-guard v2 同口径）并落 `failed`＋
+    // `process_lost` 终态（永不写 interrupted 补僵死）。启动先跑一轮（有界）再起周期。
+    // **默认关闭**：开启即会把存量僵死 run 落终态＝状态面生产写（存量清理属 ops/用户授权，
+    // 须快照 / dry-run）；`VESSEL_STALE_RUN_RECONCILE=1` 开启，`..._DRY_RUN=1` 只判死不写。
+    {
+      const durable = resolveDurableOptions(config, {
+        tenantRunsDir: gatewayBundle.tenantPaths.runs_dir,
+      });
+      if (durable.enabled && durable.backend === 'file' && gatewayBundle.runStore !== undefined) {
+        orphanRunReconciler = await startOrphanRunReconciler({
+          dir: resolveRunStorePath(durable.path),
+          tenantDir: gatewayBundle.tenantPaths.root,
+          runStore: gatewayBundle.runStore,
+          ...(gatewayBundle.eventLog !== undefined ? { eventLog: gatewayBundle.eventLog } : {}),
+          logger,
+        });
       }
     }
     // 重启唤醒（runlost-graceful-restart-audit §4.5 / §5.1，补 G1 后半 / G5 / G6 / G7）：
@@ -2510,6 +2541,10 @@ async function runWithConfig(result: BootstrapResult) {
       staleRunInspector?.stop();
       staleRunInspector = undefined;
     });
+    await runShutdownStep(shutdownStepEmit, 'cleanup.orphanRunReconcile.stop', async () => {
+      orphanRunReconciler?.stop();
+      orphanRunReconciler = undefined;
+    });
   };
 
   let shutdownSignal: 'SIGINT' | 'SIGTERM' | undefined;
@@ -2602,6 +2637,10 @@ async function runWithConfig(result: BootstrapResult) {
     await runShutdownStep(shutdownStepEmit, 'cleanup.staleRunInspect.stop', async () => {
       staleRunInspector?.stop();
       staleRunInspector = undefined;
+    });
+    await runShutdownStep(shutdownStepEmit, 'cleanup.orphanRunReconcile.stop', async () => {
+      orphanRunReconciler?.stop();
+      orphanRunReconciler = undefined;
     });
   };
 
