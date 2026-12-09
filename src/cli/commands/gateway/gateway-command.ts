@@ -148,6 +148,7 @@ import {
   POST_QUIESCE_EXIT_TIMEOUT_MS,
   persistStopAuditLine,
   snapshotActiveRuns,
+  stuckProcessGuidance,
   waitForProcessExit,
 } from '../../../gateway/stop-drain';
 import {
@@ -4455,9 +4456,15 @@ export async function runPlatformGatewayForeground(
       if (level === 'warn') printErr(ui.warn(line));
       else print(ui.dim(line));
     };
+    /**
+     * P0-stop-restart-failloud：本次平台关停里**没停成**的子进程（node/hub 仍活）。
+     * 空数组 = 关停干净；非空 ⇒ 已在日志里 fail-loud（platform.stop.stuck），并且
+     * 上层（restart 编排）会在 start 前用 pid 存活复核再拦一次（不静默继续）。
+     */
+    let stopStuckChildren: StoppedChildDetail[] = [];
     const performPlatformShutdown = async (input?: {
       intent?: 'stop' | 'restart';
-    }): Promise<void> => {
+    }): Promise<{ stuckChildren: StoppedChildDetail[] }> => {
       // 构建中被叫停（`gateway stop` / Ctrl-C / 外部 SIGTERM）：**真的**杀掉构建子进程，
       // 并留一行 `web.build.interrupted` —— 用户要的是「知道这次构建被中断了」，
       // 而不是下次发现 dist 半新半旧却查不到痕迹。
@@ -4483,11 +4490,44 @@ export async function runPlatformGatewayForeground(
           print(ui.dim(`engine pool: kept ${keptEngines} owned engine(s) for adopt`));
         }
       } else {
-        await runShutdownStep(
+        const stopResult = await runShutdownStep(
           platformShutdownEmit,
           'platform.supervisor.stop',
           async () => await supervisor?.stop().catch(() => undefined), // benign: 关停链各步隔离。
         );
+        // P0-stop-restart-failloud：**停止结果不再丢弃**。旧实现 `.catch(() => undefined)`
+        // 后直接把返回的 {stopped, failed} 扔了 ⇒ drain blocked＋force=false 时旧 node
+        // 仍活、平台照样 exit(0)，新平台随后盲 spawn/接管 ⇒ 平台新 / node 旧 版本永久
+        // 错配（main 日志实证）。这里 fail-loud：逐条报 stuck（不进日志的参数）+ 人工
+        // 处置指引，并持久化进平台日志（停止方 stdout 不进 gateway.log）。
+        const stuck = stopResult?.failedChildren ?? [];
+        if (stuck.length > 0) {
+          for (const child of stuck) {
+            platformShutdownEmit('warn', 'platform.stop.stuck', {
+              name: child.name,
+              kind: child.kind,
+              pid: child.pid,
+              reason: child.reason ?? 'unknown',
+            });
+          }
+          const guidance = stuckProcessGuidance(
+            stuck.map((child) => ({ kind: child.kind, name: child.name, pid: child.pid })),
+          );
+          platformShutdownEmit('warn', 'platform.stop.stuck.summary', {
+            failed: stuck.length,
+            guidance,
+          });
+          await persistStopAuditLine(
+            gatewayLogPath(dataDir, instance),
+            formatEventLine('platform.stop.stuck', {
+              failed: stuck.length,
+              pids: stuck.map((child) => child.pid).join(','),
+              names: stuck.map((child) => child.name).join(','),
+              guidance,
+            }),
+          );
+        }
+        stopStuckChildren = stuck;
         // 池 S20：非 handoff 停止 terminate owned（adopt/external 永不杀，S7）；node 先停再停 engine。
         await runShutdownStep(
           platformShutdownEmit,
@@ -4512,6 +4552,7 @@ export async function runPlatformGatewayForeground(
             .catch(() => undefined), // benign: 关停链各步隔离。
       );
       platformGateway = undefined;
+      return { stuckChildren: stopStuckChildren };
     };
 
     try {
@@ -4584,13 +4625,17 @@ export async function runPlatformGatewayForeground(
         // 锁必须显式释放；pid 经既有 process.once('exit') 条件清理（writeForegroundGatewayPid）。
         shutdown: {
           handle: async (input) => {
-            await performPlatformShutdown(input).catch(() => undefined); // benign: 关停链各步隔离（强杀兜底）。
+            const shutdownResult = await performPlatformShutdown(input).catch(() => undefined); // benign: 关停链各步隔离（强杀兜底）。
             await runShutdownStep(
               platformShutdownEmit,
               'platform.lock.release',
               async () => await lock.release().catch(() => undefined), // benign: 锁释放尽力而为——残留由 stale TTL 兜底。
             );
-            process.exit(0);
+            // P0-stop-restart-failloud：子进程没停成 ⇒ 退出码非 0（fail-loud）。
+            // 旧口径无条件 exit(0)：停止方看到的「平台已退」被当成「全停干净」，随后
+            // 新平台盲 spawn/接管旧 node（平台新 / node 旧 版本永久错配）。
+            const stuck = shutdownResult?.stuckChildren ?? [];
+            process.exit(stuck.length > 0 ? 1 : 0);
           },
           remoteAllowed: config.gateway?.remoteShutdown === true,
           // M2b（A 径①深径豁免，lead 裁 D）：常驻位注入——数据根在机器配置根树内 =
