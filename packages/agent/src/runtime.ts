@@ -1608,14 +1608,18 @@ export class MemberExecutionHost implements MemberExecutionPort {
     // 附件引用（0.52）：只有路径与种类，随 user 消息落进 `user.message` 事件与
     // SessionState。refs 不进 `RunOptions.messages`，正文也永不在这里被读出来。
     const refs = message.refs !== undefined && message.refs.length > 0 ? message.refs : undefined;
+    // R-02① 后端前提：inbox 条目直投 / 重投时把归并键带进 core Message（`inbox_message_id`）。
+    // 只在有值时才升级成对象形态 —— 人类正文的载荷与今天逐字节一致（字符串那条路不变）。
+    const inboxMessageId = message.inbox_message_id;
     const userInput: string | Message =
-      inputName === undefined && refs === undefined
+      inputName === undefined && refs === undefined && inboxMessageId === undefined
         ? message.content
         : {
             role: 'user',
             content: message.content,
             ...(inputName !== undefined ? { name: inputName } : {}),
             ...(refs !== undefined ? { refs } : {}),
+            ...(inboxMessageId !== undefined ? { inbox_message_id: inboxMessageId } : {}),
           };
     try {
       const turnOptions = {

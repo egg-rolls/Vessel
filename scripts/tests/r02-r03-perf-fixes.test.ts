@@ -154,3 +154,106 @@ describe('R-02③ · notify 成本显式化（additive 契约锁）', () => {
     expect(toolSource).toContain('wake:false = delayed, not skipped');
   });
 });
+
+describe('R-02① 后端前提 · A/B/C 契约锁（与 frontend 批同批合 · §8）', () => {
+  const core = (path: string): string =>
+    readFileSync(join(import.meta.dir, '../../packages/core/src', path), 'utf8');
+  const agentSrc = (path: string): string =>
+    readFileSync(join(import.meta.dir, '../../packages/agent/src', path), 'utf8');
+  const service = agentSrc('service.ts');
+  const executionUnit = core('runtime/execution-unit.ts');
+  const projectMessages = core('session/project-messages.ts');
+
+  it('A · 归并键贯穿四层类型（core Message / kernel AgentMessage / agent AgentMessage / AdmitInput）', () => {
+    expect(core('types/provider.ts')).toContain('inbox_message_id?: string;');
+    expect(core('kernel/types.ts')).toContain('inbox_message_id?: string;');
+    expect(agentSrc('types/message.ts')).toContain('inbox_message_id?: string;');
+    expect(agentSrc('types/lifecycle.ts')).toContain('inbox_message_id?: string;');
+  });
+
+  it('A · 只在两条投递路径写入：队头直投 head.id / 启动恢复 body.id（同值于 reuse_message_id）', () => {
+    expect(service).toContain('reuse_message_id: head.id,');
+    expect(service).toContain('inbox_message_id: head.id,');
+    expect(service).toContain('reuse_message_id: body.id,');
+    expect(service).toContain('inbox_message_id: body.id,');
+    // 构造 AgentMessage 时随消息带下去（否则到不了 core）
+    expect(service).toContain('{ inbox_message_id: input.inbox_message_id }');
+  });
+
+  it('B · runtime 把它递给 core，但人类正文的载荷形态不变（无键仍走字符串那条路）', () => {
+    const runtime = agentSrc('runtime.ts');
+    expect(runtime).toContain('const inboxMessageId = message.inbox_message_id;');
+    expect(runtime).toContain(
+      'inputName === undefined && refs === undefined && inboxMessageId === undefined',
+    );
+  });
+
+  it('B · 归并键是 `message` 的**兄弟字段**，且进上下文的那份 message 先被摘掉（不进模型上下文）', () => {
+    // 1) 上下文那一份必须摘掉（否则随 addContext / 落盘 SessionState 进模型）
+    expect(executionUnit).toContain(
+      'const { inbox_message_id: inboxMessageId, ...contextUser } = effectiveUser;',
+    );
+    expect(executionUnit).toContain(
+      'withMessageId(contextUser as Message, userMessageIdOf(runId))',
+    );
+    expect(executionUnit).toContain('this.addContext(identifiedUser, runId);');
+    const identifiedUserBuild = executionUnit.slice(
+      executionUnit.indexOf('const { inbox_message_id: inboxMessageId'),
+      executionUnit.indexOf('this.addContext(identifiedUser, runId);'),
+    );
+    expect(identifiedUserBuild.includes('effectiveUser.inbox_message_id')).toBe(false);
+    // 2) 事件里它不在 message 本体（projection 重建也带不进上下文），而是 data 的兄弟字段
+    const messageAt = executionUnit.indexOf(
+      'message: this.stripReasoningFromMessage(this.maskForAppend(identifiedUser, sessionId)),',
+    );
+    const siblingAt = executionUnit.indexOf(
+      '...(inboxMessageId !== undefined ? { inbox_message_id: inboxMessageId } : {}),',
+    );
+    expect(messageAt).toBeGreaterThan(0);
+    expect(siblingAt).toBeGreaterThan(messageAt);
+    const payload = executionUnit.slice(messageAt, siblingAt + 120);
+    expect(payload.includes('message: {')).toBe(false); // message 仍是纯遮蔽后的对象，没有被塞字段
+  });
+
+  it('C · 发出点只在「忙」分支，且一次投递只发一条（幂等账本 + 三不）', () => {
+    const calls = service.match(/this\.emitInboxPending\(/g) ?? [];
+    expect(calls.length).toBe(1); // 唯一调用点（方法自身定义不带 `this.`）
+    const busyAt = service.indexOf('if (!this.canDispatchInbox(agentId)) {');
+    expect(busyAt).toBeGreaterThan(0);
+    const busyBranch = service.slice(busyAt, busyAt + 700);
+    expect(busyBranch).toContain('this.emitInboxPending(agentId, head);');
+    const methodStart = service.indexOf('private emitInboxPending(');
+    expect(methodStart).toBeGreaterThan(0);
+    // 到下一个方法声明为止（别把后面的方法一起圈进来）
+    const method = service.slice(methodStart, service.indexOf('\n  private ', methodStart));
+    expect(method).toContain('if (this.inboxPendingAnnounced.has(head.id)) return;');
+    expect(method).toContain(
+      "this.emitForSession('agent.inbox.pending', member, entry.bindingId, {",
+    );
+    expect(method).toContain("reason: 'busy',");
+    // 三不：不发 admit、不 consume、不动 inbox 条目（只看代码行，注释里提到这些名字是
+    // 正常的 —— 边界说明必须点名它不做的事）
+    const code = method
+      .split('\n')
+      .filter((line) => {
+        const trimmed = line.trim();
+        return !(trimmed.startsWith('*') || trimmed.startsWith('/*') || trimmed.startsWith('//'));
+      })
+      .join('\n');
+    expect(code.includes('admitInternal')).toBe(false);
+    expect(code.includes('markConsumed')).toBe(false);
+    expect(code.includes('inbox.append')).toBe(false);
+  });
+
+  it('C · 条目离开待投递态时摘账本（consumed / discarded / claimed 全覆盖）', () => {
+    const changed = service.slice(service.indexOf('private emitInboxChanged('));
+    expect(changed).toContain("change.reason === 'consumed'");
+    expect(changed).toContain("change.reason === 'discarded'");
+    expect(changed).toContain("change.reason === 'claimed'");
+    expect(changed).toContain('this.inboxPendingAnnounced.delete(id);');
+  });
+
+  it('约束①/④ · 待执行事实不进 projection（因此不进上下文、不计未读）', () => {
+    expect(projectMessages.includes('agent.inbox.pending')).toBe(false);
+  });
+});

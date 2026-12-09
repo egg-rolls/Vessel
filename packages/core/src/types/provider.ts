@@ -125,6 +125,19 @@ export interface Message {
    */
   message_id?: string;
   /**
+   * 消息身份（additive，可缺省；R-02① 后端前提）：这条用户输入**对应收件箱的哪一条**。
+   *
+   * 值 = inbox 条目 id（`AgentMessage.id`，条目 id 全生命周期不变），只在「inbox 条目
+   * 经队头直投 / 启动恢复重投成 run input」时存在；`runs.start` 等非 inbox 来源不写。
+   * 用途**只有一个**：前端把「待执行」展示事实（`agent.inbox.pending`，载荷
+   * `message_id` 同值）与真 run 的 `user.message` 归并成一条，避免同一句话渲染两遍。
+   *
+   * 边界：纯展示归并键 —— 不参与上下文判定、不随请求体发 Provider（与 `message_id` /
+   * `run_segment` 同族，`providers.ts` 的 message map 逐字段挑）。缺失 = 旧数据 /
+   * 非 inbox 来源 ⇒ 消费端不做归并，退回今天的行为。
+   */
+  inbox_message_id?: string;
+  /**
    * 附件引用（additive，可缺省）：只有路径与元信息，**不存正文 / base64**。
    *
    * 旧 session / 旧 gateway 没有这个字段，消费者一律按「无引用」降级；

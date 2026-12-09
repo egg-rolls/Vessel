@@ -241,6 +241,15 @@ export interface AdmitInput {
    */
   reuse_message_id?: string;
   /**
+   * R-02① 后端前提（仅内部装配，不暴露为 RPC）：这条投递对应收件箱的哪一条 (= 条目 id)。
+   *
+   * 与 `reuse_message_id` 同值、不同用途：`reuse_message_id` 管「不再新增一条」（append
+   * 幂等 / markConsumed 指向同条），本字段管「前端拿什么把待执行行与真 run 归并成一条」。
+   * 随消息进 core `Message.inbox_message_id` → 只在 `user.message` 事件载荷出现，不进模型
+   * 上下文（execution-unit 从 `effectiveUser` 读，不写进 `identifiedUser`）。
+   */
+  inbox_message_id?: string;
+  /**
    * q-distress-message（仅内部装配，不暴露为 RPC 参数）：标记本次投递为求救消息。
    *
    * 只有 `AgentService.maybeSendDistress`（生产）与 inbox 重投路径

@@ -46,6 +46,14 @@ export interface AgentMessage {
   kind: string;
   content: string;
   replyTo?: string;
+  /**
+   * R-02① 后端前提（additive，可缺省）：这条投递**对应收件箱的哪一条**（= 条目 id）。
+   *
+   * 只在「inbox 条目直投成 run input」时由装配层写入（`reuse_message_id` 是同一个值，
+   * 这里把它显式化成独立字段）；随消息进 core `Message.inbox_message_id`，最终只出现
+   * 在 `user.message` 事件载荷里，供前端与待执行事实归并。纯展示键，不进模型上下文。
+   */
+  inbox_message_id?: string;
   ts: number;
 }
 

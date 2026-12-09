@@ -3581,7 +3581,12 @@ export class ExecutionUnit {
       // 0.56：用户输入同样在进入会话的这一处拿稳定 id（`${runId}:user`）——
       // 成本只有一行的原因见 `message-identity.ts`；收益是「这一轮的输入是哪条消息」
       // 变成事实而不是推断（旧数据没有该字段时前端照旧退回 0.51 的两道判据）。
-      const identifiedUser = withMessageId(effectiveUser, userMessageIdOf(runId));
+      // R-02① 后端前提：归并键（`inbox_message_id`）是**纯展示键** —— 进上下文的那一份
+      // 必须把它摘掉（否则它会随 `addContext` / 落盘 SessionState 进模型上下文，
+      // demo 过：9/10 轮 shell 里出现了该字段）；它只以 `user.message` 事件载荷的
+      // **兄弟字段**（`data.inbox_message_id`）出现，因此 projection 重建也带不进上下文。
+      const { inbox_message_id: inboxMessageId, ...contextUser } = effectiveUser;
+      const identifiedUser = withMessageId(contextUser as Message, userMessageIdOf(runId));
       this.addContext(identifiedUser, runId);
 
       // 0.18：用户输入是唯一真相源的一部分（run.started.input 是改写前文本，
@@ -3595,6 +3600,10 @@ export class ExecutionUnit {
           run_id: runId,
           session_id: sessionId,
           message: this.stripReasoningFromMessage(this.maskForAppend(identifiedUser, sessionId)),
+          // R-02① 后端前提（additive 归并键）：这条输入对应收件箱的哪一条（= inbox 条目 id）。
+          // **放在 `message` 之外**是刻意的：`message` 会被 projection 重建 / 落盘进上下文，
+          // 而这是展示键（前端拿它把「待执行」行与真 run 归并成一条），不该进模型上下文。
+          ...(inboxMessageId !== undefined ? { inbox_message_id: inboxMessageId } : {}),
         },
         ts: Date.now(),
       });

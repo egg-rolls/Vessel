@@ -80,6 +80,7 @@ import {
   type InboxAsyncJobMeta,
   inboxStorageScopeOf,
   rescopeInboxText,
+  type StoredInboxMessage,
 } from './inbox.js';
 import { memberCwdFromTeam } from './member-cwd.js';
 import { memberProjectionSessionProbe } from './projection-parents.js';
@@ -457,6 +458,15 @@ const PEER_STOP_WINDOW_MS = 2000;
  * - 定时器 `unref()`（不挂住进程退出），drain 收口时一并清掉。
  */
 const INBOX_RETRY_DELAY_MS = 250;
+
+/**
+ * R-02① 待执行事实的去重账本上限（`inboxPendingAnnounced`）。
+ *
+ * 正常路径每个条目都会在 consume / discard 时被摘除，账本大小 = 未投递队列长度（个位数）。
+ * 这条上限只防「异常路径上一直没摘」的极端：超过就丢最早的那批，宁可多发一条展示事实，
+ * 也不要让账本随进程寿命无限长。
+ */
+const INBOX_PENDING_ANNOUNCED_LIMIT = 512;
 
 /** sweep 节奏：`clamp(ttl / 10, 60s, 15min)`；不做独立配置键 */
 const SWEEP_INTERVAL_MIN_MS = 60_000;
@@ -1108,6 +1118,15 @@ export class AgentServiceImpl implements AgentService {
   private readonly inboxRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** 已用过本窗口单次重试的 agent id（`scheduleInboxRetry` 的防重入账本）。 */
   private readonly inboxRetried = new Set<string>();
+  /**
+   * R-02① 后端前提：已经发过 `agent.inbox.pending` 的 inbox 条目 id（去重账本）。
+   *
+   * 同一 inbox 条目在忙窗口里会被 `dispatchInbox` 探很多次（settle / 有界重试都来），
+   * 但会话里只该有**一条**「待执行」事实 ⇒ 按条目 id 记账。条目 consume / discard / claim
+   * 时在 `emitInboxChanged` 里摘除（那里是 inbox 状态机的唯一 onChange 出口）；账本上限
+   * 跟着未投递队列长度走，另外加一道 `INBOX_PENDING_ANNOUNCED_LIMIT` 兜底。
+   */
+  private readonly inboxPendingAnnounced = new Set<string>();
   /**
    * q-distress-message：每 agent 最近一次**成功送达**的求救时刻（内存，非持久）。
    *
@@ -3678,6 +3697,10 @@ export class AgentServiceImpl implements AgentService {
       // 附件引用：只有路径 + 元信息，随消息进执行内核 → core Message.refs；
       // inbox 副本同样保留（trackInbox / rotate quiet 两条落盘路都带），取走时不丢附件。
       ...(refs.length > 0 ? { refs } : {}),
+      // R-02① 后端前提（additive 展示归并键）：这条 run input 对应 inbox 的哪一条。
+      // 只有「inbox 条目直投 / 启动恢复重投」会带（`reuse_message_id` 同值）；纯展示用，
+      // 不进模型上下文（见 execution-unit 的 user.message 出口）。
+      ...(input.inbox_message_id !== undefined ? { inbox_message_id: input.inbox_message_id } : {}),
     };
     // rotate 窗口内：旧 body 即将退役，消息只落 inbox（不进旧队列、不提交）。
     // 启动嘱托本身例外：它是新 body 的 run input，永不进 inbox。
@@ -5112,6 +5135,8 @@ export class AgentServiceImpl implements AgentService {
               // RPC correlation 原样带回：重启恢复的 run 仍带 run.started.triggered_by。
               ...(body.triggered_by !== undefined ? { triggered_by: body.triggered_by } : {}),
               reuse_message_id: body.id,
+              // R-02①：重投复用同一条目 ⇒ 归并键与投递那一刻的待执行事实同值。
+              inbox_message_id: body.id,
             },
             { recovery: true },
           );
@@ -6717,6 +6742,10 @@ export class AgentServiceImpl implements AgentService {
     if (!this.canDispatchInbox(agentId)) {
       // 忙：留队列。run 结束后 settleHandle 会带着这个标记再来一次。
       this.noticeDirty.add(agentId);
+      // R-02① 后端前提：把「这条消息在等当前 run 收口」变成会话里可见的事实
+      // （展示-only，见 `emitInboxPending` 的三条边界）。真 run 起来后由
+      // `user.message.inbox_message_id` 归并成一条，不会出现两行。
+      this.emitInboxPending(agentId, head);
       return false;
     }
     const record = this.registry.get(agentId);
@@ -6754,6 +6783,8 @@ export class AgentServiceImpl implements AgentService {
           // 复用条目自己的 id：append 幂等、markConsumed 天然指向同一条，
           // 这条消息不会因为「先落盘、后被直投」而在磁盘上变成两条。
           reuse_message_id: head.id,
+          // R-02①：同值、不同用途 —— 前端用它把「待执行」行与真 run 的 user.message 归并。
+          inbox_message_id: head.id,
         },
         // 直投失败要**留在队列**（unhold），不能 discard —— 丢掉的是用户的正文。
         { redelivery: true },
@@ -6841,6 +6872,50 @@ export class AgentServiceImpl implements AgentService {
       this.inboxRetryTimers.delete(agentId);
     }
     this.inboxRetried.delete(agentId);
+  }
+
+  /**
+   * R-02① 后端前提：**「目标忙 ⇒ 正文留在队列等当前 run 收口」**这条事实的展示出口
+   * （事件 `agent.inbox.pending`）。
+   *
+   * 为什么需要：忙时正文要等当前 run 收口才直投（`canDispatchInbox`），这段时间时间线上
+   * 什么都没有 —— 用户看到的就是「10s 卡顿」。这条事件让会话里立刻出现一行「待执行」，
+   * 真 run 起来后由 `user.message.inbox_message_id`（= 本事件 `message_id`）归并。
+   *
+   * **三条边界**（回归测试锁住）：
+   * 1. 不 `admitInternal` / 不 `markConsumed`：`inbox.readable()` 与 unread 计数一字不变
+   *    （`agents.inbox` 的计数只读 store，与会话事件流无关）；
+   * 2. 不进 projection / 模型上下文：`project-messages.ts` 没有该类型的 case，本事件只活在
+   *    事件流里（所以 `previousUserOf` 之类的历史推导永远读不到它）；
+   * 3. 不写 inbox 条目（不改 `session_id`，不动 G4 语义边界）。
+   *
+   * 归属：`emitForSession` 恒带 `data.agent_id` + `data.session_id`（成员的 primary body
+   * 会话），前端据此定位时间线；条目被 consume / discard / claim 时由
+   * `emitInboxChanged` 摘除去重账本。同一条目只发一条（settle / 有界重试再来都不重发）。
+   */
+  private emitInboxPending(agentId: string, head: StoredInboxMessage): void {
+    if (this.inboxPendingAnnounced.has(head.id)) return;
+    const member = this.registry.get(agentId);
+    if (member === undefined) return;
+    const entries = this.liveEntries(agentId);
+    const entry = entries.find((candidate) => candidate.primary) ?? entries[0];
+    if (entry === undefined) return;
+    // 账本兜底：正常路径按 consume/discard 摘除，这里只防异常路径无限增长。
+    if (this.inboxPendingAnnounced.size >= INBOX_PENDING_ANNOUNCED_LIMIT) {
+      const oldest = this.inboxPendingAnnounced.values().next();
+      if (oldest.done !== true) this.inboxPendingAnnounced.delete(oldest.value);
+    }
+    this.inboxPendingAnnounced.add(head.id);
+    this.emitForSession('agent.inbox.pending', member, entry.bindingId, {
+      message_id: head.id,
+      from: head.source,
+      ...(head.from_name !== undefined ? { from_name: head.from_name } : {}),
+      // 与条带同口径：落盘正文（已在存储作用域句柄化，不含真值）前 160 字。
+      summary: head.text.slice(0, 160),
+      /** 忙碌判定时刻（= 这条事实进入队列的表达时间；前端按它插入时间线）。 */
+      queued_at: this.now(),
+      reason: 'busy',
+    });
   }
 
   /** 同一 agent 的打断重排串行执行（普通 admit 不经过此锁）。 */
@@ -9477,6 +9552,15 @@ export class AgentServiceImpl implements AgentService {
    * 已删除）⇒ 不发帧，不猜归属。
    */
   private emitInboxChanged(agentId: string, change: AgentInboxChange): void {
+    // R-02①：条目离开「待投递」状态（被取走 / 被丢弃 / 被认领）⇒ 摘掉去重账本，
+    // 同一条 id 若之后再回到队列（重投）可以重新发一条待执行事实。
+    if (
+      change.reason === 'consumed' ||
+      change.reason === 'discarded' ||
+      change.reason === 'claimed'
+    ) {
+      for (const id of change.messageIds) this.inboxPendingAnnounced.delete(id);
+    }
     const member = this.registry.get(agentId);
     if (member === undefined) return;
     this.emitForSession(

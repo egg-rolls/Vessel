@@ -47,6 +47,16 @@ export interface AgentMessage {
    */
   team_message_id?: string;
   /**
+   * R-02① 后端前提（additive，内存内元数据，不落 snapshot）：这条投递对应收件箱的
+   * 哪一条（= inbox 条目 id）。
+   *
+   * 只在「inbox 条目队头直投 / 启动恢复重投」时由 `admitInternal` 写入（与
+   * `reuse_message_id` 同值，但用途不同：那个管「不新增一条」，这个管「前端拿什么把
+   * 待执行事实与真 run 归并成一条」）。随消息进 core `Message.inbox_message_id`，最终
+   * 只出现在 `user.message` 事件载荷里 —— 纯展示键，不进模型上下文。
+   */
+  inbox_message_id?: string;
+  /**
    * 发送者的显示名（内存内元数据，不落 snapshot）。由 AgentService 入队时按
    * registry 填；人类 / 系统 / 联邦地址没有本机成员名，缺省。
    *
