@@ -80,7 +80,7 @@ import {
  * q-start-semantics N1：导出供 CLI respawn 客户端预算伸缩（settle 就绪上界单源）。
  */
 export const DEFAULT_READINESS_TIMEOUT_MS = 180_000;
-const DEFAULT_STOP_TIMEOUT_MS = 5_000;
+const SUPERVISOR_STOP_TIMEOUT_MS = 5_000;
 /**
  * P0-run-stops P1：`gateway.shutdown` 请求本身的超时（只受理，不等退出）。
  * 受理后的等死预算已改为**默认不限时**（cli-topology-design §5.3，用户裁定 #5）：
@@ -893,7 +893,7 @@ export async function stopSpawnedChildren(
   const platform = options.platform ?? process.platform;
   const sleep = options.sleep ?? sleepDefault;
   const runCommand = options.runCommand ?? createCommandRunner(3_000);
-  const timeoutMs = options.timeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? SUPERVISOR_STOP_TIMEOUT_MS;
   const files: Array<{ instance?: string }> = [];
 
   if (options.allInstances === true) {
@@ -2033,7 +2033,7 @@ export class NodeSupervisor {
       platform: this.platform,
       runCommand: this.runCommand,
       sleep: this.sleep,
-      timeoutMs: this.options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS,
+      timeoutMs: this.options.stopTimeoutMs ?? SUPERVISOR_STOP_TIMEOUT_MS,
       ...(force ? { force: true } : {}),
       // q-restart-pa：被停子进程自己的 dataDir（重启停止豁免判据；缺省不豁免）。
       ...(dataDir !== undefined ? { dataDir } : {}),
@@ -2045,8 +2045,23 @@ export class NodeSupervisor {
     pid: number,
   ): Promise<{ ok: true } | { ok: false; code: string; message: string }> {
     const timeoutMs = this.options.readinessTimeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS;
-    const deadline = Date.now() + timeoutMs;
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutMs;
+    // 就绪分级＋进度可见（main 裁②）：180s 静默轮询让用户观感「>1min 连不上」。
+    // 每 5s 向 stderr 打一条进度（phase＋elapsed），不改判定逻辑。
+    let lastNoticeAt = 0;
+    let phase = 'spawn';
+    const notice = () => {
+      const now = Date.now();
+      if (now - lastNoticeAt < 5_000) return;
+      lastNoticeAt = now;
+      process.stderr.write(
+        `[node-supervisor] waiting ready node="${spec.name}" pid=${pid} ` +
+          `phase=${phase} elapsed=${Math.round((now - startedAt) / 1000)}s/${Math.round(timeoutMs / 1000)}s\n`,
+      );
+    };
     while (Date.now() < deadline) {
+      notice();
       // 本进程已在停止：别把「我们自己停了」写成节点失败。
       if (this.stopping) {
         return { ok: false, code: 'stopped', message: 'gateway is stopping' };
@@ -2058,8 +2073,10 @@ export class NodeSupervisor {
           message: `node "${spec.name}" exited during startup`,
         };
       }
+      phase = 'pid-record';
       const record = await readGatewayPidRecord(spec.dataDir);
       if (record !== null && record.pid === pid) {
+        phase = 'health';
         if (record.node_id !== undefined && record.node_id !== spec.nodeId) {
           return {
             ok: false,

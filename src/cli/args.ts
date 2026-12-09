@@ -559,4 +559,6 @@ export type PermissionCommand = {
 // ── 保留常量（域类型见上；解析/分派唯一源 = command-spec + parse-engine + project） ──
 
 /** `gateway stop` 缺省等待时长 */
-export const DEFAULT_STOP_TIMEOUT_MS = 10_000;
+export const CLI_STOP_TIMEOUT_MS = 10_000;
+/** @deprecated 同名消歧（main 裁⑤）：请用 CLI_STOP_TIMEOUT_MS。 */
+export const DEFAULT_STOP_TIMEOUT_MS = CLI_STOP_TIMEOUT_MS;
