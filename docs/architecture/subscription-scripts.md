@@ -21,6 +21,13 @@ paths: [plugins/context/doc-subscription/src/script.ts, plugins/context/doc-subs
 spawn、`shell:false`；子进程继承 process.env。config `scripts` 仍可作**可选声明**（覆盖
 command/cwd/timeout/调度/output）；整块非法 ⇒ 空清单，单条非法 ⇒ 跳过，不崩插件。
 
+**not_found 预检的两条边界（architect 互审 M-1）**：
+①预检**只覆盖默认档**（`command[0]==='bun' && command[1]==='run'`，执行前 `existsSync`）；
+**内联 command 档**语义不可预判（命令可能自取远端/生成文件），**不做存在性预检**，失败按执行事实记录。
+②默认档把名字**一律按文件路径解释**（用户裁「名字即路径」）⇒ **`bun run <package-script>` 形式
+不支持**（如 `bun run dev` 会被判 `not_found`，尽管 bun 本身能跑）；要跑 package script 请用
+**内联 command**（如 `command: ["bun","run","dev"]`）。
+
 ## 配置示例（可粘贴；生产启用归用户）
 
 ```yaml

@@ -58,12 +58,16 @@ export const SCRIPT_DEFAULTS = {
  */
 export const REGISTERED_SCRIPT_SCOPES: readonly string[] = ['script', 'doc-lag', 'code-heaviness'];
 
-/** 订阅名语法（与 node_id / 联邦 principal 同形） */
-const SCRIPT_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/**
+ * 订阅名语法（用户裁 2026-12-09：**名字即脚本路径**）——允许路径形
+ * （`/`、`\`、`.`、盘符冒号），≤256 字符；**拒空串与 `..` 穿越段**。
+ */
+const SCRIPT_NAME_RE = /^[A-Za-z0-9_./\\:-]{1,256}$/;
 
-/** 订阅名是否合法（allowlist 键 / 工具面按名订阅的校验） */
+/** 订阅名是否合法：非空、字符集受限、无 `..` 穿越段（不再有 allowlist 门槛）。 */
 export function isValidScriptName(name: string): boolean {
-  return SCRIPT_NAME_RE.test(name);
+  if (!SCRIPT_NAME_RE.test(name)) return false;
+  return !name.split(/[\\/]/).includes('..');
 }
 
 /**

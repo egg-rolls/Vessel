@@ -556,8 +556,24 @@ export function processScriptEntry(
       last_duration_ms: result.durationMs,
       ...(result.error !== undefined ? { last_error: result.error } : {}),
     };
+    const previousExit = entry.script?.last_exit;
     next = { ...next, script: scriptState };
     dirty = true;
+    // 用户裁 2026-12-09：**文件不存在 ⇒ 订阅成功但首次执行明写 not_found（不静默）**。
+    // ScriptRunner 对 `bun run <name>` 缺文件会产 `script not_found: <path>`  stdout（exit 2）；
+    // 这里把**首次**出现转成一张明写卡（同一状态重复不再刷屏），其余非零 exit 仍只记事实。
+    if (
+      result.stdout.startsWith('script not_found:') &&
+      (previousExit === undefined || previousExit !== 2)
+    ) {
+      notice = {
+        name: entry.path,
+        scope: spec?.scope ?? 'script',
+        metaLine: `<script name="${escapeXmlAttr(entry.path)}" exit="not_found" />`,
+        contentLines: splitDisplayLines(result.stdout),
+        maxBytes: config.maxTotalBytesPerRun,
+      };
+    }
     // 非零 exit / 超时 / spawn 失败：只记执行事实，不动游标 / snapshot（P0 静默）。
     if (result.exit !== 0 || result.timedOut) continue;
 
