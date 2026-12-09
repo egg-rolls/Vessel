@@ -308,7 +308,11 @@ export function ChatView({
     nodeUrl,
     token: nodeToken,
     active: connected,
-    agentId: transcriptApi.activeAgent?.id,
+    // 用**路由上的 agent id**，不用 activeAgent：后者要求该 agent 已进 sessionAgents
+    // （roster 纯事件派生，sessionId 只由带 session_id 的 run 类事件挂上），而「忙目标」
+    // 往往只发过 agent.queue.entered（无 session_id）⇒ activeAgent 恒 undefined ⇒ 本流永不激活。
+    // `?agent=<id>` 才是「我在看谁的收件箱」的权威来源。
+    agentId: route.agent ?? transcriptApi.activeAgent?.id,
     eventStore,
   });
 
