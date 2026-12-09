@@ -1641,6 +1641,63 @@ export class ExecutionUnit {
   private readonly contextAccounting = new WeakMap<object, RunContextAccounting>();
 
   /**
+   * q-usage-log-context-producer-wiring：本段占位替换的**真实 token 节省**，按窗口对象索引。
+   *
+   * 与 `segmentClearPlans` 同一生命周期（窗口换了就失效，WeakMap 随窗口 GC；不跨 run
+   * 串味）。`countedIds` 是去重键：同一冻结集合会在本段**每个请求**复用，而窗口里的
+   * 落盘正文永远是原文 ⇒ 不按 `tool_call_id` 去重就会按请求次数重复计数（口径＝
+   * 「同一消息只计一次」）。`measured` 只在真的以 placeholder 模式构建过请求视图时置真：
+   * 没构建过（早失败 / passthrough）⇒ 终态写 `null`，不拿 0 冒充「已度量」。
+   */
+  private readonly placeholderClearedUsage = new WeakMap<
+    object,
+    { droppedTokens: number; measured: boolean; countedIds: Set<string> }
+  >();
+
+  /** 取（必要时新建）本窗口的 placeholder 清空度量（只读聚合；见字段注释）。 */
+  private placeholderUsageFor(window: object): {
+    droppedTokens: number;
+    measured: boolean;
+    countedIds: Set<string>;
+  } {
+    let state = this.placeholderClearedUsage.get(window);
+    if (state === undefined) {
+      state = { droppedTokens: 0, measured: false, countedIds: new Set<string>() };
+      this.placeholderClearedUsage.set(window, state);
+    }
+    return state;
+  }
+
+  /**
+   * 本 run 终态事件 `data.context` 的载荷（usage-log 五字段·additive）。
+   *
+   * 语义（与 `src/observability/usage-log-hooks.ts#contextOf` 对齐）：
+   * - `projection_mode`＝**运行期生效**模式（`windowProjectionMode`，非配置意图）；
+   * - 工具三列与 `placeholder_cleared_tokens` **各自独立**取「已度量」值，
+   *   未度量一律 `null`（0 表示已度量且为零，两者语义不同，禁止 0 冒充）；
+   * - 工具三列同源（loop 侧第一次有工具结果过闸才创建），要么全有、要么全 null。
+   *
+   * 只读：不触发任何裁切 / 投影 / 控制行为；不改变事件既有字段。
+   */
+  private contextUsageFor(execution: Run): {
+    retained_context_tokens: number | null;
+    tool_truncated_tokens: number | null;
+    tool_truncations: number | null;
+    placeholder_cleared_tokens: number | null;
+    projection_mode: 'placeholder' | 'passthrough';
+  } {
+    const measured = execution.stats.contextUsage;
+    const placeholder = this.placeholderClearedUsage.get(execution.workingContext);
+    return {
+      retained_context_tokens: measured?.retained_context_tokens ?? null,
+      tool_truncated_tokens: measured?.tool_truncated_tokens ?? null,
+      tool_truncations: measured?.tool_truncations ?? null,
+      placeholder_cleared_tokens: placeholder?.measured === true ? placeholder.droppedTokens : null,
+      projection_mode: windowProjectionMode(execution.workingContext),
+    };
+  }
+
+  /**
    * 取（必要时新建）本 run 的计数状态。
    *
    * 上界：每个窗口一条记录（三个数字 + 一个锚点对象），与窗口同生共死。
@@ -3604,6 +3661,9 @@ export class ExecutionUnit {
           output: outcome.output,
           usage: execution.record.usage,
           duration_ms: Date.now() - startedAt,
+          // q-usage-log-context-producer-wiring（additive·可选字段）：五字段上下文度量，
+          // usage-log 的 run 行据此填列；未度量⇒null（禁 0 冒充）。
+          context: this.contextUsageFor(execution),
           iterations: stats.requestCount,
         },
         ts: Date.now(),
@@ -3633,6 +3693,9 @@ export class ExecutionUnit {
           reason: 'safepoint',
           boundary: outcome.boundary,
           duration_ms: Date.now() - startedAt,
+          // q-usage-log-context-producer-wiring（additive·可选字段）：中断路径同报事实；
+          // 若该 run 随后 resume，下一段的终态按本段窗口重新度量（不跨段累加）。
+          context: this.contextUsageFor(execution),
           iterations: stats.requestCount,
           ...(typeof partial === 'string' && partial.length > 0
             ? { partial_content: partial }
@@ -3700,6 +3763,9 @@ export class ExecutionUnit {
         session_id: sessionId,
         error: errorMessage,
         duration_ms: Date.now() - startedAt,
+        // q-usage-log-context-producer-wiring（additive·可选字段）：失败 / 取消同样报事实
+        // （早失败时 loop 未跑 ⇒ 工具三列 null，仍带运行期 projection_mode）。
+        context: this.contextUsageFor(execution),
         ...(cancelled && typeof signal?.reason === 'string' ? { reason: signal.reason } : {}),
         ...(envelope ?? {}),
         ...(envelope !== undefined ? { error_envelope: envelope } : {}),
@@ -6021,8 +6087,22 @@ export class ExecutionUnit {
     const frozen = this.segmentClearPlans.get(workingContext) ?? [];
     // 0.52 V1：只应用「本段冻结」的集合，**不再**按当前 messages 重算窗口；
     // 没冻结过（非常规入口）= 一条都不清，请求视图与落盘逐字一致。
-    const prepared =
-      runtimeMode === 'passthrough' ? normalized : withClearedToolResults(normalized, frozen);
+    let prepared: Message[];
+    if (runtimeMode === 'passthrough') {
+      prepared = normalized;
+    } else {
+      // q-usage-log-context-producer-wiring（additive 度量）：本模式真的构建了请求视图
+      // ⇒ `placeholder_cleared_tokens` 从此「已度量」（哪怕一条都没换 = 真 0）。
+      // 回调按 `tool_call_id` 去重：同一冻结集合会在本段每个请求复用，而窗口正文永远
+      // 是原文（占位只是视图副本）⇒ 不去重就会按请求次数重复计。
+      const usage = this.placeholderUsageFor(workingContext);
+      usage.measured = true;
+      prepared = withClearedToolResults(normalized, frozen, (delta) => {
+        if (usage.countedIds.has(delta.tool_call_id)) return;
+        usage.countedIds.add(delta.tool_call_id);
+        usage.droppedTokens += delta.dropped_tokens;
+      });
+    }
     if (prepared.some((message, index) => message !== normalized[index])) {
       // 占位替换是真实的（已声明）前缀变化：不标 reason 的话守卫会当成「莫名重写」。
       this.pendingPrefixReason ??= 'context_trim';

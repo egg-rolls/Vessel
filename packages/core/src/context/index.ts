@@ -69,6 +69,7 @@ export {
 } from './composition.js';
 export {
   auditChainOf,
+  type ClearedToolResultDelta,
   type ClearedToolResultPlannerStats,
   compactMessagesForSeed,
   decideProjectionRunMode,

@@ -1008,10 +1008,17 @@ export function measureToolResultPressure(
  * @param messages 落盘历史（只读，不就地改）
  * @param cleared 本段冻结的 tool_call_id 集合；传数字（旧的 token 预算签名）= 这一段还没有
  *   决策 ⇒ **一条都不清**：没有决策时请求视图必须与落盘逐字一致（append-only 的默认形态）。
+ * @param onCleared 可选（q-usage-log-context-producer-wiring·additive 度量）：**真的发生
+ *   替换**时回调一次（不是「集合里有」就算）。`dropped_tokens`＝`estimateTokens(原文) −
+ *   estimateTokens(占位)`（同一把尺、下限 0），供 run 级 `placeholder_cleared_tokens`
+ *   聚合。幂等守卫在前 ⇒ 已是占位的消息不再回调；调用方仍须按 `tool_call_id` 去重
+ *   （同一集合会在本段每个请求复用，而窗口里的落盘正文永远是原文）。
+ *   缺省＝不度量，行为与之前逐字一致。
  */
 export function withClearedToolResults(
   messages: readonly Message[],
   cleared: readonly string[] | number,
+  onCleared?: (delta: ClearedToolResultDelta) => void,
 ): Message[] {
   if (!Array.isArray(cleared) || cleared.length === 0) return [...messages];
   const ids = new Set(cleared);
@@ -1027,10 +1034,8 @@ export function withClearedToolResults(
     // 路径每次请求都会命中，所以守卫在这里是必需的，不是防御性冗余。
     // `session/project-messages.ts` 的同一次替换一直带着同一守卫，两处口径一致。
     if (isClearedToolResult(message.content)) return message;
-    const next: Message = {
-      ...message,
-      content: formatClearedToolResult(messages, message.tool_call_id, message.content),
-    };
+    const content = formatClearedToolResult(messages, message.tool_call_id, message.content);
+    const next: Message = { ...message, content };
     // 0.56：占位把正文换掉的同时**必须**把这条消息的图片引用一起删掉。
     // 否则「文本占位省了 token、图还在按 1024/张照发」—— 省的正好是反的（design §7.6）。
     // 这里只删视图副本上的 `refs`，落盘历史一个字不改（与内容替换同一口径）。
@@ -1039,8 +1044,19 @@ export function withClearedToolResults(
       if (kept.length === 0) delete next.refs;
       else next.refs = kept;
     }
+    onCleared?.({
+      tool_call_id: message.tool_call_id,
+      // 占位可能比极短原文更贵（标注行是固定成本）：下限 0，不报负节省。
+      dropped_tokens: Math.max(0, estimateTokens(message.content) - estimateTokens(content)),
+    });
     return next;
   });
+}
+
+/** `withClearedToolResults` 的逐条替换增量（additive 度量端口；`dropped_tokens` 下限 0）。 */
+export interface ClearedToolResultDelta {
+  readonly tool_call_id: string;
+  readonly dropped_tokens: number;
 }
 
 /**

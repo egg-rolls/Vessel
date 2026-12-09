@@ -13,6 +13,7 @@
  * @module @vessel-agent/core/runtime
  */
 
+import { estimateTokens } from '../context/context-manager.js';
 import { LimitExceededError } from '../limits/index.js';
 import { assistantMessageIdOf, nextAssistantSegmentOf } from '../session/message-identity.js';
 import type { ContextCompactedReason } from '../types/context.js';
@@ -336,6 +337,39 @@ async function gateToolResult(outcome: ToolExecutionOutcome, sessionId: string):
       }),
   });
   return gated.content;
+}
+
+/**
+ * q-usage-log-context-producer-wiring（additive 度量）：把一次工具结果的 token 事实累加进
+ * 本 run 的 `UsageStats.contextUsage`（终态事件 `data.context` 的生产源）。
+ *
+ * 口径（与 usage-log 行的 null/0 语义对齐）：
+ * - `retained_context_tokens`＝**真正进入上下文**的 token（闸后正文，同一把
+ *   `estimateTokens` 尺）；handler 自裁（`outcome.bounded`）也算 kept —— 它确实进了上下文。
+ * - `tool_truncated_tokens`＝出口闸裁切丢掉的 token；
+ *   handler 自裁时**原件大小未知**（`outcome.original_chars` 是字符不是 token），
+ *   dropped 记 0 且不计 truncation —— 不拿未知量编造一个差值。
+ * - 只在本函数真的跑过（≥1 条工具结果过闸）时创建 `contextUsage`：**缺省＝未度量**，
+ *   终态必须写 null 而不是 0（0 是「已度量且为零」，两者语义不同）。
+ *
+ * 只读聚合，不改变任何裁切 / 控制判定。
+ */
+function recordToolResultContextUsage(
+  stats: UsageStats,
+  outcome: ToolExecutionOutcome,
+  gatedContent: string,
+): void {
+  const keptTokens = estimateTokens(gatedContent);
+  const originalTokens = outcome.bounded === true ? undefined : estimateTokens(outcome.content);
+  const droppedTokens = originalTokens === undefined ? 0 : Math.max(0, originalTokens - keptTokens);
+  let usage = stats.contextUsage;
+  if (usage === undefined) {
+    usage = { tool_truncations: 0, tool_truncated_tokens: 0, retained_context_tokens: 0 };
+    stats.contextUsage = usage;
+  }
+  usage.retained_context_tokens += keptTokens;
+  usage.tool_truncated_tokens += droppedTokens;
+  if (droppedTokens > 0) usage.tool_truncations += 1;
 }
 
 /**
@@ -1270,18 +1304,23 @@ export async function runToolCallingLoop(ctx: LoopContext): Promise<LoopResult> 
               ts: Date.now(),
             });
           }
+          // 出口闸：所有插件工具的返回值都在这里收口（≤ 16k token；超了先落盘再
+          // 头 30% / 尾 70% 裁切）。handler 自己裁过的（bounded）原样放行。
+          //
+          // 0.56：**图片 part 永不经过这道闸** —— 它不是文本，也不在 `content` 里
+          // （图只在 `refs` / `attachment_plan`，到适配器才变成请求块）。闸的分母
+          // （字符 / token）因此与图无关；这里也不需要「跳过图片」的特殊分支，
+          // 因为「图变成字符串」这条路径本身被设计禁止（§6.3 禁止项 2）。
+          const gatedContent = await gateToolResult(outcome, sessionId);
+          // q-usage-log-context-producer-wiring（additive 度量）：进上下文前顺手累加
+          // run 级上下文事实（终态事件 `data.context` 的三列工具度量）。只读聚合，
+          // 不改变裁切 / 控制判定。
+          recordToolResultContextUsage(stats, outcome, gatedContent);
           ctx.window.addMessage(
             {
               role: 'tool',
               tool_call_id: outcome.toolCall.id,
-              // 出口闸：所有插件工具的返回值都在这里收口（≤ 16k token；超了先落盘再
-              // 头 30% / 尾 70% 裁切）。handler 自己裁过的（bounded）原样放行。
-              //
-              // 0.56：**图片 part 永不经过这道闸** —— 它不是文本，也不在 `content` 里
-              // （图只在 `refs` / `attachment_plan`，到适配器才变成请求块）。闸的分母
-              // （字符 / token）因此与图无关；这里也不需要「跳过图片」的特殊分支，
-              // 因为「图变成字符串」这条路径本身被设计禁止（§6.3 禁止项 2）。
-              content: await gateToolResult(outcome, sessionId),
+              content: gatedContent,
             },
             runId,
           );

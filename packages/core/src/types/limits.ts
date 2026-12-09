@@ -60,6 +60,27 @@ export interface TerminationPolicy {
 
 /** 使用量统计 */
 export interface UsageStats {
+  /**
+   * q-usage-log-context-producer-wiring（additive·度量）：本 run 已**实测**的上下文度量。
+   *
+   * 只由 `tool-calling-loop` 在工具结果过出口闸时写入（每 run 第一次真的过闸才创建）：
+   * - `retained_context_tokens`＝Σ`keptTokens`（每次工具结果真正进入上下文的 token；
+   *   handler 自裁的行只算 kept，"原件掉了多少"未知 ⇒ 不计入 dropped）；
+   * - `tool_truncated_tokens`＝Σ`droppedTokens`（出口闸裁切丢掉的 token）；
+   * - `tool_truncations`＝count(`droppedTokens>0`)。
+   *
+   * **缺省 ≠ 0**：本字段不存在＝本 run 没有任何工具结果过闸（未度量），终态事件
+   * `data.context` 的对应三列必须是 `null`，不得用 0 冒充（usage-log 行 schema 里
+   * 0 表示「已度量且为零」）。`projection_mode` / `placeholder_cleared_tokens` 由
+   * `execution-unit` 在终态按窗口聚合，不落在这里。
+   *
+   * 度量值一律 `estimateTokens` 估算（与出口闸同一把尺），**不是账单 token**。
+   */
+  contextUsage?: {
+    tool_truncations: number;
+    tool_truncated_tokens: number;
+    retained_context_tokens: number;
+  };
   requestCount: number;
   toolCallsCount: number;
   inputTokens: number;
