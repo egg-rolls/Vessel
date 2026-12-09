@@ -222,6 +222,21 @@ function noticeView(event: RunEvent): { tone: 'info' | 'warn' | 'danger'; text: 
         }),
       };
     }
+    case 'agent.inbox.pending': {
+      // R-02 F3：投递到「忙」目标 ⇒ 时间线立刻给「待执行」行（展示-only，不进上下文、不触发 run）。
+      // 同 `inbox_message_id` 的 user.message 到达后由 transcript-items 归并撤下本行。
+      const summary = typeof data.summary === 'string' ? data.summary : '';
+      const from =
+        typeof data.from_name === 'string' && data.from_name.length > 0
+          ? data.from_name
+          : typeof data.from === 'string'
+            ? data.from
+            : '';
+      return {
+        tone: 'info',
+        text: t('chat.notice.inboxPending', { from: from || '—', summary }),
+      };
+    }
     case 'context.compacted': {
       return {
         tone: 'info',

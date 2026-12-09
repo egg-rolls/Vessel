@@ -244,6 +244,13 @@ export interface Message {
   /** 0.6.1：逐条消息时间戳（core 可能缺省；缺失时 Web 降级为不分组/不显示时间）。 */
   timestamp?: number;
   /**
+   * R-02 F3（additive·展示归并键）：这条 `user.message` 由哪条 inbox 消息直投而来。
+   * **仅直投时存在**；不参与模型上下文、不影响确定性 `message_id`（`${runId}:user`）。
+   * 用途：时间线上同 `inbox_message_id` 的「待执行」行（`agent.inbox.pending`）在此消息到达时撤下。
+   * 旧数据无此字段 ⇒ 保持今天行为（不撤、不猜）。
+   */
+  inbox_message_id?: string;
+  /**
    * 附件引用（additive）：只有路径 + 元信息，没有正文。
    * 旧 gateway / 旧 session 缺失该字段 → 前端按「无引用」渲染，不迁移。
    */

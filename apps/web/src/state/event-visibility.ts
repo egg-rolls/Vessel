@@ -231,6 +231,11 @@ export const EVENT_TIERS: Readonly<Record<string, EventSpec>> = {
   // 从 EventStore 原始条目读它（不受档位影响）；聊天/团队时间线永不出现 —— 它是
   // inbox 元数据审计，不是对话内容（正文仍由消息卡 / RPC 承接）。
   'agent.inbox.changed': { tier: 'observe', live: true },
+  // R-02 F3：投递到「忙」目标时的**待执行气泡**（展示-only）。必须 `content` 档——
+  // `internal`/`observe` 会被聊天时间线默认隐藏，那正是「后端单侧做不成」的根因。
+  // 三不（后端契约）：不写 session_id 到 inbox 条目 / 不进 projection 模型上下文 / 不触发 run。
+  // 归并：同 `inbox_message_id` 的 `user.message` 到达即撤下本行（历史那份胜）。
+  'agent.inbox.pending': { tier: 'content', live: true, 承接: 'notice' },
   // q-async-bash-viz：bash 消费者（kind='bash'）的作业生命周期事实（起 / 完成 / 失败）。
   // 用户可见表示是 inbox 通用占位回调卡（AsyncJobCard 按 kind 分派，原位更新）+ run 徽标
   // 「等待异步任务」；C 徽标从 EventStore 原始条目读它（不受档位影响）。聊天 / 团队时间线

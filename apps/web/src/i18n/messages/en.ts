@@ -1968,6 +1968,8 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.notice.contextPressure': 'context at {percent}% · {used}/{max}',
   'chat.notice.contextCompacted':
     'context compacted · removed {removed} · remaining {remaining} · {reason}',
+  'chat.notice.inboxPending':
+    'pending · {from}’s message will run after the current turn: {summary}',
   'chat.notice.contextTrimmed':
     'context trimmed · {added} added this run ({cleared} cleared in this session) · {kept} kept',
   'chat.notice.limitWarning': 'limit warning · {key} {current}/{max}',

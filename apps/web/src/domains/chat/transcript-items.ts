@@ -2959,10 +2959,33 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
       ? input.windowStartTs
       : undefined;
 
+  /**
+   * R-02 F3 归并账本：同 `inbox_message_id` 的 `user.message` 一旦出现（历史或 live），
+   * 对应的「待执行」行（`agent.inbox.pending`）就撤下 —— **历史那份胜**，两者不并存。
+   * 无 `inbox_message_id` 的旧数据不入账 ⇒ 保持今天行为（不撤、不猜）。
+   */
+  const settledInboxIds = new Set<string>();
+  const collectSettledInboxId = (it: TranscriptItem): void => {
+    if (it.kind !== 'message') return;
+    const id = it.message.inbox_message_id;
+    if (typeof id === 'string' && id.length > 0) settledInboxIds.add(id);
+  };
+  for (const item of history.items) collectSettledInboxId(item);
+  for (const item of live) collectSettledInboxId(item);
+
   /** live 侧已经产出过的消息 id（同一帧内 live 自己重复 ⇒ 也是重复，不是合并）。 */
   const emittedLiveMessageIds = new Set<string>();
   for (const item of live) {
     const runId = 'runId' in item ? item.runId : undefined;
+
+    // R-02 F3：待执行行已被真 user.message 承接 ⇒ 本行撤下（原位替换，不重排）。
+    if (
+      item.kind === 'notice' &&
+      item.event.type === 'agent.inbox.pending' &&
+      settledInboxIds.has(String(item.event.data?.message_id ?? ''))
+    ) {
+      continue;
+    }
 
     // 环境卡可见性（q-env-card-visibility-fix）：live 侧与历史侧 `isHiddenMessage` 同口径。
     // toggle 关掉时新到的 vessel:notice / vessel:source 环境卡在这里就被滤掉，不再等
