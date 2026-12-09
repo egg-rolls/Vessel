@@ -423,6 +423,7 @@ export interface AgentService {
    * 语义按 source 分两档：**human 源 = 真删**（用户说「这条不发了」，inbox discard，
    * 不留墓碑）；**agent 源 = unhold 留档**（这次不执行，消息回到可读 unread，模型仍能
    * read）。同时取消它对应的 queued run、清 `queuedRuns` 记账、从 body mailbox 出队。
+   * 入参 `discard: true`（additive）**盖过分档**：不分来源一律真删（收件箱「移除」）。
    * 正在执行的那条不能撤回（`skipped: active`），已消费的也不能（`skipped: consumed`）。
    */
   recall(input: AgentRecallInput): Promise<AgentRecallResult>;

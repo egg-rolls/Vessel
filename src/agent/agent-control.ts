@@ -355,8 +355,13 @@ export function createAgentControl(
       return service.inboxSnapshot(agentId, options ?? {});
     },
     recall(input: AgentRecallLikeInput): Promise<AgentRecallLikeResult> {
-      // 撤回 = 取消那一条待处理输入的「将执行」意图（human 真删 / agent 留档）。
-      return service.recall({ agent_id: input.agent_id, message_ids: [...input.message_ids] });
+      // 撤回 = 取消那一条待处理输入的「将执行」意图（human 真删 / agent 留档）；
+      // `discard:true`（additive）盖过分档，一律真删（收件箱「移除」）。
+      return service.recall({
+        agent_id: input.agent_id,
+        message_ids: [...input.message_ids],
+        ...(input.discard === true ? { discard: true } : {}),
+      });
     },
     claim(input: AgentClaimLikeInput): Promise<AgentClaimLikeResult> {
       // 认领 = 拿走这次投递（标 consumed，不可逆）；适配器只透传，语义在 service。

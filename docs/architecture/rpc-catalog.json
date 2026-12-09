@@ -1,6 +1,6 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:0da12f0b5e32b8dbbf3fb0fc5f413bb69e7a6af46d4ee2b247463214a129150b",
+  "schema_hash": "sha256:b1892f39c99ef3e399b87cb4cd00200e39e94503d0562f43479451124c660f47",
   "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
@@ -4508,6 +4508,9 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "discard": {
+            "type": "boolean"
           }
         }
       },

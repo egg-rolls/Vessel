@@ -328,10 +328,23 @@ export interface AgentRecallSkip {
 export interface AgentRecallInput {
   agent_id: string;
   message_ids: string[];
+  /**
+   * **additive**（用户裁 2026-12-09 · 收件箱 AI 消息「移除」）：`true` ⇒ 这条**无论
+   * source 一律真删**（`inbox.discard`：不再可读、不再显示、不留墓碑）。
+   *
+   * 缺省 / `false` = 旧行为**逐字不变**：`source === human` ⇒ 真删，其它源 ⇒
+   * `inbox.unhold` 留档（退回可读 unread，模型仍能 `inbox read`）。
+   *
+   * 为什么要这个开关：留档语义对「用户主动移除」是错的 —— 用户按「移除」期待的是
+   * 消失，而缺省的 unhold 让条目仍在条带上、模型仍读得到（用户直报的 bug）。
+   * 语义选择留给调用方（同一个 RPC 覆盖两种意图），不新造 RPC、不动权限面。
+   */
+  discard?: boolean;
 }
 
 /**
- * `agents.recall` 结果：`deleted` = 已从待处理集合拿走（human 源真删 / agent 源留档），
+ * `agents.recall` 结果：`deleted` = 已从待处理集合拿走（缺省口径 human 源真删 /
+ * agent 源留档；入参 `discard: true` 时**不分来源一律真删**），
  * `skipped` 说明为什么没拿（未知 / 已消费 / 正在跑）。
  */
 export interface AgentRecallResult {

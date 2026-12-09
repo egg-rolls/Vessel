@@ -4765,6 +4765,9 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "discard": {
+                "type": "boolean"
               }
             }
           }
@@ -9241,7 +9244,7 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:0da12f0b5e32b8dbbf3fb0fc5f413bb69e7a6af46d4ee2b247463214a129150b",
+  "x-schema-hash": "sha256:b1892f39c99ef3e399b87cb4cd00200e39e94503d0562f43479451124c660f47",
   "x-config-schema-version": 1,
   "x-ghosts": [],
   "x-unregistered": [

@@ -488,7 +488,8 @@ export interface AgentControlLike {
   /**
    * 撤回待处理输入（`agents.recall`，0.53）：把消息从「将执行」集合里拿走。
    *
-   * human 源 = 真删（inbox discard）；agent 源 = unhold 留档。未实现（缺省）时 RPC 回
+   * human 源 = 真删（inbox discard）；agent 源 = unhold 留档。入参 `discard: true` 时
+   * **不看来源一律真删**（additive，「移除」语义）。未实现（缺省）时 RPC 回
    * `not_supported`。**不给条目加 run id**：取消只按 message id 反查，run 是执行侧的一次
    * 尝试，不该写进消息。
    */
@@ -595,6 +596,11 @@ export interface AgentInboxLikeResult {
 export interface AgentRecallLikeInput {
   agent_id: string;
   message_ids: readonly string[];
+  /**
+   * additive（2026-12-09 用户裁）：`true` ⇒ **不分来源一律真删**（「移除」语义）；
+   * 缺省 = 旧分档（human 真删 / 其它 unhold 留档）。适配器逐字透传给 service。
+   */
+  discard?: boolean;
 }
 
 /** `agents.recall` 的单条跳过原因。 */

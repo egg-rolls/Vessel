@@ -917,6 +917,9 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
        *
        * 分档只有一条：`source === human` ⇒ **真删**（用户说这条不发了）；其它源 ⇒
        * **unhold 留档**（这次不执行，消息回到可读 unread，模型仍能 read）。
+       * `discard: true`（additive，2026-12-09 用户裁）盖过分档：**不分来源一律真删**
+       * —— 收件箱卡上的「移除」就是这个意图（留档会让条目仍在条带上、模型仍读得到）。
+       * 缺省 / `false` = 分档逐字不变。
        * `skipped` 说明没撤成的原因：未知 / 已消费 / 正在执行（撤回不是打断）。
        */
       name: 'agents.recall',
@@ -927,6 +930,8 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
         properties: {
           agent_id: { type: 'string', minLength: 1 },
           message_ids: { type: 'array', items: { type: 'string', minLength: 1 } },
+          // additive：`true` ⇒ 不分来源一律 discard（真删）。缺省 = 旧分档。
+          discard: { type: 'boolean' },
         },
       },
       result_schema: {
@@ -978,7 +983,12 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
         if (control.recall === undefined) {
           throw new RpcError('not_supported', 'agent control does not expose recall');
         }
-        return await control.recall({ agent_id: agentId, message_ids: ids });
+        return await control.recall({
+          agent_id: agentId,
+          message_ids: ids,
+          // additive：只在显式 `true` 时透传（缺省键不写，旧形状逐字不变）。
+          ...(params.discard === true ? { discard: true } : {}),
+        });
       },
     },
     {

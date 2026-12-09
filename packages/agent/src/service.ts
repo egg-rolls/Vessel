@@ -4522,6 +4522,10 @@ export class AgentServiceImpl implements AgentService {
    *   （回到可读 unread，模型仍能 `inbox read`）。这与 0.32 `interrupt` 分支「不丢正文」
    *   的口径一致。
    *
+   * `input.discard === true`（additive，2026-12-09 用户裁）**盖过分档**：不分来源一律
+   * `inbox.discard` 真删 —— 收件箱卡上的「移除」就是这个意图（用户期待消失，而留档会
+   * 让条目仍在条带上、模型仍读得到）。缺省 / `false` = 上面的分档逐字不变。
+   *
    * 条目没有也不该有 run id：要取消的 queued run 只能通过 `runMessageIds` 反查（同一条
    * 消息至多对应一个进行中的 run）。正在执行的那条不能撤回（`active`），已消费的也不能
    * （`consumed`）—— 撤回是「还没发出去」的操作。
@@ -4555,7 +4559,8 @@ export class AgentServiceImpl implements AgentService {
       }
       this.cancelQueuedRunsFor(holder, messageId, 'recall');
       // 分档收口：human ⇒ 真删；其它 ⇒ 留档（unhold 回 unread）。
-      this.closeWithdrawnMessage(agentId, holder, messageId, entry.source);
+      // `discard === true`（additive）盖过分档：调用方明确要「移除」⇒ 一律真删。
+      this.closeWithdrawnMessage(agentId, holder, messageId, entry.source, input.discard === true);
       deleted.push(messageId);
     }
     return { deleted, skipped };
@@ -5113,17 +5118,22 @@ export class AgentServiceImpl implements AgentService {
    *
    * `recall` 与 `releaseCancelledRun` 共用这一段，避免两条路各写一遍（口径一散就会
    * 出现「cancel 走 discard、recall 走 unhold」这类不一致）。
+   *
+   * `forceDiscard`（additive，缺省 `false` = 旧行为）：`true` 时**不看 source** 一律
+   * `discard` —— `agents.recall{discard:true}` 的出口（「移除」按钮：条目必须真的消失）。
+   * 走的是同一个 discard 出口，不新造落盘路径。
    */
   private closeWithdrawnMessage(
     agentId: string,
     entry: ExecutionUnitEntry | undefined,
     messageId: string,
     source: string | undefined,
+    forceDiscard = false,
   ): void {
     this.dropFromQueue(entry, messageId);
     const store = this.inbox;
     if (store === undefined) return;
-    if (source === HUMAN_PRINCIPAL) store.discard(agentId, [messageId]);
+    if (forceDiscard || source === HUMAN_PRINCIPAL) store.discard(agentId, [messageId]);
     else store.unhold(agentId, [messageId]);
   }
 
