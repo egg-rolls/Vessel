@@ -1,13 +1,13 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:ba18f8d8665244f72f6ae5c7c87b50208814d4c944ba773d68c16fe7b6a71985",
+  "schema_hash": "sha256:fd95868923fb5a990a7499c473510fcf4eda09d1c30bf2efcf18c2de21a0e848",
   "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
     "implemented": 96,
     "declared": 79,
-    "denied": 15,
-    "ghosts": 4,
+    "denied": 0,
+    "ghosts": 0,
     "unregistered": 17
   },
   "implemented": [
@@ -189,41 +189,8 @@
     "tools.list",
     "trace.prune"
   ],
-  "denied": [
-    "drain.abort",
-    "engine.restart",
-    "engine.start",
-    "engine.status",
-    "engine.stop",
-    "gateway.install-service",
-    "gateway.install.service",
-    "gateway.reload",
-    "gateway.restart",
-    "gateway.shutdown",
-    "node.restart",
-    "node.restart.self",
-    "node.shutdown",
-    "node.update",
-    "trace.prune"
-  ],
-  "ghosts": [
-    {
-      "name": "engine.restart",
-      "sources": ["denied"]
-    },
-    {
-      "name": "engine.start",
-      "sources": ["denied"]
-    },
-    {
-      "name": "engine.stop",
-      "sources": ["denied"]
-    },
-    {
-      "name": "gateway.install.service",
-      "sources": ["denied"]
-    }
-  ],
+  "denied": [],
+  "ghosts": [],
   "unregistered": [
     "drain.abort",
     "jobs.list",
@@ -718,7 +685,7 @@
         }
       },
       "declared": true,
-      "denied": true
+      "denied": false
     },
     {
       "name": "sessions.list",
@@ -3163,7 +3130,7 @@
         }
       },
       "declared": true,
-      "denied": true
+      "denied": false
     },
     {
       "name": "permission.respond",
@@ -3923,7 +3890,7 @@
         }
       },
       "declared": true,
-      "denied": true
+      "denied": false
     },
     {
       "name": "gateway.shutdown",
@@ -3989,7 +3956,7 @@
         }
       },
       "declared": true,
-      "denied": true
+      "denied": false
     },
     {
       "name": "drain.abort",
@@ -4017,7 +3984,7 @@
         }
       },
       "declared": false,
-      "denied": true
+      "denied": false
     },
     {
       "name": "node.restart.self",
@@ -4093,7 +4060,7 @@
         }
       },
       "declared": false,
-      "denied": true
+      "denied": false
     },
     {
       "name": "gateway.restart",
@@ -4147,7 +4114,7 @@
         }
       },
       "declared": true,
-      "denied": true
+      "denied": false
     },
     {
       "name": "agents.list",
@@ -8484,7 +8451,7 @@
         }
       },
       "declared": true,
-      "denied": true
+      "denied": false
     },
     {
       "name": "node.restart",
@@ -8520,7 +8487,7 @@
         }
       },
       "declared": true,
-      "denied": true
+      "denied": false
     },
     {
       "name": "node.update",
@@ -8558,7 +8525,7 @@
         }
       },
       "declared": true,
-      "denied": true
+      "denied": false
     },
     {
       "name": "gateway.install-service",
@@ -8589,7 +8556,7 @@
         }
       },
       "declared": true,
-      "denied": true
+      "denied": false
     },
     {
       "name": "auth.whoami",

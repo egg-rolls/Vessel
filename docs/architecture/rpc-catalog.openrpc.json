@@ -534,7 +534,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "sessions.list",
@@ -3249,7 +3249,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "permission.respond",
@@ -4081,7 +4081,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "gateway.shutdown",
@@ -4156,7 +4156,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "drain.abort",
@@ -4193,7 +4193,7 @@
       },
       "x-permission": "admin",
       "x-declared": false,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "node.restart.self",
@@ -4278,7 +4278,7 @@
       },
       "x-permission": "admin",
       "x-declared": false,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "gateway.restart",
@@ -4341,7 +4341,7 @@
       },
       "x-permission": "write",
       "x-declared": true,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "agents.list",
@@ -9074,7 +9074,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "node.restart",
@@ -9119,7 +9119,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "node.update",
@@ -9166,7 +9166,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "gateway.install-service",
@@ -9206,7 +9206,7 @@
       },
       "x-permission": "admin",
       "x-declared": true,
-      "x-denied": true
+      "x-denied": false
     },
     {
       "name": "auth.whoami",
@@ -9229,26 +9229,9 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:ba18f8d8665244f72f6ae5c7c87b50208814d4c944ba773d68c16fe7b6a71985",
+  "x-schema-hash": "sha256:fd95868923fb5a990a7499c473510fcf4eda09d1c30bf2efcf18c2de21a0e848",
   "x-config-schema-version": 1,
-  "x-ghosts": [
-    {
-      "name": "engine.restart",
-      "sources": ["denied"]
-    },
-    {
-      "name": "engine.start",
-      "sources": ["denied"]
-    },
-    {
-      "name": "engine.stop",
-      "sources": ["denied"]
-    },
-    {
-      "name": "gateway.install.service",
-      "sources": ["denied"]
-    }
-  ],
+  "x-ghosts": [],
   "x-unregistered": [
     "drain.abort",
     "jobs.list",

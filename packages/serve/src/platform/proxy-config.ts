@@ -75,66 +75,11 @@ const PLUGIN_EMBED_STATIC_RE = /^\/plugins\/[a-z0-9][a-z0-9-]{1,63}\/ui\/(.+)$/;
  * 手动维护——从 node 方法模块的静态命名空间投影（gateway/methods/rpc-namespaces.ts）
  * **单源派生**。node 加方法命名空间 ⇒ 方法模块自己的投影 const 更新 ⇒ 这里自动在位，
  * 消 images/jobs/kanban/notify/subscription 五次同型漏加复发类。安全边界不变：
- * fail-closed 未知命名空间仍拒；进程生死方法由下方 DENIED_RPC_METHODS 手动闸拒绝；
+ * fail-closed 未知命名空间仍拒；**不再维护进程生死方法拒绝表**（用户裁 2026-12-09：
+ * 灾难操作表移除，代理面只保留对外来请求的防护）。
  * node 侧每方法 permission 与 session 归属闸照常执行。
  */
 const ALLOWED_RPC_NAMESPACES: ReadonlySet<string> = NODE_RPC_NAMESPACES;
-
-/**
- * 显式拒绝的方法（即使命名空间在白名单里）。
- *
- * 判据：会改变**进程生死**或**服务安装**的方法——它们没有「浏览器会话」这个语义，
- * 只能由本机 CLI 做。本表是 **deliberate 手动 curated 安全边界**（非方法表副本，
- * 不从命名空间投影派生）：将来 node 加了这类方法，默认也不会因为命名空间命中而被放行。
- *
- * q-rpc-namespace-single-source：命名空间白名单改为单源派生后，node 命名空间整体在位，
- * 进程生死方法必须显式列全——node.restart.self（admin 自重启预约，q-restart-p2b）此前
- * 靠「node 命名空间不在手动白名单」隐式拒绝，派生化后该隐式屏障消失，故显式入表，
- * 保持「进程生死方法无论命名空间命中都拒」不变量。
- *
- * G1（代理面 admin 泄漏封闭）：`drain.abort` / `gateway.reload` / `trace.prune` /
- * `engine.status` 这四个 admin 方法**经代理亦拒绝**——补核（**读码级·未实跑**）：代理面注入
- * 凭据＝node 静态 gateway token，node 侧 principal 解析为 `{ role: 'admin' }`，故 node 侧
- * admin rank 闸对代理请求**不拦**（permission 闸虽仍执行，但 principal 已是 admin）
- * ⇒ 只能在代理层显式拒绝。诚实界：5 项未核（node configured/loopback 取值·
- * matchAgentCredential 字段组合·`engine_web_control.enabled` 与 auth 装配部署值·
- * `deps.reload`/`drainAbort`/`trace.prune` 是否注入·`platform.nodes.credentials` 与代理共用
- * `resolveNodeCredential` 时浏览器是否仍可读）⇒ **须隔离环境实跑复核（禁生产）**。
- * 根因卡 `q-proxy-admin-rank-derived-deny`：main 已裁 **DENIED 表不派生**（静态 admin-rank 投影派生方案
- * **不采**，与本表 deliberate curated 语义冲突）⇒ 形态为 **(a′) 一致性守卫**：闸0/canary 断言「所有
- * `permission:'admin'` 的 node 侧实方法必须出现在 `DENIED_RPC_METHODS` 内·缺一即 FAIL 并列出缺失方法名」；
- * permission 字段**缺失或缺省**的方法守卫 **fail-closed**（视为 admin ⇒ 未入 DENIED 即 FAIL）；代理面对
- * `plugin.*` 命名空间**显式白名单制**（未列入一律拒绝）。不阻塞本批。
- *
- * 批C 幽灵方法实化（q-lifecycle-restart-implementation-brief §4/§11③）：node.shutdown /
- * node.restart / node.update / gateway.install-service 已是 node 侧真方法（gateway/methods/
- * lifecycle.ts，admin）；本表条目不变——浏览器硬 deny 保留，CLI-only 由 admin rank 闸＋
- * 本表＋vessel 桥 admin→deny 三重保证。gateway.install.service（点形）核史从未是真方法
- * （a0c6794e 预留条目），收敛清理不注册别名，条目保留作预留闸门；nodes.respawn 核无本表
- * 登记（真方法 gateway.nodes.respawn 属平台冻结 allowlist，非本表范围），无需清理。
- */
-const DENIED_RPC_METHODS: ReadonlySet<string> = new Set([
-  'gateway.install-service',
-  'gateway.install.service',
-  'gateway.shutdown',
-  'gateway.restart',
-  'node.shutdown',
-  'node.restart',
-  'node.restart.self',
-  'node.update',
-  // G1：代理面 admin 泄漏封闭——四个 admin 方法**经代理亦拒绝**（判据见上「G1」段）。
-  'gateway.reload',
-  'drain.abort',
-  'trace.prune',
-  'engine.status',
-  // M4 P1 预登记（brief §1-4）：P2 引擎变更方法**尚未实现**亦先列占位——
-  // engine 命名空间已入单源白名单，防未来 P2 方法因命名空间命中而被代理误放行；
-  // P2 落地时须显式评审解除本闸（不删表，只按裁示改）。`engine.status`（只读）已按 G1
-  // 一并入表（见上）。
-  'engine.start',
-  'engine.stop',
-  'engine.restart',
-]);
 
 /** 代理的全部上限；组合根可以按部署覆盖（`PlatformProxyLimits` 是唯一真相）。 */
 export interface PlatformProxyLimits {
@@ -374,15 +319,6 @@ export function checkRpcMethod(method: unknown): ProxyRejection | null {
       status: 403,
       code: 'proxy_method_denied',
       message: 'proxy_method_denied: RPC 帧没有方法名。',
-    };
-  }
-  if (DENIED_RPC_METHODS.has(method)) {
-    return {
-      status: 403,
-      code: 'proxy_method_denied',
-      message:
-        `proxy_method_denied: ${method} 会改变进程生死 / 安装服务，不经代理放行` +
-        '（请在本机用 CLI 执行）。',
     };
   }
   const namespace = method.slice(0, method.indexOf('.'));

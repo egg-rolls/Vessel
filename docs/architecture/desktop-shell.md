@@ -127,7 +127,7 @@ sessionStorage 自管）、mobile Web Push 并存多路消费，**不合并**（
 | origin 白名单 | `src/main/security.ts:checkGatewayUrl`——与 webui url.ts / config auth-origins.ts:32 同口径：只收 http(s)（ws(s) 归一）、无凭据/path/query/fragment、非回环必须 https |
 | 导航双守卫 | will-navigate 拦截离开 gateway origin 的跳转（http(s) 外链交 OS 浏览器）；setWindowOpenHandler 一律 deny；will-attach-webview 一律拒 |
 | preload 最小暴露面 | `window.vesselDesktop`（additive）：只读状态 + saveConnection + 引擎只读状态/启停重启；**变更类 IPC 闸在壳自有 file:// 页**（save-connection 只认连接页；engine-start/stop/restart 认引擎页/连接页，senderFrame 校验，远程页被攻破也不能重配壳或操纵引擎生死） |
-| 引擎 token 边界 | config token 只在主进程内消费（'ready' → ShellGateway.configure）；EngineState/IPC 投影永不含 token；生死操作走本地 IPC→CLI（本机用户权），不经网络 RPC——DENIED_RPC_METHODS「浏览器不触生死」不变量不破（K5） |
+| 引擎 token 边界 | config token 只在主进程内消费（'ready' → ShellGateway.configure）；EngineState/IPC 投影永不含 token；生死操作走本地 IPC→CLI（本机用户权），不经网络 RPC；代理面 `DENIED_RPC_METHODS（2026-12-09 用户裁：DENIED_RPC_METHODS 已移除）` 已整表移除（用户裁 2026-12-09），生死方法的权限由 node 侧 admin 档与 CLI 通道决定 |
 | 引擎网络面不扩 | 引擎仍只监听既有端口（8642/8644），鉴权矩阵不变；壳不新增任何监听（probe §3.3） |
 | CSP | gateway 下发原样（壳不注入不修改）；连接页自有 meta CSP（script-src 'self'，无 inline script） |
 | 无桥行为 | webui P1 不检测本桥，无桥行为逐字不变；P2 才 additive 消费 |

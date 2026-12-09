@@ -12,7 +12,7 @@ import { buildCapabilityManifest } from '../packages/serve/src/rpc';
 import { buildCatalog } from './rpc-catalog/catalog';
 import { collectMethodTable } from './rpc-catalog/collect';
 import { buildOpenRpc } from './rpc-catalog/openrpc';
-import { extractDeclared, extractDenied } from './rpc-catalog/source-scan';
+import { extractDeclared } from './rpc-catalog/source-scan';
 
 const repoRoot = path.resolve(import.meta.dir, '..');
 const CATALOG_PATH = 'docs/architecture/rpc-catalog.json';
@@ -37,9 +37,8 @@ async function generate(): Promise<{ catalog: string; openrpc: string; summary: 
   // version 与生产装配同源（cli.ts readPackageVersion）；tools/plugins 是运行期
   // 插件态，不进静态目录（判据①只核方法面）。
   const manifest = buildCapabilityManifest({ version: pkg.version, table });
-  const denied = extractDenied(
-    await readFile(path.join(repoRoot, 'packages/serve/src/platform/proxy-config.ts'), 'utf8'),
-  );
+  // 用户裁 2026-12-09：灾难操作表（DENIED_RPC_METHODS）移除 ⇒ 目录 denied 恒为空。
+  const denied: string[] = [];
   const declared = extractDeclared(
     await readFile(path.join(repoRoot, 'docs/architecture/gateway-rpc.md'), 'utf8'),
   );

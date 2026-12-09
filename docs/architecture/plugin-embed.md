@@ -107,7 +107,7 @@ ui_embed?: { entry: string; css?: string; runtime: { react: string; sdk: string 
   - 拒绝文案更新：embed 静态已可代理，iframe 页仍请直连 node。
 - **iframe 页（2026-11-23 用户裁决）**：iframe HTML 不经代理（白名单只转发 embed 静态资源）；
   代理模式 PluginFrame 的 iframe 源直连选中节点 `api_url`（node 静态页免鉴权，frame-src 已含
-  node origin）；桥 RPC 经平台代理（`plugin` 命名空间已入白名单，DENIED_RPC_METHODS 仍生效）。
+  node origin）；桥 RPC 经平台代理（`plugin` 命名空间已入白名单；`DENIED_RPC_METHODS（2026-12-09 用户裁：DENIED_RPC_METHODS 已移除）` 已整表移除·用户裁 2026-12-09）。
   边界全貌见 [plugins](plugins.md) 宿主面。embed 模块 URL 不变（同源才能动态 import）。
 
 ## 5. 静态缓存（static.ts）

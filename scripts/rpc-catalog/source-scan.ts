@@ -92,18 +92,6 @@ export function importMap(source: string): Map<string, string> {
   return out;
 }
 
-/** 从 proxy-config.ts 源码提取 DENIED_RPC_METHODS（未导出，构建期读单源）。 */
-export function extractDenied(source: string): string[] {
-  const anchor = source.indexOf('const DENIED_RPC_METHODS');
-  if (anchor < 0) throw new Error('scan: DENIED_RPC_METHODS anchor missing');
-  const open = source.indexOf('[', anchor);
-  if (open < 0) throw new Error('scan: DENIED set literal missing');
-  const body = source.slice(open + 1, matchDelim(source, open));
-  const names = [...body.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
-  if (names.length === 0) throw new Error('scan: DENIED set empty');
-  return names;
-}
-
 /** 从 gateway-rpc.md 标记段提取声明方法表（手写段现状＝声明集合）。 */
 export function extractDeclared(md: string): string[] {
   const begin = md.indexOf('<!-- rpc-methods:begin -->');

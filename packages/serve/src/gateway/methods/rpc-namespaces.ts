@@ -17,7 +17,7 @@
  *
  * 安全边界不变（derived 安全模型，用户认可）：
  * - fail-closed：不在本集合的命名空间仍拒（proxy-config checkRpcMethod 逻辑不变）；
- * - 进程生死 / 服务安装方法仍由 proxy-config DENIED_RPC_METHODS **手动 curated** 闸拒绝
+ * - 进程生死 / 服务安装方法不再有 DENIED 表（2026-12-09 用户裁移除）；由 node 侧 rank 闸约束
  *   （deliberate 安全边界，非副本，不从本投影派生）；
  * - node 侧每方法 permission（read/write/admin）与 session 归属闸照常执行；
  * - 插件动态命名空间白名单（plugin.<id>.<method> 的方法级白名单）仍生效。
@@ -50,7 +50,7 @@ import { TEAMS_RPC_NAMESPACES } from './teams.js';
 /**
  * 插件数据面 RPC 的动态命名空间（plugin.<id>.<method>）：方法在运行期注册，静态表
  * 不可见，无法从方法模块投影。embed 契约 §11 承诺代理模式可用（2026-11-23 用户裁决
- * 加入）；只放这一个动态命名空间，DENIED_RPC_METHODS 与插件自身的方法级白名单仍生效。
+ * 加入）；只放这一个动态命名空间；插件自身的方法级白名单仍生效（DENIED 表已移除）。
  */
 const DYNAMIC_PLUGIN_NAMESPACE = 'plugin';
 
