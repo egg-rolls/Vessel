@@ -2982,6 +2982,12 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
   }
 
   /**
+   * R-02 F3 撤下信号（reason 值集）：`recalled` 撤回、`consumed` 已消费、`discarded` 丢弃。
+   * 三者都表示「这条 inbox 消息不再等待执行」⇒ 待执行行整条撤下，且该帧本身不渲染。
+   * 只认白名单值，未知 reason 一律按插入处理（不猜）。
+   */
+  const WITHDRAWN_REASONS = new Set(['recalled', 'consumed', 'discarded']);
+  /**
    * R-02 F3 撤回账本：backend 在 recall/discard 时复用同事件带 `reason:'recalled'`
    * （additive reason 值·同 envelope）⇒ 该 `message_id` 的待执行行整条撤下。
    * `reason:'busy'` 插入、`'recalled'` 撤下；撤回事件本身**不渲染**。
@@ -2991,7 +2997,7 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
     if (
       item.kind === 'notice' &&
       item.event.type === 'agent.inbox.pending' &&
-      item.event.data?.reason === 'recalled'
+      WITHDRAWN_REASONS.has(String(item.event.data?.reason ?? ''))
     ) {
       const id = String(item.event.data?.message_id ?? '');
       if (id) recalledInboxIds.add(id);
@@ -3011,7 +3017,7 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
     if (item.kind === 'notice' && item.event.type === 'agent.inbox.pending') {
       const mid = String(item.event.data?.message_id ?? '');
       if (
-        item.event.data?.reason === 'recalled' ||
+        WITHDRAWN_REASONS.has(String(item.event.data?.reason ?? '')) ||
         settledInboxIds.has(mid) ||
         recalledInboxIds.has(mid) ||
         (mid !== '' && seenPendingIds.has(mid))
