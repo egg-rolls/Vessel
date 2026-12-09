@@ -344,12 +344,15 @@ export function TranscriptWindow({
       if (entry.event.type !== 'agent.inbox.changed') continue;
       const data = entry.event.data as { reason?: unknown; message_ids?: unknown } | undefined;
       const reason = typeof data?.reason === 'string' ? data.reason : '';
-      // **只认 discarded**：它是终态且**没有后续 user.message**，只能靠这里撤下。
-      // consumed/claimed 都有后续 user.message，而 changed 帧实测**早到约 3.4s**
-      // （contractor 影子前端 e2e：changed +1721ms vs user.message +5123ms）⇒
-      // 提前撤下会造成「行消失 → 3.4s 后消息才出现」的跳变。故这两者一律等
-      // settledInboxIds（user.message 兄弟键）原位归并，不做任何提前撤下。
-      if (reason !== 'discarded') continue;
+      // 撤下集＝{discarded, claimed}：两者都**没有后续 user.message** ⇒ changed 帧是唯一撤下信号，
+      // 撤下后不会 append，故无跳变风险。
+      // - discarded：清理丢弃（终态）。
+      // - claimed：主动拿走正文 —— claim 走 store.claim ＋ beforeClaim/withdrawQueuedRuns
+      //   （取消 queued run，**不起新 run**）⇒ 正文不作为新 run input ⇒ 无 user.message。
+      // **consumed 排除**：真 run 起来了会有 user.message，而 changed{consumed} 实测早到约 3.4s
+      // （changed +1721ms vs user.message +5123ms）⇒ 提前撤下会造成「行消失→数秒后消息才出现」跳变；
+      // 一律等 settledInboxIds（user.message 兄弟键）原位归并。
+      if (reason !== 'discarded' && reason !== 'claimed') continue;
       const list = data?.message_ids;
       if (!Array.isArray(list)) continue;
       for (const id of list) if (typeof id === 'string' && id.length > 0) ids.add(id);
