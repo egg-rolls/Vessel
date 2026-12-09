@@ -3262,6 +3262,10 @@ export class AgentServiceImpl implements AgentService {
   /** 关闭 agent 的所有 body（cancel/dispose/release） */
   private async disposeAgentBodies(record: MemberRecord): Promise<void> {
     const entries = [...(this.executionUnitRegistry.get(record.id)?.values() ?? [])];
+    // 多 body 时的等待预算是**共享**的一段（不是每具 body 各给一份）：卡住的在途工具
+    // 若按体累加，3 具 body 就能把 `agents.close` 拖到 9s。预算花完 ⇒ 后面的 body 直接走
+    // force 收口（`failed`＋`process_lost`），终态照样落，只是不再白等。
+    const settleDeadline = Date.now() + this.abandonSettleGraceMs;
     for (const entry of entries) {
       // 0.32：body 关闭时旧 hook 立即停止读取 inbox；通知队列同时清空。
       this.runtime.disableInbox?.(entry.bindingId);
@@ -3279,7 +3283,7 @@ export class AgentServiceImpl implements AgentService {
       // `disposeEntry` 释放 SessionLease。`release` 会把 fence +1，而在飞 run 的
       // failed/cancelled/interrupted 终态写是 bestEffort 的 fencing 校验 ⇒ 顺序反了就是
       // 「终态被 stale_fence 静默丢弃、RunRecord 永停 running」（僵死源头）。
-      await this.settleInFlightRunBeforeDispose(entry, 'agent closed');
+      await this.settleInFlightRunBeforeDispose(entry, 'agent closed', settleDeadline);
       entry.retired = true;
       entry.state = 'closed';
       entry.primary = false;
@@ -3316,6 +3320,7 @@ export class AgentServiceImpl implements AgentService {
   private async settleInFlightRunBeforeDispose(
     entry: ExecutionUnitEntry,
     reason: string,
+    deadline?: number,
   ): Promise<void> {
     const active = entry.active;
     if (active === undefined) return;
@@ -3334,7 +3339,7 @@ export class AgentServiceImpl implements AgentService {
 
     const handle = entry.activeHandle;
     if (handle !== undefined) {
-      await this.awaitRunSettled(handle);
+      await this.awaitRunSettled(handle, deadline);
       if (handle.terminal()) return; // 3. 自然收口已落终态 ⇒ 不 force、零改动
     }
 
@@ -3370,10 +3375,16 @@ export class AgentServiceImpl implements AgentService {
    *
    * 语义：**只等，不杀**。等到 ⇒ 自然终态（cancelled / interrupted / completed）；
    * 等不到 ⇒ 调用方转 force 收口。`graceMs = 0` ⇒ 立即返回（测试 / 明确不要等）。
+   *
+   * `deadline`（epoch ms，可选）：多 body 关闭时的**共享**预算（见 `disposeAgentBodies`）——
+   * 只等到这个绝对时刻，不给自己再开一份 grace。过了 ⇒ 立即返回转 force。
    */
-  private async awaitRunSettled(handle: ExecutionUnitRunHandle): Promise<void> {
+  private async awaitRunSettled(handle: ExecutionUnitRunHandle, deadline?: number): Promise<void> {
     if (handle.terminal()) return;
-    const graceMs = this.abandonSettleGraceMs;
+    const graceMs =
+      deadline === undefined
+        ? this.abandonSettleGraceMs
+        : Math.min(this.abandonSettleGraceMs, Math.max(0, deadline - Date.now()));
     if (graceMs <= 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

@@ -25,19 +25,20 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import * as os from 'node:os';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   FileRunRecordStore,
+  MemoryEventStream,
   type RunRecord,
   type SessionEventLogPort,
   type SessionEventRecord,
 } from '../../packages/core/src/index';
-import { isResumableStatus } from '../../packages/serve/src/durable';
-import { LeaseExpiredError } from '../../packages/core/src/types/lease';
 import { SessionRunJournal } from '../../packages/core/src/runtime/run-journal';
+import { LeaseExpiredError } from '../../packages/core/src/types/lease';
+import { isResumableStatus } from '../../packages/serve/src/durable';
 import { FileLeaseService } from '../../src/run/lease-service';
 import { startOrphanRunReconciler } from '../../src/run/orphan-run-reconciler';
 import {
@@ -45,7 +46,7 @@ import {
   RUN_LOST_ERROR,
   settleAbandonedRun,
 } from '../../src/run/run-settlement';
-import { acquireSessionLock } from '../../src/session/session-lock';
+import { sessionLockPath } from '../../src/session/session-lock';
 
 const HOUR = 3_600_000;
 
@@ -225,7 +226,12 @@ describe('q-zombie-origin-prevention ② 幂等三约束', () => {
       phase: 'tool' as const,
       retryable: true,
     };
-    await fx.save({ run_id: runId, session_id: sessionId, error_envelope: existing, error: 'boom' });
+    await fx.save({
+      run_id: runId,
+      session_id: sessionId,
+      error_envelope: existing,
+      error: 'boom',
+    });
 
     const result = await settleAbandonedRun(
       { run_id: runId, session_id: sessionId, reason: 'agent closed' },
@@ -338,17 +344,26 @@ describe('q-zombie-origin-prevention 负控：未 close/cancel 的在飞 run 不
     await fx.save({ run_id: runId, session_id: sessionId });
     const md5Before = await fx.md5(runId);
 
-    const held = await acquireSessionLock({ tenantDir: fx.tenantDir, kind: 'run', id: runId });
+    // 锁是**跨进程**互斥：同进程重复获取只做引用计数（`session-lock.ts` `held` 表）。
+    // 所以这里按另一台活着的写者布场 —— 直接落锁文件（pid 非本进程、判活由 ctx 注入），
+    // 这是生产里「M-2 / 另一实例正在写同一条 run」的真实形态。
+    const lockPath = sessionLockPath(fx.tenantDir, 'run', runId);
+    await mkdir(dirname(lockPath), { recursive: true });
+    await writeFile(
+      lockPath,
+      `${JSON.stringify({ pid: 424242, started_at: Date.now(), host: os.hostname(), run_id: runId })}\n`,
+      { mode: 0o600 },
+    );
     try {
       const result = await settleAbandonedRun(
         { run_id: runId, session_id: sessionId, reason: 'agent closed' },
-        fx.ctx,
+        { ...fx.ctx, isPidAlive: () => true },
       );
       expect(result.outcome).toBe('busy');
       expect(await fx.md5(runId)).toBe(md5Before);
       expect(fx.eventLog.appends()).toBe(0);
     } finally {
-      await held.release();
+      await rm(lockPath, { force: true });
     }
   });
 
@@ -414,7 +429,7 @@ describe('q-zombie-origin-prevention ⑤ 背离机制锁（为什么必须「先
 
     const journal = new SessionRunJournal(
       { runStore: fx.store, fenceOf: (kind, key) => fx.lease.fenceOf(kind, key) },
-      { runId, sessionId },
+      { runId, sessionId, events: new MemoryEventStream() },
     );
 
     // close 路径释放租约 ⇒ fence 越过记录里的 token
@@ -423,9 +438,12 @@ describe('q-zombie-origin-prevention ⑤ 背离机制锁（为什么必须「先
     const md5Before = await fx.md5(runId);
 
     // core 的 failed / cancelled / interrupted 终态写（bestEffort=true）⇒ 静默无写
-    await journal.saveCheckpoint({ ...record, status: 'cancelled', updated_at: Date.now() }, {
-      bestEffort: true,
-    });
+    await journal.saveCheckpoint(
+      { ...record, status: 'cancelled', updated_at: Date.now() },
+      {
+        bestEffort: true,
+      },
+    );
     expect(await fx.md5(runId)).toBe(md5Before);
     expect((await fx.load(runId))?.status).toBe('running');
 
@@ -443,7 +461,10 @@ describe('q-zombie-origin-prevention ⑤ 背离机制锁（为什么必须「先
 
 describe('q-zombie-origin-prevention ⑤ 源码顺序锁（close 路径：先收口，后 dispose）', () => {
   it('`disposeAgentBodies` 里 settleInFlightRunBeforeDispose 先于 disposeEntry', async () => {
-    const source = await readFile(join(import.meta.dir, '../../packages/agent/src/service.ts'), 'utf8');
+    const source = await readFile(
+      join(import.meta.dir, '../../packages/agent/src/service.ts'),
+      'utf8',
+    );
     const bodyStart = source.indexOf('private async disposeAgentBodies(');
     expect(bodyStart).toBeGreaterThan(0);
     const bodyEnd = source.indexOf('// ─── 统一准入', bodyStart);
@@ -455,6 +476,52 @@ describe('q-zombie-origin-prevention ⑤ 源码顺序锁（close 路径：先收
     expect(disposeIdx).toBeGreaterThan(0);
     // 顺序即根因修复点：收口（含等待）必须发生在 disposeEntry（→ releaseLeases，fence+1）之前。
     expect(settleIdx).toBeLessThan(disposeIdx);
+  });
+
+  it('收口方法的内部次序：读 fence → 发 abort → 有界等待 → 自然终态放行 → force 兜底', async () => {
+    const service = await readFile(
+      join(import.meta.dir, '../../packages/agent/src/service.ts'),
+      'utf8',
+    );
+    const start = service.indexOf('private async settleInFlightRunBeforeDispose(');
+    expect(start).toBeGreaterThan(0);
+    const end = service.indexOf('private async awaitRunSettled(', start);
+    expect(end).toBeGreaterThan(start);
+    const method = service.slice(start, end);
+    const at = (needle: string): number => {
+      const index = method.indexOf(needle);
+      expect(index).toBeGreaterThan(0);
+      return index;
+    };
+    // fence 必须在 cancel / 等待之前读（等完可能已被别人推过 ⇒ 会误判 superseded）。
+    const fenceIdx = at('this.runtime.sessionLeaseToken?.(');
+    const cancelIdx = at('this.runtime.cancel(entry.runtimeMember)');
+    const waitIdx = at('await this.awaitRunSettled(handle');
+    const terminalIdx = at('if (handle.terminal()) return;');
+    const forceIdx = at('await settle({');
+    expect(fenceIdx).toBeLessThan(cancelIdx);
+    expect(cancelIdx).toBeLessThan(waitIdx);
+    expect(waitIdx).toBeLessThan(terminalIdx);
+    // ③ 非误伤：自然收口的 run 在这里直接返回，绝不进 force 分支。
+    expect(terminalIdx).toBeLessThan(forceIdx);
+  });
+
+  it('多 body 关闭共享一段等待预算（不按体累加）', async () => {
+    const service = await readFile(
+      join(import.meta.dir, '../../packages/agent/src/service.ts'),
+      'utf8',
+    );
+    const bodyStart = service.indexOf('private async disposeAgentBodies(');
+    const bodyEnd = service.indexOf('// ─── 统一准入', bodyStart);
+    const body = service.slice(bodyStart, bodyEnd);
+    // 预算在循环**外**算一次，逐体传下去（`deadline`），否则 N 具卡住的 body = N × grace。
+    const deadlineIdx = body.indexOf(
+      'const settleDeadline = Date.now() + this.abandonSettleGraceMs;',
+    );
+    const loopIdx = body.indexOf('for (const entry of entries)');
+    expect(deadlineIdx).toBeGreaterThan(0);
+    expect(loopIdx).toBeGreaterThan(deadlineIdx);
+    expect(body).toContain("'agent closed', settleDeadline");
   });
 
   it('收口路径只写 failed：源码里没有把收口结果写成 interrupted 的分支', async () => {
@@ -473,8 +540,9 @@ describe('q-zombie-origin-prevention ⑤ 源码顺序锁（close 路径：先收
       join(import.meta.dir, '../../packages/agent/src/service.ts'),
       'utf8',
     );
-    const calls = service.match(/this\.settleAbandonedRun\(/g) ?? [];
-    expect(calls).toHaveLength(1);
+    // 端口以**值**取出后调用（`settle(...)`），所以这里数绑定点而不是 `this.xxx(` ——
+    // 绑定点必须唯一，否则就是第二条收口路径。
+    expect(service.match(/const settle = this\.settleAbandonedRun;/g) ?? []).toHaveLength(1);
     // 装配：agent-assembly 一处注入
     const assembly = await readFile(
       join(import.meta.dir, '../../src/runtime/agent-assembly.ts'),
@@ -487,8 +555,22 @@ describe('q-zombie-origin-prevention ⑤ 源码顺序锁（close 路径：先收
     const end = service.indexOf('private async awaitRunSettled(', start);
     expect(end).toBeGreaterThan(start);
     const method = service.slice(start, end);
-    expect(method).toContain('this.settleAbandonedRun(');
+    expect(method).toContain('const settle = this.settleAbandonedRun;');
+    expect(method.match(/await settle\(\{/g) ?? []).toHaveLength(1);
     // 负控的结构保证：这套收口没有周期驱动（M-2 的定时器只属于 orphan-run-reconciler）。
     expect(method).not.toContain('setInterval');
+  });
+
+  it('`run-settlement` 从不主动扫：没有定时器 / 目录遍历 / 全量枚举', async () => {
+    const source = await readFile(join(import.meta.dir, '../../src/run/run-settlement.ts'), 'utf8');
+    const code = source
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('*') && !line.trimStart().startsWith('//'))
+      .join('\n');
+    // 只有调用点（明确的 abandon 点）能把 run 送进来；本模块自己绝不发起收口。
+    expect(code).not.toContain('setInterval');
+    expect(code).not.toContain('setTimeout');
+    expect(code).not.toContain('readdir');
+    expect(code).not.toContain('startOrphan');
   });
 });

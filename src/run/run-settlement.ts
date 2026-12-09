@@ -62,13 +62,13 @@
  * @module vessel/run/run-settlement
  */
 
-import {
-  type ErrorEnvelope,
-  type LeaseKind,
-  type Logger,
-  type RunRecord,
-  type RunRecordStore,
-  type SessionEventLogPort,
+import type {
+  ErrorEnvelope,
+  LeaseKind,
+  Logger,
+  RunRecord,
+  RunRecordStore,
+  SessionEventLogPort,
 } from '../../packages/core/src/index';
 import { acquireSessionLock, SessionLockedError } from '../session/session-lock';
 
@@ -286,11 +286,7 @@ export async function settleAbandonedRun(
     }
     // 「已被接管」判定：别人把会话 lease 的 fence 推过了我们手里的 token ⇒ 这条会话
     // 已经不归这具（正在关的）body 管，那条 run 由新持有者负责，本模块收手。
-    if (
-      input.fencing_token !== undefined &&
-      ctx.fenceOf !== undefined &&
-      input.fencing_token > 0
-    ) {
+    if (input.fencing_token !== undefined && ctx.fenceOf !== undefined && input.fencing_token > 0) {
       try {
         const current = await ctx.fenceOf('session', fresh.session_id);
         if (current > input.fencing_token) {

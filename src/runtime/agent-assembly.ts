@@ -54,9 +54,9 @@ import { scanResumeMeta } from '../node/resume-scan';
 import { markStartup } from '../observability/startup-timing';
 import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin-config';
 import type { DurableRunHandleLike } from '../run/durable-wiring';
+import { createAbandonRunSettlement } from '../run/run-settlement';
 import { callbackRoute } from '../tools-engine/wiring';
 import { type AgentActivityWatch, createAgentActivityWatch } from './agent-activity-watch';
-import { createAbandonRunSettlement } from '../run/run-settlement';
 import { bindAgentEventsService } from './agent-events-bridge';
 import { registerBashJobDelivery } from './bash-job-delivery';
 import { resolveDefaultTeamAnchor, resolveDefaultTeamWorkspace } from './bootstrap-connect';
@@ -334,6 +334,9 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     isMuted: (parentSessionId, childAgentId) =>
       isSubscriptionMuted(parentSessionId, `agent:${childAgentId}`),
   });
+  // q-zombie-orphan-origin-prevention：源头收口端口的 fence 读口 —— 窄化到局部常量，
+  // 避免在回调里写非空断言（`bundle.leaseService` 生命周期与装配同长）。
+  const settlementLease = bundle.leaseService;
   const wiring = await createAgentServiceWiring({
     // 来源行的 node 段与 federation 端口共用 nodeIdentity：federation 关掉时
     // 来源行仍要本机 node 段，不能只挂在 send port 上。
@@ -365,9 +368,10 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
             runStore,
             ...(eventLog !== undefined ? { eventLog } : {}),
             logger,
-            ...(bundle.leaseService !== undefined
+            ...(settlementLease !== undefined
               ? {
-                  fenceOf: (kind, key) => bundle.leaseService!.fenceOf(kind, key),
+                  // 收口端口据此判「这条会话是否已被别人接管」（fence 越过手里的 token ⇒ 不越权）。
+                  fenceOf: (kind, key) => settlementLease.fenceOf(kind, key),
                 }
               : {}),
           }),
