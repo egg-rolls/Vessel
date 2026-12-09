@@ -262,6 +262,15 @@ export function drainSkippedHint(reason: string): { hint_key: string; hint: stri
         hint_key: 'error.hint.node_drain_timeout',
         hint: 'Node did not exit within the stop timeout; active runs may still be draining. Inspect runs.list or force-stop.',
       };
+    // P0-stop-restart-failloud：blocked 此前落到 default ⇒ **无指引**，停止方在
+    // 「drain 受理了但进程不退」时静默继续。blocked 语义＝node 自报 safepoint 预算
+    // 到点、fence 保持、后台续 drain，进程仍活 ⇒ 停止方**不强杀**（用户裁定 #5），
+    // 但必须 fail-loud 并把人工处置路径写清。
+    case 'blocked':
+      return {
+        hint_key: 'error.hint.node_drain_blocked',
+        hint: 'Node accepted the stop but its drain is blocked (safepoint budget reached): the fence stays up and the process is still running. This stop/restart does NOT force-kill it. Wait for the drain to finish, or stop it manually: `vessel node stop --force` (Windows: `taskkill /PID <pid> /T /F`), then retry.',
+      };
     case 'quiesce_timeout':
       return {
         hint_key: 'error.hint.node_drain_quiesce_timeout',
@@ -278,6 +287,61 @@ export function formatWaited(ms: number): string {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return minutes > 0 ? `${minutes}m${String(seconds).padStart(2, '0')}s` : `${seconds}s`;
+}
+
+/** 一个「停止后仍存活」的进程（停止段收尾校验用；不含 token）。 */
+export interface StuckProcess {
+  kind: string;
+  name: string;
+  pid: number;
+}
+
+/** 停止段收尾校验结果：目标集是否**确已全部退出**。 */
+export interface StuckVerification {
+  allExited: boolean;
+  stuck: StuckProcess[];
+}
+
+/**
+ * P0-stop-restart-failloud：停止段收尾校验 —— 目标进程**确已退出**才算停成。
+ *
+ * 为什么需要：drain blocked（node 自报 safepoint 预算到点、fence 保持、后台续
+ * drain）时停止方**不强杀**（用户裁定 #5「绝不自动强杀」），旧实现随后既不报告
+ * 也不校验就继续启动流程 ⇒ 旧 node 仍占端口、新 node 起不来 ⇒ 平台新 / node 旧
+ * 的版本永久错配。本函数把「进程还在」变成**显式失败**：判据单源
+ * `isProcessAlive(pid)`（process.kill(pid,0)），不看 pid 文件、不看 health
+ * （health 绿 ≠ 进程是我们刚停的那个）。
+ *
+ * 纯观测：不终止、不打印、不落盘（不强杀红线在这里同样成立）。
+ */
+export async function verifyProcessesExited(
+  targets: readonly { kind?: string; name: string; pid?: number }[],
+  options: { isAlive?: (pid: number) => boolean } = {},
+): Promise<StuckVerification> {
+  const isAlive = options.isAlive ?? isProcessAlive;
+  const stuck: StuckProcess[] = [];
+  for (const target of targets) {
+    const pid = target.pid;
+    if (pid === undefined) continue;
+    if (!isAlive(pid)) continue;
+    stuck.push({ kind: target.kind ?? 'node', name: target.name, pid });
+  }
+  return { allExited: stuck.length === 0, stuck };
+}
+
+/**
+ * 未退出进程的一行人工处置指引（fail-loud 上报正文；不含 token）。
+ * 只给路径，不自动执行——强杀永远由人显式发起。
+ */
+export function stuckProcessGuidance(stuck: readonly StuckProcess[]): string {
+  if (stuck.length === 0) return '';
+  const list = stuck.map((item) => `${item.kind} ${item.name} (pid ${item.pid})`).join(', ');
+  return (
+    `${list} still running after stop — NOT force-killed (force=false policy). ` +
+    'Stop it manually, then retry: `vessel node stop --force` ' +
+    '(Windows: `taskkill /PID <pid> /T /F`). ' +
+    'Starting a new node now would collide on its port and leave platform new / node old.'
+  );
 }
 
 /**
