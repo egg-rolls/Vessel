@@ -39,6 +39,7 @@ import {
 } from '../run/durable-wiring';
 import { acquireSessionLock } from '../session/session-lock';
 import type { BootstrapResult } from './bootstrap-types';
+import { isStartupRecoveryInFlight } from './startup-recovery-gate';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
 
 /** durable resume 输入：trunk 稳定引用 + agentControl 活引用 getter。 */
@@ -315,6 +316,17 @@ export function createNodeRestartSurface(ctx: NodeRestartContext) {
       // 只在预约真被撤销时发；发射失败不阻断撤销（publisher 内隔离）。
       if (cancelled) ctx.lifecycle?.aborted();
       return { cancelled, session_id: sessionId, ...(blockers ? { blockers } : {}) };
+    }
+    // 恢复链方向②（q-restart-startup-race·与方向① listen-first 联动）：启动恢复在飞
+    // （agent.resume 88.5s 期间端口已可达）⇒ 同步明拒第二次 restart 预约，防对正在恢复
+    // 的进程再开一轮 drain+spawn（ops 事故：一次重启变两次）。不排队（无 last-wins/异步
+    // 送达面问题）；调用方拿显式拒因自行改约。cancel 路径已在上方返回，不受本闸。
+    if (isStartupRecoveryInFlight()) {
+      throw new RpcError(
+        'startup_in_progress',
+        'node is still starting (startup recovery in progress); restart reservation ' +
+          'rejected — retry after the node reports ready',
+      );
     }
     // q-restart-p2a（§11.3 裁定⑧）：drain 中不改道——fence 已开时重复预约 /
     // 改模式一律拒绝，并如实回报当前模式（blocked 态后到显式 force 是 AI 新决定，

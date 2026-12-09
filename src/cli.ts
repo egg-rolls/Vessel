@@ -198,6 +198,10 @@ import { hasBootRegistryKey, legacyPresentFromSources } from './runtime/model-re
 import { installProcessErrorHandlers } from './runtime/process-handlers';
 import { createRuntimeNoticeBus } from './runtime/runtime-notice';
 import { RUNTIME_NOTICE_HOOK } from './runtime/runtime-notice-hook';
+import {
+  markStartupRecoveryDone,
+  markStartupRecoveryInFlight,
+} from './runtime/startup-recovery-gate';
 import { normalizeBridgeDeny } from './runtime/vessel-meta';
 import { createContextCompositionSource } from './session/context-composition';
 import { createContextUsageSource } from './session/context-usage';
@@ -1157,28 +1161,10 @@ async function runWithConfig(result: BootstrapResult) {
           });
         }
       }
-      // q-restart-p2b 启动序终定（§11.1）：恢复链在 liveness sweep **之后**执行——
-      // sweep 已把硬崩 stale running 修成 interrupted，auto-resume 再判 boundary/intent
-      // 标记（重 attach 扫描 / 对账已在 bootstrap 装配内先行）。顺序：auto-resume →
-      // node-resume 有疤卡 → recoverPendingInputs（skipSessions 防双投）。失败不阻断。
-      try {
-        await result.agent.runStartupRecovery?.();
-      } catch (error) {
-        logger.warn('agent.startup_recovery.failed', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-      try {
-        const dispatchSweep = await result.agent.service.startupDispatchSweep();
-        if (dispatchSweep.lit > 0) {
-          logger.info('agent.inbox.sweep_done', { ...dispatchSweep });
-        }
-        noteStartup('sweep.dispatched', dispatchSweep.dispatched);
-      } catch (error) {
-        logger.warn('agent.inbox.sweep_error', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
+      // 恢复链（runStartupRecovery）＋dispatch sweep 已移到 listen＋gateway.pid **之后**
+      // （方向①·见下方 markStartup('ready') 前）：端口先可达，88.5s agent.resume 不再
+      // 造成「启动期端口无监听」的不可达假象，编排者完成判据（pid+started_at）也能早验证。
+      // §11.1 相对顺序不变：liveness sweep → 有疤卡 → runStartupRecovery → dispatch sweep。
     }
     // 0.15：serve 的 config.set 写回面（对象变量避免对 ConfigGatewayOptionsLike 的
     // 多余属性检查；serve 合入 0.15 后该字段会被正式识别）。
@@ -2392,6 +2378,40 @@ async function runWithConfig(result: BootstrapResult) {
         process.exit(1);
       }
       console.warn(`⚠ ${message}`);
+    }
+    // 恢复链方向①（q-restart-startup-race·arch-lead 裁）：listen＋gateway.pid 已就位，
+    // 现在才跑 auto-resume（88.5s 热点）。端口先可达 ⇒ 启动期不再有「端口无监听」的
+    // 不可达假象，编排者完成判据（pid+started_at）早验证（不再 60s 预算耗尽报 unknown）。
+    // §11.1 相对顺序保持：liveness sweep → 有疤卡 → runStartupRecovery → dispatch sweep。
+    // 方向②联动：恢复在飞期间 startup-recovery-gate 置位，预约面明拒第二次 restart
+    // （同步 startup_in_progress·不排队），防「一次重启变两次」。失败必置 done（finally）。
+    if (result.agent !== undefined) {
+      markStartupRecoveryInFlight();
+      try {
+        // q-restart-p2b：恢复链在 liveness sweep **之后**——sweep 已把硬崩 stale running
+        // 修成 interrupted，auto-resume 再判 boundary/intent 标记。顺序：auto-resume →
+        // node-resume 有疤卡 → recoverPendingInputs（skipSessions 防双投）。失败不阻断。
+        try {
+          await result.agent.runStartupRecovery?.();
+        } catch (error) {
+          logger.warn('agent.startup_recovery.failed', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        try {
+          const dispatchSweep = await result.agent.service.startupDispatchSweep();
+          if (dispatchSweep.lit > 0) {
+            logger.info('agent.inbox.sweep_done', { ...dispatchSweep });
+          }
+          noteStartup('sweep.dispatched', dispatchSweep.dispatched);
+        } catch (error) {
+          logger.warn('agent.inbox.sweep_error', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      } finally {
+        markStartupRecoveryDone();
+      }
     }
     // 「就绪」的判据 = 监听已在 + `gateway.pid` 已写（外部探活靠这两件事）：
     // 到这里启动分期收口，之后的时间不再算启动。

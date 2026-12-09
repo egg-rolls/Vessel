@@ -56,6 +56,10 @@ export const FROZEN_RPC_ERROR_CODES = [
   // q-restart-p2a（§11.3 裁定⑧）：drain 中不改道——fence 已开时重复预约 / 改模式
   // 拒绝，message 回报当前模式。**可重试**：等本次 drain 收口（或重启回来）再约。
   'already_draining',
+  // 恢复链方向②（q-restart-startup-race·与方向① listen-first 联动）：启动恢复在飞
+  // （agent.resume 期间端口已可达）⇒ 同步明拒第二次 restart 预约，防一次重启变两次。
+  // **可重试**：等 node 报 ready 再约（与 already_draining/gateway_restarting 同口径）。
+  'startup_in_progress',
   // 0.54 B1（ADR-105 §6 / D4）：时间线订阅的两个稳定码。
   // - `legacy_session_unsupported`：**0.54 之前的旧格式会话**（只有 `events.ndjson`、
   //   没有 timeline 标记）。0.55 起「只读冻结」不再是中间态：这种目录读、写、迁移全不支持，
@@ -171,6 +175,10 @@ const ENTRIES: Readonly<Record<string, Omit<ErrorCodeMeta, 'code'>>> = {
   already_draining: meta('node', 'lifecycle', true, {
     rpcCode: 'already_draining',
     since: 'q-restart-p2a',
+  }),
+  startup_in_progress: meta('node', 'lifecycle', true, {
+    rpcCode: 'startup_in_progress',
+    since: 'q-restart-startup-race',
   }),
   legacy_session_unsupported: meta('timeline', 'storage', false, {
     rpcCode: 'legacy_session_unsupported',
