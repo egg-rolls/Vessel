@@ -51,6 +51,7 @@ import {
   MemoryPluginHost,
   OpenAICompatibleProvider,
   type Plugin,
+  startDeadline,
   writeStderrNotice,
 } from '../../packages/core/src/index';
 import { resolveDataDir } from '../data/data-paths';
@@ -81,14 +82,21 @@ function notifyUnknownProvider(providerName: string, baseUrl: string, model: str
   );
 }
 
-/** 裸 fallback 没有 withRetry/withTimeout；文案只含 provider 名与端点，不含密钥。 */
+/** 裸 fallback 的总时限（缺省 30min；`provider.timeout_ms<=0` 关闭）。 */
+function readBareTotalTimeoutMs(config: VesselConfig): number {
+  const raw = (config.provider as Record<string, unknown> | undefined)?.timeout_ms;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw > 0 ? raw : 0;
+  return 1_800_000;
+}
+
+/** 裸 fallback 没有 withRetry（仍有总时限兜底）；文案只含 provider 名与端点，不含密钥。 */
 function notifyBareFallback(providerName: string, baseUrl: string): void {
   if (bareFallbackNoticeShown) return;
   bareFallbackNoticeShown = true;
   writeStderrNotice(
     `[vessel] Provider "${providerName}" fallback uses a bare OpenAI-compatible client ` +
-      `without retry/timeout (endpoint: "${baseUrl}"); install the provider-openai plugin ` +
-      'to enable retries and the default 120s timeout.\n',
+      `without retry (endpoint: "${baseUrl}"); a total-timeout guard still applies. ` +
+      'Install the provider-openai plugin to enable retries and idle+total timeouts.\n',
   );
 }
 
@@ -486,7 +494,7 @@ export async function createModelRegistryWiring(options: {
 
     // 损坏安装（provider-openai 缺失）：保留裸构造，但没有 retry/timeout。
     notifyBareFallback(resolved.provider, baseUrl);
-    return new OpenAICompatibleProvider({
+    const bare = new OpenAICompatibleProvider({
       api_key: apiKey,
       base_url: baseUrl,
       model: resolved.wireModel,
@@ -495,6 +503,23 @@ export async function createModelRegistryWiring(options: {
       top_p: resolved.param?.topP,
       prompt_cache: resolved.promptCache,
     });
+    // 裸 fallback（provider-openai 缺失的损坏安装）也要有**总时限兜底**，避免永久挂起
+    // （用户裁 2026-12-09：空闲+总时限双层；此处无插件装饰器，用 core startDeadline）。
+    const bareTotalMs = readBareTotalTimeoutMs(config);
+    return {
+      ...bare,
+      async chat(req) {
+        const deadline = startDeadline(bareTotalMs);
+        try {
+          return await bare.chat({
+            ...req,
+            signal: req.signal ? AbortSignal.any([req.signal, deadline.signal]) : deadline.signal,
+          });
+        } finally {
+          deadline.dispose();
+        }
+      },
+    };
   }
 
   /**
