@@ -24,12 +24,15 @@
  *   「取消排队」（recall 真删）、「我已处理」（claim：标 consumed，拿走这次投递）与
  *   「打断插入」（interrupt：打断当前 run 把这条插队首，经 ConfirmDialog 确认，D-A 用户裁准），
  *   成功后那条从条带上消失；
- * - agent 源（父 agent 发给本会话的消息）：**一颗**「取消 hold / 留档」（`canUnhold`
- *   判定：非 human 源 + 当前 `held`）。它的 recall 语义是 unhold 留档（消息退回可读
- *   unread，模型仍能 read），所以那颗键说的是「留档」而不是「撤掉」—— 按下去条目**不会
- *   从条带上消失**，只是不再被 hold 住、不再随这次投递（这与 `agents.recall` 自己的分档
- *   同一个判据：`source === 'human'` 才真删）。claim 在它身上仍然没有立场（人不能替这具
- *   body 处理掉别人给它的输入），所以 `agents.claim` 在前端**只对 human 源开放**。
+ * - agent 源（父 agent 发给本会话的消息）：**两颗** ——
+ *   ①「取消 hold / 留档」（`canUnhold`：非 human 源 + 当前 `held`）：recall 的缺省语义是
+ *     unhold 留档（消息退回可读 unread，模型仍能 read），按下去条目**不会消失**；
+ *   ②「移除」（2026-12-09 用户直报裁定，additive）：**复用 human 那一颗的实现**
+ *     （同一个 `handleCancel`），但显式传 `agents.recall{discard:true}` ⇒ **无论来源真删**，
+ *     成功后条目从条带消失、且不再可读。用户报的「归档了还能读到、还显示」正是缺省
+ *     unhold 语义造成的，故移除键必须带 `discard`。
+ *   claim 在它身上仍然没有立场（人不能替这具 body 处理掉别人给它的输入），
+ *   所以 `agents.claim` 在前端**只对 human 源开放**。
  *
  * 这就是 0.53 那条 `from === 'human'` 等值过滤的去向：它当时兼任两件事 ——「别串台」
  * 和「只收人的字」。「别串台」的真判据是 `session_id`（降级为写操作判据，见
@@ -253,7 +256,10 @@ function PendingRow({
       fullText={fullText}
       peekFailed={peekFailed}
       onExpand={onExpand}
-      onCancel={human ? onCancel : undefined}
+      // 用户裁（2026-12-09 直报）：AI 源也要有「移除」键，复用 human 那一颗的实现。
+      // 真删由 `agents.recall{discard:true}` 保证（见 handleCancel），不再按来源闸掉。
+      onCancel={onCancel}
+      {...(human ? {} : { cancelLabel: t('common.remove') })}
       onEdit={human ? onEdit : undefined}
       onClaim={human || claimable ? onClaim : undefined}
       onUnhold={onUnhold}
@@ -785,7 +791,7 @@ export function PendingStrip({
    * 集合里，重读确认同一份真相；失败 / 未受理则重读一次与服务端对齐，并给出提示，不本地假装成功。
    */
   const handleCancel = useCallback(
-    async (messageId: string) => {
+    async (messageId: string, opts?: { removed?: boolean }) => {
       const agentId = current?.agentId;
       if (agentId === undefined) return;
       setCancelling((prev) => new Set(prev).add(messageId));
@@ -793,6 +799,9 @@ export function PendingStrip({
         const result = await client.rpc<AgentRecallResponse>('agents.recall', {
           agent_id: agentId,
           message_ids: [messageId],
+          // 用户裁：移除＝真删，**不分来源**。缺省语义（非 human ⇒ unhold 留档）会让
+          // 「归档了还能读到、还显示」——正是用户直报的那个 bug，故这里显式要求 discard。
+          discard: true,
         });
         const deleted = Array.isArray(result?.deleted) ? result.deleted : [];
         if (deleted.includes(messageId)) {
@@ -804,7 +813,10 @@ export function PendingStrip({
                   entries: prev.entries.filter((entry) => entry.message_id !== messageId),
                 },
           );
-          toast.success(t('chat.toast.queueCancelled'));
+          // agent 源那颗键语义是「移除」（真删），不是「取消排队」——文案跟着语义走。
+          toast.success(
+            opts?.removed === true ? t('chat.toast.entryRemoved') : t('chat.toast.queueCancelled'),
+          );
           // R5（§4.5）：成功也立即重读对齐 —— 本地减法是即时反馈，真相以读为准。
           setReloadTick((value) => value + 1);
         } else {
@@ -1158,9 +1170,11 @@ export function PendingStrip({
    * 那条留成孤儿（用户以为撤回了，agent 之后照样读到）。
    */
   const cancelRow = (id: string) => {
+    // 非 human 源＝「移除」语义（真删），只影响成功文案；动作与 human 完全同一条实现。
+    const removed = byId.get(id)?.entry.from !== HUMAN_SOURCE;
     const pending = pendingOf(id);
     if (pending === undefined) {
-      void handleCancel(id);
+      void handleCancel(id, { removed });
       return;
     }
     const serverId = serverIdOf(pending);
@@ -1168,7 +1182,7 @@ export function PendingStrip({
       dropPending(pending);
       return;
     }
-    void handleCancel(serverId).then(() => dropPending(pending));
+    void handleCancel(serverId, { removed }).then(() => dropPending(pending));
   };
 
   /**

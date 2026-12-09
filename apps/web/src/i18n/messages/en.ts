@@ -1836,6 +1836,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'chat.toast.deferred': 'Accepted — waiting to be picked up',
   'chat.toast.cancelRequested': 'Requested cancellation of the run',
   'chat.toast.queueCancelled': 'Removed from the queue',
+  'chat.toast.entryRemoved': 'Removed',
   'chat.toast.cancelNotAccepted': 'The cancellation was not accepted; the run may have started',
   'chat.toast.disconnectedRename': 'Disconnected; cannot rename the session right now',
   'chat.toast.renameFailed': 'Rename failed: {detail}',

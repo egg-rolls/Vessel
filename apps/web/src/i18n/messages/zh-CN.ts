@@ -1744,6 +1744,7 @@ export const messages = {
   'chat.toast.deferred': '服务端已收下，等待接单',
   'chat.toast.cancelRequested': '已请求取消 run',
   'chat.toast.queueCancelled': '已取消排队',
+  'chat.toast.entryRemoved': '已移除',
   'chat.toast.cancelNotAccepted': '取消请求未被受理，run 可能已经开始执行',
   'chat.toast.disconnectedRename': '连接断开，暂时无法重命名会话',
   'chat.toast.renameFailed': '重命名失败：{detail}',

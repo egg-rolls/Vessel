@@ -810,6 +810,7 @@ const QUEUED_ICON_VEIL = 'bg-white/10 enabled:hover:bg-white/20';
 export function QueuedNotice({
   item,
   onCancel,
+  cancelLabel,
   onEdit,
   onClaim,
   onUnhold,
@@ -831,6 +832,11 @@ export function QueuedNotice({
    * 缺省 = 不给「取消排队」（只有 human 源的 recall 是真删，agent 源走 `onUnhold`）。
    */
   onCancel?: (id: string) => void;
+  /**
+   * 移除键的读屏名/标题（additive）。缺省＝「取消排队」（human 源口径）；
+   * agent 源传「移除」——同一颗键、同一套实现，只是语义不同（真删 vs 取消排队）。
+   */
+  cancelLabel?: string;
   /**
    * 收回编辑：按**条目 id**。缺省 = 不给这颗键（同上，只有 human 源的 recall 是真删）。
    *
@@ -968,8 +974,10 @@ export function QueuedNotice({
             className={controlClass}
             // 名字沿用可见文字那一版的 key（`chat.run.cancelQueue` = 「取消排队」），
             // 在途时换成「取消中…」—— 图标键没有文字态，这层反馈只能走 title / 读屏名。
-            aria-label={busy ? t('chat.run.cancelling') : t('chat.run.cancelQueue')}
-            title={busy ? t('chat.run.cancelling') : t('chat.run.cancelQueue')}
+            aria-label={
+              busy ? t('chat.run.cancelling') : (cancelLabel ?? t('chat.run.cancelQueue'))
+            }
+            title={busy ? t('chat.run.cancelling') : (cancelLabel ?? t('chat.run.cancelQueue'))}
             disabled={busy}
             onClick={() => onCancel(item.id)}
           >
