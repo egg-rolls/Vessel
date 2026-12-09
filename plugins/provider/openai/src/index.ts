@@ -55,6 +55,12 @@ function readTimeoutMs(config: Record<string, unknown>): number | undefined {
   return typeof value === 'number' ? value : undefined;
 }
 
+/** 空闲超时配置（`idle_timeout_ms` / `idleTimeoutMs`）；缺省/非法 ⇒ undefined（用装饰器缺省 120s）。 */
+function readIdleTimeoutMs(config: Record<string, unknown>): number | undefined {
+  const raw = config.idle_timeout_ms ?? config.idleTimeoutMs;
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
+}
+
 /** 兼容 snake_case / camelCase；缺省 undefined = 由 core 按模型名自动判定（claude 才开） */
 function readPromptCache(config: Record<string, unknown>): boolean | undefined {
   const value = config.prompt_cache ?? config.promptCache;
@@ -90,7 +96,11 @@ const plugin: Plugin = {
         const onRetry = readRetryHook(c);
         if (onRetry) retryOptions.onRetry = onRetry;
         // timeout 在外层：总时限覆盖全部重试与退避
-        const wrapped = withTimeout(withRetry(provider, retryOptions), readTimeoutMs(c));
+        const wrapped = withTimeout(
+          withRetry(provider, retryOptions),
+          readTimeoutMs(c),
+          readIdleTimeoutMs(c),
+        );
         // 0.56：视觉能力挂在**实例**上（不是「模型名 → 能力」表）。所有 OpenAI 兼容端点
         // （含 ollama / 公司内网 vLLM）共用同一个描述符 —— 加一个新视觉模型 = 加配置，0 行代码。
         // 包一层 `vision` 赋值而不是改包装器签名：包装器只包 `chat`，能力是实例事实。

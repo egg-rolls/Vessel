@@ -30,6 +30,12 @@ function readTimeoutMs(config: Record<string, unknown>): number | undefined {
   return typeof value === 'number' ? value : undefined;
 }
 
+/** 空闲超时配置（`idle_timeout_ms` / `idleTimeoutMs`）；缺省/非法 ⇒ undefined（用装饰器缺省 120s）。 */
+function readIdleTimeoutMs(config: Record<string, unknown>): number | undefined {
+  const raw = config.idle_timeout_ms ?? config.idleTimeoutMs;
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
+}
+
 /** 兼容 core factory 的 snake_case 与程序化注入的 camelCase；缺省由 core 决定（默认开启） */
 function readPromptCache(config: Record<string, unknown>): boolean | undefined {
   const value = config.prompt_cache ?? config.promptCache;
@@ -65,9 +71,12 @@ const plugin: Plugin = {
       if (onRetry) retryOptions.onRetry = onRetry;
       // timeout 在外层：总时限覆盖全部重试与退避
       // q-thinking-plugin：providerName 身份挂实例（装配注册名），供 BeforeLlm 映射。
-      return Object.assign(withTimeout(withRetry(provider, retryOptions), readTimeoutMs(c)), {
-        providerName: 'anthropic',
-      });
+      return Object.assign(
+        withTimeout(withRetry(provider, retryOptions), readTimeoutMs(c), readIdleTimeoutMs(c)),
+        {
+          providerName: 'anthropic',
+        },
+      );
     });
   },
 };
