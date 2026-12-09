@@ -15,6 +15,12 @@ export interface ProviderConfig {
   maxTokens?: number;
   /** 请求超时毫秒；<=0 关闭。缺省由 provider 插件决定（当前 120s） */
   timeoutMs?: number;
+  /**
+   * 空闲超时毫秒（q-provider-idle-timeout-forwarding·gap b）：流式期相邻 SSE chunk
+   * 间隔超过此值即切（idle）；<=0 关闭空闲超时。缺省由 provider 插件决定（当前 120s·
+   * DEFAULT_IDLE_TIMEOUT_MS）。core 装配面经 params.idle_timeout_ms 转发给插件工厂。
+   */
+  idleTimeoutMs?: number;
   /** 显式提示词缓存断点。anthropic 默认 true；OpenAI 兼容端点缺省按模型名自动（含 claude 才开），显式值覆盖 */
   promptCache?: boolean;
 }

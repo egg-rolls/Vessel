@@ -26,6 +26,7 @@ export const KNOWN_BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
     'temperature',
     'maxTokens',
     'timeoutMs',
+    'idleTimeoutMs',
     'promptCache',
   ],
   // model-registry 两面重构：models 块 = credentials / entries（§3/§4）。map 键（凭证 id /

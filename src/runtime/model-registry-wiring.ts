@@ -82,9 +82,15 @@ function notifyUnknownProvider(providerName: string, baseUrl: string, model: str
   );
 }
 
-/** 裸 fallback 的总时限（缺省 30min；`provider.timeout_ms<=0` 关闭）。 */
+/** 裸 fallback 的总时限（缺省 30min；`provider.timeoutMs<=0` 关闭）。 */
 function readBareTotalTimeoutMs(config: VesselConfig): number {
-  const raw = (config.provider as Record<string, unknown> | undefined)?.timeout_ms;
+  // gap a（q-provider-idle-timeout-forwarding）：loader 已 snake→camel 归一，权威键是
+  // camelCase timeoutMs（与装配面 buildInstance params.timeout_ms 源一致）；旧读 snake
+  // timeout_ms 恒 undefined⇒恒缺省 30min（配置 inert）。camel 优先＋snake 兜底兼容。
+  const provider = config.provider as
+    | (Record<string, unknown> & { timeoutMs?: number })
+    | undefined;
+  const raw = provider?.timeoutMs ?? provider?.timeout_ms;
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw > 0 ? raw : 0;
   return 1_800_000;
 }
@@ -464,6 +470,10 @@ export async function createModelRegistryWiring(options: {
       max_tokens: resolved.param?.maxTokens ?? config.provider?.maxTokens,
       top_p: resolved.param?.topP,
       timeout_ms: config.provider?.timeoutMs,
+      // gap b（q-provider-idle-timeout-forwarding）：转发空闲超时给插件工厂（插件
+      // openai/anthropic index.ts 读 config.idle_timeout_ms ?? idleTimeoutMs）；缺省
+      // undefined ⇒ 插件用 DEFAULT_IDLE_TIMEOUT_MS=120s。<=0 关闭空闲超时。
+      idle_timeout_ms: config.provider?.idleTimeoutMs,
       prompt_cache: resolved.promptCache,
     };
     const factory = providerHost.getProvider(resolved.provider);
