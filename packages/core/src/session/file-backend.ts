@@ -97,13 +97,29 @@ type FileStamp =
   | { kind: 'unknown' };
 
 /**
- * `listRich()` 摘要缓存上限（LRU）。
- * 512 条 `SessionInfo`（全是原始类型，单条 < 1 KiB）≈ 常数级内存，覆盖真实租户的
- * 二三十个会话几十倍；超出后按「最久未使用」淘汰，缓存大小与目录里文件数无关。
- * 会话数**超过**上限时最坏退化：按目录顺序循环扫描 + LRU 必然互相踢掉，每轮都 miss
+ * `listRich()` 摘要缓存上限（LRU）：**与全量壳快照缓存拆开，各有各的上限**。
+ *
+ * 为什么必须拆（R-03 第二阶段实测，2026-12-09）：
+ * - 摘要缓存装的是 `SessionInfo`（全是原始类型，单条 < 1 KiB）⇒ 上限可以跟着**会话数**
+ *   走：生产 1456 个会话时，512 条上限让每一轮 `listRich()` **必然全 miss**（1456 > 512
+ *   ⇒ LRU 互相踢掉），只剩「stat + 读盘上侧车」两层。把它提到 4096（1456 的 2.8 倍，
+ *   留增长余量）代价是常数级内存（按本注释的单条 < 1 KiB 估 ≈ 数 MiB 量级，未逐条实测），
+ *   收益是稳态列表不再碰盘（本批实测：稳态 p95 44.7ms → 22.9ms）。
+ * - **壳快照缓存不能跟着涨**：`stateCache` 装的是**整份 `SessionState`**（含 messages，
+ *   生产 p50 630 KB / p99 3.7 MB）⇒ 上限 512 时最坏已可达数百 MB 量级；跟着会话数涨到
+ *   1456 就是「用内存换一次列表」的失控路径。所以它留在 {@link STATE_CACHE_LIMIT}。
+ *
+ * 会话数**超过**摘要上限时最坏退化：按目录顺序循环扫描 + LRU 必然互相踢掉，每轮都 miss
  * —— 等价于没有缓存（不会比改造前更差，只是白记一份）。
  */
-const LIST_RICH_CACHE_LIMIT = 512;
+const INFO_CACHE_LIMIT = 4096;
+
+/** 全量壳快照缓存（{@link FileSessionStore.loadForRead}）上限（LRU）。
+ *
+ * 512 条整份 `SessionState`：这是**读侧热会话**的加速面（同一会话反复打开），不是列表面；
+ * 与摘要缓存拆开之后它不再被会话数牵着涨（理由见 {@link INFO_CACHE_LIMIT}）。
+ */
+const STATE_CACHE_LIMIT = 512;
 
 /**
  * 摘要侧车的磁盘形状（core session 域内容；机制三段见 `storage/metadata-sidecar.ts` 单源）。
@@ -189,7 +205,11 @@ interface CachedState {
 
 /** `FileSessionStore` 构造选项（additive；不传时行为与无参构造完全一致） */ export interface FileSessionStoreOptions {
   /**
-   * `listRich()` 摘要缓存条数上限（LRU，缺省 {@link LIST_RICH_CACHE_LIMIT}）；0 = 关闭缓存。
+   * `listRich()` 摘要缓存 / 壳快照缓存条数上限（LRU）的**单一覆盖旋钮**；0 = 两个都关。
+   *
+   * 缺省（不传）时两个缓存各用各的上限：摘要 {@link INFO_CACHE_LIMIT}（跟着会话数走）、
+   * 壳快照 {@link STATE_CACHE_LIMIT}（跟着内存走）。显式传了就两者都用这个值 ——
+   * 老调用方的「一个旋钮管两个缓存」语义不变（只为向后兼容保留，新调用方别传）。
    *
    * 只影响加速，不改变数据来源：条目按 `(path, size, mtimeMs)` 校验，文件一变就重新解析。
    */
@@ -716,7 +736,9 @@ function toSessionState(value: unknown): SessionState {
 export class FileSessionStore implements SessionStore {
   private readonly basePath: string;
   private readonly parseJson: (text: string) => unknown;
-  private readonly listRichCacheLimit: number;
+  private readonly infoCacheLimit: number;
+  /** 全量壳快照缓存上限（{@link STATE_CACHE_LIMIT} / 显式覆盖旋钮）。 */
+  private readonly stateCacheLimit: number;
   /**
    * `listRich()` 摘要缓存：键 = `path\0mtimeMs\0size`，值 = 该文件当时的 `SessionInfo`。
    *
@@ -771,8 +793,13 @@ export class FileSessionStore implements SessionStore {
   constructor(basePath = '.vessel/sessions', options: FileSessionStoreOptions = {}) {
     this.basePath = basePath;
     this.parseJson = options.parseJson ?? ((text: string) => JSON.parse(text) as unknown);
-    const limit = options.listRichCacheLimit ?? LIST_RICH_CACHE_LIMIT;
-    this.listRichCacheLimit = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+    // 显式覆盖旋钮优先（老语义：一个值管两个缓存）；缺省按各自的上限拆开
+    // —— 摘要跟会话数走、壳快照跟内存走（理由见 INFO_CACHE_LIMIT 注释）。
+    const override = options.listRichCacheLimit;
+    const clamp = (value: number): number =>
+      Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+    this.infoCacheLimit = override === undefined ? INFO_CACHE_LIMIT : clamp(override);
+    this.stateCacheLimit = override === undefined ? STATE_CACHE_LIMIT : clamp(override);
   }
 
   /**
@@ -1003,7 +1030,7 @@ export class FileSessionStore implements SessionStore {
     };
   }
 
-  /** 冻结并写入快照缓存（LRU 上限与 `listRich` 同一个旋钮）。 */
+  /** 冻结并写入快照缓存（LRU 上限 = `stateCacheLimit`；与摘要缓存**分开**，见 `INFO_CACHE_LIMIT`）。 */
   private cacheState(
     sessionId: string,
     path: string,
@@ -1014,7 +1041,7 @@ export class FileSessionStore implements SessionStore {
     // 冻的是壳对象与数组本身 —— 误写当场抛，而不是悄悄把缓存改成一份没人存过的状态。
     if (state.messages !== undefined) Object.freeze(state.messages);
     const frozen = Object.freeze(state);
-    if (this.listRichCacheLimit > 0) {
+    if (this.stateCacheLimit > 0) {
       this.stateCache.delete(sessionId);
       this.stateCache.set(sessionId, {
         path,
@@ -1022,7 +1049,7 @@ export class FileSessionStore implements SessionStore {
         mtimeMs: stamp.mtimeMs,
         state: frozen,
       });
-      while (this.stateCache.size > this.listRichCacheLimit) {
+      while (this.stateCache.size > this.stateCacheLimit) {
         const oldest = this.stateCache.keys().next();
         if (oldest.done === true) break;
         this.stateCache.delete(oldest.value);
@@ -1116,10 +1143,10 @@ export class FileSessionStore implements SessionStore {
 
   /** LRU 写：超出上限时从队首淘汰最久未使用的条目 */
   private infoCacheSet(key: string, info: SessionInfo): void {
-    if (this.listRichCacheLimit <= 0) return;
+    if (this.infoCacheLimit <= 0) return;
     this.infoCache.delete(key);
     this.infoCache.set(key, info);
-    while (this.infoCache.size > this.listRichCacheLimit) {
+    while (this.infoCache.size > this.infoCacheLimit) {
       const oldest = this.infoCache.keys().next();
       if (oldest.done === true) return;
       this.infoCache.delete(oldest.value);

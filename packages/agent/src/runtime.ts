@@ -1052,8 +1052,9 @@ function restrictAgentTool(tool: ToolDefinition): ToolDefinition {
       'post (append to your team log only; nobody is notified), ' +
       'send (dispatch a message to a member; this is the default channel for reporting to ' +
       'your parent — progress, blockers, a decision you made, a question you cannot settle ' +
-      'alone; interrupt:true for urgent, notify:true to append to the target inbox plus a ' +
-      'summary wake), ' +
+      'alone; interrupt:true for urgent, notify:true to append to the target inbox and let it ' +
+      'take the message as its next run input — notify still costs one model turn: idle target ' +
+      'runs it at once, busy target runs it after the current run settles), ' +
       'list (list the caller-visible roster), ' +
       'read (read the last messages of a member session; read-only, role + truncated text), ' +
       'update (set a member model pin: to = target member id/name, omit to = yourself; ' +

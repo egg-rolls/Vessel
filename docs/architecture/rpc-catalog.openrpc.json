@@ -5809,6 +5809,10 @@
                   "wake": {
                     "type": "boolean"
                   },
+                  "model_turn": {
+                    "type": "string",
+                    "enum": ["started", "queued", "none"]
+                  },
                   "resolution": {
                     "type": "string",
                     "enum": ["live", "gone"]
@@ -9237,7 +9241,7 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:507821063088ec7d1e5be695a7acfa7dff40f156c156904358e315c8118718ec",
+  "x-schema-hash": "sha256:0da12f0b5e32b8dbbf3fb0fc5f413bb69e7a6af46d4ee2b247463214a129150b",
   "x-config-schema-version": 1,
   "x-ghosts": [],
   "x-unregistered": [

@@ -439,6 +439,22 @@ const DEFAULT_TEMPORARY_TTL_HOURS = 2;
  */
 const PEER_STOP_WINDOW_MS = 2000;
 
+/**
+ * R-02 第二阶段：队头直投被拒（预算 cycle 冷却 / member_closed / scheduler 拒绝）后的
+ * **有界单次重试**间隔（毫秒）。
+ *
+ * 为什么需要：`noticeDirty` 只在「本 agent 的下一步 run 收口」时才被再次消费
+ * （`settleHandle`）。直投被拒时若此后不再有新的 run（`active` 已清、队列里就是这条
+ * 消息自己），就没有第二次投递机会 —— 消息一直躺到下一次外部事件（新消息 / 重启）。
+ * 「忙」是有时限的排队（等当前 run 收口），「被拒」原来却是无限期。
+ *
+ * 边界（刻意做窄，不做轮询）：
+ * - 每个「队列卡住」窗口**最多一次**重试（`inboxRetried` 记账，投成功 / 队列空即清零）；
+ * - 重试投的仍是**同一条队头**，走同一条 `dispatchInbox`，不点火 synthetic 唤醒；
+ * - 定时器 `unref()`（不挂住进程退出），drain 收口时一并清掉。
+ */
+const INBOX_RETRY_DELAY_MS = 250;
+
 /** sweep 节奏：`clamp(ttl / 10, 60s, 15min)`；不做独立配置键 */
 const SWEEP_INTERVAL_MIN_MS = 60_000;
 const SWEEP_INTERVAL_MAX_MS = 900_000;
@@ -1027,6 +1043,16 @@ export class AgentServiceImpl implements AgentService {
    * 直投成功时**保持点亮**，这样下一轮收口会继续抽队头（多条消息一条一条变成 run）。
    */
   private readonly noticeDirty = new Set<string>();
+  /**
+   * R-02 第二阶段：直投被拒后的**有界单次重试**定时器（agentId → timer）。
+   *
+   * 与 `noticeDirty` 配套（见 `scheduleInboxRetry`）：同一 agent 同时最多一个定时器；
+   * `inboxRetried` 记「这个卡住窗口已经用过那一次重试」，投递成功 / 队列空时清零。
+   * 忙（`canDispatchInbox` 为 false）不排这里 —— 那是有时限的排队，等 settle。
+   */
+  private readonly inboxRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** 已用过本窗口单次重试的 agent id（`scheduleInboxRetry` 的防重入账本）。 */
+  private readonly inboxRetried = new Set<string>();
   /**
    * q-distress-message：每 agent 最近一次**成功送达**的求救时刻（内存，非持久）。
    *
@@ -5801,6 +5827,8 @@ export class AgentServiceImpl implements AgentService {
         notified: true,
         message_id: outcome.message_id,
         wake: outcome.wake,
+        // R-02 第二阶段（additive，与 dispatch 同口径）：这一次 notify 在执行侧的代价。
+        model_turn: outcome.model_turn,
         resolution: outcome.resolution,
       };
     }
@@ -6293,6 +6321,12 @@ export class AgentServiceImpl implements AgentService {
   ): Promise<{
     message_id: string;
     wake: boolean;
+    /**
+     * R-02 第二阶段：这一次 wake 投递在执行侧的代价（口径见 `DispatchResult` 的
+     * `model_turn`）—— `'started'` 当场起一轮 / `'queued'` 留队列稍后仍会起一轮 /
+     * `'none'` 没有可直投条目。
+     */
+    model_turn: 'started' | 'queued' | 'none';
     resolution: 'live' | 'gone';
     conversation_id: string;
   }> {
@@ -6357,6 +6391,14 @@ export class AgentServiceImpl implements AgentService {
     // `wake` 字段的语义（wire 上仍是这个名字）= 「这一步有没有让目标真的动起来」：
     // 队头直投成功或退回摘要唤醒都算，目标忙 / 没有可直投条目则什么都不做。
     const wake = await this.dispatchInbox(target.id);
+    // R-02 第二阶段（additive）：把「这一次要不要烧一轮模型」显式化。判据只看队列：
+    // 直投成功 ⇒ 已经起了一轮；否则队头还在 ⇒ 收口 / 重试时会起一轮（延后，不是没有）；
+    // 队头没了（全 quiet / 空正文）⇒ 不起。`wake` 的 wire 语义一字不动。
+    const modelTurn: 'started' | 'queued' | 'none' = wake
+      ? 'started'
+      : this.inbox.inputHead(target.id) !== undefined
+        ? 'queued'
+        : 'none';
     // 只有“真的投递了”的投递才计边；每批最多 1 次。第二遍结果忽略：
     // 消息已经 append，cycle 失败也不撤销（它只影响后续投递的环检测）。
     if (wake && this.claimWakeEdge(input.batchKey, input.from, target.id)) {
@@ -6384,6 +6426,7 @@ export class AgentServiceImpl implements AgentService {
     return {
       message_id: messageId,
       wake,
+      model_turn: modelTurn,
       resolution: live ? 'live' : 'gone',
       conversation_id: conversationId,
     };
@@ -6453,6 +6496,7 @@ export class AgentServiceImpl implements AgentService {
     const head = inbox.inputHead(agentId);
     if (head === undefined) {
       this.noticeDirty.delete(agentId);
+      this.clearInboxRetry(agentId);
       return false;
     }
     if (!this.canDispatchInbox(agentId)) {
@@ -6529,12 +6573,59 @@ export class AgentServiceImpl implements AgentService {
     } finally {
       this.inboxPending.delete(agentId);
     }
-    if (delivered) return true;
+    if (delivered) {
+      // R-02 第二阶段：这一趟真的投出去了 ⇒ 本窗口的单次重试账本清掉（下一次被拒
+      // 才是新窗口）。
+      this.clearInboxRetry(agentId);
+      return true;
+    }
     // 直投被拒（预算 / member_closed / scheduler）：**留队列 + 计数，不点火兜底**
     // （q-inbox-admit-restore 修3）—— synthetic wake 会在轮间插一个系统 run（打断
     // 协调流的根因形状）。消息留在队列，预算允许 / 下一次 settle 时自然重投。
     this.noticeDirty.add(agentId);
+    // R-02 第二阶段：settle 之外再给一次**有界**机会 —— 被拒之后如果本 agent 再也不
+    // 起新 run，这条消息就没有第二次投递时机（原来要等下一次外部事件）。
+    this.scheduleInboxRetry(agentId);
     return false;
+  }
+
+  /**
+   * 直投被拒后的有界单次重试（间隔与边界见 {@link INBOX_RETRY_DELAY_MS}）。
+   *
+   * 触发面只有一处：`dispatchInbox` 的「admit 被拒」出口。**忙时不排**（那是等当前
+   * run 收口的排队，`settleHandle` 会接）。同一 agent 同时最多一个定时器，且这个
+   * 「卡住窗口」只重试一次 —— 重试再被拒也不会自我续排（`inboxRetried` 记账），
+   * 所以不存在定时器链条 / 轮询。投递成功或队列抽空时 `clearInboxRetry` 清零，
+   * 下一次被拒才又是新窗口。
+   */
+  private scheduleInboxRetry(agentId: string): void {
+    if (this.inboxRetried.has(agentId)) return;
+    if (this.inboxRetryTimers.has(agentId)) return;
+    this.inboxRetried.add(agentId);
+    const timer = setTimeout(() => {
+      this.inboxRetryTimers.delete(agentId);
+      // 窗口内已经有人投出去了（settle / 新一轮 / 手工 dispatch）：账本一起清，
+      // 下一次被拒重新记账。
+      if (!this.noticeDirty.has(agentId)) {
+        this.inboxRetried.delete(agentId);
+        return;
+      }
+      // benign: 与 settleHandle 的补投同一个口径（fire-and-forget，失败内部 warn）。
+      void this.dispatchInbox(agentId).catch(() => {});
+    }, INBOX_RETRY_DELAY_MS);
+    // 不让这个窗口挂住进程退出（TUI / headless 一次性进程）。
+    (timer as { unref?: () => void }).unref?.();
+    this.inboxRetryTimers.set(agentId, timer);
+  }
+
+  /** 清掉单次重试的定时器与账本（投递成功 / 队列空 / drain 收口）。 */
+  private clearInboxRetry(agentId: string): void {
+    const timer = this.inboxRetryTimers.get(agentId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.inboxRetryTimers.delete(agentId);
+    }
+    this.inboxRetried.delete(agentId);
   }
 
   /** 同一 agent 的打断重排串行执行（普通 admit 不经过此锁）。 */
@@ -6662,6 +6753,8 @@ export class AgentServiceImpl implements AgentService {
           resolved_to: target.id,
           conversation_id: outcome.conversation_id,
           wake: outcome.wake,
+          // R-02 第二阶段（additive）：wake 之外再把「这一次会烧几轮」显式带给调用方。
+          model_turn: outcome.model_turn,
           resolution: outcome.resolution,
         };
       } catch (error) {
@@ -8910,6 +9003,8 @@ export class AgentServiceImpl implements AgentService {
     this.beginDrain();
     // 关闭窗口里不再发成员停下通知：进程正在收口，父级也读不到。
     for (const agentId of [...this.peerStopTimers.keys()]) this.cancelPeerStopTimer(agentId);
+    // R-02 第二阶段：直投单次重试的定时器同样在收口时清掉（不再起新投递）。
+    for (const agentId of [...this.inboxRetryTimers.keys()]) this.clearInboxRetry(agentId);
     const active = (): boolean => {
       for (const map of this.executionUnitRegistry.values()) {
         for (const entry of map.values()) {

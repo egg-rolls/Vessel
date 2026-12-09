@@ -1,6 +1,6 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:507821063088ec7d1e5be695a7acfa7dff40f156c156904358e315c8118718ec",
+  "schema_hash": "sha256:0da12f0b5e32b8dbbf3fb0fc5f413bb69e7a6af46d4ee2b247463214a129150b",
   "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
@@ -5493,6 +5493,10 @@
                 },
                 "wake": {
                   "type": "boolean"
+                },
+                "model_turn": {
+                  "type": "string",
+                  "enum": ["started", "queued", "none"]
                 },
                 "resolution": {
                   "type": "string",

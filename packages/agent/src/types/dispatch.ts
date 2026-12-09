@@ -110,6 +110,19 @@ export type DispatchResult =
       resolved_to: string;
       conversation_id: string;
       wake: boolean;
+      /**
+       * R-02 第二阶段（additive，只有 wake/notify 投递带）：这次投递在**执行侧**的代价。
+       *
+       * - `'started'`：目标空闲 ⇒ 队头直投当场起了一轮 run ＝ **一次完整模型调用**；
+       * - `'queued'`：目标忙 / 直投被拒 ⇒ 正文留在队列，等当前 run 收口（settle）或
+       *   下一次重投时**仍会**起一轮 —— `wake:false` 不等于「零成本」，只是延后；
+       * - `'none'`：队列里没有可直投条目（全是 quiet 留档 / 空正文）⇒ 不起 run。
+       *
+       * wire 语义一字不动（`notify` 仍是「投一条消息并按 wake 模式投递」）：本字段只把
+       * 「这一次要不要烧一轮 LLM」从隐式副作用变成调用方读得到的显式事实（用户裁：
+       * 成本面留给调用方决策，不设服务端闸）。
+       */
+      model_turn?: 'started' | 'queued' | 'none';
       resolution: 'live' | 'gone';
     }
   | {

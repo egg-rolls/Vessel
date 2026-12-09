@@ -534,8 +534,11 @@ export function createAgentTool(
       'body); returns immediately. This is the default channel for reporting to your parent: ' +
       'progress, blockers, a decision you made, or a question you cannot settle alone goes here ' +
       'instead of to the human (ask is the last resort). ' +
-      'Add interrupt:true for urgent (cancel + front of queue) or ' +
-      'notify:true to append to the inbox + summary wake without running. ' +
+      'Add interrupt:true for urgent (cancel + front of queue) or notify:true to append to the ' +
+      'target inbox and let it take the message as its next run input — notify is NOT free: it ' +
+      'still costs one model turn (idle target: starts that run at once; busy target: the message ' +
+      'waits in the queue and runs after the current run settles, so wake=false means delayed, ' +
+      'not skipped; result.model_turn tells you which of the two happened). ' +
       'close: release member(s), idempotent. Self-close is accepted at once (result carries ' +
       'deferred:true) and the actual close runs after your current turn ends — finish your ' +
       'closing words / final report first; do not resend. list: return the roster ' +
@@ -645,8 +648,12 @@ export function createAgentTool(
         notify: {
           type: 'boolean',
           description:
-            'send: append to the target inbox as unread and wake it with a summary notice; ' +
-            'does not run, queue, or cancel anything (cannot combine with interrupt)',
+            'send: append to the target inbox as unread (never interrupts, never cancels; ' +
+            'cannot combine with interrupt) and let the target take it as its next run input. ' +
+            'NOT a free notice: it costs one model turn — idle target = that run starts at ' +
+            'once (wake:true); busy target = message waits in the queue and runs after the ' +
+            'current run settles (wake:false = delayed, not skipped). result.model_turn ' +
+            'reports started / queued / none',
         },
         message_id: {
           type: 'string',

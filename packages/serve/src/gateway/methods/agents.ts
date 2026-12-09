@@ -573,6 +573,10 @@ const agentSendResultSchema = {
           resolved_to: { type: 'string' },
           conversation_id: { type: 'string' },
           wake: { type: 'boolean' },
+          // R-02 第二阶段（additive，只有 notify/wake 条目带）：这一次投递在执行侧的
+          // 代价 —— started（当场起一轮＝一次模型调用）/ queued（留队列，收口后仍会起
+          // 一轮）/ none（没有可直投条目）。成本面显式化，调用方自己决策。
+          model_turn: { type: 'string', enum: ['started', 'queued', 'none'] },
           resolution: { type: 'string', enum: ['live', 'gone'] },
           ...agentActionFailProperties,
         },

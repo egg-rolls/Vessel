@@ -31,6 +31,13 @@ export type SendResult =
       notified: true;
       message_id: string;
       wake: boolean;
+      /**
+       * R-02 第二阶段（additive，只有 wake/notify 带）：这一次投递在执行侧的代价 ——
+       * `started`（目标空闲 ⇒ 当场起一轮 ＝ 一次模型调用）/ `queued`（目标忙或直投被拒
+       * ⇒ 正文留队列，当前 run 收口或下一次重投时**仍会**起一轮；`wake:false` 是延后，
+       * 不是跳过）/ `none`（没有可直投条目）。口径与 `DispatchResult.model_turn` 同一份。
+       */
+      model_turn?: 'started' | 'queued' | 'none';
       resolution: 'live' | 'gone';
     }
   | {
