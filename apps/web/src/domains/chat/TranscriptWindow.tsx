@@ -333,6 +333,25 @@ export function TranscriptWindow({
   // （turn 锚点 / 窗口夹取 / 伪 run 拆条都在那里，由 check-transcript-items 守）。
   const windowStartTs = transcriptWindow.shown[0]?.timestamp;
 
+  /**
+   * R-02 F3 撤下兜底：`agent.inbox.changed` 是 **agent 级**帧（无 run_id ⇒ 不进 run 分组），
+   * 但载荷带 `reason` ＋ `message_ids`，足以点名撤下哪条「待执行」行 —— 无需 inbox 快照。
+   * `discarded` 没有后续 user.message，只能靠这里；consumed/claimed 作漏接兜底。
+   */
+  const withdrawnInboxIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const entry of entries) {
+      if (entry.event.type !== 'agent.inbox.changed') continue;
+      const data = entry.event.data as { reason?: unknown; message_ids?: unknown } | undefined;
+      const reason = typeof data?.reason === 'string' ? data.reason : '';
+      if (reason !== 'discarded' && reason !== 'consumed' && reason !== 'claimed') continue;
+      const list = data?.message_ids;
+      if (!Array.isArray(list)) continue;
+      for (const id of list) if (typeof id === 'string' && id.length > 0) ids.add(id);
+    }
+    return ids;
+  }, [entries]);
+
   // 单一 item 流：历史消息、live 事件、排队提交先合成 item，再按 kind 选组件渲染。
   // 身份 / 去重 / 排序都在 transcript-items.ts（纯函数 + 门禁），这里只做渲染映射。
   const items = useMemo(
@@ -341,6 +360,7 @@ export function TranscriptWindow({
         messages: transcriptMessages,
         messageIndexOffset,
         liveGroups: activeAgent ? [] : renderedGroups,
+        withdrawnInboxIds,
         windowStartTs,
         historyIndex,
         isHidden: isHiddenMessage,
@@ -357,6 +377,7 @@ export function TranscriptWindow({
       messageIndexOffset,
       activeAgent,
       renderedGroups,
+      withdrawnInboxIds,
       windowStartTs,
       historyIndex,
       isHiddenMessage,

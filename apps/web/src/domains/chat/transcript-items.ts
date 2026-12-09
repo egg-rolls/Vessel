@@ -729,6 +729,15 @@ export interface TranscriptBuildInput {
   messageIndexOffset: number;
   /** 事件缓冲里的 run 分组（可含未落盘的）。 */
   liveGroups: readonly RunGroup[];
+  /**
+   * R-02 F3 撤下兜底（additive）：`agent.inbox.changed` 帧点名的 inbox 条目 id。
+   *
+   * 该帧载荷带 `reason`（consumed/discarded/claimed/recalled）＋`message_ids`（条目 id 数组），
+   * 但它**不进 run 分组**（agent 级、无 run_id）⇒ 由调用方从原始事件缓冲算好传入。
+   * 用途：`discarded` 没有后续 `user.message`，只能靠这里撤下；consumed/claimed 作漏接兜底
+   * （与 `settledInboxIds` 同为「跳过 pending 行」，不会双撤双插）。
+   */
+  withdrawnInboxIds?: ReadonlySet<string>;
   /** 可见窗口首条消息的 ts：更早的 live item 落到末尾。 */
   windowStartTs?: number;
   /** 历史消息是否应被隐藏（runtime 上下文可见性开关）；隐藏的仍参与下标与认领。 */
@@ -3020,6 +3029,7 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
         WITHDRAWN_REASONS.has(String(item.event.data?.reason ?? '')) ||
         settledInboxIds.has(mid) ||
         recalledInboxIds.has(mid) ||
+        (input.withdrawnInboxIds?.has(mid) ?? false) ||
         (mid !== '' && seenPendingIds.has(mid))
       ) {
         continue;
