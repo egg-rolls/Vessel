@@ -11,7 +11,11 @@ import { AGENT_SCHEMA } from '../../src/cli/command-spec/agent';
  *   3. `methodParams('rotate')` 属误用（rotate 必须在 runAgentCommand 前置解析）⇒ 抛错；
  *   4. `AGENT_SCHEMA` 已包含 `agent hire` 与 `agent rotate` 两条命令。
  */
-import { methodParams, selectRosterMember } from '../../src/cli/commands/agent/agent-command';
+import {
+  methodParams,
+  rotateRestartParams,
+  selectRosterMember,
+} from '../../src/cli/commands/agent/agent-command';
 
 let failures = 0;
 function expect(label: string, actual: unknown, expected: unknown): void {
@@ -70,6 +74,21 @@ function expect(label: string, actual: unknown, expected: unknown): void {
   const paths = AGENT_SCHEMA.map((spec) => spec.path.join(' '));
   expect('schema has agent hire', paths.includes('agent hire'), true);
   expect('schema has agent rotate', paths.includes('agent rotate'), true);
+}
+
+// 5) rotate 只传 primary session_id（不传 member id·防 not_primary）
+{
+  const params = rotateRestartParams({ id: 'm-1', session_id: 's-primary' } as never);
+  expect('rotate passes session_id', params.session_id, 's-primary');
+  expect('rotate has no member key', 'member' in params, false);
+  expect('rotate has no id key', 'id' in params, false);
+  let threw = false;
+  try {
+    rotateRestartParams({ id: 'm-1', session_id: '' } as never);
+  } catch {
+    threw = true;
+  }
+  expect('rotate rejects empty session_id', threw, true);
 }
 
 console.log(failures === 0 ? 'PROBE: PASS' : `PROBE: FAIL (${failures})`);

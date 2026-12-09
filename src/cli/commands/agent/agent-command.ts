@@ -193,6 +193,21 @@ export function selectRosterMember(
   return statuses.find((status) => status.id === input);
 }
 
+/**
+ * q-cli-agent-hire-rotate-entry：把 roster 成员解析成 `sessions.restart` 的参数。
+ *
+ * **只传 primary `session_id`**：`MemberStatus.session_id` 的契约就是「primary binding」
+ * （`packages/agent/src/types/member.ts`）。`sessions.restart` 对非 primary（fork/退役 body）
+ * 会报 `[conflict] not_primary`，且**不接受 member id** ⇒ 这里做**唯一映射点**，便于测试锁住。
+ */
+export function rotateRestartParams(member: MemberStatus): Record<string, unknown> {
+  const sessionId = member.session_id;
+  if (typeof sessionId !== 'string' || sessionId === '') {
+    throw new Error(`member ${member.id} has no primary session_id`);
+  }
+  return { session_id: sessionId };
+}
+
 /** canonical 批量结果的第一条（CLI 单条调用 = 单元素数组）。 */
 function firstResult(result: unknown): Record<string, unknown> | undefined {
   if (!isRecord(result) || !Array.isArray(result.results)) return undefined;
@@ -285,7 +300,39 @@ export async function runAgentCommand(
     }
   }
 
-  const { method, params } = methodParams(resolved);
+  // q-cli-agent-hire-rotate-entry：rotate 先把**精确 member id** 解析成 **primary session**，
+  // 再调 `sessions.restart`（同 session 换 binding·epoch+1）。`sessions.restart` **不接受 member id**，
+  // 对 fork/退役 body 会报 `[conflict] not_primary` ⇒ 这里只传 `status.session_id`（primary 契约）。
+  // 缺目标/非精确 id 一律拒绝、**不默认自身**——与 `b133f1be` 护栏口径一致。
+  let method: AgentOwnerMethod;
+  let params: Record<string, unknown>;
+  if (resolved.kind === 'rotate') {
+    let statuses: MemberStatus[] = [];
+    try {
+      statuses = agentList(await agentCall.call('agents.list', {})) ?? [];
+    } catch (error) {
+      await agentCall.close();
+      return failure(error);
+    }
+    const member = selectRosterMember(statuses, resolved.member);
+    if (member === undefined) {
+      await agentCall.close();
+      return {
+        exitCode: 2,
+        stdout: '',
+        stderr:
+          `agent rotate requires an exact member id; ${JSON.stringify(resolved.member)} ` +
+          'is not a member id (use `vessel agent list`)',
+      };
+    }
+    method = 'sessions.restart';
+    params = {
+      ...rotateRestartParams(member),
+      ...(resolved.startupPrompt !== undefined ? { startup_prompt: resolved.startupPrompt } : {}),
+    };
+  } else {
+    ({ method, params } = methodParams(resolved));
+  }
   try {
     const result = await agentCall.call(method, params);
     const stdout = command.json ? JSON.stringify(result, null, 2) : humanOutput(resolved, result);
