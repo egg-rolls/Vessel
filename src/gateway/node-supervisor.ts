@@ -35,6 +35,7 @@ import { readHubLockFile, reclaimStaleHubLock } from '../hub/runtime';
 import { SAFEPOINT_BUDGET_MS } from '../node/node-drain';
 import { effectiveNodeToken } from '../node/token-derive';
 import { sanitizeToolOutputEnv } from '../runtime/tool-output-env';
+import { isPortBound } from '../shared/port-in-use';
 import { buildDaemonArgv } from './daemon';
 import { touchFleetHeartbeat } from './fleet-index';
 import { loadNodeRegistry } from './node-registry';
@@ -96,6 +97,16 @@ const POLL_MS = 100;
  */
 const NODE_BIND_RETRIES = 3;
 const NODE_BIND_RETRY_DELAY_MS = 1_500;
+/**
+ * P0-stop-restart-failloud：spawn 前**端口预检**（bind 探针，复用 isPortBound 同源）。
+ * 旧实现只靠 R-3「bind 失败 → 退避重 spawn ×3」：旧 node 没停掉时那 3 次注定全败，
+ * 平台却继续起新 node ⇒ 平台新 / node 旧 的版本永久错配（main 日志实证
+ * `node.drain.skipped reason=blocked` → `port_in_use` retry 1/3→3/3 → failed）。
+ * 端口被占 ⇒ **不 spawn**（旧 node 未停），fail-loud 交人工处置。
+ * 短重试只吸收「刚退出进程的端口释放窗口」，正常启动路径零额外时延。
+ */
+const PORT_PREFLIGHT_ATTEMPTS = 3;
+const PORT_PREFLIGHT_DELAY_MS = 300;
 const HEALTH_TIMEOUT_MS = 1_000;
 const ADOPT_WAIT_MS = 2_000;
 const MANIFEST_VERSION = 1;
@@ -212,6 +223,11 @@ export interface NodeSupervisorOptions {
   platformOrigins?: readonly string[];
   /** 测试 seam：覆盖单进程终止；返回 false 表示未确认停止（manifest 保留）。 */
   terminate?: (pid: number) => Promise<boolean>;
+  /**
+   * P0-stop-restart-failloud 测试 seam：端口占用探针（缺省 isPortBound）。
+   * spawn 前预检用它判「端口已被占 ⇒ 旧 node 没停掉 ⇒ 不 spawn 新 node」。
+   */
+  portBound?: (hostname: string, port: number) => Promise<boolean>;
   /**
    * 0.55：节点状态迁移观察者（每次变化一次，含失败原因与耗时）。I/O 由调用方
    * 决定（结构日志行 / banner），监督器本身不打印、不落盘——不新增状态实体。
@@ -506,6 +522,21 @@ export interface DrainEvidence {
   http_status?: number;
   token_fingerprint?: string;
   sample_error?: string;
+}
+
+/**
+ * P0-stop-restart-failloud：drain blocked＋force=false 的失败原因（停止段 fail-loud 正文）。
+ *
+ * blocked ＝ node 收了 gateway.shutdown、自报 safepoint 预算到点：fence 已保持、
+ * 后台续 drain，**进程仍活**。停止方不强杀（用户裁定 #5），也不补发第二次终止信号
+ * ——但必须把「没停成 + 要人工处置」显式上报，绝不静默继续启动新 node。
+ */
+export function drainBlockedStopReason(pid: number): string {
+  return (
+    `drain_blocked: node reported drain blocked (safepoint budget reached); pid ${pid} is still ` +
+    'running and was NOT force-killed (force=false policy). Stop it manually ' +
+    '(vessel node stop --force) and retry.'
+  );
 }
 
 /**
@@ -1016,6 +1047,7 @@ export async function stopSpawnedChildren(
         let gracefulDead = false;
         let gracefulTimeout = false;
         let quiesceTimeout = false;
+        let drainBlocked = false;
         if (child.kind !== 'hub') {
           const graceful = await tryGracefulNodeShutdown(child, sleep, {
             token: stopToken,
@@ -1029,6 +1061,7 @@ export async function stopSpawnedChildren(
           gracefulDead = graceful.dead;
           gracefulTimeout = graceful.reason === 'timeout';
           quiesceTimeout = graceful.reason === 'quiesce_timeout';
+          drainBlocked = graceful.reason === 'blocked';
           if (quiesceTimeout) {
             // DR15-1：drain 已完成（quiesce 证据）但退出链挂死、进程未自死 →
             // 有界兜底强杀 + stop.forced 审计（快照 best-effort；quiesce 后 runs_cut 恒 0）。
@@ -1080,6 +1113,15 @@ export async function stopSpawnedChildren(
           // 显式 --timeout 到点：不自动强杀，如实报告阻塞者，条目保留供重试/升级（§5.3）。
           ok = false;
           failReason = `drain not complete within ${options.timeoutMs}ms (still running; escalate with --force)`;
+        } else if (drainBlocked) {
+          // P0-stop-restart-failloud：drain blocked（node 自报 safepoint 预算到点、fence
+          // 保持、后台续 drain）＋ force=false ⇒ **不强杀，也不再补发第二次终止信号**
+          // （用户裁定 #5「绝不自动强杀」）。旧实现落进下面的 terminateChild 通用分支：
+          // Windows 上那是无条件 taskkill /F（与「不强杀」自相矛盾）、失败后只报一句
+          // 通用超时，且调用方照样继续启动新 node ⇒ 旧 node 占端口、版本永久错配。
+          // 现在显式 fail-loud：条目保留 + 原因写清「需人工处置」。
+          ok = false;
+          failReason = drainBlockedStopReason(child.pid);
         } else {
           ok =
             options.terminate !== undefined
@@ -1479,6 +1521,29 @@ export class NodeSupervisor {
     return { spawned, adoptCandidates: this.pending.length - spawned };
   }
 
+  /**
+   * P0-stop-restart-failloud：端口预检 —— 目标 host:port 是否已有人在 LISTEN。
+   *
+   * 判据单源 `isPortBound`（bind 探针＋isAddressInUse 同源识别，q-product-robustness
+   * P1 既有件），**不向占用方发连接**（零触占用服务）。短暂重试只吸收「进程刚退出、
+   * 端口尚未释放」的窗口；仍被占 ⇒ 视为「旧 node 没停掉」。
+   */
+  private async portHeldByListener(spec: LocalNodeSpec): Promise<boolean> {
+    const probe = this.options.portBound ?? isPortBound;
+    for (let attempt = 1; attempt <= PORT_PREFLIGHT_ATTEMPTS; attempt += 1) {
+      let bound: boolean;
+      try {
+        bound = await probe(spec.host, spec.port);
+      } catch {
+        // 探针异常 ⇒ 不在预检上阻断启动（真 bind 径自己会 surfaced）。
+        return false;
+      }
+      if (!bound) return false;
+      if (attempt < PORT_PREFLIGHT_ATTEMPTS) await this.sleep(PORT_PREFLIGHT_DELAY_MS);
+    }
+    return true;
+  }
+
   /** phase A 的单节点判定：已有活进程（身份核单源 isLiveOwnedRecord）→ adopt 候选；否则 spawn。 */
   private async claim(spec: LocalNodeSpec): Promise<void> {
     const existing = await readGatewayPidRecord(spec.dataDir);
@@ -1506,6 +1571,22 @@ export class NodeSupervisor {
     if (staleWatchdog !== undefined) {
       staleWatchdog.stop();
       this.watchdogs.delete(spec.nodeId);
+    }
+    // P0-stop-restart-failloud：spawn 前端口预检 —— 端口已被占 ⇒ 旧 node 没停掉
+    // （典型：drain blocked＋force=false ⇒ 停止方不强杀但静默继续）⇒ **不 spawn 新
+    // node**，fail-loud 上报交人工处置。旧口径在这里盲 spawn，撞 bind 后靠 R-3
+    // 退避重试 3 次、全败才标 failed，而旧 node 一直占着端口 ⇒ 平台新 / node 旧
+    // 版本永久错配。
+    if (await this.portHeldByListener(spec)) {
+      this.setState(spec, 'failed', {
+        spawned: false,
+        reason:
+          `node_port_held: node "${spec.name}" NOT spawned — ${spec.host}:${spec.port} is already ` +
+          'in use, so a previous node process was not stopped (drain blocked / stop failed). ' +
+          `Stop it manually (vessel node stop --force${spec.configPath !== undefined ? ` --config ${spec.configPath}` : ''}) ` +
+          'and retry; starting now would collide again and leave platform new / node old.',
+      });
+      return;
     }
     const manifestEntry = await this.spawnOnly(spec);
     if (manifestEntry === null) return;
@@ -1604,6 +1685,18 @@ export class NodeSupervisor {
     ) {
       if (this.stopping) return;
       if (!(await this.nodeExitedOnPortInUse(spec, pending.pid))) break;
+      // P0-stop-restart-failloud：端口仍被**活监听**占着（旧 node 没停掉）⇒ 退避重
+      // spawn 注定全败，且会掩盖「旧进程还在」这一事实。不再重试，fail-loud 上报。
+      if (await this.portHeldByListener(spec)) {
+        await this.abandonSpawned(
+          pending,
+          `node_port_held: ${spec.host}:${spec.port} is still LISTENing after ` +
+            `${ready.code}: ${ready.message} — a previous node process was not stopped ` +
+            '(drain blocked / stop failed); bind retry suppressed. Stop it manually ' +
+            '(vessel node stop --force) and retry.',
+        );
+        return;
+      }
       await this.abandonSpawned(
         pending,
         `${ready.code}: ${ready.message} (port_in_use; bind retry ${attempt}/${NODE_BIND_RETRIES})`,
@@ -2168,6 +2261,9 @@ export class NodeSupervisor {
     let keptHubs = 0;
     const remaining: SpawnedChildRecord[] = [];
     const stoppedChildren: StoppedChildDetail[] = [];
+    // P0-stop-restart-failloud：未停成的逐条原因（此前只 `failed += 1`，调用方拿不到
+    // 「谁还在跑、为什么」⇒ 关停/重启静默继续）。additive：与 stopSpawnedChildren 同形。
+    const failedChildren: StoppedChildDetail[] = [];
     // 0.55：先置停止旗标——后台 `settle()` 里的就绪/健康轮询立即收尾，不再把
     // 「我们正在停」写成节点失败事件。
     // 0.58：看门狗**先停**（不论 keep）——正常关停期间绝不许探活/重启，
@@ -2199,6 +2295,7 @@ export class NodeSupervisor {
         // P0-run-stops P1：node 子进程先试优雅关闭（未就绪的通常 no_record → 直接强杀）。
         let gracefulDead = false;
         let quiesceTimeout = false;
+        let drainBlocked = false;
         // F1/SD-2 链C：停止凭据 = spec token（进程内已知）> 目标 node 自身 config/dataDir。
         // E2 §3.5：结构化解析（token + source），source 进 drain 证据。
         const stopCredential =
@@ -2221,6 +2318,7 @@ export class NodeSupervisor {
           });
           gracefulDead = graceful.dead;
           quiesceTimeout = graceful.reason === 'quiesce_timeout';
+          drainBlocked = graceful.reason === 'blocked';
           if (quiesceTimeout) {
             // DR15-1：drain 已完成（quiesce 证据）但退出链挂死、进程未自死 →
             // 有界兜底强杀 + stop.forced 审计（快照 best-effort；quiesce 后 runs_cut 恒 0）。
@@ -2265,16 +2363,26 @@ export class NodeSupervisor {
             }
           }
         }
-        const ok =
-          gracefulDead || (await this.terminatePid(child.pid, quiesceTimeout, child.data_dir));
         const kind: 'node' | 'hub' = child.kind === 'hub' ? 'hub' : 'node';
+        // P0-stop-restart-failloud：blocked ⇒ 不强杀也不再补发终止信号，直接记失败
+        // （原因写清需人工处置）；其它未自死路径维持既有 terminateChild 口径。
+        const ok =
+          gracefulDead ||
+          (!drainBlocked && (await this.terminatePid(child.pid, quiesceTimeout, child.data_dir)));
         if (ok) {
           stopped += 1;
           stoppedChildren.push({ name: child.name, kind, pid: child.pid });
         } else {
           failed += 1;
           remaining.push(child);
+          failedChildren.push({
+            name: child.name,
+            kind,
+            pid: child.pid,
+            reason: drainBlocked ? drainBlockedStopReason(child.pid) : 'not confirmed stopped',
+          });
         }
+
         if (ok && child.kind !== 'hub') {
           // 本进程管理的子进程已停止：状态机记为不可用（原因写清是主动停的）。
           const info = this.infos.get(child.node_id);
@@ -2296,11 +2404,17 @@ export class NodeSupervisor {
         failed,
         kept: { nodes: keptNodes, hubs: keptHubs },
         ...(stoppedChildren.length > 0 ? { stoppedChildren } : {}),
+        ...(failedChildren.length > 0 ? { failedChildren } : {}),
       };
     }
     this.spawned = remaining;
     // 停止路径要写回未终止的条目（含 started_at 空的），所以不过滤。
     await this.enqueueManifestWrite(remaining).catch(() => undefined); // benign: 同上——manifest 派生目录。
-    return { stopped, failed };
+    return {
+      stopped,
+      failed,
+      ...(stoppedChildren.length > 0 ? { stoppedChildren } : {}),
+      ...(failedChildren.length > 0 ? { failedChildren } : {}),
+    };
   }
 }
