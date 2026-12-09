@@ -166,6 +166,13 @@ export interface SupervisedNodeInfo {
   since: string;
   /** 从 `begin()` 到进入当前状态的毫秒数（`ready` 即该节点的启动耗时）。 */
   elapsedMs: number;
+  /**
+   * 恢复链②（additive·frontend-ux 消费）：就绪等待相位
+   * （spawn=已拉起／pid-record=pid 文件命中／health=健康探测中）。仅等待期有值。
+   */
+  supervisor_phase?: 'spawn' | 'pid-record' | 'health';
+  /** 恢复链②（additive）：就绪等待已耗时（秒），与 supervisor_phase 同期。 */
+  readiness_elapsed_s?: number;
 }
 
 /** phase A 结果：只表示「adopt/spawn 判定已下发」，**不代表就绪**。 */
@@ -2050,7 +2057,7 @@ export class NodeSupervisor {
     // 就绪分级＋进度可见（main 裁②）：180s 静默轮询让用户观感「>1min 连不上」。
     // 每 5s 向 stderr 打一条进度（phase＋elapsed），不改判定逻辑。
     let lastNoticeAt = 0;
-    let phase = 'spawn';
+    let phase: 'spawn' | 'pid-record' | 'health' = 'spawn';
     const notice = () => {
       const now = Date.now();
       if (now - lastNoticeAt < 5_000) return;
@@ -2059,6 +2066,12 @@ export class NodeSupervisor {
         `[node-supervisor] waiting ready node="${spec.name}" pid=${pid} ` +
           `phase=${phase} elapsed=${Math.round((now - startedAt) / 1000)}s/${Math.round(timeoutMs / 1000)}s\n`,
       );
+      // additive 暴露给前端（node 状态面）：精确 phase＋elapsed，免日志尾随/新 RPC。
+      const info = this.infos.get(spec.nodeId);
+      if (info !== undefined) {
+        info.supervisor_phase = phase;
+        info.readiness_elapsed_s = Math.round((now - startedAt) / 1000);
+      }
     };
     while (Date.now() < deadline) {
       notice();

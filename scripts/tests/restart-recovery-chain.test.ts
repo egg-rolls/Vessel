@@ -56,3 +56,12 @@ describe('① 端口先释放（server.stop 顺序）', () => {
     expect(stopIdx).toBeLessThan(flushIdx);
   });
 });
+
+describe('② additive 相位字段（frontend-ux 消费·零新 RPC）', () => {
+  it('SupervisedNodeInfo 含 supervisor_phase/readiness_elapsed_s，notice 同步写入', () => {
+    expect(supervisor.includes("supervisor_phase?: 'spawn' | 'pid-record' | 'health'")).toBe(true);
+    expect(supervisor.includes('readiness_elapsed_s?: number')).toBe(true);
+    expect(supervisor.includes('info.supervisor_phase = phase;')).toBe(true);
+    expect(supervisor.includes('info.readiness_elapsed_s =')).toBe(true);
+  });
+});
