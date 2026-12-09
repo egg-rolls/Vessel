@@ -2565,8 +2565,9 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
            *
            * 不传 = 默认 `placeholder`（用户口径）；`passthrough` 是手动 opt-in 的逃生门。
            * 词表校验在 agent 层（`declareProjection`）：未知值 ⇒
-           * `projection_declaration_invalid`，`externalize` ⇒ `projection_mode_unavailable`，
-           * 子不能放松父 ⇒ `projection_mode_not_allowed`。
+           * `projection_declaration_invalid`，`externalize` ⇒ `projection_mode_unavailable`；
+           * 父子规则（ADR-104 §8.3.1·2026-12-09 用户裁）：根/父已知 ⇒ 放行（默认跟随父），
+           * 仅「父会话存在但 mode 未知」时显式放宽 ⇒ `projection_mode_not_allowed`。
            */
           projection_mode: { type: 'string', minLength: 1 },
           files: {
@@ -2595,8 +2596,8 @@ export function createSessionMethods(deps: SessionMethodsDeps): RpcMethodDefinit
         const mode = readSessionMode(params.mode);
         const files = readSessionFiles(params.files);
         // 0.53 U1（ADR-104）：投射模式在这里**只做词表校验**（拿到 RPC 就拒，别等到
-        // agent 层才发现）；不可用 / 收窄的判定与拒绝码全部收口在 agent 层的
-        // `declareProjection` + `assertProjectionModeAllowedForChild`。
+        // agent 层才发现）；不可用 / 父子规则（§8.3.1 三条）的判定与拒绝码全部收口在
+        // agent 层的 `declareProjection` + `resolveSessionProjection`。
         const projectionMode = readProjectionMode(params.projection_mode);
 
         // F-D9-1（AP-1 依赖已落地·main 终裁(i)）：**非人类**调用者的归属与副作用约束。

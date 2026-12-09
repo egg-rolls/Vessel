@@ -855,7 +855,8 @@ export interface ProjectionRunDecision {
  * - **运行期单 run** 降级落在 `passthrough`（机制中立：与「完全没有投射机制」逐字节
  *   相同；按 placeholder 跑等于静默开机制）。
  *
- * 单调收紧（ADR-104 §8.3.1）：本函数**不改写**会话声明，只降这一个 run 的生效模式。
+ * 降级不得放松严格度（ADR-104 §2.3f；2026-12-09 用户裁后严格度全序只剩「规则3 保守
+ * 兜底」与「降级目标」两处用途）：本函数**不改写**会话声明，只降这一个 run 的生效模式。
  * 兜底不得放松声明的严格度 —— 声明原样留着，下一次 run 重新解析。
  */
 export function decideProjectionRunMode(

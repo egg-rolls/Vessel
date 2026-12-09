@@ -15,10 +15,10 @@ import { randomUUID } from 'node:crypto';
 import {
   type AgentHandle,
   armProjectionDeclaration,
-  assertProjectionModeAllowedForChild,
   assertTenantId,
   type ContextSummarizer,
   classifyProviderRetry,
+  collectProjectionParentSessions,
   // CREATE-0.39 内部改名：与 core 导出同名，不再使用 import alias。
   compactMessagesForSeed,
   declareProjection,
@@ -33,10 +33,10 @@ import {
   type Message,
   type MessageRef,
   noopLogger,
-  PROJECTION_MODE_STRICTNESS,
   type ProjectionDeclaration,
   type ProjectionMode,
   type ProjectionParams,
+  type ProjectionParentSession,
   projectMessages,
   type RunEvent,
   type RunHandle,
@@ -48,6 +48,8 @@ import {
   type RunStatus,
   type RunTrigger,
   type RuntimePermissionConfig,
+  resolveProjectionMode,
+  resolveSessionProjection,
   SafePointPauseError,
   type ScheduledTask,
   type Scheduler,
@@ -80,6 +82,7 @@ import {
   rescopeInboxText,
 } from './inbox.js';
 import { memberCwdFromTeam } from './member-cwd.js';
+import { memberProjectionSessionProbe } from './projection-parents.js';
 import { normalizeRefs } from './refs.js';
 import {
   type BindingRecord,
@@ -1364,70 +1367,93 @@ export class AgentServiceImpl implements AgentService {
    * 这一段**只做声明**：
    *
    * - 校验词表与形状（未知 mode / `externalize` 都在这里被拒，见 `declareProjection`）；
-   * - 权限收窄：子不能放松父（父 `placeholder` ⇒ 子不能 `passthrough`；
-   *   父 `passthrough` ⇒ 子可选 `placeholder`；`archive_notice` 与 `placeholder` 同层）；
+   * - **父子规则三条**（ADR-104 §8.3.1·2026-12-09 用户裁取消「单调收紧」硬条款）：
+   *   ①根（无已知父会话·`spawnedBy` owner principal 不是会话）显式 opt-in 放行；
+   *   ②父会话存在且 mode 已知 ⇒ 默认跟随父、显式可放宽也可收紧；
+   *   ③父会话存在但 mode 未知 ⇒ 保守 `placeholder`，显式放宽拒绝；
    * - 登记到进程内声明表（`armProjectionDeclaration`），由状态写入路径合并落盘。
    *
    * 不改任何运行时行为：没有任何路径读它去裁剪窗口，缺省与有值的会话行为一致。
+   * `params` 只能收紧（ADR-104 §4.2 clamp / `audit.params_clamped`）是**独立**的
+   * 决策层口径，不在父子规则里判定（用户裁未涉 `params`）。
    *
-   * 调用方没要求（`projection` 缺省）时也要写一条：`placeholder` + `default`。
-   * 这是「`SessionState.context_projection` 会话创建时写入、**总是在**」的来源，
-   * 也让「谁都没声明」和「声明了默认值」在盘上是同一个东西 —— 唯一的区别是后者
-   * 带 `declaration_id`，前者（0.53 之前的旧会话）读侧走 `legacy` 解析。
+   * 调用方没要求（`projection` 缺省）时也要写一条：规则1/3 ⇒ `placeholder` + `default`，
+   * 规则2 ⇒ 父模式 + `inherited`。这是「`SessionState.context_projection` 会话创建时
+   * 写入、**总是在**」的来源，也让「谁都没声明」和「声明了默认值」在盘上是同一个东西 ——
+   * 唯一的区别是后者带 `declaration_id`，前者（0.53 之前的旧会话）读侧走 `legacy` 解析。
    */
   private declareSessionProjection(options: {
     sessionId: string;
     source: 'session_created' | 'rotate';
     requested: unknown;
+    /**
+     * 候选父**会话** id（按「主父在前」排序；`spawnedBy` 这类 owner principal 可以传进来，
+     * 由 `projectionParentSessions` 的会话判据过滤掉 —— 它们不是会话，不构成收窄父集）。
+     */
     parentSessionIds: readonly (string | undefined)[];
   }): ProjectionDeclaration {
     const requested = options.requested;
     const explicit = requested !== undefined && requested !== null;
 
-    let mode = 'placeholder';
+    let requestedMode: ProjectionMode | undefined;
     let rawParams: unknown;
     if (explicit) {
-      let requestedMode: unknown;
+      let rawMode: unknown;
       if (typeof requested === 'string') {
-        requestedMode = requested;
+        rawMode = requested;
       } else if (isRecord(requested)) {
-        requestedMode = requested.mode;
+        rawMode = requested.mode;
         rawParams = requested.params;
       } else {
         throw new AgentError('invalid_input', 'projection must be a mode string or an object');
       }
-      if (requestedMode === undefined) requestedMode = 'placeholder';
-      if (typeof requestedMode !== 'string') {
+      if (rawMode === undefined) rawMode = 'placeholder';
+      if (typeof rawMode !== 'string') {
         throw new AgentError('invalid_input', 'projection.mode must be a string');
       }
-      mode = requestedMode;
+      // 词表闸先做（未知值 ⇒ `projection_declaration_invalid`；`externalize` ⇒
+      // `projection_mode_unavailable`），再做父子规则 —— 错误码优先级与旧路径一致。
+      requestedMode = resolveProjectionMode(rawMode);
     }
 
-    // 校验 / 收窄失败时抛 `ProjectionPolicyError`：它的 `.code` 就是 ADR-104 §6.4 的
+    // 父子规则的判据：先把候选 id 收敛成**真实父会话**（ADR-104 §8.3.1 规则3），
+    // 再由 core 的三条规则裁决（根放行 / 父已知默认跟随·显式可放宽收紧 / 父未知保守）。
+    const resolved = resolveSessionProjection({
+      requested: requestedMode,
+      parents: this.projectionParentSessions(options.parentSessionIds),
+    });
+
+    // 校验 / 裁决失败时抛 `ProjectionPolicyError`：它的 `.code` 就是 ADR-104 §6.4 的
     // 拒绝码，原样出到 RPC 层（gateway 的 `agentErrorCode()` 读的就是 `.code`），
     // 不降级成 `invalid_input`。
     const declaration = declareProjection({
-      mode,
-      source: explicit ? options.source : 'default',
+      mode: resolved.mode,
+      source: explicit
+        ? options.source
+        : resolved.basis === 'parent_known'
+          ? 'inherited'
+          : 'default',
       params: readProjectionParams(rawParams),
     });
-    // 子不能放松父：读不到父会话状态时按默认 placeholder 保守裁决。
-    let strictest: ProjectionMode | undefined;
-    for (const parentSessionId of options.parentSessionIds) {
-      if (parentSessionId === undefined) continue;
-      const parentMode = knownProjectionMode(parentSessionId);
-      if (parentMode === undefined) continue;
-      if (
-        strictest === undefined ||
-        PROJECTION_MODE_STRICTNESS[parentMode] > PROJECTION_MODE_STRICTNESS[strictest]
-      ) {
-        strictest = parentMode;
-      }
-    }
-    if (options.parentSessionIds.some((id) => id !== undefined)) {
-      assertProjectionModeAllowedForChild(strictest ?? 'placeholder', declaration.mode);
-    }
     return armProjectionDeclaration(options.sessionId, declaration);
+  }
+
+  /**
+   * 把候选 id 收敛成**真实父会话**（ADR-104 §8.3.1 规则3 判据·2026-12-09 用户裁）。
+   *
+   * 「父会话**存在**」与「父 mode **读得到**」是两个维度，旧实现只用后者
+   * （`knownProjectionMode(id) ?? 'placeholder'`），于是把「没有父会话」（根）和
+   * 「父会话存在但 mode 未知」混成一件事：`spawnedBy:'human'` 这种 owner principal
+   * 被当成未知父，根会话的显式 `passthrough` 被误拒。
+   *
+   * 现在：`memberProjectionSessionProbe` 只认真实会话（live body / 已退役 / 已声明），
+   * principal 与未登记 id 一律不计入父集合 ⇒ 走规则1（根）放行；命中会话但读不到模式
+   * ⇒ 规则3 保守。
+   */
+  private projectionParentSessions(
+    candidates: readonly (string | undefined)[],
+  ): ProjectionParentSession[] {
+    return collectProjectionParentSessions(candidates, memberProjectionSessionProbe(this.registry));
   }
 
   /**
@@ -1779,8 +1805,9 @@ export class AgentServiceImpl implements AgentService {
     const systemPrompt = optionalString(input.systemPrompt);
     if (systemPrompt !== undefined) record.systemPrompt = systemPrompt;
 
-    // 0.53 U1（ADR-104）：首会话的上下文投射声明。校验 / 收窄都在 spawn 之前，
-    // 声明失败不留半个成员；声明只登记不裁剪窗口（行为与现在完全一致）。
+    // 0.53 U1（ADR-104 §8.3.1）：首会话的上下文投射声明。词表校验与父子规则裁决都在
+    // spawn 之前，声明失败不留半个成员；声明只登记不裁剪窗口（行为与现在完全一致）。
+    // 父 = 创建链父（contractor 的 owner 若只是 principal 如 `human`，不是会话 ⇒ 根）。
     this.declareSessionProjection({
       sessionId: record.sessionId,
       source: 'session_created',
@@ -2106,8 +2133,9 @@ export class AgentServiceImpl implements AgentService {
     // 派生成员与源同一个 Team ⇒ 同一个成员 cwd（仍是快照，不重新判定「显式」与否）。
     if (source.cwd !== undefined) record.cwd = source.cwd;
 
-    // 0.53 U1（ADR-104）：派生会话同样在创建时声明投射模式；父 = 源会话。
-    // 校验 / 收窄失败发生在 spawn 之前，不留半个成员。
+    // 0.53 U1（ADR-104 §8.3.1）：派生会话同样在创建时声明投射模式；主父 = 源会话
+    // （默认跟随它；显式可放宽也可收紧 —— 单调收紧已废止）。
+    // 校验 / 父子规则裁决失败发生在 spawn 之前，不留半个成员。
     this.declareSessionProjection({
       sessionId: record.sessionId,
       source: 'session_created',
@@ -7053,9 +7081,11 @@ export class AgentServiceImpl implements AgentService {
       });
     }
 
-    // 0.53 U1（ADR-104）：新 body 的上下文投射声明。校验 / 收窄排在写事件、换 binding
-    // 之前：声明失败不留半个 session，源与旧 primary 都不动。
-    // 父 = 源会话（换 body）或该 agent 当前的 primary（新 body 不得比当前更松）。
+    // 0.53 U1（ADR-104 §8.4）：新 body 的上下文投射声明。校验 / 父子规则裁决排在写事件、
+    // 换 binding 之前：声明失败不留半个 session，源与旧 primary 都不动。
+    // 父 = 源会话（换 body）或该 agent 当前的 primary：默认跟随当前会话模式，
+    // 显式可改变（放宽/收紧均可；旧「不得比当前更松」推论随单调收紧一并废止）。
+    // 当前会话 mode 未知 ⇒ 保守 placeholder（规则3）。
     this.declareSessionProjection({
       sessionId: newSessionId,
       source: 'rotate',

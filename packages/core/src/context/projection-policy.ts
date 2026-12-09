@@ -13,7 +13,9 @@
  *    手动 opt-in 的逃生门，只能由调用方显式要求。
  * 2. **声明不可变**：同一会话的 `mode` 一次写定，重复声明同值幂等成功，不同值
  *    **必须抛错**（`projection_mode_immutable`）—— 静默忽略会让「谁改了模式」永远查不出来。
- * 3. **子不能放松父**：见 `isProjectionModeAllowedForChild`。
+ * 3. **父子规则三条**（ADR-104 §8.3.1·2026-12-09 用户裁取消「单调收紧」硬条款）：
+ *    根（无已知父会话）显式 opt-in 放行／父已知子显式可放宽也可收紧／父存在但
+ *    mode 未知保守 `placeholder` —— 见 `resolveSessionProjection`。
  *
  * 依赖方向：本模块只 import 自己的类型，不 import `context-manager` / `execution-unit`
  * （那两个文件在本单元是冻结点）。默认参数与 `context-manager` 的
@@ -140,14 +142,19 @@ export class ProjectionModeImmutableError extends ProjectionPolicyError {
   }
 }
 
-/** 子会话请求的模式比父会话更松（违反 §8.3.1 单调收紧）。 */
+/**
+ * 子会话请求的模式在「父会话存在但 mode 未知」时不被允许（ADR-104 §8.3.1 规则3 保守兜底）。
+ *
+ * 这是**唯一**还保留的父子拒绝：父 mode 已知时子显式可放宽也可收紧（规则2）；
+ * 根会话（无已知父会话）显式 opt-in 放行（规则1）。
+ */
 export class ProjectionModeNotAllowedError extends ProjectionPolicyError {
-  /** 父会话的模式。 */
-  readonly parent: ProjectionMode;
+  /** 父会话的模式；`null` = 父会话存在但读不到模式（规则3）。 */
+  readonly parent: ProjectionMode | null;
   /** 子会话请求的模式。 */
   readonly requested: ProjectionMode;
 
-  constructor(parent: ProjectionMode, requested: ProjectionMode, message: string) {
+  constructor(parent: ProjectionMode | null, requested: ProjectionMode, message: string) {
     super('projection_mode_not_allowed', message);
     this.name = 'ProjectionModeNotAllowedError';
     this.parent = parent;
@@ -570,7 +577,7 @@ export function assertProjectionImmutable(
   return current;
 }
 
-// ───────────────────────── 权限收窄（子不能放松父） ─────────────────────────
+// ───────────────────────── 父子规则（ADR-104 §8.3.1） ─────────────────────────
 
 /**
  * 模式的「严格度」全序（ADR-104 §8.3.1 的**唯一权威排序**）：数值越大越严格。
@@ -580,12 +587,11 @@ export function assertProjectionImmutable(
  * （archive_notice 给一张指向 `sessions.events` 的卡），在「模型看不看得见原文」这个
  * 判据上等价 —— 所以两者互切既不算放松也不算收紧。
  *
- * 0.53 口径（用户拍板，改写 ADR 原稿方向）：默认就是 `placeholder`，所以
- * `passthrough` 是**放松**（手动 opt-in 的逃生门），子会话只能「同层或收紧」：
- *
- * - 父 `placeholder` ⇒ 子 ∈ {`placeholder`, `archive_notice`}；`passthrough` 被拒
- * - 父 `passthrough` ⇒ 子 ∈ {`passthrough`, `placeholder`, `archive_notice`}
- * - 父 `archive_notice` ⇒ 子 ∈ {`archive_notice`, `placeholder`}；`passthrough` 被拒
+ * **用途只剩两处**（2026-12-09 用户裁取消「单调收紧」硬条款之后）：
+ * 1. §8.3.1 规则3「父会话存在但 mode 未知」的保守兜底
+ *    （`assertProjectionModeAllowedUnderUnknownParent`）；
+ * 2. 降级目标不得放松（§2.3f / §7.1 第 4 行）。
+ * **不再**用于「子比父松 ⇒ 拒绝」：父 mode 已知时子显式可放宽也可收紧（规则2）。
  *
  * 新枚举**不得**默认插进这个序里（ADR §8.3.1）：必须先补 ADR 的一行排序才能被声明。
  */
@@ -597,37 +603,169 @@ export const PROJECTION_MODE_STRICTNESS: Readonly<Record<ProjectionMode, number>
   externalize: Number.POSITIVE_INFINITY,
 };
 
-/** 子会话请求的模式是否「同层或收紧」（ADR-104 §8.3.1 单调收紧）。 */
-export function isProjectionModeAllowedForChild(
-  parent: ProjectionMode | null | undefined,
-  requested: ProjectionMode,
-): boolean {
-  if (requested === 'externalize') return false;
-  if (parent === null || parent === undefined) return true;
-  if (parent === 'externalize') return false;
-  return PROJECTION_MODE_STRICTNESS[requested] >= PROJECTION_MODE_STRICTNESS[parent];
+/**
+ * 一个**真实父会话**及其可读模式（ADR-104 §8.3.1 规则3 的判据）。
+ *
+ * `mode === undefined` = 「父会话存在，但读不到它的模式」⇒ 规则3 保守兜底；
+ * 这与「压根没有父会话」（规则1 根）是**两件不同的事**。旧实现用
+ * `strictest ?? 'placeholder'` 把两者混同：根会话（`spawnedBy:'human'` 这类 owner
+ * principal 根本不是会话）被当成「父 mode 未知」，于是显式 `passthrough` 被误拒 ——
+ * 2026-12-09 用户裁明确该路放行（§8.3.1 规则1）。
+ */
+export interface ProjectionParentSession {
+  /** 父会话 id（**真实会话**；owner principal 不得出现在这里）。 */
+  readonly session_id: string;
+  /** 该父会话已声明的模式；读不到 = `undefined`（规则3）。 */
+  readonly mode?: ProjectionMode | undefined;
+}
+
+/** 父子规则的三种判据（ADR-104 §8.3.1 规则 1/2/3）。 */
+export type ProjectionParentBasis =
+  /** 规则1：无已知父会话（根）⇒ 显式 opt-in 放行；未显式 ⇒ 默认 `placeholder`。 */
+  | 'root'
+  /** 规则2：父会话存在且 mode 已知 ⇒ 默认跟随父，显式可放宽也可收紧。 */
+  | 'parent_known'
+  /** 规则3：父会话存在但 mode 未知 ⇒ 保守 `placeholder`，显式只许同层/收紧。 */
+  | 'parent_unknown';
+
+/** `resolveSessionProjection` 的输入。 */
+export interface ResolveSessionProjectionInput {
+  /** 调用方**显式**请求的 mode（已过 `resolveProjectionMode` 词表校验）；缺省 = 未显式。 */
+  readonly requested?: ProjectionMode | undefined;
+  /** **真实父会话**集合（owner principal / 非会话 id 由 `collectProjectionParentSessions` 过滤）。 */
+  readonly parents?: readonly ProjectionParentSession[] | undefined;
+}
+
+/** `resolveSessionProjection` 的结果。 */
+export interface ResolvedSessionProjection {
+  /** 裁决后的模式（写进声明的 `mode`）。 */
+  readonly mode: ProjectionMode;
+  /** 命中哪条父子规则（调用方据此定 `source` / 留痕）。 */
+  readonly basis: ProjectionParentBasis;
+  /** `basis === 'parent_known'` 且未显式时，跟随的父会话 id（默认跟随的出处）。 */
+  readonly inherited_from?: string | undefined;
 }
 
 /**
- * 子会话请求的模式**只许同层或收紧**（ADR-104 §8.3.1 单调收紧），否则抛
- * `projection_mode_not_allowed`。
+ * 按 ADR-104 §8.3.1 三条规则裁决一个**新会话**的投射模式（决策层唯一口径）。
  *
- * 父模式未知（= 读不到父会话的状态）时**按默认 `placeholder` 处理**（保守：
- * 宁可拒掉一次 opt-in，也不让子会话在父收紧的情况下偷偷用 passthrough）。
+ * - **规则1（根·无已知父会话）**：显式 opt-in 任意 mode 放行（节点 `allowed_modes`
+ *   正交闸另行判定）；未显式 ⇒ 默认 `placeholder`。
+ * - **规则2（父会话存在·mode 已知）**：未显式 ⇒ 跟随主父（`inherited_from`）；
+ *   显式 ⇒ **放宽或收紧均可**（2026-12-09 用户裁取消「只能收紧」）。
+ * - **规则3（父会话存在·mode 未知）**：未显式 ⇒ 保守 `placeholder`；显式 ⇒ 只许同层
+ *   或收紧，放宽（`passthrough`）抛 `projection_mode_not_allowed`。
+ *
+ * **多父**：任一个真实父会话读不到模式 ⇒ 按规则3 保守（§8.3.1 「父会话存在但 mode
+ * 未知」是关系级判据，不是集合级）；全部可读时「主父」= 调用方给的顺序里第一个
+ * （各入口把主父排在前面：seeded create 的源会话、rotate 的当前会话）。
+ * 同一 id 重复出现只算一次。
  */
-export function assertProjectionModeAllowedForChild(
-  parent: ProjectionMode | null | undefined,
-  requested: ProjectionMode,
-): void {
-  if (isProjectionModeAllowedForChild(parent, requested)) return;
+export function resolveSessionProjection(
+  input: ResolveSessionProjectionInput = {},
+): ResolvedSessionProjection {
+  const ordered = new Map<string, ProjectionMode | undefined>();
+  for (const parent of input.parents ?? []) {
+    const sessionId = parent?.session_id;
+    if (typeof sessionId !== 'string' || sessionId.length === 0) continue;
+    if (ordered.has(sessionId)) continue;
+    ordered.set(sessionId, parent.mode);
+  }
+  if (ordered.size === 0) {
+    // 规则1（根）：没有父会话 ≠ 父 mode 未知 —— 显式 opt-in 一律放行。
+    return { mode: input.requested ?? 'placeholder', basis: 'root' };
+  }
+  let anyUnknown = false;
+  for (const mode of ordered.values()) {
+    if (mode === undefined) {
+      anyUnknown = true;
+      break;
+    }
+  }
+  if (anyUnknown) {
+    // 规则3（保守）：父会话存在但读不到模式 ⇒ 显式只许同层/收紧（passthrough 拒）。
+    const requested = input.requested ?? 'placeholder';
+    assertProjectionModeAllowedUnderUnknownParent(requested);
+    return { mode: requested, basis: 'parent_unknown' };
+  }
+  if (input.requested !== undefined) {
+    // 规则2：父已知 ⇒ 显式可放宽也可收紧，除「默认跟随父」外不设其他限制。
+    return { mode: input.requested, basis: 'parent_known' };
+  }
+  for (const [sessionId, mode] of ordered) {
+    if (mode === undefined) continue;
+    return { mode, basis: 'parent_known', inherited_from: sessionId };
+  }
+  // 不可达（上面已排除无父 / 全未知两种情形）；保守回落默认值。
+  return { mode: 'placeholder', basis: 'parent_unknown' };
+}
+
+/**
+ * 规则3 的保守判据：父会话存在但 mode 未知时，子显式请求是否「同层或收紧」。
+ *
+ * 同层 = `placeholder` / `archive_notice`（都丢正文）；`passthrough` 是放宽 ⇒ 拒。
+ * 这条**不是**已废止的单调收紧条款：它只在「读不到父模式」时兜底，父 mode 已知时
+ * 子可放宽（规则2）。
+ */
+export function isProjectionModeAllowedUnderUnknownParent(requested: ProjectionMode): boolean {
+  if (requested === 'externalize') return false;
+  return PROJECTION_MODE_STRICTNESS[requested] >= PROJECTION_MODE_STRICTNESS.placeholder;
+}
+
+/**
+ * 规则3：父会话存在但 mode 未知时，子显式放宽（`passthrough`）抛
+ * `projection_mode_not_allowed`（ADR-104 §8.3.1 gate 矩阵倒数第 2 行）。
+ *
+ * 与「节点 `allowed_modes` 不许」（`projection_mode_unavailable`）是两个码，不得混用。
+ */
+export function assertProjectionModeAllowedUnderUnknownParent(requested: ProjectionMode): void {
+  if (isProjectionModeAllowedUnderUnknownParent(requested)) return;
   throw new ProjectionModeNotAllowedError(
-    parent ?? 'placeholder',
+    null,
     requested,
-    '子会话不能放松父会话的投射模式：父 ' +
-      (parent ?? 'placeholder（未知，按默认）') +
-      ' ⇒ 子请求 ' +
-      requested,
+    `父会话存在但投射模式未知（保守按 placeholder）：子会话不能显式放宽到 ${requested}`,
   );
+}
+
+/**
+ * 会话探测端口：把「这个 id 是不是真实会话 / 它的模式是什么」交给服务层实现
+ * （core 不 import agent 的成员 registry）。
+ */
+export interface ProjectionSessionProbe {
+  /** 该 id 是否是**真实会话**（live body / 已退役 / 已声明过投射）。 */
+  readonly isSession: (sessionId: string) => boolean;
+  /** 该会话已声明的模式；读不到 ⇒ `undefined`（规则3）。 */
+  readonly modeOf: (sessionId: string) => ProjectionMode | undefined;
+}
+
+/**
+ * 把候选 id 收敛成**真实父会话**集合（ADR-104 §8.3.1 规则3 判据·2026-12-09 用户裁）。
+ *
+ * 判据的要点是「父会话**存在**」与「父 mode **读得到**」分开：
+ *
+ * - `isSession(id) === false` ⇒ 这个 id 不是会话（`spawnedBy:'human'` 这类 owner
+ *   principal、未登记的远端成员 id）⇒ **不计入父集合** ⇒ 走规则1（根）放行；
+ * - `isSession(id) === true && modeOf(id) === undefined` ⇒ 父会话存在但 mode 未知
+ *   ⇒ 计入父集合且 `mode` 缺省 ⇒ 规则3 保守。
+ *
+ * 旧实现只看 `modeOf` 一个维度，两种情形都塌成 `strictest ?? 'placeholder'`。
+ * 顺序与去重保留（主父在前，规则2 未显式时跟随第一个）。
+ */
+export function collectProjectionParentSessions(
+  candidates: readonly (string | undefined | null)[],
+  probe: ProjectionSessionProbe,
+): ProjectionParentSession[] {
+  const seen = new Set<string>();
+  const parents: ProjectionParentSession[] = [];
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string' || candidate.length === 0) continue;
+    if (seen.has(candidate)) continue;
+    if (!probe.isSession(candidate)) continue;
+    seen.add(candidate);
+    const mode = probe.modeOf(candidate);
+    parents.push(mode === undefined ? { session_id: candidate } : { session_id: candidate, mode });
+  }
+  return parents;
 }
 
 // ───────────────────────── 进程内声明登记表 ─────────────────────────
