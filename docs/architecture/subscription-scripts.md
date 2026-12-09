@@ -2,7 +2,7 @@
 title: 订阅脚本（doc-subscription script 源）
 kind: current
 triggers: [subscription script, subscription, 订阅脚本, 订阅, doc-sync, code-size, doc-lag, code-heaviness, allowlist, script source, interval, 真 timer, 空抑制, diff 去重, 首次全量, 单飞, fire-and-forget, ScriptRunner, 检测脚本, 厚重候选, 文档滞后, 确认无需改, doc-lag-marks]
-paths: [plugins/context/doc-subscription/src/script.ts, plugins/context/doc-subscription/src/config.ts, plugins/context/doc-subscription/src/store.ts, plugins/context/doc-subscription/src/tool.ts, plugins/context/doc-subscription/src/hook.ts, plugins/context/doc-subscription/src/notice.ts, plugins/context/doc-subscription/src/index.ts, scripts/doc-sync.ts, scripts/code-size.ts, scripts/battery-check.ts]
+paths: [plugins/context/doc-subscription/src/script.ts, plugins/context/doc-subscription/src/config.ts, plugins/context/doc-subscription/src/store.ts, plugins/context/doc-subscription/src/tool.ts, plugins/context/doc-subscription/src/hook.ts, plugins/context/doc-subscription/src/notice.ts, plugins/context/doc-subscription/src/index.ts, scripts/doc-sync.ts, scripts/code-size.ts]
 ---
 
 # 订阅脚本（doc-subscription script 源）
@@ -118,13 +118,9 @@ fail-closed 快照缺失/stat 非 ENOENT 失败/registry 读失败不判死，�
 - `code-size.ts`：git 跟踪 *.ts/*.tsx（`--ext` 可配），行数 > 阈值（默认 **1000**）⇒
   `<path>: <N> lines`（行数降序 / path 字典序）；排除 node_modules/dist/assets/build/coverage
   目录段 + *.d.ts/*.gen.ts 后缀 + `--exclude` glob 追加；无候选 stdout 全空。
-- `battery-check.ts`（q-battery-subscription）：Windows 电量检测（powershell
-  `Get-CimInstance Win32_Battery` → `EstimatedChargeRemaining`，多电池取最小值）；
-  **<20 输出固定警告串**（不带百分比数字——diff 去重下越限只通知一次；恢复 ≥20 空输出
-  清基线，再次跌破按首次全量重投）；≥20 / 无电池 / 非 Windows ⇒ stdout 全空；
-  powershell 失败 ⇒ exit 2（ScriptRunner 静默记录执行事实）。**只提醒不关机**：停机由
-  **各舰队队长执行 `vessel stop`**（**含自我 stop·经任意途径**——`vessel stop` 为优雅停机：
-  `node-drain.ts` 的 safepoint／硬预算 120s 到点只返回卡点，**绝不自动强杀**）；
-  **用户侧兜底**：`vessel stop`（远端舰队须在目标主机执行）。
-  scope 用通用兜底词 `script`（未登记专词，勿扩词表）。
-- 三脚本零存储零状态零依赖（Bun 内置 + git / powershell），永不 exit 1，不接 CI/hook。
+- **电量检测（battery-check）属用户数据·仓内不内置**：脚本迁到 `~/.vessel/scripts/battery-check.ts`
+  （用户数据），由 config 的 `name`＋`command`＋`cwd` 指向该文件（运行时热载）。仓内不再内置、
+  不随版本升级；行为契约（<20 固定警告串不带百分比、≥20/无电池/非 Windows 空输出、powershell
+  失败 exit 2、**只提醒不关机**）由用户脚本自行保证，本仓只规定「用户可声明自己的脚本」。
+- 仓内两脚本零存储零状态零依赖（Bun 内置 + git），永不 exit 1，不接 CI/hook；
+  用户自备脚本（如 battery-check）同契约、由用户保证。
