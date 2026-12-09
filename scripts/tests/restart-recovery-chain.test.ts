@@ -31,3 +31,28 @@ describe('② 就绪进度可见', () => {
     expect(supervisor.includes('lastNoticeAt')).toBe(true);
   });
 });
+
+describe('③ 退避拒因投影（闸≠延迟）', () => {
+  it('backoff 拒因明写 GATE/not a scheduled delay＋backoffMaxMs 语义', () => {
+    const scheduler = readFileSync(
+      join(import.meta.dir, '../../src/gateway/respawn-scheduler.ts'),
+      'utf8',
+    );
+    expect(scheduler.includes('respawn backoff GATE (not a scheduled delay)')).toBe(true);
+    expect(scheduler.includes('not an auto-retry timer')).toBe(true);
+  });
+});
+
+describe('① 端口先释放（server.stop 顺序）', () => {
+  it('native stopListening 在 auth.flush 之前', () => {
+    const server = readFileSync(
+      join(import.meta.dir, '../../packages/serve/src/platform/server.ts'),
+      'utf8',
+    );
+    const stopIdx = server.indexOf('const earlyStopPromise = server.stop(true);');
+    const flushIdx = server.indexOf("runShutdownStep(emit, 'platform.auth.flush'");
+    expect(stopIdx).toBeGreaterThan(-1);
+    expect(flushIdx).toBeGreaterThan(-1);
+    expect(stopIdx).toBeLessThan(flushIdx);
+  });
+});

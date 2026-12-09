@@ -1178,6 +1178,37 @@ export function assemblePlatformHttp(opts: PlatformGatewayOptions): PlatformHttp
       clearInterval(authCleanupTimer);
       // 0.61：自查定时器跟着平台一起停（网关停了不该还在跑 tsc）。
       if (webBuildCheckTimer !== undefined) clearInterval(webBuildCheckTimer);
+      // 恢复链①（main 裁·现场 socket 空窗≈19s）：**端口先释放**——native stopListening
+      // 在 auth.flush 之前执行，监听一关端口即自由，新进程可立即 bind；auth 落盘随后。
+      // （server.stop(true) 的 native 关闭在调用内同步完成，见下方 DR15-2 注释。）
+      const earlyServerDiag = server as { pendingRequests?: number; pendingWebSockets?: number };
+      emit('info', SHUTDOWN_STEP_EVENT, {
+        step: 'platform.server.stop',
+        status: 'start',
+        pending_requests: earlyServerDiag.pendingRequests ?? -1,
+        pending_ws: earlyServerDiag.pendingWebSockets ?? -1,
+        proxy_ws_live: proxy.liveWsBridges,
+        proxy_ws_closed: proxy.serverClosedWs,
+        aborted_inflight: abortedInflight,
+      });
+      const earlyStopStartedAt = Date.now();
+      try {
+        const earlyStopPromise = server.stop(true);
+        emit('info', SHUTDOWN_STEP_EVENT, {
+          step: 'platform.server.stop',
+          status: 'done',
+          duration_ms: Date.now() - earlyStopStartedAt,
+        });
+        void earlyStopPromise.catch(() => undefined);
+      } catch (error) {
+        emit('warn', SHUTDOWN_STEP_EVENT, {
+          step: 'platform.server.stop',
+          status: 'failed',
+          duration_ms: Date.now() - earlyStopStartedAt,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
       await runShutdownStep(emit, 'platform.auth.flush', () => authService.flush());
       // DR15-2 迭代2：不 await stop promise —— Bun 1.3.9 server-initiated WS
       // close 永久泄漏 active_connections（close()/terminate() 先置 flags.closed，
@@ -1191,35 +1222,8 @@ export function assemblePlatformHttp(opts: PlatformGatewayOptions): PlatformHttp
       // 万一仍同步卡死（不可静态定位帧），B 看门狗 30s 兜底保安全。
       // start/done 永久附分类诊断：真实未关 WS ≈ pending_ws - proxy_ws_closed
       // （泄漏计数如实显示，差值归因；lead 修正判据）。
-      const serverDiag = server as { pendingRequests?: number; pendingWebSockets?: number };
-      emit('info', SHUTDOWN_STEP_EVENT, {
-        step: 'platform.server.stop',
-        status: 'start',
-        pending_requests: serverDiag.pendingRequests ?? -1,
-        pending_ws: serverDiag.pendingWebSockets ?? -1,
-        proxy_ws_live: proxy.liveWsBridges,
-        proxy_ws_closed: proxy.serverClosedWs,
-        aborted_inflight: abortedInflight,
-      });
-      const stopStartedAt = Date.now();
-      try {
-        const stopPromise = server.stop(true);
-        emit('info', SHUTDOWN_STEP_EVENT, {
-          step: 'platform.server.stop',
-          status: 'done',
-          duration_ms: Date.now() - stopStartedAt,
-        });
-        // promise 可能永不 resolve（计数泄漏）；只挂 catch 防 unhandled rejection。
-        void stopPromise.catch(() => undefined);
-      } catch (error) {
-        emit('warn', SHUTDOWN_STEP_EVENT, {
-          step: 'platform.server.stop',
-          status: 'failed',
-          duration_ms: Date.now() - stopStartedAt,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        throw error;
-      }
+      // 恢复链①：native stopListening 已在 auth.flush **之前**执行（端口先释放）；
+      // 此处不再重复 server.stop(true)（重复调用无副作用但无意义）。
     },
   };
 }

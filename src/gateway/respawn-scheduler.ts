@@ -126,8 +126,10 @@ export class RespawnScheduler {
     // ② 退避窗闸：上一次 respawn 留有 failed node，窗内再触发 ⇒ fail-loud 拒（候窗清）。
     if (now < this.gateUntil) {
       const message =
-        `respawn backoff: a previous respawn left failed node(s); retry after ${this.gateUntil - now}ms ` +
-        '(investigate the failed node(s) or wait for the backoff window)';
+        `respawn backoff GATE (not a scheduled delay): a previous respawn left failed node(s); ` +
+        `window clears in ${this.gateUntil - now}ms (backoffMaxMs=${this.policy.backoffMaxMs}ms is the gate ceiling, ` +
+        'not an auto-retry timer); no automatic retry until the window clears — ' +
+        'investigate the failed node(s) or retry manually after it';
       this.emit({ kind: 'respawn.schedule.rejected', source, reason: 'backoff', message });
       throw new Error(message);
     }
