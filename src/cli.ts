@@ -75,7 +75,13 @@ import {
 } from './cli/commands/gateway/gateway-command';
 import { runPluginCliCommand } from './cli/commands/plugin/plugin-cli-command';
 import type { FeishuChannelLike } from './cli/control-plane-types';
-import { evaluateDataDirConfigGuard } from './cli/data-dir-config-guard';
+import {
+  evaluateProductionTargetGuard,
+  isPortBindingInvocation,
+  resolveProductionOwnership,
+  resolveTargetDataRoot,
+  resolveTargetPort,
+} from './cli/data-dir-config-guard';
 import { feishuExitCode, signalExitCode, startFeishuChannel } from './cli/feishu-command';
 import {
   HEADLESS_ASK_SUSPENDED_EXIT_CODE,
@@ -420,26 +426,62 @@ const nodeConfigPath =
   args.node?.kind === 'start' && args.node.configPath !== undefined
     ? path.resolve(expandHome(args.node.configPath))
     : undefined;
-// fleet-userconfig-guard（main 红线 P1·结构性消歧）：**隔离 data dir ＋ 隐式生产配置**
-// ⇒ 绑端口前 fail-loud exit 2。危险组合＝`--data-dir <隔离目录>` 却没给显式配置源：
-// 端口仍从生产缺省配置来（hub 8643 / gateway 8642），于是起出「生产端口上的假生产」
-// —— 生产不在跑时它连 EADDRINUSE 都不会有，直接 accept 生产端口、写隔离目录。
-// 判据/豁免矩阵见 src/cli/data-dir-config-guard.ts（生产默认启动、生产内部 spawn 链、
-// 带显式配置源、一次性读命令、demo 全部放行）。守卫是纯 argv/env 判定、零配置读，
-// 早于 DISPATCH_ENTRIES 分派与所有 bootstrap/绑端口路径。`--help` 一律不拦。
-if (!args.help) {
-  const commandDataDir = parsed.flags['--data-dir'];
-  const guardVerdict = evaluateDataDirConfigGuard({
-    path: parsed.path,
-    dataDirArg: args.dataDirArg,
-    commandDataDir: typeof commandDataDir === 'string' ? commandDataDir : undefined,
-    servePort: args.servePort,
-    explicitUserConfig,
-    nodeConfigPath,
-  });
-  if (guardVerdict.refuse) {
-    console.error(guardVerdict.message);
-    process.exit(2);
+// fleet-userconfig-guard（main 红线 P1·**修定目标 v2：来源无关·目标判定**）：
+// 解析该命令**最终运行目标**（会 bind 的监听端口 ＋ 会写的 data root），目标指向生产
+// （端口落 864x 生产段 且 data root 不属生产）⇒ 绑端口前 fail-loud exit 2。
+// 为什么不是来源判据：v1「缺 --user-config 才拒」被**继承的 ambient env** 击穿
+// （`VESSEL_USER_CONFIG`/`VESSEL_DATA_DIR` 让豁免为真 ⇒ 实际仍绑生产端口 ⇒ canary FALSE
+// GREEN）。故 flag / env / 配置文件 / 缺省 先全部合并成目标，再只看目标。
+// 生产本体（data root 属生产，含生产内部 spawn 链 hub/node 子进程）一律放行；隔离实例须
+// 让端口明确落在生产段之外。判据/豁免见 src/cli/data-dir-config-guard.ts。
+// 位置：早于 DISPATCH_ENTRIES 分派与所有 bootstrap/绑端口路径；`--help` 一律不拦。
+if (!args.help && isPortBindingInvocation(parsed.path, args.servePort)) {
+  // 目标解析用「该命令自己的口径」加载有效配置（与稍后命令内部的加载同源：
+  // `--serve`/`--data-dir` 走 CLI 覆盖层，`node start --config` 走项目配置路径）。
+  let guardConfig: VesselConfig | undefined;
+  try {
+    guardConfig = (
+      await loadConfig({
+        cliOverrides: buildCliConfigOverrides({
+          servePort: args.servePort,
+          servePortExplicit: args.servePortExplicit,
+          dataDir: args.dataDirArg,
+        }),
+        ...(nodeConfigPath !== undefined ? { configPath: nodeConfigPath } : {}),
+      })
+    ).config;
+  } catch {
+    // 配置不可读 ⇒ 用「未装配配置」兜底解析（端口回落族缺省＝生产段）：配置错误由各自
+    // 命令路径统一报告，守卫这里只保证**不因配置读失败而静默放行**。
+  }
+  {
+    // 兜底口径：配置读不到时端口解析落族缺省（hub 8643 / gateway 8642 / node 8644）＝生产段，
+    // 于是「隔离 data root ⇒ 拒」仍然生效（保守方向）。生产 data root 依旧放行。
+    const targetConfig = guardConfig ?? ({} as unknown as VesselConfig);
+    const commandDataDir = parsed.flags['--data-dir'];
+    const flagPort = parsed.flags['--port'];
+    const guardVerdict = evaluateProductionTargetGuard({
+      commandPath: parsed.path,
+      servePort: args.servePort,
+      target: {
+        dataRoot: resolveTargetDataRoot({
+          ...(typeof commandDataDir === 'string' ? { commandDataDir } : {}),
+          dataDirArg: args.dataDirArg,
+          config: targetConfig,
+        }),
+        port: resolveTargetPort({
+          commandPath: parsed.path,
+          servePort: args.servePort,
+          ...(typeof flagPort === 'number' ? { flagPort } : {}),
+          config: targetConfig,
+        }),
+      },
+      production: await resolveProductionOwnership(),
+    });
+    if (guardVerdict.refuse) {
+      console.error(guardVerdict.message);
+      process.exit(2);
+    }
   }
 }
 const demoRequested = args.demo;
