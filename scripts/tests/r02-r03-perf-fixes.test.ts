@@ -250,6 +250,8 @@ describe('R-02① 后端前提 · A/B/C 契约锁（与 frontend 批同批合 ·
     expect(changed).toContain("change.reason === 'consumed'");
     expect(changed).toContain("change.reason === 'discarded'");
     expect(changed).toContain("change.reason === 'claimed'");
+    // 发送方主动撤回（recall）也要摘账本
+    expect(changed).toContain("change.reason === 'recalled'");
     expect(changed).toContain('this.inboxPendingAnnounced.delete(id);');
   });
 

@@ -5332,8 +5332,15 @@ export class AgentServiceImpl implements AgentService {
     this.dropFromQueue(entry, messageId);
     const store = this.inbox;
     if (store === undefined) return;
-    if (forceDiscard || source === HUMAN_PRINCIPAL) store.discard(agentId, [messageId]);
-    else store.unhold(agentId, [messageId]);
+    if (forceDiscard) {
+      // 移除按钮（discard:true）＝清理丢弃·不看 source·reason 缺省 'discarded'
+      store.discard(agentId, [messageId]);
+    } else if (source === HUMAN_PRINCIPAL) {
+      // 发送方主动撤回（反悔撤回）⇒ 变更帧标 recalled
+      store.discard(agentId, [messageId], { reason: 'recalled' });
+    } else {
+      store.unhold(agentId, [messageId]);
+    }
   }
 
   /**
@@ -9557,7 +9564,8 @@ export class AgentServiceImpl implements AgentService {
     if (
       change.reason === 'consumed' ||
       change.reason === 'discarded' ||
-      change.reason === 'claimed'
+      change.reason === 'claimed' ||
+      change.reason === 'recalled'
     ) {
       for (const id of change.messageIds) this.inboxPendingAnnounced.delete(id);
     }

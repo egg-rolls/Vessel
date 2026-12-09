@@ -419,6 +419,11 @@ export interface AgentInboxListOptions {
 export interface AgentInboxDiscardOptions {
   /** true：只删 unread 且未被持有的消息；held / consumed / 未知 id 进 skipped。 */
   onlyUnheld?: boolean;
+  /**
+   * 这次删除在变更帧里怎么表述（缺省 `discarded`）。`recall` 传 `recalled`，让订阅方
+   * 能区分「发送方反悔撤回」和「本进程清理丢弃」。
+   */
+  reason?: 'discarded' | 'recalled';
 }
 
 /**
@@ -650,6 +655,13 @@ export type AgentInboxChangeReason =
   | 'consumed'
   | 'claimed'
   | 'discarded'
+  /**
+   * 发送方**主动撤回**一条还没投出去的条目（`agents.recall` / team 级联撤回）。
+   * 与 `discarded` 的区别：`discarded` 是「消费者/清理把这条扔掉」，`recalled` 是
+   * 「发送方反悔」。前端只关心「这条不该再显示」时两者等价（重读 `agents.inbox` 判
+   * 存在性即可），要区分文案时看这个值。
+   */
+  | 'recalled'
   /** 异步作业占位原位更新（running→done/failed + 填结果正文；q-async-bash-viz）。 */
   | 'updated';
 
@@ -1490,7 +1502,7 @@ export class AgentInboxStore implements AgentInboxPort {
       state.messages = state.messages.filter((message) => !removed.has(message.id));
       void this.enqueueWrite(state);
       this.notifyChange(agentId, {
-        reason: 'discarded',
+        reason: options?.reason ?? 'discarded',
         messageIds: deleted,
         ...(sessionId !== undefined ? { sessionId } : {}),
       });
