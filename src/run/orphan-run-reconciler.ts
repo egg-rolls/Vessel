@@ -67,10 +67,8 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  type ErrorEnvelope,
   forEachBounded,
   type Logger,
-  type RunRecord,
   type RunRecordStore,
   type SessionEventLogPort,
 } from '../../packages/core/src/index';
@@ -81,16 +79,7 @@ import {
   SessionLockedError,
 } from '../session/session-lock';
 import { inspectSessionLease } from './lease-service';
-
-/** 崩溃 run 的统一错误文本（与 `session-liveness` 的 process_lost 收口同字）。 */
-const RUN_LOST_ERROR = 'run lost: owning process exited before completion';
-
-/** 会话终态事件名（既有事件面，不新增；与 `session-liveness` 同集）。 */
-const TERMINAL_EVENT_TYPES: ReadonlySet<string> = new Set([
-  'run.completed',
-  'run.failed',
-  'run.cancelled',
-]);
+import { settleRunningRecordAsLost } from './run-settlement';
 
 /**
  * 缺省护栏 / 阈值（**卡与就绪包里要写的可调项单源**）。
@@ -147,11 +136,6 @@ function describeError(error: unknown): string {
   const head =
     sanitized.length > ERROR_TEXT_MAX ? `${sanitized.slice(0, ERROR_TEXT_MAX)}…` : sanitized;
   return typeof code === 'string' && code !== '' ? `${code}: ${head}` : head;
-}
-
-/** 僵死 run 的终态 envelope（main 裁：不可 resume）。 */
-function processLostEnvelope(): ErrorEnvelope {
-  return { error_code: 'process_lost', category: 'internal', phase: 'run', retryable: false };
 }
 
 /** 判死依据（可观测：写进日志与就绪包读数）。 */
@@ -439,59 +423,15 @@ export async function startOrphanRunReconciler(
       );
       if (!recheck.dead) return 'skipped';
 
-      // 事件：该 run_id 已有终态事件 ⇒ 只同步游标；否则追加一条 run.failed（best-effort）。
-      let cursor = fresh.event_cursor;
-      let appended = false;
-      if (options.eventLog !== undefined) {
-        try {
-          const records = await options.eventLog.read(fresh.session_id);
-          const hasTerminal = records.some(
-            (entry) => entry.run_id === fresh.run_id && TERMINAL_EVENT_TYPES.has(entry.type),
-          );
-          if (hasTerminal) {
-            cursor = records.reduce((max, entry) => Math.max(max, entry.seq), 0);
-          } else {
-            const ts = now();
-            const envelope = processLostEnvelope();
-            const record = await options.eventLog.append({
-              session_id: fresh.session_id,
-              run_id: fresh.run_id,
-              ts,
-              type: 'run.failed',
-              data: {
-                run_id: fresh.run_id,
-                session_id: fresh.session_id,
-                error: RUN_LOST_ERROR,
-                duration_ms: Math.max(0, ts - fresh.created_at),
-                error_code: envelope.error_code,
-                category: envelope.category,
-                phase: envelope.phase,
-                retryable: envelope.retryable,
-              },
-            });
-            cursor = record.seq;
-            appended = true;
-          }
-        } catch (error) {
-          // 事件面是 best-effort 审计：读/写失败不阻断终态落库（否则一条坏时间线会永久挡死收口）。
-          options.logger.warn('run orphan reconcile: event append failed', {
-            run_id: fresh.run_id,
-            session_id: fresh.session_id,
-            error: describeError(error),
-          });
-        }
-      }
-
-      // ②③ usage 逐字保留（展开重读到的记录）；error / error_envelope 首次写入为准。
-      const finalized: RunRecord = {
-        ...fresh,
-        status: 'failed',
-        error: fresh.error ?? RUN_LOST_ERROR,
-        error_envelope: fresh.error_envelope ?? processLostEnvelope(),
-        updated_at: now(),
-        ...(cursor !== undefined ? { event_cursor: cursor } : {}),
-      };
-      await options.runStore.save(finalized);
+      // 终态形状 / 事件 / 游标 / 幂等三约束走**唯一实现**（`run-settlement`，与源头
+      // proactive 收口同一份）：M-2 在这里只负责「锁内重读 + 判死复查」。
+      const settled = await settleRunningRecordAsLost(fresh, {
+        runStore: options.runStore,
+        ...(options.eventLog !== undefined ? { eventLog: options.eventLog } : {}),
+        logger: options.logger,
+        now,
+      });
+      await options.runStore.save(settled.record);
 
       logEvent('warn', 'run.orphan.finalized', {
         run_id: fresh.run_id,
@@ -499,8 +439,8 @@ export async function startOrphanRunReconciler(
         basis: recheck.basis,
         status: 'failed',
         error_code: 'process_lost',
-        appended_event: appended,
-        ...(cursor !== undefined ? { event_cursor: cursor } : {}),
+        appended_event: settled.appended,
+        ...(settled.cursor !== undefined ? { event_cursor: settled.cursor } : {}),
       });
       return 'finalized';
     } finally {

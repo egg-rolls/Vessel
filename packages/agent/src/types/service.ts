@@ -154,6 +154,38 @@ export interface AgentServiceOptions {
    * `resumeRun` 用它按 run_id 加载记录；缺省时成员 resume 不可用。
    */
   runStore?: RunRecordStore;
+  /**
+   * q-zombie-orphan-origin-prevention（R-12 修序②·**源头**收口端口；内部装配，非 wire）。
+   *
+   * agent close / body dispose 会在飞 run 抛下（真停语义）。此前只 `runtime.cancel()`
+   * （发 abort 不 await）就 dispose，**释放租约把 SessionLease 的 fence +1**，在飞 run
+   * 随后 unwind 落终态时命中 `stale_fence`，而 failed/cancelled/interrupted 三条路都是
+   * `bestEffort` 写 ⇒ **静默丢终态 ⇒ RunRecord 永停 running**（僵死源头，机制见
+   * `src/run/run-settlement.ts` 模块头）。
+   *
+   * 装配层注入的实现负责把那条 RunRecord 收口成 `failed` ＋
+   * `error_envelope{process_lost}`（不可 resume），幂等三约束由该模块保证。缺省
+   * undefined = 不装（纯内存 / 测试 / 无 durable runStore）⇒ 行为与旧版逐字一致。
+   *
+   * **只在明确的 abandon 点调用**：本服务不会拿它做任何周期扫或全量收口（那是 M-2
+   * `orphan-run-reconciler` 的职责，默认关闭）。
+   */
+  settleAbandonedRun?: (input: {
+    run_id: string;
+    session_id: string;
+    reason: string;
+    /** 此刻持有的 SessionLease fencing token（给了就判「是否已被别人接管」） */
+    fencing_token?: number;
+  }) => Promise<unknown>;
+  /**
+   * 上面那条收口端口之前的**自然收口等待**上限（毫秒；缺省 3000，见实现里的
+   * `DEFAULT_ABANDON_SETTLE_GRACE_MS`）。
+   *
+   * 为什么先等：正常取消的 run 会自己 unwind 并落终态（此时租约还活着 ⇒ fence 未动 ⇒
+   * 写盘成功）。先等一段再动手，绝大多数情况走的是 core 自己的终态语义（cancelled /
+   * interrupted），force 收口只兜「卡在在途工具、永远回不来」的残余。0 = 不等（直接 force）。
+   */
+  abandonSettleGraceMs?: number;
   now?: () => number;
   /** 注入 id 生成器（session_id === member id） */
   newId?: () => string;

@@ -185,6 +185,17 @@ export interface AgentServiceWiringOptions {
    * 经 journal 工厂让成员 run 与 tenant run 走同一条写路径。
    */
   runStore?: RunRecordStore;
+  /**
+   * q-zombie-orphan-origin-prevention（R-12 修序②）：**源头**收口端口 —— agent close /
+   * body dispose 把在飞 run 抛下时，把那条 RunRecord 收口成 `failed` ＋
+   * `error_envelope{process_lost}`（不可 resume）。由装配层（`agent-assembly`）用
+   * `createAbandonRunSettlement(...)` 注入实现，`AgentService` 只知道窄端口。
+   *
+   * 缺省 undefined ⇒ 不装（纯内存 / 无 durable runStore 的路径行为与旧版逐字一致）。
+   */
+  settleAbandonedRun?: AgentServiceOptions['settleAbandonedRun'];
+  /** 上面那条端口之前的自然收口等待上限（毫秒；缺省见 `AgentService` 实现常量）。 */
+  abandonSettleGraceMs?: AgentServiceOptions['abandonSettleGraceMs'];
   /** 0.19 S3：全局配置声明的 Team；只补写缺失的 team.json */
   teamDeclarations?: readonly TeamDeclaration[];
   /**
@@ -527,6 +538,12 @@ export async function createAgentServiceWiring(
     // 0.27（spec §5.1）：执行只经 tenant scheduler 的 executor，不再有第二套队列。
     scheduler: options.scheduler,
     ...(options.runStore !== undefined ? { runStore: options.runStore } : {}),
+    ...(options.settleAbandonedRun !== undefined
+      ? { settleAbandonedRun: options.settleAbandonedRun }
+      : {}),
+    ...(options.abandonSettleGraceMs !== undefined
+      ? { abandonSettleGraceMs: options.abandonSettleGraceMs }
+      : {}),
     ownerId,
     // 成员生命周期事件与父入口同源；缺省时只有 subscribe，不进入父流。
     ...(options.parentEvents !== undefined ? { events: options.parentEvents } : {}),

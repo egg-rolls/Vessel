@@ -56,6 +56,7 @@ import { buildPluginConfigMap, declarativePluginEntries } from '../plugin/plugin
 import type { DurableRunHandleLike } from '../run/durable-wiring';
 import { callbackRoute } from '../tools-engine/wiring';
 import { type AgentActivityWatch, createAgentActivityWatch } from './agent-activity-watch';
+import { createAbandonRunSettlement } from '../run/run-settlement';
 import { bindAgentEventsService } from './agent-events-bridge';
 import { registerBashJobDelivery } from './bash-job-delivery';
 import { resolveDefaultTeamAnchor, resolveDefaultTeamWorkspace } from './bootstrap-connect';
@@ -353,6 +354,25 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     runtime: executionRuntime,
     // 成员 run durable：RunRecord 与 tenant run 同一条 journal 写路径。
     ...(runStore !== undefined ? { runStore } : {}),
+    // q-zombie-orphan-origin-prevention（R-12 修序②·源头收口）：
+    // agent close / body dispose 把在飞 run 抛下 ⇒ 由这条端口把 RunRecord 收口成
+    // failed＋process_lost（不可 resume·幂等三约束见 `src/run/run-settlement.ts`）。
+    // 没有 durable runStore 的部署（纯内存 / 测试）不装 ⇒ 行为与旧版逐字一致。
+    ...(runStore !== undefined
+      ? {
+          settleAbandonedRun: createAbandonRunSettlement({
+            tenantDir: bundle.tenantPaths.root,
+            runStore,
+            ...(eventLog !== undefined ? { eventLog } : {}),
+            logger,
+            ...(bundle.leaseService !== undefined
+              ? {
+                  fenceOf: (kind, key) => bundle.leaseService!.fenceOf(kind, key),
+                }
+              : {}),
+          }),
+        }
+      : {}),
     // 第 6 修（SPAWN-02）：宿主缺省存**ref**（条目键 / legacy 透传 ref）而非 wire——
     // spawn 继承 member.model ?? this.model 经 resolveModelRef 解析，裸 wire 名在
     // legacyPresent=false（纯 registry / provider 块已删）时无命中 → spawn_failed，

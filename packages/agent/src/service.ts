@@ -463,6 +463,22 @@ const SWEEP_INTERVAL_MIN_MS = 60_000;
 const SWEEP_INTERVAL_MAX_MS = 900_000;
 
 /**
+ * q-zombie-orphan-origin-prevention：close / dispose 前**等待在飞 run 自然收口**的上限
+ * （毫秒）。
+ *
+ * 为什么需要这个等待（不是「等够就 force」那么简单）：`release` 会把 SessionLease 的
+ * `fence` +1，而 core 的 failed / cancelled / interrupted 终态写是 `bestEffort` 的
+ * fencing 校验 —— 租约一释放，在飞 run 的终态就被 `stale_fence` **静默丢弃**，RunRecord
+ * 永停 `running`（僵死源头；机制见 `src/run/run-settlement.ts` 模块头）。
+ * ⇒ 顺序必须是「取消 → **等它收口** → 才 dispose（释放租约）」。
+ *
+ * 3s 的取值：正常取消（abort 到达下一个检查点）在毫秒级完成；3s 足够覆盖一次落盘的
+ * fsync 抖动。等不到（卡在在途工具 / LLM 流没响应 abort）⇒ 交给源头收口端口 force 落
+ * `failed` ＋ `process_lost`。宁可 close 慢 3s，也不留一条永停 running 的记录。
+ */
+const DEFAULT_ABANDON_SETTLE_GRACE_MS = 3000;
+
+/**
  * 历史视图的释放原因（与 `agent.closed` 事件的 `reason` 同一口径）。
  *
  * `closed` = 显式 close（人 / 父级 / 批量）；`idle_ttl` = 空闲回收（sweep 传入）。
@@ -599,6 +615,16 @@ interface ExecutionUnitEntry {
     messageId?: string;
     conversationId?: string;
   };
+  /**
+   * `active` 那一轮的 **RunHandle**（q-zombie-orphan-origin-prevention）。
+   *
+   * 为什么必须在这里留一份：close 路径要在释放租约**之前**等这一轮收口
+   * （`handle.result` 在 `settleHandle` 时 settle）。scheduler 只把它交给投递方，
+   * 而 close 是从 registry 走的 —— 不记在 entry 上就只能靠轮询 `active === undefined`
+   * 猜时序，那正是本卡要消灭的「靠时序运气」。与 `active` 同生共死：置 `active` 时写入，
+   * 清 `active` 时一并清掉。
+   */
+  activeHandle?: ExecutionUnitRunHandle;
   budgetHold: Set<string>;
   /**
    * 硬错误闸（0.55）：不可重试的 provider 硬错误之后落下的现场（单对象，有上界）。
@@ -787,6 +813,22 @@ function hardProviderFailure(error: unknown, at: number): BodyBlocked | undefine
 
 /** 闸里的原因上限：与 Team 日志的失败原因同口径，超出截断并加标记 */
 const MAX_BLOCKED_REASON_CHARS = 500;
+
+/**
+ * 源头收口端口的返回值折成一个日志词（q-zombie-orphan-origin-prevention）。
+ *
+ * 端口故意用 `unknown`：`packages/agent` 不认识 app 层的收口结果类型，也不想反向依赖。
+ * 装配层返回的是 `{ outcome: '...' }`，纯字符串也认；认不出来就记 `unknown`（只影响
+ * 一行日志，绝不影响 close 行为）。
+ */
+function settlementOutcomeText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value !== null && typeof value === 'object') {
+    const outcome = (value as { outcome?: unknown }).outcome;
+    if (typeof outcome === 'string') return outcome;
+  }
+  return 'unknown';
+}
 
 /** 失败原因折成单行并截断（一条状态 / 一行日志不该被 provider 的多行正文撑开） */
 function singleLineReason(value: string): string {
@@ -989,6 +1031,16 @@ export class AgentServiceImpl implements AgentService {
   /** Stage 4：成员 run durable 记录；resumeRun 的加载端口 */
   private readonly runStore: RunRecordStore | undefined;
   /**
+   * q-zombie-orphan-origin-prevention：源头收口端口（装配层注入；缺省不装）。
+   *
+   * 用途唯一：agent close / body dispose 把在飞 run 抛下时，等它自然收口一段仍不落终态
+   * ⇒ 由装配层把那条 RunRecord 收口成 `failed` ＋ `process_lost`（不可 resume）。
+   * 详见 `AgentServiceOptions.settleAbandonedRun` 与 `src/run/run-settlement.ts`。
+   */
+  private readonly settleAbandonedRun: AgentServiceOptions['settleAbandonedRun'];
+  /** 上面那条端口之前的自然收口等待上限（毫秒；0 = 不等，直接 force）。 */
+  private readonly abandonSettleGraceMs: number;
+  /**
    * 附件入池（0.56）：注入时在 `admit` 里把图片引用算 sha256 + 落 blob。
    * 缺省 = 不入池（图不内联，`not_ingested`）——fail-closed 且不静默。
    */
@@ -1166,6 +1218,13 @@ export class AgentServiceImpl implements AgentService {
     this.deleteSessionData = options.deleteSessionData;
     this.runStore = options.runStore;
     this.attachIngest = options.attachIngest;
+    this.settleAbandonedRun = options.settleAbandonedRun;
+    this.abandonSettleGraceMs =
+      typeof options.abandonSettleGraceMs === 'number' &&
+      Number.isFinite(options.abandonSettleGraceMs) &&
+      options.abandonSettleGraceMs >= 0
+        ? options.abandonSettleGraceMs
+        : DEFAULT_ABANDON_SETTLE_GRACE_MS;
 
     const dataDir = options.dataDir;
     const snapshotEnabled = dataDir !== undefined && options.snapshot?.enabled !== false;
@@ -3215,17 +3274,12 @@ export class AgentServiceImpl implements AgentService {
       entry.queuedRuns.clear();
       this.inboxPending.delete(entry.agentId);
       this.noticeDirty.delete(entry.agentId);
-      if (entry.active !== undefined) {
-        try {
-          this.runtime.cancel(entry.runtimeMember);
-        } catch (error) {
-          this.logger.warn('agent.cancel.failed', {
-            member_id: entry.agentId,
-            session_id: entry.bindingId,
-            error: errorText(error),
-          });
-        }
-      }
+      // q-zombie-orphan-origin-prevention（R-12 修序②·源头收口）：
+      // 这一步不再是「发个 abort 就走」—— 必须先等**在飞 run 落终态**，才允许
+      // `disposeEntry` 释放 SessionLease。`release` 会把 fence +1，而在飞 run 的
+      // failed/cancelled/interrupted 终态写是 bestEffort 的 fencing 校验 ⇒ 顺序反了就是
+      // 「终态被 stale_fence 静默丢弃、RunRecord 永停 running」（僵死源头）。
+      await this.settleInFlightRunBeforeDispose(entry, 'agent closed');
       entry.retired = true;
       entry.state = 'closed';
       entry.primary = false;
@@ -3236,6 +3290,107 @@ export class AgentServiceImpl implements AgentService {
       await this.disposeEntry(entry);
     }
     this.executionUnitRegistry.delete(record.id);
+  }
+
+  /**
+   * q-zombie-orphan-origin-prevention（R-12 修序②·**源头**收口）：close / dispose 一个 body
+   * 之前，把它**在飞的那一轮 run** 收到终态。
+   *
+   * 三步，顺序不能换：
+   *
+   * 1. **发 abort**（旧行为逐字保留：`runtime.cancel` 只发中断、不 await）；
+   * 2. **有界等待自然收口**（`handle.result` 在 `settleHandle` 时 settle，那时 core 的
+   *    `finalizeRun` 已经把终态写进 RunRecord）。这一步是**根因修复**：必须发生在
+   *    `disposeEntry`（→ `EU.dispose` → `releaseLeases`）**之前**。反过来就是
+   *    「lease release 把 fence +1 ⇒ 在飞 run 的 failed/cancelled/interrupted 终态写命中
+   *    `stale_fence`，且 `bestEffort` 把它静默吞掉 ⇒ RunRecord 永停 running」。
+   * 3. **兜底 force 收口**：等不到（卡在在途工具 / LLM 流没响应 abort / 轮次没回）就由
+   *    装配层端口把记录收口成 `failed` ＋ `error_envelope{process_lost}`（不可 resume）。
+   *    幂等三约束由 `src/run/run-settlement.ts` 保证；正常收口过的 run 在这里是
+   *    `already_terminal` 的零改动空转。
+   *
+   * 边界（谁是本卡的「abandon」）：只有 agent close / body dispose 这类**真停**会走到这里。
+   * `rotate` 不在此列（它把 run 留在原位、交付点暂停成 interrupted 交给续轮，租约不释放）；
+   * `interrupt`（RPC 打断后立刻注入新指令）也不在此列（那一轮会自己正常收口，不抛下工作）。
+   */
+  private async settleInFlightRunBeforeDispose(
+    entry: ExecutionUnitEntry,
+    reason: string,
+  ): Promise<void> {
+    const active = entry.active;
+    if (active === undefined) return;
+    // 记下此刻手里的 SessionLease fence（收口端口据此判「有没有被别人接管」）。
+    // 必须在 cancel / 等待**之前**读：等完可能已经被别的实例推过去了。
+    const fencingToken = this.runtime.sessionLeaseToken?.(entry.bindingId) ?? undefined;
+    try {
+      this.runtime.cancel(entry.runtimeMember);
+    } catch (error) {
+      this.logger.warn('agent.cancel.failed', {
+        member_id: entry.agentId,
+        session_id: entry.bindingId,
+        error: errorText(error),
+      });
+    }
+
+    const handle = entry.activeHandle;
+    if (handle !== undefined) {
+      await this.awaitRunSettled(handle);
+      if (handle.terminal()) return; // 3. 自然收口已落终态 ⇒ 不 force、零改动
+    }
+
+    const settle = this.settleAbandonedRun;
+    if (settle === undefined) return; // 未装配（纯内存 / 无 durable runStore）⇒ 旧行为
+    try {
+      const outcome = await settle({
+        run_id: active.runId,
+        session_id: entry.bindingId,
+        reason,
+        ...(fencingToken !== undefined ? { fencing_token: fencingToken } : {}),
+      });
+      this.logger.warn('agent.abandoned_run.settled', {
+        member_id: entry.agentId,
+        session_id: entry.bindingId,
+        run_id: active.runId,
+        outcome: settlementOutcomeText(outcome),
+        reason,
+      });
+    } catch (error) {
+      // 收口失败绝不能挡住 close（否则连关都关不掉）；记录留给 M-2 反应式兜底。
+      this.logger.warn('agent.abandoned_run.settle_failed', {
+        member_id: entry.agentId,
+        session_id: entry.bindingId,
+        run_id: active.runId,
+        error: errorText(error),
+      });
+    }
+  }
+
+  /**
+   * 有界等待一轮 run 收口（`abandonSettleGraceMs` 到点就放手）。
+   *
+   * 语义：**只等，不杀**。等到 ⇒ 自然终态（cancelled / interrupted / completed）；
+   * 等不到 ⇒ 调用方转 force 收口。`graceMs = 0` ⇒ 立即返回（测试 / 明确不要等）。
+   */
+  private async awaitRunSettled(handle: ExecutionUnitRunHandle): Promise<void> {
+    if (handle.terminal()) return;
+    const graceMs = this.abandonSettleGraceMs;
+    if (graceMs <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        handle.result.then(
+          () => undefined,
+          () => undefined,
+        ),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, graceMs);
+          // 别让这条等待把进程钉在事件循环里（close 中途退出的路径）。
+          (timer as { unref?: () => void }).unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   // ─── 统一准入 ───────────────────────────────────────────────────
@@ -3966,6 +4121,8 @@ export class AgentServiceImpl implements AgentService {
     this.updateAgentState(record.id);
     this.scheduleSnapshot();
     const handle = new ExecutionUnitRunHandle(runId, record.id, entry.bindingId);
+    // close 路径要等这一轮收口（见 `settleInFlightRunBeforeDispose`），handle 记在 entry 上。
+    entry.activeHandle = handle;
     this.bindRunCancelHandler(entry, handle);
     // I2 + D1：出队与消费必须紧邻，中间不得有 await / 早返回（本行到下一行是唯一窗口）。
     // 0.32：消息真正作为 run input 开始前标记 consumed（inbox 至多注入一次）；
@@ -4048,8 +4205,9 @@ export class AgentServiceImpl implements AgentService {
       await this.retireExecutionUnitEntry(record, entry, pendingRetirement.reason);
     }
 
-    // 清空 active（同 body 可继续下一轮）
+    // 清空 active（同 body 可继续下一轮）；handle 与 active 同生共死。
     entry.active = undefined;
+    entry.activeHandle = undefined;
     entry.state = 'idle';
     entry.lastActiveAt = this.now();
     this.registry.touchBinding(record.id, entry.bindingId, entry.lastActiveAt);
@@ -5275,6 +5433,8 @@ export class AgentServiceImpl implements AgentService {
     this.updateAgentState(record.id);
     this.scheduleSnapshot();
     const handle = new ExecutionUnitRunHandle(runId, record.id, entry.bindingId);
+    // 同上：close 路径据此等续轮收口，再释放租约。
+    entry.activeHandle = handle;
     this.bindRunCancelHandler(entry, handle);
     // q-agent-self-close-deferred：auto-resume 续轮重新 arm 轮末钩子（record.pendingClose
     // 持久意图跨 restart 恢复）；续轮收口后执行真 close，终报由续段正常交付。
@@ -5333,6 +5493,7 @@ export class AgentServiceImpl implements AgentService {
       await this.retireExecutionUnitEntry(record, entry, pendingRetirement.reason);
     }
     entry.active = undefined;
+    entry.activeHandle = undefined;
     entry.state = 'idle';
     entry.lastActiveAt = this.now();
     this.registry.touchBinding(record.id, entry.bindingId, entry.lastActiveAt);
