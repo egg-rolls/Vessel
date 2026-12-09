@@ -252,10 +252,47 @@ describe('R-02① 后端前提 · A/B/C 契约锁（与 frontend 批同批合 ·
     expect(changed).toContain("change.reason === 'claimed'");
     // 发送方主动撤回（recall）也要摘账本
     expect(changed).toContain("change.reason === 'recalled'");
-    expect(changed).toContain('this.inboxPendingAnnounced.delete(id);');
+    expect(changed).toContain('this.inboxPendingAnnounced.delete(id)');
   });
 
   it('约束①/④ · 待执行事实不进 projection（因此不进上下文、不计未读）', () => {
     expect(projectMessages.includes('agent.inbox.pending')).toBe(false);
+  });
+});
+
+describe('R-02① 撤回帧（主卡裁 (a)）：recall 时复用 agent.inbox.pending 带 reason:"recalled"', () => {
+  const service = readFileSync(
+    join(import.meta.dir, '../../packages/agent/src/service.ts'),
+    'utf8',
+  );
+  const inbox = readFileSync(join(import.meta.dir, '../../packages/agent/src/inbox.ts'), 'utf8');
+
+  it('inbox 的变更原因里有 recalled，且 discard 能带这个 reason（缺省仍是 discarded）', () => {
+    expect(inbox).toContain("  | 'recalled'");
+    expect(inbox).toContain("reason?: 'discarded' | 'recalled';");
+    expect(inbox).toContain("reason: options?.reason ?? 'discarded',");
+  });
+
+  it('撤回路径打 recalled：closeWithdrawnMessage 对 human 源传 reason', () => {
+    expect(service).toContain("store.discard(agentId, [messageId], { reason: 'recalled' });");
+  });
+
+  it('撤回帧复用 agent.inbox.pending 形状 + message_id + reason:recalled，且只给发过待执行事实的条目', () => {
+    const start = service.indexOf('private emitInboxPendingWithdrawal(');
+    expect(start).toBeGreaterThan(0);
+    const body = service.slice(start, service.indexOf('\n  private ', start));
+    expect(body).toContain("this.emitForSession('agent.inbox.pending', member, entry.bindingId, {");
+    expect(body).toContain("reason: 'recalled',");
+    expect(body).toContain('message_id: messageId,');
+    // 撤回帧只由「账本删成功 ⇒ 真发过」的 recalled 分支触发
+    const changed = service.slice(service.indexOf('private emitInboxChanged('));
+    expect(changed).toContain(
+      "if (this.inboxPendingAnnounced.delete(id) && change.reason === 'recalled') {",
+    );
+    expect(changed).toContain(
+      'for (const id of recalledIds) this.emitInboxPendingWithdrawal(agentId, id);',
+    );
+    // consumed / claimed / discarded 不发撤回帧（由归并 / 重读覆盖，避免闪烁）
+    expect(changed.includes("reason === 'consumed' || change.reason === 'recalled'")).toBe(false);
   });
 });

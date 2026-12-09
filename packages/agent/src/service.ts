@@ -6882,6 +6882,30 @@ export class AgentServiceImpl implements AgentService {
   }
 
   /**
+   * R-02① 撤回帧（主卡裁 (a)）：发送方把一条**还没投出去**的条目撤回时，复用
+   * `agent.inbox.pending` 的形状再发一条 `reason:'recalled'`，前端按 `data.message_id`
+   * 把已经画出来的「待执行」行撤下。
+   *
+   * 为什么复用同一事件名：前端只需要维护一套「待执行」行的 upsert/dismiss（键 =
+   * `data.message_id`），不必再接一路新事件；`reason` 只是让文案能区分「已撤回」。
+   *
+   * 幂等：只有真的发过待执行事实的条目才发（`inboxPendingAnnounced` 删成功才算），
+   * 因此同一 `message_id` 的撤回帧最多一条。归属同 `emitInboxPending`：`data.agent_id`
+   * + `data.session_id`（成员 primary body 会话），只读解析、不动 inbox 状态。
+   */
+  private emitInboxPendingWithdrawal(agentId: string, messageId: string): void {
+    const member = this.registry.get(agentId);
+    if (member === undefined) return;
+    const entries = this.liveEntries(agentId);
+    const entry = entries.find((candidate) => candidate.primary) ?? entries[0];
+    if (entry === undefined) return;
+    this.emitForSession('agent.inbox.pending', member, entry.bindingId, {
+      message_id: messageId,
+      reason: 'recalled',
+    });
+  }
+
+  /**
    * R-02① 后端前提：**「目标忙 ⇒ 正文留在队列等当前 run 收口」**这条事实的展示出口
    * （事件 `agent.inbox.pending`）。
    *
@@ -9567,7 +9591,18 @@ export class AgentServiceImpl implements AgentService {
       change.reason === 'claimed' ||
       change.reason === 'recalled'
     ) {
-      for (const id of change.messageIds) this.inboxPendingAnnounced.delete(id);
+      const recalledIds: string[] = [];
+      for (const id of change.messageIds) {
+        // 只有**真的发过待执行事实**的条目才需要撤回帧（否则前端本来就没有那行）。
+        if (this.inboxPendingAnnounced.delete(id) && change.reason === 'recalled') {
+          recalledIds.push(id);
+        }
+      }
+      // R-02① 撤回（主卡裁 (a)）：复用 `agent.inbox.pending` 的形状，`reason:'recalled'`，
+      // 前端按 `data.message_id` + `reason` 撤下那行。只在「发送方主动撤回」时发 ——
+      // consumed（真 run 起来了，由 user.message 归并覆盖）、claimed、discarded（清理丢弃）
+      // 不发撤回帧，避免与归并/重读规则打架或造成闪烁。
+      for (const id of recalledIds) this.emitInboxPendingWithdrawal(agentId, id);
     }
     const member = this.registry.get(agentId);
     if (member === undefined) return;
