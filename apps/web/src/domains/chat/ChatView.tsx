@@ -11,6 +11,7 @@ import { useToast } from '../../components/ToastProvider';
 import { useConnection, useEventSnapshot } from '../../gateway/ConnectionProvider';
 import { useNodes } from '../../gateway/NodeProvider';
 import type { AskUserAnswer, Message, PermissionScope, SessionInfo } from '../../gateway/types';
+import { useInboxSignalStream } from '../../gateway/use-inbox-signal-stream';
 import { t } from '../../i18n';
 import type { StoredEvent } from '../../state/events';
 import { useRuntimeVisibility } from '../../state/runtime-visibility';
@@ -124,6 +125,9 @@ export function ChatView({
     client,
     hasToken,
     connectionState,
+    nodeUrl,
+    nodeToken,
+    eventStore,
     epoch,
     features,
     permissions,
@@ -295,6 +299,17 @@ export function ChatView({
     refreshSessions: sessionsApi.refreshSessions,
     permissions,
     asks,
+  });
+
+  // R-02 F3：`agent.inbox.*` 走**独立 ring 订阅**（老 epoch）。chat 作用域是 timeline epoch，
+  // 而 inbox 帧按设计不进会话 timeline ⇒ 那条连接结构性收不到（补 types 白名单也没用）。
+  // 本流把帧原样喂进同一个 eventStore，下游 transcript / PendingStrip 处理器一行不改。
+  useInboxSignalStream({
+    nodeUrl,
+    token: nodeToken,
+    active: connected,
+    agentId: transcriptApi.activeAgent?.id,
+    eventStore,
   });
 
   // 0.56 乐观渲染：本地待确认的灰气泡。数据源是**事件流**（`snapshot.entries`，与
