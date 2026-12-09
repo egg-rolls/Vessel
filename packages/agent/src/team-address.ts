@@ -102,3 +102,36 @@ export function addressSegmentCount(raw: string): AddressSegmentCount | undefine
 export function isAddressTarget(raw: string): boolean {
   return addressSegmentCount(raw) !== undefined;
 }
+
+// ── team 广播形态（无 principal）────────────────────────
+//
+// `@<node>:<team>` 看起来像地址，但**没有收件人**：Team 只有 roster / 日志，没有 inbox。
+// DECISION-037 / federation 非目标明写「不做无身份广播」——隐式挑一个接收人是更坏的
+// 设计（挑中谁都不对，且挑中谁都不会被告知）。所以这个形态必须**明确拒绝**，不能让它
+// 掉进「裸 name 查找」里报 unknown_member（那会把用户引向「查成员名」，方向相反）。
+//
+// 形状判定放在这里（与 `addressSegmentCount` 同一个 leaf 模块）：Team 层与 app 层
+// 地址解析都用这一份，避免各写一套「像不像 team 广播」。
+
+/** 无 principal 的 team 广播目标：`@<node>:<team>` 的两段。 */
+export interface TeamBroadcastTarget {
+  node: string;
+  team: string;
+}
+
+/**
+ * 解析 `@<node>:<team>`（无 principal）形态；不是这个形态返回 `undefined`。
+ *
+ * 只判形状，不校验字符集（与 `addressSegmentCount` 同口径）——调用方按需再校验，
+ * 例如回显前必须先过字符集，避免控制字符进错误消息。
+ */
+export function parseTeamBroadcastTarget(raw: string): TeamBroadcastTarget | undefined {
+  if (typeof raw !== 'string' || raw.length < 4 || raw.length > MAX_ADDRESS_LENGTH)
+    return undefined;
+  if (!raw.startsWith('@')) return undefined;
+  const rest = raw.slice(1);
+  const colon = rest.indexOf(':');
+  if (colon <= 0 || colon === rest.length - 1) return undefined;
+  if (rest.indexOf(':', colon + 1) !== -1) return undefined;
+  return { node: rest.slice(0, colon), team: rest.slice(colon + 1) };
+}

@@ -516,6 +516,7 @@ export function validateTeams(teams: unknown, errors: ConfigValidationError[]): 
 const FEDERATION_PEER_KEYS = new Set([
   'nodeId',
   'teamId',
+  'name',
   'url',
   'tokenEnv',
   'tokenSecret',
@@ -525,6 +526,14 @@ const FEDERATION_PEER_KEYS = new Set([
   'allowDirectory',
   'token',
 ]);
+
+/**
+ * q-federation-peer-alias：peers 别名形状。
+ *
+ * 与 `NODE_ID_RE` 同形（别名要么当 2 段、要么当 3 段的 node 段，两处都得收得下），
+ * 大小写不敏感匹配，所以这里只做形状检查、不强制小写。
+ */
+const PEER_ALIAS_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 /**
  * 校验 federation 块（S7；全局，tenant overlay 不允许）。
@@ -587,6 +596,8 @@ export function validateFederation(
   }
 
   const seen = new Set<string>();
+  // q-federation-peer-alias：别名唯一性（大小写不敏感，与解析侧匹配口径一致）。
+  const seenAliases = new Map<string, string>();
   peers.forEach((raw, index) => {
     const base = `federation.peers[${index}]`;
     if (!isPlainObject(raw)) {
@@ -644,6 +655,44 @@ export function validateFederation(
         path: `${base}.localTeamId`,
         message: `${base}.localTeamId must match ${TEAM_ID_RE.source}`,
       });
+    }
+
+    // q-federation-peer-alias：可选对端别名。空串视同未登记（不占名、不报错），
+    // 非空则必须与 node_id 同形（2 段当 team 段 / 3 段当 node 段都要收得下）。
+    if (peer.name !== undefined) {
+      if (typeof peer.name !== 'string') {
+        errors.push({
+          path: `${base}.name`,
+          message: `${base}.name must be a string`,
+          value: peer.name,
+        });
+      } else if (peer.name.trim() !== '') {
+        const alias = peer.name.trim();
+        if (!PEER_ALIAS_RE.test(alias)) {
+          errors.push({
+            path: `${base}.name`,
+            message: `${base}.name must match ${PEER_ALIAS_RE.source}`,
+          });
+        } else {
+          const key = alias.toLowerCase();
+          const owner = seenAliases.get(key);
+          if (owner === undefined) {
+            seenAliases.set(
+              key,
+              nodeId === undefined || teamId === undefined ? '' : `${nodeId}:${teamId}`,
+            );
+          } else {
+            // 重复别名 = 别名不可用于寻址（解析侧会 fail-loud）。配置期就报错，
+            // 让用户改配置，而不是等到发送时才发现。
+            errors.push({
+              path: `${base}.name`,
+              message:
+                `duplicate federation peer alias "${alias}"` +
+                (owner !== '' ? ` (also registered by ${owner})` : ''),
+            });
+          }
+        }
+      }
     }
 
     const direction = peer.direction;

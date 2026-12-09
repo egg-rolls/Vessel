@@ -7,17 +7,28 @@
  * - 缺 token 的 peer 直接丢弃（fail closed），不生成空凭据；
  * - 同一 token 命中多个 peer 时全部丢弃（入站匹配无法确定落点，不能静默择一）；
  * - URL 去尾斜杠；direction 缺省 both；maxHops 缺省 4。
+ * - 可选 `name`（q-federation-peer-alias）：形状不合法 ⇒ 该 peer 整条丢弃
+ *   （fail closed，不给半成品别名）；重复别名**不在这里丢** —— 解析侧 fail-loud
+ *   （规格 §4.6：重复即报错，不按序取第一，也不静默降级成「没有别名」）。
  *
  * @module vessel/federation-config
  */
 
 import type { FederationConfig, FederationPeerConfig } from '../../packages/config/src/index';
+import { FEDERATION_PEER_ALIAS_RE } from './federation-address';
 
 export type FederationDirection = 'in' | 'out' | 'both';
 
 export interface FederationRuntimePeer {
   nodeId: string;
   teamId: string;
+  /**
+   * q-federation-peer-alias：可选对端别名（`p@canary` 的第二段 / 3 段的 node 段）。
+   *
+   * **只是全 `node_id` 的短名**：解析时展开成全 `node_id` 上 wire，别名本身永不出网。
+   * 未登记（缺省）= 该 peer 只能按 `node_id` 寻址。重复别名由解析侧 fail-loud。
+   */
+  name?: string;
   direction: FederationDirection;
   localTeamId?: string;
   url?: string;
@@ -111,6 +122,23 @@ export function resolveFederationOptions(input: {
       issues.push({ peer: label, reason: 'invalid_config' });
       return;
     }
+    // q-federation-peer-alias：`name` 可选，但给了就必须是可寻址的别名形状
+    // （validator 也查；这里 fail-closed 丢弃，不给半成品别名）。空串视同未登记。
+    let peerName: string | undefined;
+    if (peer.name !== undefined && peer.name !== null) {
+      if (typeof peer.name !== 'string') {
+        issues.push({ peer: label, reason: 'invalid_config' });
+        return;
+      }
+      const trimmed = peer.name.trim();
+      if (trimmed !== '') {
+        if (!FEDERATION_PEER_ALIAS_RE.test(trimmed)) {
+          issues.push({ peer: label, reason: 'invalid_config' });
+          return;
+        }
+        peerName = trimmed;
+      }
+    }
     // node.json 解析出的本机身份这里才可知；自指 peer 直接丢弃（fail closed）。
     if (peer.nodeId === input.nodeId) {
       issues.push({ peer: label, reason: 'self_peer' });
@@ -128,6 +156,7 @@ export function resolveFederationOptions(input: {
     const resolved: FederationRuntimePeer = {
       nodeId: peer.nodeId,
       teamId: peer.teamId,
+      ...(peerName !== undefined ? { name: peerName } : {}),
       direction,
       tokenEnv: tokenSecret ? '' : (peer.tokenEnv as string),
       tokenSecret,
@@ -209,8 +238,9 @@ export function federationOptionsFingerprint(options: FederationRuntimeOptions):
   const peers = options.peers
     .map(
       (peer) =>
-        `${peer.nodeId}:${peer.teamId}:${peer.direction}:${peer.url ?? ''}:${peer.tokenEnv}:` +
-        `${peer.tokenSecret}:${peer.allowDirectory}:${peer.localTeamId ?? ''}:${peer.caFile ?? ''}`,
+        `${peer.nodeId}:${peer.teamId}:${peer.name ?? ''}:${peer.direction}:${peer.url ?? ''}:` +
+        `${peer.tokenEnv}:${peer.tokenSecret}:${peer.allowDirectory}:${peer.localTeamId ?? ''}:` +
+        `${peer.caFile ?? ''}`,
     )
     .sort();
   return JSON.stringify({

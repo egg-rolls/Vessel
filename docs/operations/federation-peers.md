@@ -36,6 +36,16 @@ paths: [src/federation/federation-config.ts, src/federation/federation-peer-stor
   （`federation.peer.skipped reason=missing_token`）；**同一 token 命中多个 peer 时全部丢弃**。
 - `direction: both`（缺省）可出可入；`in` 只收（可不配 url）；`out` 只发（必须配 url）。
   `localTeamId`：两侧 team 不同名时的映射；`allowDirectory`：显式 true 才开入站目录查询。
+- `name`（可选，q-federation-peer-alias）：**对端别名**，`p@canary` 直接寻址。规则：
+  - 只是 `node_id` 的短名 —— 解析时展开成全 `node_id` 上 wire（别名永不出网，展开会打
+    `federation.address.expanded` 日志）；
+  - 只在**已登记 peers 内唯一**匹配：同一别名登记多条 ⇒ 发送时 fail-loud
+    (`ambiguous_peer_alias`)，validator 也直接报配置错（不按序取第一）；
+  - 2 段 `p@canary` 先按**本机 team** 解释（现状行为不变），只有本机没这个 team 才当别名；
+    **两者都命中 ⇒ 拒发** (`ambiguous_segment`)，必须写 3 段全形；
+  - 3 段 `p@canary:team` 的 node 段也认别名（先判本机，再认别名）；**team 段以你写的为准**，
+    不静默改成 peer 登记值。
+  - 未登记别名时全部行为与今天一致（纯 additive）。
 - `maxHops` 缺省 4（1..16）；`rateLimitPerMinute` 缺省 60（1..600，每 peer 入站）。
 - **热应用**：`federation` 块变更走 config scope（`gateway-reload-wiring.ts:applyFederation`）——
   重解析 peer 后**原地**更新入站路由与出站运行时对象，下一请求生效，不重启。`peer add/remove`
@@ -74,11 +84,12 @@ federation:
       url: http://127.0.0.1:8644                      # 对端 node 端口
       token_env: VESSEL_FED_TOKEN                     # 或 token_secret: true（二选一）
       direction: both
+      # name: canary             # 对端别名（可选）：之后 `p@canary` 即可寻址
       # local_team_id: canary    # 仅两侧 team 不同名时
       # allow_directory: false   # 显式 true 才开目录查询
 ```
 
-YAML 用 snake_case（loader 自动转 camel）；合法键只有 node_id / team_id / url / token_env /
+YAML 用 snake_case（loader 自动转 camel）；合法键只有 node_id / team_id / name / url / token_env /
 token_secret / ca_file / direction / local_team_id / allow_directory。**不要写 `label` 键**
 （validator 拒绝；label 只是 CLI remove 实参）；明文 `token` 键同样被拒。自指 peer 与重复
 `node_id:team_id` 都会被拒 / 丢弃。

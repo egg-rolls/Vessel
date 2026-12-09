@@ -21,7 +21,12 @@ import { generateConversationId, isValidConversationId } from './conversation-bu
 import { errorText } from './error-text.js';
 import { type AgentInboxDelivery, DEFAULT_INBOX_DELIVERY } from './inbox.js';
 import { normalizeRefs } from './refs.js';
-import { addressSegmentCount, HUMAN_PRINCIPAL } from './team-address.js';
+import {
+  addressSegmentCount,
+  HUMAN_PRINCIPAL,
+  parseTeamBroadcastTarget,
+  type TeamBroadcastTarget,
+} from './team-address.js';
 import { MAX_LOG_READ_LIMIT } from './team-log.js';
 import {
   type AgentEvent,
@@ -711,9 +716,23 @@ export class DefaultTeamService implements AgentTeamService {
 
     // 地址形式优先于 id / session / name 解析。按段数分派（0.27）：
     // - 3 段 → 地址路；由 port 判定本机 / 远端，本机的就地投递，绝不出网；
-    // - 2 段 → 本机，但仍是地址形态，需要拆成 principal + team 再投，不能当名字查；
+    // - 2 段 → 地址形态（本机 team **或** peers 别名，q-federation-peer-alias）：
+    //   principal + team 拆开投，不能当名字查；判归属要问 port；
     // - 1 段 → 普通 id / name 解析；裸 `human` 单独短路（它不是成员名）。
     const segments = typeof input.to === 'string' ? addressSegmentCount(input.to) : undefined;
+    // q-federation-peer-alias：`@<node>:<team>`（无 principal）不是地址也不是名字。
+    // team 只有 roster / 日志，没有 inbox ⇒ 明确报 unsupported_team_broadcast，
+    // **不发生任何投递**（规格 §2.3-1 / §4.5）。不落到裸 name 查找里报 unknown_member
+    // —— 那会把用户引向「查成员名」，排查方向相反。
+    const broadcast = typeof input.to === 'string' ? parseTeamBroadcastTarget(input.to) : undefined;
+    if (broadcast !== undefined) {
+      return {
+        status: 'error',
+        code: 'unsupported_team_broadcast',
+        reason: await this.teamBroadcastReason(caller, broadcast),
+        logged: false,
+      };
+    }
     // 0.41：地址 / 跨节点目标不支持 urgent / wake 投递（1 段是普通 id / name）。
     if (
       (interrupt || wakes) &&
@@ -759,7 +778,13 @@ export class DefaultTeamService implements AgentTeamService {
       return this.sendAddress(caller, input.to, content, conversationId);
     }
     if (segments === 2) {
-      return this.sendLocalAddress(caller, input.to, content, conversationId);
+      // q-federation-peer-alias：federation 关闭 ⇒ 逐字走今日本机路（没有别名可认）；
+      // 开着就必须问 port —— 2 段可能是「本机 team」也可能是「peers 别名」，只有
+      // app 层知道 peers 登记了什么。
+      if (this.federation === undefined) {
+        return this.sendLocalAddress(caller, input.to, content, conversationId);
+      }
+      return this.sendAddress(caller, input.to, content, conversationId);
     }
     // 1 段 `human`：本机人类，写进调用者自己的 Team 日志。
     if (input.to === HUMAN_PRINCIPAL) {
@@ -1032,8 +1057,10 @@ export class DefaultTeamService implements AgentTeamService {
       };
     }
 
-    const placement = federation.resolve(to);
+    const placement = federation.resolve(to, { localTeamIds: this.localTeamIds() });
     if (placement.kind === 'invalid') {
+      // q-federation-peer-alias：歧义 / 未知 / 无 principal 的 team 地址都在这里报
+      // （码是新增的，既有码含义不变）；`reason` 自带可抄的全形地址。
       return {
         status: 'error',
         code: placement.code,
@@ -1046,16 +1073,19 @@ export class DefaultTeamService implements AgentTeamService {
       return this.deliverLocalAddress(caller, placement, to, content, conversationId);
     }
 
+    // canonical 全形（别名已展开成全 node_id）：**上 wire 与回显都用它**，
+    // 别名本身永不出网（规格 §2.1 底线 3 / §5）。
+    const canonical = placement.resolved_to ?? to;
     const result = await federation.send({
       from: `${caller.name}@${federation.nodeId}:${caller.team_id}`,
-      to,
+      to: canonical,
       content,
       conversation_id: conversationId,
     });
     if (result.status === 'queued') {
       return {
         status: 'queued',
-        resolved_to: to,
+        resolved_to: canonical,
         message_id: result.message_id,
         logged: false,
         conversation_id: conversationId,
@@ -1068,6 +1098,46 @@ export class DefaultTeamService implements AgentTeamService {
       logged: false,
       conversation_id: conversationId,
     };
+  }
+
+  /**
+   * q-federation-peer-alias：本机 team id 清单（2 段歧义判定的输入）。
+   *
+   * 「本机有这个 team」只有 Team 层知道（`store.list()` 是唯一来源）。缺了它，
+   * `p@canary` 在「本机 team=canary 且 peers 别名=canary」时会被静默当成其中一种 ——
+   * 那正是规格禁止的。归档 team 也算「存在」（它仍是本机的 team，只是只读）。
+   */
+  private localTeamIds(): string[] {
+    return this.store.list().map((record) => record.team_id);
+  }
+
+  /**
+   * 无 principal 的 team 广播：把「为什么不行 + 该写什么」讲清楚，并在 team 确实存在
+   * 于本机时附 roster 前 5（规格 §3：用户可操作信息）。
+   *
+   * 对端 team 不在本机 => 只给通用解释，**不假装知道对端 roster**。
+   */
+  private async teamBroadcastReason(
+    caller: MemberStatus,
+    target: TeamBroadcastTarget,
+  ): Promise<string> {
+    const head =
+      `unsupported_team_broadcast: ${target.node}:${target.team} has no principal; a team has ` +
+      'no inbox (only a roster and a log), so nothing is delivered and no member is woken. ' +
+      `Name a member: <principal>@${target.node}:${target.team}`;
+    if (this.store.get(target.team) === undefined) return head;
+    let names: string[];
+    try {
+      const roster = await this.rosterFor(target.team, caller.id);
+      // 无名成员不进候选（写不出收件人）；roster 已按唯一排序来源排好，取前 5。
+      names = roster
+        .slice(0, 5)
+        .flatMap((member) => (member.name === undefined ? [] : [member.name]));
+    } catch {
+      return head;
+    }
+    if (names.length === 0) return head;
+    return `${head}; local team "${target.team}" roster: ${names.join(', ')}`;
   }
 
   /**

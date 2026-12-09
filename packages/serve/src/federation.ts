@@ -164,6 +164,11 @@ export type FederationDirection = 'in' | 'out' | 'both';
 export interface FederationGatewayPeer {
   nodeId: string;
   teamId: string;
+  /**
+   * q-federation-peer-alias：可选对端别名。**入站面不用它**（入站按 node_id +
+   * token 匹配），这里只为形状对齐 asm 的 `FederationRuntimeOptions`。
+   */
+  name?: string;
   direction: FederationDirection;
   /** 入站落点（本机 Team id）；缺省 = `teamId`。 */
   localTeamId?: string;

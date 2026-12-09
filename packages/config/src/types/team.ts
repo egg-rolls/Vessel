@@ -35,6 +35,15 @@ export interface TeamConfigInput {
 export interface FederationPeerConfig {
   nodeId: string;
   teamId: string;
+  /**
+   * q-federation-peer-alias：可选**对端别名**（`p@canary` 的第二段 / 3 段的 node 段）。
+   *
+   * 只是 `nodeId` 的短名：解析时展开成全 `nodeId` 上 wire（wire 恒走全 node_id），
+   * 别名本身不出网。形状同 node_id（`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`，大小写不敏感
+   * 匹配）。**只在已登记 peers 内唯一匹配**：重复登记即 fail-loud，不按序取第一。
+   * 未登记 = 该 peer 只能按 `nodeId` 寻址。YAML 写 `name`。
+   */
+  name?: string;
   url?: string;
   tokenEnv?: string;
   /** q-fed-simple：token 从 node federation SecretStore 解析（与 tokenEnv 二选一）。 */

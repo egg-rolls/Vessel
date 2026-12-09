@@ -278,6 +278,11 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
               logger.info(`federation.outbox.${event.kind}`, { ...event });
             }
           },
+          // q-federation-peer-alias：别名展开留痕 —— 上 wire 的永远是展开后的
+          // 全 node_id / team_id，日志里同时留着用户写的短形（可对照排查）。
+          onAddressExpanded: (event) => {
+            logger.info('federation.address.expanded', { ...event });
+          },
         })
       : undefined;
   if (federation !== undefined) {

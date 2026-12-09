@@ -132,8 +132,10 @@ export {
   isAddressTarget,
   isReservedPrincipal,
   MAX_ADDRESS_LENGTH,
+  parseTeamBroadcastTarget,
   RESERVED_PRINCIPALS,
   SYSTEM_PRINCIPAL,
+  type TeamBroadcastTarget,
 } from './team-address.js';
 export { createTeamService, DefaultTeamService, type TeamServiceOptions } from './team-service.js';
 export {
@@ -205,6 +207,7 @@ export {
   type DispatchResult,
   type ExecutionUnitStatus,
   type FederationAddressPlacement,
+  type FederationAddressResolveContext,
   type FederationAgentCandidate,
   type FederationLookupResult,
   type FederationSendPort,

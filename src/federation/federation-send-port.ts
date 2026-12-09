@@ -13,6 +13,7 @@
 
 import type {
   FederationAddressPlacement,
+  FederationAddressResolveContext,
   FederationAgentCandidate,
   FederationLookupResult,
   FederationSendPort,
@@ -22,6 +23,8 @@ import type {
 import type { FederationConfig } from '../../packages/config/src/index';
 import type { LocalHumanTarget, LocalMemberTarget } from '../agent/team-human-delivery';
 import {
+  type FederationPeerAlias,
+  formatFederationAddress,
   parseFederationAddress,
   type ResolveNodeAliases,
   resolveAddress,
@@ -94,6 +97,30 @@ export interface FederationSendPortOptions {
   outboxDir?: string;
   /** 4.1：outbox 事件（结构化日志；不含 token / 正文）。缺省 = 不打。 */
   onOutboxEvent?: (event: FederationOutboxEvent) => void;
+  /**
+   * q-federation-peer-alias：别名**展开**事件（结构化日志）。
+   *
+   * 只在别名真的被展开时触发（`p@canary` → `p@<node_id>:<team_id>`）；上线 wire 的
+   * 永远是展开后的全 `node_id`，这里把那次展开留痕（规格 §4.1「日志可见」/ §5）。
+   * 不含 token / 正文；缺省 = 不打。
+   */
+  onAddressExpanded?: (event: FederationAddressExpandedEvent) => void;
+}
+
+/**
+ * 别名展开事件（q-federation-peer-alias）。
+ *
+ * `input` 是调用方原样给的地址（已过字符集校验，可安全落日志），`principal` /
+ * `node_id` / `team_id` 是展开后的**全形**三段 —— 也就是真正上 wire 的那一份。
+ */
+export interface FederationAddressExpandedEvent {
+  /** 调用方输入的原始地址（可能含别名）。 */
+  input: string;
+  principal: string;
+  node_id: string;
+  team_id: string;
+  /** `alias` = 输入里的别名段被展开；`literal` = 输入本身已是全形（不该出现于此）。 */
+  via: 'alias' | 'literal';
 }
 
 /** 从全形 `from` 地址取发送者所属 Team（本机人类地址省略 team 段时的兜底）。 */
@@ -146,6 +173,30 @@ export function createFederationSendPort(
     ...(options.generateId !== undefined ? { generateId: options.generateId } : {}),
   };
 
+  /**
+   * q-federation-peer-alias：已登记别名（`runtime.peers[].name`）。
+   *
+   * 逐次从**同一个** runtime 对象现取 ⇒ 热应用（`applyFederationOptions`）换 peers
+   * 后下一次 send 即用新别名，不需要重启。重复别名原样带入（让解析侧 fail-loud，
+   * 这里绝不 dedupe —— dedupe 就等于「按序取第一」）。
+   */
+  const peerAliases = (): FederationPeerAlias[] => {
+    const aliases: FederationPeerAlias[] = [];
+    for (const peer of runtime.peers) {
+      if (peer.name === undefined) continue;
+      aliases.push({ name: peer.name, node_id: peer.nodeId, team_id: peer.teamId });
+    }
+    return aliases;
+  };
+
+  /** 解析上下文：本机身份 + 已登记别名（+ 调用方给的本机 team 清单）。 */
+  const resolveContext = (context?: FederationAddressResolveContext): ResolveNodeAliases => ({
+    nodeId: options.nodeId,
+    ...(options.nodeName !== undefined ? { name: options.nodeName } : {}),
+    peerAliases: peerAliases(),
+    ...(context?.localTeamIds !== undefined ? { localTeamIds: context.localTeamIds } : {}),
+  });
+
   // 4.1：durable outbox（提供 outboxDir 才建）。deliver 闭包读同一 runtime 对象：
   // 热应用（applyFederationOptions）后的 peers / token 立即生效；token 不落盘。
   const outbox: FederationOutbox | undefined =
@@ -167,11 +218,8 @@ export function createFederationSendPort(
     closeOutbox(): void {
       outbox?.close();
     },
-    resolve(to: string): FederationAddressPlacement {
-      const placement = resolveAddress(to, {
-        nodeId: options.nodeId,
-        ...(options.nodeName !== undefined ? { name: options.nodeName } : {}),
-      });
+    resolve(to: string, context?: FederationAddressResolveContext): FederationAddressPlacement {
+      const placement = resolveAddress(to, resolveContext(context));
       switch (placement.kind) {
         case 'local_human':
           return placement.team_id === undefined
@@ -191,9 +239,16 @@ export function createFederationSendPort(
             team_id: placement.team_id,
           };
         case 'remote':
-          return { kind: 'remote' };
+          // q-federation-peer-alias：别名在这里就展开成全 node_id（`address` 已是
+          // canonical）—— 调用方拿 `resolved_to` 上 wire 并回显，别名本身不出网。
+          return { kind: 'remote', resolved_to: formatFederationAddress(placement.address) };
         case 'invalid':
-          return { kind: 'invalid', code: placement.code, reason: placement.message };
+          return {
+            kind: 'invalid',
+            code: placement.code,
+            reason: placement.message,
+            ...(placement.team_id !== undefined ? { team_id: placement.team_id } : {}),
+          };
       }
     },
     async lookup(principal: string): Promise<FederationLookupResult> {
@@ -267,10 +322,13 @@ export function createFederationSendPort(
        * `from` 由 agent 层构造，恒为 `<name>@<本机 nodeId>:<team>`；`node` 别名只
        * 用于解析 `to`，不放大到 `from` —— 否则一个节点可以借展示名冒充别人。
        */
-      const local: ResolveNodeAliases = {
-        nodeId: options.nodeId,
-        ...(options.nodeName !== undefined ? { name: options.nodeName } : {}),
-      };
+      const local: ResolveNodeAliases = resolveContext();
+      /**
+       * `send` 走的是**已解析过的** canonical 地址（Team 层先 `resolve` 再发，别名已在
+       * 那里展开成 3 段全形）。这里没有本机 team 清单 ⇒ 2 段别名按「别名」解释（见
+       * `resolveTwoSegment` 的退化口径）；「本机 team 与别名撞车」的判定只在 Team 层做
+       * —— 那里才有 `store.list()`。
+       */
 
       const from = parseFederationAddress(input.from);
       if (!from.ok) {
@@ -382,6 +440,19 @@ export function createFederationSendPort(
         content: input.content,
         ...(input.conversation_id !== undefined ? { conversation_id: input.conversation_id } : {}),
       };
+
+      // q-federation-peer-alias：别名被展开时留痕 —— 上 wire 的是全 node_id，
+      // 这里把「输入 → 展开」记下来（规格 §4.1「日志可见展开后的全 node_id + team_id」）。
+      const canonical = formatFederationAddress(to.address);
+      if (canonical !== input.to) {
+        options.onAddressExpanded?.({
+          input: input.to,
+          principal: to.address.principal,
+          node_id: to.address.node_id,
+          team_id: to.address.team_id,
+          via: 'alias',
+        });
+      }
 
       try {
         if (outbox === undefined) {

@@ -374,8 +374,43 @@ export interface TeamAgentSendResult {
 export type FederationAddressPlacement =
   | { kind: 'local_human'; team_id?: string }
   | { kind: 'local_member'; principal: string; team_id: string }
-  | { kind: 'remote' }
-  | { kind: 'invalid'; code: string; reason: string };
+  | {
+      kind: 'remote';
+      /**
+       * q-federation-peer-alias：canonical 全形地址 `<principal>@<node_id>:<team_id>`。
+       *
+       * 2 段别名（`p@canary`）/ 3 段别名（`p@canary:team`）在这里就已经展开成对端的
+       * **全 node_id**，调用方用它上 wire 并回显，**不要**再把别名发出去。缺省
+       * （旧装配 / 字面 3 段）表示「输入本身已是全形」，用输入即可。
+       */
+      resolved_to?: string;
+    }
+  | {
+      kind: 'invalid';
+      code: string;
+      reason: string;
+      /**
+       * `unsupported_team_broadcast` 专用：`@<node>:<team>` 里那个 team 段。
+       * 调用方（Team 层）可用它附「该 team 的 roster 前 5」这类可操作信息。
+       */
+      team_id?: string;
+    };
+
+/**
+ * `resolve` 的解析上下文（q-federation-peer-alias）。
+ *
+ * **不传 = 沿用旧口径**（2 段恒本机、无别名寻址），所以旧调用方行为逐字不变。
+ */
+export interface FederationAddressResolveContext {
+  /**
+   * 本机已存在的 team id 列表（Team 层 `store.list()`）。
+   *
+   * 2 段的歧义判定需要它：「本机有这个 team」与「peers 里登记了这个别名」同时成立
+   * 时必须 fail-loud（`ambiguous_segment`），不取其一。缺省 = 调用方不知情 ⇒ 按今日
+   * 「2 段恒本机」处理。
+   */
+  localTeamIds?: readonly string[];
+}
 
 /**
  * 裸 agent 名在可访问节点上的查找结果（0.27）。
@@ -413,8 +448,11 @@ export interface FederationSendPort {
   /**
    * 判定地址指向本机还是远端（0.27）。本机结果由调用方就地投递，绝不出网。
    * 非法地址也在这里判，不发任何请求。
+   *
+   * `context`（q-federation-peer-alias）只影响 2 段：给了本机 team 清单才能区分
+   * 「本机 team」与「peers 别名」，两者都命中时 fail-loud。缺省 = 旧口径。
    */
-  resolve(to: string): FederationAddressPlacement;
+  resolve(to: string, context?: FederationAddressResolveContext): FederationAddressPlacement;
   /**
    * 在所有可访问节点上按名字找候选人（0.27）。
    *

@@ -1484,6 +1484,11 @@ export function startGateway(opts: GatewayOptions): Gateway {
       if (peer.allowDirectory !== undefined && typeof peer.allowDirectory !== 'boolean') {
         throw new Error('federation peers allowDirectory must be a boolean.');
       }
+      // q-federation-peer-alias：别名只用于出站寻址；这里只守形状（不校验唯一性 ——
+      // 重复别名由地址解析侧 fail-loud，入站面不看它）。
+      if (peer.name !== undefined && typeof peer.name !== 'string') {
+        throw new Error('federation peers name must be a string.');
+      }
     }
   }
 
