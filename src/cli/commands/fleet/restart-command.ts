@@ -48,6 +48,7 @@ import {
   type SelfRestartHandoff,
   writeSelfRestartHandoff,
 } from '../../../gateway/self-restart';
+import { stuckProcessGuidance } from '../../../gateway/stop-drain';
 import { resolveGatewayToken } from '../../../gateway/transport-factory';
 import { t } from '../../../i18n';
 import { effectiveNodeTokenAuto } from '../../../node/token-derive';
@@ -76,6 +77,7 @@ import {
   type LifecycleComponentState,
   type LifecycleComponentVerdict,
   skippedLifecycleVerdict,
+  stuckStoppedComponents,
   verifyLifecycleRestart,
 } from './restart-criteria';
 import { startFleetCommand } from './start-command';
@@ -280,6 +282,14 @@ async function restartChildrenKeepPlatform(
     printErr(ui.err(t('restart.stopFailed')));
     return stopCode;
   }
+  // P0-stop-restart-failloud：停段收尾复核（残留 ⇒ 不 start）。
+  const stuckCode = blockStartOnStuckStop({
+    command: 'restart --keep-platform',
+    before,
+    print,
+    printErr,
+  });
+  if (stuckCode !== undefined) return stuckCode;
   // 启＝hub→node（反向）。hub 本未运行 ⇒ 不新 spawn（skipped:not-running 由判据回报）。
   let failedStep: string | undefined;
   if (findLifecycleComponent(before, 'hub', 'hub') !== undefined) {
@@ -322,6 +332,42 @@ async function restartChildrenKeepPlatform(
   }
   print(ui.ok(t('restart.done')));
   return 0;
+}
+
+/**
+ * P0-stop-restart-failloud：**停段收尾硬闸**（restart 三个入口共用）。
+ *
+ * stop 段 exit 0 ≠ 进程真的退出：drain blocked＋force=false 时停止方不强杀
+ * （用户裁定 #5），而平台/CLI 曾把「子进程没停成」吞成成功。所以 start 之前按
+ * pid 存活复核一遍基线组件；有残留 ⇒ 立刻 fail-loud 并且**不 start**（返回 1）。
+ *
+ * 为什么必须在 start 前拦：旧 node 仍占端口，新 node 要么 bind 重试耗尽后失败、
+ * 要么被平台 adopt 成「平台新 / node 旧」的永久版本错配。
+ */
+function blockStartOnStuckStop(input: {
+  command: string;
+  before: readonly LifecycleComponentState[];
+  print: (line: string) => void;
+  printErr: (line: string) => void;
+}): number | undefined {
+  const stuck = stuckStoppedComponents(input.before);
+  if (stuck.length === 0) return undefined;
+  const stopVerdicts: LifecycleComponentVerdict[] = checkStoppedComponents(input.before).map(
+    (item) => ({
+      kind: item.kind,
+      name: item.name,
+      verdict: item.stopped ? 'verified' : 'unknown',
+      reason: item.stopped ? 'stopped' : 'still alive after stop',
+      ...(item.pid !== undefined ? { pid_before: item.pid } : {}),
+    }),
+  );
+  input.print(formatLifecycleResult(buildLifecycleResult(input.command, stopVerdicts, 'stop')));
+  input.printErr(ui.err(t('restart.stopFailed')));
+  input.printErr(ui.err(stuckProcessGuidance(stuck)));
+  input.printErr(
+    ui.err('restart: NOT starting (old process still running — stop it manually and retry)'),
+  );
+  return 1;
 }
 
 /** 重启一组实例：确认 → stop（优雅/force）→ 全成才 start → 判据复核 → 汇总。 */
@@ -409,6 +455,15 @@ async function restartInstances(input: {
       printErr(ui.err(t('restart.stopFailed')));
       return stopCode;
     }
+    // P0-stop-restart-failloud：stop 报 0 也要复核 pid 存活（drain blocked 不强杀时
+    // 停止方曾「成功」返回），残留 ⇒ 不 start。
+    const stuckCode = blockStartOnStuckStop({
+      command: 'restart',
+      before,
+      print,
+      printErr,
+    });
+    if (stuckCode !== undefined) return stuckCode;
   }
 
   // ── start 段：收敛到 startFleetCommand 共享接缝（T3；targets = 停前快照原样恢复）。──
@@ -916,6 +971,17 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
       await clearSelfRestartHandoff(handoffDir);
       printErr(ui.err('self-restart orchestrator: stop failed; NOT starting (no double-run)'));
       return stopCode;
+    }
+    // P0-stop-restart-failloud：停段收尾复核（残留 ⇒ 不 start，且保持 handoff 不重复跑）。
+    const stuckCode = blockStartOnStuckStop({
+      command: 'restart --self',
+      before,
+      print,
+      printErr,
+    });
+    if (stuckCode !== undefined) {
+      await clearSelfRestartHandoff(handoffDir);
+      return stuckCode;
     }
   } else {
     print(ui.warn('self-restart orchestrator: no matching platform entries at stop time'));

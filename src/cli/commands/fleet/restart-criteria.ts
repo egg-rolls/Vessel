@@ -215,6 +215,27 @@ export function checkStoppedComponents(
   }));
 }
 
+/**
+ * P0-stop-restart-failloud：停段收尾的**残留集**（基线组件 pid 仍存活）。
+ *
+ * 为什么需要独立叶：`stop` 报成功 ≠ 进程真的退出 —— drain blocked＋force=false 时
+ * 停止方**不强杀**（用户裁定 #5），而平台/CLI 曾把「子进程没停成」吞成 exit 0。
+ * restart 各入口在 start 前用本叶硬闸：非空 ⇒ fail-loud 且**不 start**
+ * （旧口径会盲启新 node，撞端口 ⇒ 平台新 / node 旧 版本永久错配）。
+ * 判据单源仍是 pid 存活（checkStoppedComponents → isProcessAlive）。
+ */
+export function stuckStoppedComponents(
+  before: readonly LifecycleComponentState[],
+): { kind: LifecycleComponentState['kind']; name: string; pid: number }[] {
+  const out: { kind: LifecycleComponentState['kind']; name: string; pid: number }[] = [];
+  for (const item of checkStoppedComponents(before)) {
+    if (item.stopped) continue;
+    if (item.pid === undefined) continue;
+    out.push({ kind: item.kind, name: item.name, pid: item.pid });
+  }
+  return out;
+}
+
 /** 结构化结果（additive JSON 单行；脚本可判）。 */
 export interface LifecycleResultReport {
   command: string;

@@ -32,6 +32,7 @@ import {
   isProcessAlive,
 } from '../../../gateway/pid';
 import { gatewayBaseUrl, shutdownGateway } from '../../../gateway/reload';
+import { stuckProcessGuidance } from '../../../gateway/stop-drain';
 import { resolveConnectToken, resolveGatewayToken } from '../../../gateway/transport-factory';
 import { t } from '../../../i18n';
 import { SAFEPOINT_BUDGET_MS } from '../../../node/node-drain';
@@ -57,6 +58,7 @@ import {
   formatLifecycleResult,
   type LifecycleComponentVerdict,
   skippedLifecycleVerdict,
+  stuckStoppedComponents,
 } from './restart-criteria';
 
 /** 冻结签名（CONTRACT-stop-semantics S1）；接线方 = src/commands/registry.ts。 */
@@ -371,9 +373,21 @@ async function stopLocalFleet(input: {
       ),
     );
   }
-  if (code === 0) print(ui.ok(t('stop.done')));
+  // P0-stop-restart-failloud：**收尾校验** —— 停止方报成功也不算停成，pid 仍活
+  // （drain blocked＋force=false 时不强杀，旧 node 会一直占着端口）⇒ fail-loud
+  // 退出码非 0 ＋ 人工处置指引，绝不静默报「已停」。
+  const stuckStop = stuckStoppedComponents(before);
+  for (const item of stuckStop) {
+    printErr(
+      ui.err(
+        `still alive after stop: ${item.kind} ${item.name} (pid ${item.pid}) — not force-killed (force=false)`,
+      ),
+    );
+  }
+  if (stuckStop.length > 0) printErr(ui.err(stuckProcessGuidance(stuckStop)));
+  if (code === 0 && stuckStop.length === 0) print(ui.ok(t('stop.done')));
   else printErr(ui.err(t('stop.failed')));
-  return code;
+  return stuckStop.length > 0 ? 1 : code;
 }
 
 // ── 远程分支（S7 全 8 步；单连接目标，无远程 --all，不做本地文件清理）──
