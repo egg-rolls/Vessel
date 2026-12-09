@@ -75,6 +75,7 @@ import {
 } from './cli/commands/gateway/gateway-command';
 import { runPluginCliCommand } from './cli/commands/plugin/plugin-cli-command';
 import type { FeishuChannelLike } from './cli/control-plane-types';
+import { evaluateDataDirConfigGuard } from './cli/data-dir-config-guard';
 import { feishuExitCode, signalExitCode, startFeishuChannel } from './cli/feishu-command';
 import {
   HEADLESS_ASK_SUSPENDED_EXIT_CODE,
@@ -419,6 +420,28 @@ const nodeConfigPath =
   args.node?.kind === 'start' && args.node.configPath !== undefined
     ? path.resolve(expandHome(args.node.configPath))
     : undefined;
+// fleet-userconfig-guard（main 红线 P1·结构性消歧）：**隔离 data dir ＋ 隐式生产配置**
+// ⇒ 绑端口前 fail-loud exit 2。危险组合＝`--data-dir <隔离目录>` 却没给显式配置源：
+// 端口仍从生产缺省配置来（hub 8643 / gateway 8642），于是起出「生产端口上的假生产」
+// —— 生产不在跑时它连 EADDRINUSE 都不会有，直接 accept 生产端口、写隔离目录。
+// 判据/豁免矩阵见 src/cli/data-dir-config-guard.ts（生产默认启动、生产内部 spawn 链、
+// 带显式配置源、一次性读命令、demo 全部放行）。守卫是纯 argv/env 判定、零配置读，
+// 早于 DISPATCH_ENTRIES 分派与所有 bootstrap/绑端口路径。`--help` 一律不拦。
+if (!args.help) {
+  const commandDataDir = parsed.flags['--data-dir'];
+  const guardVerdict = evaluateDataDirConfigGuard({
+    path: parsed.path,
+    dataDirArg: args.dataDirArg,
+    commandDataDir: typeof commandDataDir === 'string' ? commandDataDir : undefined,
+    servePort: args.servePort,
+    explicitUserConfig,
+    nodeConfigPath,
+  });
+  if (guardVerdict.refuse) {
+    console.error(guardVerdict.message);
+    process.exit(2);
+  }
+}
 const demoRequested = args.demo;
 const useMock =
   demoRequested || process.env.VESSEL_MOCK === '1' || process.env.VESSEL_MOCK === 'true';
