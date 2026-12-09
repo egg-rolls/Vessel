@@ -3316,6 +3316,11 @@ export class AgentServiceImpl implements AgentService {
    * 边界（谁是本卡的「abandon」）：只有 agent close / body dispose 这类**真停**会走到这里。
    * `rotate` 不在此列（它把 run 留在原位、交付点暂停成 interrupted 交给续轮，租约不释放）；
    * `interrupt`（RPC 打断后立刻注入新指令）也不在此列（那一轮会自己正常收口，不抛下工作）。
+   *
+   * 第 2 步等到自然终态就**直接返回**（不调端口）：正常 cancel 落下的 `cancelled`、
+   * 安全点暂停的 `interrupted` 一个字都不动（③④ 非误伤）。剩下的残余（handle 已终态但
+   * finalize 的 bestEffort 写本身失败）不属于本卡的「会话态/run 态背离」，由 M-2 run 级
+   * reconcile 与 resume-guard 兜底 —— 这两层都不依赖会话态，故不会被 §1.2 的缺口绕过。
    */
   private async settleInFlightRunBeforeDispose(
     entry: ExecutionUnitEntry,

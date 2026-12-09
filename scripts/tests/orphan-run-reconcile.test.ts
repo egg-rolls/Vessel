@@ -423,20 +423,39 @@ describe('M-2 run 级孤儿收口', () => {
 
 describe('M-2 源码锁（纪律：终态语义 / 判据来源 / 不用全量 list）', () => {
   it('模块只写 failed＋process_lost，绝不写 interrupted；判据来自 lease/lock 探针；不调 store.list', async () => {
-    const source = await readFile(
+    const reconciler = await readFile(
       new URL('../../src/run/orphan-run-reconciler.ts', import.meta.url),
       'utf8',
     );
-    // ⑤ 永不写 interrupted 补僵死：模块里不得出现「把记录写成 interrupted」的赋值。
-    expect(/status:\s*'interrupted'/.test(source)).toBe(false);
+    // q-zombie-orphan-origin-prevention（R-12 修序②）：终态落库已抽成 M-2 与源头 proactive
+    // 收口**共用**的唯一实现（`src/run/run-settlement.ts`）。本锁的纪律不变，只是断言的位置
+    // 跟着实现走：终态语义锁在 settlement 模块，判据来源仍锁在 reconciler。
+    const settlement = await readFile(
+      new URL('../../src/run/run-settlement.ts', import.meta.url),
+      'utf8',
+    );
+
+    // ⑤ 永不写 interrupted 补僵死：两个模块里都不得出现「把记录写成 interrupted」的赋值。
+    expect(/status:\s*'interrupted'/.test(reconciler)).toBe(false);
+    expect(/status:\s*'interrupted'/.test(settlement)).toBe(false);
     // 终态必须是 failed ＋ process_lost ＋ retryable:false
-    expect(source.includes("status: 'failed'")).toBe(true);
-    expect(source.includes("error_code: 'process_lost'")).toBe(true);
-    expect(source.includes('retryable: false')).toBe(true);
+    expect(settlement.includes("status: 'failed'")).toBe(true);
+    expect(settlement.includes("error_code: 'process_lost'")).toBe(true);
+    expect(settlement.includes('retryable: false')).toBe(true);
+    // reconciler 侧：不再自造终态形状（唯一写口＝settlement；日志里的 `status: 'failed'`
+    // 只是读数，不是记录字段 —— 记录字段的标志是 `error_envelope`，先去掉注释再查）。
+    const reconcilerCode = reconciler
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('*') && !line.trimStart().startsWith('//'))
+      .join('\n');
+    expect(/error_envelope/.test(reconcilerCode)).toBe(false);
+    expect(reconciler.includes('settleRunningRecordAsLost')).toBe(true);
+    expect(reconciler.includes('runStore.save(settled.record)')).toBe(true);
     // 判据同源（不引入第二套时间/pid 判据）
-    expect(source.includes('inspectSessionLease')).toBe(true);
-    expect(source.includes('inspectSessionLock')).toBe(true);
+    expect(reconciler.includes('inspectSessionLease')).toBe(true);
+    expect(reconciler.includes('inspectSessionLock')).toBe(true);
     // 检测不用 runStore.list（全扫后 limit＋MAX_LIMIT=200 会失真）
-    expect(/runStore\.list\(/.test(source)).toBe(false);
+    expect(/runStore\.list\(/.test(reconciler)).toBe(false);
+    expect(/runStore\.list\(/.test(settlement)).toBe(false);
   });
 });
