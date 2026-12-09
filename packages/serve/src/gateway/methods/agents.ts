@@ -1494,6 +1494,9 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 team_id: { type: 'string', minLength: 1 },
                 // 显式工作区绑定（main 裁；owner 传输特权）：非空串＝绑定，**空串＝清除**。
                 active_workspace: { type: 'string' },
+                // 动态改上级（q-agents-update-parent-id·main 裁·用户裁）：新 parent 成员 id；
+                // owner 同步（parent=owner 单一语义）；服务层防环（不能是自己/后代）。
+                parent_id: { type: 'string', minLength: 1 },
               },
             },
           },
@@ -1523,6 +1526,9 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
             const systemPrompt = optionalEntryString(entry, 'system_prompt', 'agents.update');
             const role = optionalRole(entry, 'agents.update');
             const teamId = optionalEntryString(entry, 'team_id', 'agents.update');
+            // 动态改上级（q-agents-update-parent-id·main 裁）：新 parent 成员 id；
+            // owner 同步＋防环在 service 写时校验。team-scoped 令牌的新 parent 须同 team。
+            const parentId = optionalEntryString(entry, 'parent_id', 'agents.update');
             // 显式工作区绑定（main 裁）：键存在即「要改」——非空串＝绑定（service 写时三项
             // 校验，失败即拒）；**空串＝清除**（映射为 null；params_schema 无 nullable 约定）。
             const rawActive = entry.active_workspace;
@@ -1572,12 +1578,13 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
               systemPrompt === undefined &&
               role === undefined &&
               teamId === undefined &&
+              parentId === undefined &&
               !hasActiveWorkspace
             ) {
               return {
                 failure: fail(
                   'invalid_params',
-                  'at least one of name, model, thinking_level, system_prompt, role, team_id or active_workspace is required',
+                  'at least one of name, model, thinking_level, system_prompt, role, team_id, parent_id or active_workspace is required',
                 ),
               };
             }
@@ -1594,6 +1601,19 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                   ),
                 };
               }
+              // q-agents-update-parent-id：team-scoped 令牌改上级，新 parent 须同 team
+              // （否则把成员的归属/创建链牵到作用域外 ⇒ 越权）。存在性/防环在 service。
+              if (parentId !== undefined) {
+                const newParent = await control.get(parentId);
+                if (!newParent || newParent.team_id !== scope) {
+                  return {
+                    failure: fail(
+                      'forbidden',
+                      'team-scoped token cannot set parent outside its team scope',
+                    ),
+                  };
+                }
+              }
             }
             const conversion = role !== undefined || teamId !== undefined;
             return {
@@ -1609,6 +1629,7 @@ export function createAgentMethods(deps: AgentMethodsDeps): RpcMethodDefinition[
                 ...(hasActiveWorkspace
                   ? { active_workspace: rawActive === '' ? null : (rawActive as string) }
                   : {}),
+                ...(parentId !== undefined ? { parent_id: parentId } : {}),
               },
             };
           }),

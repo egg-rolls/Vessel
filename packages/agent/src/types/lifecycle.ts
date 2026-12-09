@@ -101,7 +101,11 @@ export type AgentUpdateField =
   | 'model'
   | 'system_prompt'
   | 'thinking_level'
-  | 'active_workspace';
+  | 'active_workspace'
+  // q-agents-update-parent-id（main 裁·用户裁）：动态改上级。parent_id 变更时
+  // owner 同步（保持 parent=owner 单一语义），故两字段名都可能出现在 changed 里。
+  | 'parent_id'
+  | 'owner';
 
 /**
  * 更新成员（0.25）。
@@ -140,6 +144,14 @@ export interface AgentUpdateInput {
    * 缺省 = 不改。生效语义同 `systemPrompt`：**下一具 body**（spawn 时快照）。
    */
   activeWorkspace?: string | null;
+  /**
+   * 动态改上级（q-agents-update-parent-id·main 裁·用户裁）：新 parent 的成员 id。
+   * 缺省 = 不改。写入时 **owner 同步为同一值**（保持 parent=owner 单一语义）；
+   * 防环校验：parent 不能是自己或自己的后代（服务层 assertNoParentCycle）。
+   * 生效语义：记录即时落盘 + Self Card 身份同步（不重建 body）；depth 由 parent 链
+   * 派生（registry.depthOf 读时重算），下一轮环境信息带上。
+   */
+  parentId?: string;
 }
 
 /** 批量更新（条目并行，逐条结果；与 create / close 同语义） */

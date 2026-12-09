@@ -212,6 +212,8 @@ export interface AgentUpdateLikeInput {
   from?: string;
   /** 显式工作区绑定（main 裁；owner 传输特权）：字符串＝绑定，`null`＝清除；缺省＝不改。 */
   active_workspace?: string | null;
+  /** 动态改上级（q-agents-update-parent-id·main 裁）：新 parent 成员 id；owner 同步；缺省＝不改。 */
+  parent_id?: string;
 }
 
 /** 成功条目：create / update 返回成员状态；update 额外带变化字段。 */

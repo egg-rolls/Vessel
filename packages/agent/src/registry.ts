@@ -416,6 +416,32 @@ function resolveChainDepth(
   return depths.get(start) ?? 0;
 }
 
+/**
+ * 改上级防环（q-agents-update-parent-id·main 裁·用户裁）：把 target 的 parent 设为
+ * newParent 是否成环。纯函数、零副作用（与 memberDepths 同口径，可单测）。
+ * - 自环：newParent === target ⇒ true；
+ * - 后代环：newParent 是 target 的后代（target 是 newParent 的祖先）⇒ 从 newParent
+ *   沿 parent 链上溯命中 target ⇒ true（赋值后 target→…→newParent→target 成环）。
+ * - seen 集防御**存量环**（链上已有环时不死循环；与 resolveChainDepth 环防御同精神）。
+ * 注意：这是**写时预防**（拒绝成环赋值），不同于 memberDepths 的读时降级（环上按根 0）。
+ * parent 缺失（孤儿）⇒ 链尾停止 ⇒ 不成环（与「父缺失提升为根」同口径）。
+ */
+export function parentChainHasCycle(
+  getParent: (id: string) => string | undefined,
+  targetId: string,
+  newParentId: string,
+): boolean {
+  if (newParentId === targetId) return true;
+  const seen = new Set<string>();
+  let current: string | undefined = newParentId;
+  while (current !== undefined && !seen.has(current)) {
+    if (current === targetId) return true;
+    seen.add(current);
+    current = getParent(current);
+  }
+  return false;
+}
+
 /** 成员注册表 */
 export class MemberRegistry {
   private readonly byId = new Map<string, MemberRecord>();

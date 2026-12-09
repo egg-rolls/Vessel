@@ -221,6 +221,7 @@ export function createAgentControl(
           ...(input.role !== undefined ? { role: input.role } : {}),
           ...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
           ...(input.from !== undefined ? { from: input.from } : {}),
+          ...(input.parent_id !== undefined ? { parentId: input.parent_id } : {}),
         })),
       });
       return mapLifecycle(batch.results, (result) => ({

@@ -88,6 +88,7 @@ import {
   liveBindings,
   type MemberRecord,
   MemberRegistry,
+  parentChainHasCycle,
   primaryBinding,
   type SessionBindingState,
   toMemberStatus,
@@ -7892,6 +7893,8 @@ export class AgentServiceImpl implements AgentService {
     const thinkingLevel = readUpdateString(record, 'thinkingLevel');
     const systemPrompt = readUpdateString(record, 'systemPrompt');
     const requestedRole = readUpdateRole(record);
+    // q-agents-update-parent-id（main 裁·用户裁）：动态改上级；缺省＝不改。
+    const newParentId = readUpdateString(record, 'parentId');
     // 显式工作区绑定（main 裁）：键存在即视为「要改」——字符串＝绑定（写时三项校验），
     // `null`＝清除；缺省＝不改。
     const hasActiveWorkspace = 'activeWorkspace' in record && record.activeWorkspace !== undefined;
@@ -7909,11 +7912,12 @@ export class AgentServiceImpl implements AgentService {
       thinkingLevel === undefined &&
       systemPrompt === undefined &&
       requestedRole === undefined &&
+      newParentId === undefined &&
       !hasActiveWorkspace
     ) {
       throw new AgentError(
         'invalid_input',
-        'update requires name, model, thinkingLevel, systemPrompt, activeWorkspace or role',
+        'update requires name, model, thinkingLevel, systemPrompt, activeWorkspace, parentId or role',
       );
     }
 
@@ -7977,6 +7981,23 @@ export class AgentServiceImpl implements AgentService {
       }
     }
 
+    // q-agents-update-parent-id（main 裁·用户裁）：动态改上级。① owner 同步为同一值
+    // （保持 parent=owner 单一语义）；② 防环（parent 不能是自己或自己的后代）。
+    // 显式 parent_id 优先于角色转换派生的 owner/parentId（转换块下方守卫）。
+    // depth 由 parent 链读时派生（registry.depthOf），无需显式重算；Self Card 身份
+    // 同步在下方统一推送（不重建 body）。
+    if (newParentId !== undefined) {
+      this.assertParentAssignable(target, newParentId);
+      if (target.parentId !== newParentId) {
+        target.parentId = newParentId;
+        changed.push('parent_id');
+      }
+      if (target.owner !== newParentId) {
+        target.owner = newParentId;
+        changed.push('owner');
+      }
+    }
+
     this.registry.touch(target.id);
     if (changed.length > 0) {
       this.emit('agent.updated', target, { changed });
@@ -7985,9 +8006,14 @@ export class AgentServiceImpl implements AgentService {
     if (conversion !== undefined) {
       const previousRole = target.role;
       target.role = conversion.role;
-      target.owner = conversion.owner;
-      if (conversion.parentId === undefined) delete target.parentId;
-      else target.parentId = conversion.parentId;
+      // q-agents-update-parent-id：显式 parent_id（含 owner 同步）优先于转换派生值——
+      // 上方已写 target.parentId/owner，这里不再用 conversion 覆盖（避免改上级被角色
+      // 转换的 owner=self / 创建链回退冲掉）。无显式 parent_id 时维持原转换语义。
+      if (newParentId === undefined) {
+        target.owner = conversion.owner;
+        if (conversion.parentId === undefined) delete target.parentId;
+        else target.parentId = conversion.parentId;
+      }
       this.registry.setTeamId(target.id, conversion.teamId);
       // 0.51：换 Team ⇒ 重算成员 cwd 快照（否则会一直在旧 Team 的目录里跑）
       this.syncMemberCwd(target, conversion.teamId);
@@ -8301,6 +8327,30 @@ export class AgentServiceImpl implements AgentService {
     }
     // AgentRole 只剩两值（0.28）；走到这里说明 role 不是 member / temporary。
     throw new AgentError('invalid_input', `unsupported role conversion: ${role}`);
+  }
+
+  /**
+   * q-agents-update-parent-id（main 裁·用户裁）：改上级前的存在性＋防环校验。
+   * - parent 必须是真实在册成员（fail-loud，与 team_not_found 同口径）；
+   * - parent 不能是自己（自环）；
+   * - parent 不能是自己的后代（否则 target→…→parent→target 成环）：从 newParent
+   *   沿 parent 链上溯，命中 target 即拒。seen 集防御存量环（不死循环）。
+   * 参考 agents.tree 树校验（parent===self 跳过）与 registry.memberDepths 环防御同口径，
+   * 但这里是**写时预防**（拒绝成环赋值），而非读时降级。
+   */
+  private assertParentAssignable(target: MemberRecord, newParentId: string): void {
+    if (newParentId === target.id) {
+      throw new AgentError('invalid_input', 'parent_id cannot be the agent itself');
+    }
+    if (this.registry.get(newParentId) === undefined) {
+      throw new AgentError('invalid_input', `parent_not_found: ${newParentId}`);
+    }
+    if (parentChainHasCycle((id) => this.registry.get(id)?.parentId, target.id, newParentId)) {
+      throw new AgentError(
+        'invalid_input',
+        `parent_id cannot be a descendant of the agent (cycle): ${newParentId}`,
+      );
+    }
   }
 
   /** update 选择器：id / 任一 live ExecutionUnit session 直取；否则唯一当前名字。 */

@@ -5334,6 +5334,10 @@
                     },
                     "active_workspace": {
                       "type": "string"
+                    },
+                    "parent_id": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   }
                 }
@@ -9229,7 +9233,7 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:fd95868923fb5a990a7499c473510fcf4eda09d1c30bf2efcf18c2de21a0e848",
+  "x-schema-hash": "sha256:de2590077bc0589c74399f7b2761ffa298aa69fdc341734c48b0ff58bfa5dca8",
   "x-config-schema-version": 1,
   "x-ghosts": [],
   "x-unregistered": [
