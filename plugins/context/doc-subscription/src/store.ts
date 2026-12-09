@@ -124,6 +124,16 @@ export interface FriendEdge {
 
 /** 一个订阅条目 */
 export interface SubscriptionEntry {
+  /**
+   * 'script' 条目的**内联脚本选项**（additive·用户裁 2026-12-09 去白名单）：
+   * 未在 config.scripts 声明时用于执行（缺省 `['bun','run', path]`、cwd=`~/.vessel`）。
+   */
+  script_options?: {
+    command?: string[];
+    cwd?: string;
+    timeoutMs?: number;
+  };
+
   /** `sha256(canonicalPath).slice(0, 12)` */
   id: string;
   /** 规范化绝对路径（source='health' 时 = 订阅目标：node_id 或联邦地址） */

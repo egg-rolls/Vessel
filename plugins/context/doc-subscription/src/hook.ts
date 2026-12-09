@@ -45,6 +45,7 @@ import {
   REGISTERED_SCRIPT_SCOPES,
   type ScriptSchedule,
   type ScriptSpec,
+  scriptSpecFor,
 } from './config.js';
 import { splitDisplayLines, unifiedDiff } from './diff.js';
 import { type DirectoryPort, observeDirectoryEntry } from './directory.js';
@@ -319,13 +320,14 @@ export async function observeEntry(
  * 缺失⇒死）——扩展只改评估函数单源，不触消费方接口（removeSubscriptionEntry /
  * bulk 循环 / dead_only 过滤均按「非 undefined ⇒ 死」消费）。
  */
+/** 注：`'delisted'` 保留为**历史值**（旧状态可能仍持有）；脚本源已不再产出该值。 */
 export type TargetDeathKind = 'deleted' | 'closed' | 'delisted' | 'missing';
 
 /**
  * 死亡事实评估（q-subscription-lifecycle B1 单源，设计 §3.1/§5 S3/§14）：
  * remove 死目标真删 / bulk-prune / 过滤 remove 的调用方共用同一判据，不造第二套。
  * 层①观察 prune 用观察循环已算出的死亡事实（rev='deleted' / 快照 state='closed'），
- * 判据口径与本函数一致（file=stat ENOENT/目录；agent=快照 state；script=live allowlist 除名）。
+ * 判据口径与本函数一致（file=stat ENOENT/目录；agent=快照 state；script=无除名死因）。
  * 返回 undefined = 不判死（活目标 / fail-closed）。
  *
  * fail-closed（宁保留不判死）：
@@ -335,7 +337,7 @@ export type TargetDeathKind = 'deleted' | 'closed' | 'delisted' | 'missing';
  * - agent：快照 state='closed' ⇒ 'closed'；否则 registry **确证缺失** ⇒ 'missing'
  *   （B3 §6.1，仅本机目标——远端联邦地址本机 registry 必然无记录，判死会误杀远端订阅，
  *   D7 候 P3）；快照缺失 / 读失败 / private fail-closed / 注册态读失败 ⇒ 不判死。
- * - script：live allowlist 无此名 ⇒ 'delisted'（除名 = 用户撤了命令信任，不可再订）。
+ * - script：**不再有「除名」死因**（用户裁 2026-12-09 去白名单；脚本缺失在执行期报 not_found）。
  * - health down ≠ 死（节点重启瞬态）；team-log / directory / 隐式账本（inbox/bash-job/bus）无死亡判据 ⇒ undefined。
  */
 export async function evaluateTargetDeath(
@@ -371,9 +373,7 @@ export async function evaluateTargetDeath(
     }
     return undefined;
   }
-  if (source === 'script') {
-    return deps.config.scripts.some((spec) => spec.name === entry.path) ? undefined : 'delisted';
-  }
+  // 用户裁 2026-12-09：脚本无白名单 ⇒ 不存在「除名」死因（脚本缺失在执行期报 not_found）。
   return undefined;
 }
 
@@ -618,7 +618,7 @@ export function processScriptEntry(
     };
   }
 
-  // kickoff（fire-and-forget）：spec 来自 live allowlist；被移出配置 ⇒ 停跑（条目保留）。
+  // kickoff（fire-and-forget）：spec 由 scriptSpecFor 解析（声明→内联→bun run 兜底）。
   if (spec !== undefined && kickoffDue) {
     const started = runner.kickoff(key, spec, spec.cwd ?? config.cwd);
     if (started) {
@@ -674,7 +674,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
   const runner = deps.runner ?? new ScriptRunner();
 
   // interval 真 timer 的 tick 闭包（q-subscription-script-p1）：每次触发 live 重读
-  // allowlist / cadence —— 删名 / scope off / 调度不再是 interval ⇒ 自 disarm
+  // 声明/cadence —— scope off / 调度不再是 interval ⇒ 自 disarm
   // （idle 期间热改也即时生效，不等到下个 run 边界）；周期变更 ⇒ 幂等重 arm
   // （q-doc-subscription-hot-gate）；否则 kickoff（单飞由 runner 保证：在飞 ⇒ 跳过
   // 本轮）。结果入队，下个 BeforeLlm drain（ambient 非打断）。
@@ -689,7 +689,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
           cfg = deps.config;
         }
       }
-      const spec = cfg.scripts.find((candidate) => candidate.name === name);
+      const spec = scriptSpecFor({ path: name }, cfg);
       const cadence = cfg.envGranularity?.[spec?.scope ?? 'script'] ?? 'run';
       if (spec === undefined || cadence === 'off' || typeof spec.schedule !== 'object') {
         runner.disarmInterval(key);
@@ -765,7 +765,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
       const teamLogDue = runGate(teamLogCadence, processedTeamLogRuns);
       const directoryDue = runGate(directoryCadence, processedDirectoryRuns);
       // script 段：drain 每请求（结果完成即投递，ambient）；kickoff 时机另按 schedule gate。
-      // 便宜路径：run 边界必查；mid-run 只在 runner 有工作（drain）或 allowlist 声明了
+      // 便宜路径：run 边界必查；mid-run 只在 runner 有工作（drain）或可选声明了
       // request 调度（需每请求检查）时才 load —— 无脚本订阅时零额外开销。
       // interval 真 timer（P1）：kickoff 不经过 hook 检查点，无需每请求检查。
       const scriptRunDue = scriptAnyActive && runGate('run', processedScriptRuns);
@@ -1032,21 +1032,12 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
           continue;
         }
         // script 分支（q-subscription-script）：drain 已完成结果 + 按 schedule kickoff。
-        // spec 每次从 live allowlist 重读（热改命令 / 停跑即时生效；订阅本身是用户事实）。
+        // spec 每次经 scriptSpecFor 重读（热改命令 / 停跑即时生效；订阅本身是用户事实）。
         // cadence / channel 按 spec.scope per-scope 解析（案 B 专词，P1）。
         if (entry.source === 'script') {
-          const spec = config.scripts.find((candidate) => candidate.name === entry.path);
+          const spec = scriptSpecFor(entry, config);
           const scope = spec?.scope ?? 'script';
           const key = scriptFlightKey(sessionId, entry.path);
-          // 层① script 除名静默 prune（B1，S1）：live allowlist 无此名 ⇒ 目标已不存在且
-          // 不可再订（not_in_allowlist fail-closed）；config 除名是用户自己的动作，无需通知。
-          // disarm 现态保留。除名 ≠ cadence off（off 只是静默，条目保留）。
-          if (spec === undefined) {
-            runner.disarmInterval(key);
-            delete state.subscriptions[scriptSubscriptionKey(entry.path)];
-            dirty = true;
-            continue;
-          }
           // 本词 off ⇒ 整段静默（不 drain / 不出卡）+ disarm timer。
           if (scriptScopeCadence(scope) === 'off') {
             runner.disarmInterval(key);
@@ -1223,7 +1214,7 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
             source === 'file'
               ? 'files'
               : source === 'script'
-                ? (config.scripts.find((s) => s.name === entry.path)?.scope ?? 'script')
+                ? scriptSpecFor(entry, config).scope
                 : source,
         });
       }

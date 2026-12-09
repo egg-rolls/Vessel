@@ -13,11 +13,13 @@ paths: [plugins/context/doc-subscription/src/script.ts, plugins/context/doc-subs
 
 ## 信任边界（fail-closed）
 
-命令本体**只来自用户配置 allowlist**（`plugins.doc-subscription.config.scripts`）；模型经
-`subscribe` 工具只能按名订阅已声明脚本（`source:'script'` + `name`/`names`），不能注入/修改
-命令（未声明拒 `not_in_allowlist`，非法名拒 `invalid_script_name`）。argv 数组 spawn，
-`shell:false`；cwd 来自用户配置（缺省装配层 agent cwd）；子进程继承 process.env（脚本是
-用户信任的命令；env_allowlist 收紧留 P2）。整块配置非法 ⇒ 空清单，单条非法 ⇒ 跳过，不崩插件。
+**脚本无白名单（用户裁 2026-12-09：不做防御性设计）**：`subscribe`（`source:'script'` +
+`name`/`names`）**不再要求 config 声明**；名字即脚本路径。可**内联** `command`（argv）/`cwd`/
+`timeout_ms`；未给 `command` 时按 **`bun run <name>`**、cwd 缺省 **`~/.vessel`** 执行。
+仍拒：空名、路径穿越（`..`）、非法 argv（拒 `invalid_script_name`/`invalid_command`）。
+**文件不存在** ⇒ 订阅成功、首次执行输出 `script not_found: <绝对路径>`（exit 2）。argv 数组
+spawn、`shell:false`；子进程继承 process.env。config `scripts` 仍可作**可选声明**（覆盖
+command/cwd/timeout/调度/output）；整块非法 ⇒ 空清单，单条非法 ⇒ 跳过，不崩插件。
 
 ## 配置示例（可粘贴；生产启用归用户）
 
@@ -56,17 +58,16 @@ camelCase/snake_case 双拼写；非法值回落默认；重名首条生效。ca
 - **kickoff fire-and-forget**（BeforeLlm hook 内，await 路径零子进程等待）：`run` = 每 run
   首请求；`request` = 每请求；`interval` = **真 timer**（P1 裁点变更，推翻 P0 惰性）：
   ScriptRunner 每订阅（session+name 键）setInterval，**idle 也跑**，unref 不独自撑进程；
-  hook 每 run 幂等 arm（重启后首 run 重新 arm），tick 内 live 重读 allowlist/cadence，
+  hook 每 run 幂等 arm（重启后首 run 重新 arm），tick 内 live 重读声明/cadence，
   周期变更 tick 内幂等重 arm（同周期保留相位；idle 热改 intervalSeconds 下个 tick 即生效）。
 - **单飞**：每订阅同时最多一个在飞进程（在飞 ⇒ 跳过本轮）；超时 kill（POSIX 进程组 /
   Windows taskkill /T）；stdout 超上限截断 + 标记；spawn 失败/崩溃/超时全 catch 不阻塞 run。
 - **drain 每请求**（只读已完成结果，绝不等待）：结果在完成后下一个 BeforeLlm 投递（ambient）；
   run 结束才完成 ⇒ 下个 run 边界可见。结果队列内存 bounded（pending 持久化未做，重启丢一次
   可接受——检测会重跑）。
-- **disarm 四路**：工具 remove / 插件 dispose / allowlist 删名或调度变更 / 本词 cadence off
-  （hook 检查点 + tick live 自校验双保险，idle 热改也即时停）。**allowlist 除名 ⇒ 条目静默
-  prune**（q-subscription-lifecycle B1 层①：目标已不存在且不可再订，config 除名是用户自己的
-  动作无需通知；除名 ≠ cadence off——off 只是静默，条目保留）。
+- **disarm 三路**：工具 remove / 插件 dispose / 本词 cadence off（hook 检查点 + tick live
+  自校验双保险，idle 热改也即时停）。**不再有 allowlist 除名 prune**（白名单已移除；调度变更
+  仍由 tick 内 live 自校验即时生效）。
 - **live getter**：cadence / channel / scripts / budgets / cwd / stateDir / **autoSubscribe mode**
   （B2：read 闸每次 AfterTool 读活配置，热改即时生效）每次 hook run /
   工具调用 / **自动订阅入口**（edit/write/read AfterTool）经 `deps.liveConfig()` 重新解析

@@ -31,7 +31,7 @@ import {
   isValidAgentTarget,
   readAgentSnapshot,
 } from './agent.js';
-import { type DocSubscriptionConfig, isValidScriptName, resolveInput } from './config.js';
+import { type DocSubscriptionConfig, resolveInput, scriptSpecFor } from './config.js';
 import { unifiedDiff } from './diff.js';
 import {
   type DirectoryPort,
@@ -1402,22 +1402,36 @@ function collectNameInputs(args: Record<string, unknown>): string[] {
 }
 
 /**
- * 校验并构造 script 条目（q-subscription-script，设计 §2.7 fail-closed）：
- * 名字必须合法且在 **live allowlist**（用户配置 plugins.doc-subscription.config.scripts）
- * 里 —— 模型只能按名订阅已声明的脚本，不能注入 / 修改命令。
+ * 校验并构造 script 条目（**用户裁 2026-12-09：去掉脚本白名单**）：
+ * 名字即脚本路径（或已声明的脚本名）；`command`/`cwd`/`timeout` 可**内联**给出，
+ * 未给则执行时按 `bun run <name>`、cwd=`~/.vessel` 兜底（见 `scriptSpecFor`）。
+ * 仍拒：空名 / `..` 路径穿越 / 非法 argv。
  * 基线：rev=''（首次成功输出全量投递，裁点 2：存量问题立刻可见；不同于 file/health
  * 的订阅时基线抑制）。重复 add 保留已有游标 / snapshot / 执行事实。
  */
 export function prepareScriptEntry(
   input: string,
-  config: DocSubscriptionConfig,
+  _config: DocSubscriptionConfig,
   existing: SubscriptionEntry | undefined,
+  options?: { command?: string[]; cwd?: string; timeoutMs?: number },
 ): AddOutcome {
   const trimmed = input.trim();
   if (trimmed === '') return { input, reason: 'empty' };
-  if (!isValidScriptName(trimmed)) return { input, reason: 'invalid_script_name' };
-  if (!config.scripts.some((spec) => spec.name === trimmed)) {
-    return { input, reason: 'not_in_allowlist' };
+  if (trimmed.length > 512 || trimmed.includes('\u0000') || trimmed.split(/[/]/).includes('..')) {
+    return { input, reason: 'invalid_script_name' };
+  }
+  const command = options?.command;
+  if (
+    command !== undefined &&
+    (command.length === 0 || command.some((arg) => typeof arg !== 'string' || arg.trim() === ''))
+  ) {
+    return { input, reason: 'invalid_command' };
+  }
+  if (
+    options?.timeoutMs !== undefined &&
+    !(Number.isFinite(options.timeoutMs) && options.timeoutMs > 0)
+  ) {
+    return { input, reason: 'invalid_timeout' };
   }
   return {
     input: trimmed,
@@ -1428,6 +1442,17 @@ export function prepareScriptEntry(
       source: 'script',
       rev: existing?.rev ?? '',
       notified_rev: existing?.notified_rev ?? '',
+      ...(options?.command !== undefined ||
+      options?.cwd !== undefined ||
+      options?.timeoutMs !== undefined
+        ? {
+            script_options: {
+              ...(options?.command !== undefined ? { command: options.command } : {}),
+              ...(options?.cwd !== undefined ? { cwd: options.cwd } : {}),
+              ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+            },
+          }
+        : {}),
       seen_rev: existing?.seen_rev ?? '',
       size: existing?.size ?? 0,
       mtime_ms: existing?.mtime_ms ?? 0,
@@ -1462,7 +1487,7 @@ function scriptInspectEnvelope(
  * 显式读取 script 订阅：返回最近一次成功 stdout 全文（设计 §2.6：通知只带 diff /
  * 摘要，全文在 inspect）+ 执行事实（last_exit / duration / schedule / output）。
  * 成功返回才推进 seen_rev（与 file / health 同口径）；无输出不推进。
- * 命令本体来自 live allowlist（只读展示；模型不能经工具修改）。
+ * 命令本体来自 `scriptSpecFor`（config 声明 → 条目内联 → `bun run <name>` 兜底；只读展示）。
  */
 function inspectScript(
   state: SessionSubscriptionState,
@@ -1479,7 +1504,7 @@ function inspectScript(
   if (entry === undefined || entry.source !== 'script') {
     return { output: 'not_found', changed: false };
   }
-  const spec = config.scripts.find((candidate) => candidate.name === entry.path);
+  const spec = scriptSpecFor(entry, config);
   const facts = entry.script;
   const attrs: Record<string, string> = {
     rev:
@@ -1497,15 +1522,11 @@ function inspectScript(
             : 'running'
           : String(facts.last_exit),
   };
-  if (spec !== undefined) {
-    attrs.schedule =
-      typeof spec.schedule === 'object'
-        ? `interval:${spec.schedule.intervalSeconds}s`
-        : spec.schedule;
-    attrs.output = spec.output;
-  } else {
-    attrs.status = 'not_in_allowlist';
-  }
+  attrs.schedule =
+    typeof spec.schedule === 'object'
+      ? `interval:${spec.schedule.intervalSeconds}s`
+      : spec.schedule;
+  attrs.output = spec.output;
 
   const factLines: string[] = [];
   if (facts !== undefined) {
@@ -1698,8 +1719,8 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
           type: 'boolean',
           description:
             'Bulk remove filter: only dead targets (deleted files / closed agents / agents ' +
-            'confirmed missing from the registry / delisted scripts; fail-closed: a missing ' +
-            'snapshot or a registry read failure is NOT dead).',
+            'confirmed missing from the registry; fail-closed: a missing snapshot or a registry ' +
+            'read failure is NOT dead).',
         },
         confirm: {
           type: 'boolean',
@@ -2043,7 +2064,23 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
           if (seen.has(name)) continue;
           seen.add(name);
           const key = scriptSubscriptionKey(name);
-          const outcome = prepareScriptEntry(name, config, state.subscriptions[key]);
+          // 用户裁 2026-12-09：可内联 command/cwd/timeout；未给则执行时按 `bun run <name>` 兜底。
+          const rawCommand = Array.isArray(args.command)
+            ? args.command.filter((arg): arg is string => typeof arg === 'string')
+            : undefined;
+          const rawCwd =
+            typeof args.cwd === 'string' && args.cwd.trim() !== '' ? args.cwd : undefined;
+          const rawTimeout =
+            typeof args.timeout_ms === 'number' &&
+            Number.isFinite(args.timeout_ms) &&
+            args.timeout_ms > 0
+              ? args.timeout_ms
+              : undefined;
+          const outcome = prepareScriptEntry(name, config, state.subscriptions[key], {
+            ...(rawCommand !== undefined ? { command: rawCommand } : {}),
+            ...(rawCwd !== undefined ? { cwd: rawCwd } : {}),
+            ...(rawTimeout !== undefined ? { timeoutMs: rawTimeout } : {}),
+          });
           if (outcome.entry === undefined) {
             rejected.push({ input: outcome.input, reason: outcome.reason ?? 'invalid' });
             continue;
@@ -2073,8 +2110,7 @@ export function createSubscribeTool(deps: SubscribeToolDeps): ToolDefinition {
           lines.push(`rejected ${rejected.length}:`);
           for (const item of rejected) lines.push(`  ${item.reason}: ${item.input}`);
           lines.push(
-            'not_in_allowlist: only scripts declared in plugins.doc-subscription.config.scripts ' +
-              'can be subscribed; ask the user to declare the script in config.',
+            '可内联 command（argv）/ cwd / timeout_ms；未给则按 `bun run <name>`（cwd=~/.vessel）执行。',
           );
         }
         return lines.join('\n');

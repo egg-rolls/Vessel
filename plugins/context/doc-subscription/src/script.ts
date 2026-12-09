@@ -6,7 +6,7 @@
  * 结果入内存队列，完成后的下一个 BeforeLlm drain 消费（ambient 非打断）。
  *
  * 安全（fail-closed）：
- * - argv 数组 spawn，`shell: false`（命令本体只来自用户配置 allowlist，杜绝注入）；
+ * - argv 数组 spawn，`shell: false`（命令本体来自 config 声明／条目内联／`bun run <name>` 兜底，杜绝注入）；
  * - 超时 kill（POSIX 进程组 / Windows taskkill 进程树）；stdout 累计超上限截断 + 标记；
  * - 单飞：每 key（session_id + name）同时最多一个在飞进程；
  * - spawn 失败 / 崩溃 / 超时全部 catch ⇒ 不阻塞 run、不抛进 hook-runner。
@@ -22,6 +22,8 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import * as path from 'node:path';
 import type { ScriptSpec } from './config.js';
 
 /** 一次脚本执行的结果（完成 / 超时 / 崩溃都产结果） */
@@ -148,6 +150,31 @@ export class ScriptRunner {
   kickoff(key: string, spec: ScriptSpec, cwd: string): boolean {
     if (this.inFlight.has(key)) return false;
     const startedAt = Date.now();
+    // 用户裁 2026-12-09：未声明 command ⇒ 默认 `bun run <name>`；**文件缺失**时给显式
+    // `not_found` 输出（订阅成功但首次执行明写），不退化成 spawn ENOENT。
+    if (
+      spec.command[0] === 'bun' &&
+      spec.command[1] === 'run' &&
+      typeof spec.command[2] === 'string'
+    ) {
+      const target = path.isAbsolute(spec.command[2])
+        ? spec.command[2]
+        : path.resolve(cwd, spec.command[2]);
+      if (!existsSync(target)) {
+        this.enqueue(key, {
+          name: spec.name,
+          stdout: `script not_found: ${target}\n`,
+          truncated: false,
+          exit: 2,
+          timedOut: false,
+          stderr: '',
+          startedAt,
+          completedAt: Date.now(),
+          durationMs: 0,
+        });
+        return true;
+      }
+    }
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn(spec.command[0] as string, spec.command.slice(1), {

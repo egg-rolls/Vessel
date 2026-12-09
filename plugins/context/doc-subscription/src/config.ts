@@ -336,6 +336,48 @@ export function parseScriptSpecs(value: unknown): ScriptSpec[] {
   return specs;
 }
 
+/** 默认用户脚本目录（未声明 command / cwd 时 `bun run <name>` 的工作目录）。 */
+export const DEFAULT_SCRIPT_CWD = path.join(os.homedir(), '.vessel');
+
+/** 订阅条目上的**内联脚本选项**（additive：用户裁 2026-12-09 去掉脚本白名单）。 */
+export interface InlineScriptOptions {
+  command?: string[];
+  cwd?: string;
+  timeoutMs?: number;
+}
+
+/**
+ * 解析条目应使用的脚本 spec（单一解析点）。
+ *
+ * 优先级：`config.scripts` 同名声明 → 条目内联 `script_options` → 默认
+ * `['bun','run', entry.path]`（cwd=`~/.vessel`）。⇒ **不再要求 config 声明**；
+ * 未声明时以「名字即脚本路径」执行。文件是否存在由 runner 在执行前检查（缺失 ⇒ `not_found`）。
+ */
+export function scriptSpecFor(
+  entry: { path: string; script_options?: InlineScriptOptions },
+  config: DocSubscriptionConfig,
+): ScriptSpec {
+  const declared = config.scripts.find((candidate) => candidate.name === entry.path);
+  if (declared !== undefined) return declared;
+  const inline = entry.script_options ?? {};
+  const cwd =
+    inline.cwd !== undefined ? path.resolve(expandHomePrefix(inline.cwd)) : DEFAULT_SCRIPT_CWD;
+  const command =
+    inline.command !== undefined && inline.command.length > 0
+      ? [...inline.command]
+      : ['bun', 'run', entry.path];
+  return {
+    name: entry.path,
+    command,
+    cwd,
+    schedule: 'run',
+    output: 'diff',
+    timeoutMs: inline.timeoutMs ?? SCRIPT_DEFAULTS.timeoutMs,
+    maxOutputBytes: SCRIPT_DEFAULTS.maxOutputBytes,
+    scope: 'script',
+  };
+}
+
 /** 把 YAML 配置解析成已知字段（未知键忽略） */
 export function parseDocSubscriptionConfig(value: unknown): DocSubscriptionConfig {
   const source = isRecord(value) ? value : {};
