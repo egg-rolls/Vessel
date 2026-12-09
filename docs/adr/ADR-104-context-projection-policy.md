@@ -3,7 +3,7 @@ adr: 104
 title: 会话级上下文投射模式（passthrough / placeholder / externalize / archive_notice）
 status: proposed
 date: 2026-11-14
-updated: 2026-11-15（用户裁定：默认 mode = `placeholder`；子 agent 允许收紧禁止放松；模式可跨会话混用；实现分期 U1/U2/U3）；2026-12-07（root-only 节点默认补充，见 §7.1）
+updated: 2026-11-15（用户裁定：默认 mode = `placeholder`；子 agent 允许收紧禁止放松〔2026-12-09 废止〕；模式可跨会话混用；实现分期 U1/U2/U3）；2026-12-07（root-only 节点默认补充，见 §7.1）；2026-12-09（用户裁定：取消单调收紧硬条款·§8.3.1 三条父子规则·根 opt-in 放行／父已知子可放宽收紧／父未知保守 placeholder·见 §10.1 行13）
 related: [085, 099]
 tags: [context, tools, projection, session, audit, gate, cache, compaction, extension-boundary]
 ---
@@ -25,8 +25,8 @@ tags: [context, tools, projection, session, audit, gate, cache, compaction, exte
      依据是成本账实测（645 段真实会话：净赚 36:1、临界缓存折扣
      `r* = 2.68%`，§8.1 依据行）。`passthrough` 由此重新定位为**手动 opt-in 的逃生门**，不再是默认值；
      0.52 前旧会话仍为 `placeholder` + `source:'legacy'`（不顺带改，保持原口径）。
-  2. **子 agent 的提权规则改为「允许收紧、禁止放松」**（原稿是「父 `passthrough` ⇒ 子只能 `passthrough`」，
-     即只许同层或放松）；见 §8.3.1。
+  2. **子 agent 的提权规则〔2026-11-15 裁定「允许收紧、禁止放松」·2026-12-09 用户裁废止〕**：现按 §8.3.1 三条父子规则
+     （根 opt-in 放行／父已知子显式可放宽收紧／父未知保守 `placeholder`）；见 §8.3.1／§10.1 行13。
   3. **模式可跨会话混用**：不同会话各自声明不同模式（父 `placeholder` + 子 `archive_notice` 合法），
      同一批量/团队不要求统一；同一会话内仍不可变（§8.2）。用户原话：「之后要用的时候，可以混着用」。
      见 §2.5。
@@ -262,7 +262,7 @@ owning assistant）。归档对象 = **被丢弃前缀里的 `role === 'tool'` �
 - **同一批量 / 同一团队 / 同一次 `agent create` 派生**都不要求模式统一：任何"为了整齐而强制同模式"的
   实现或门禁都是**违规**（会把可混用退回成一刀切）。
 - **同一会话内仍不可变**（§2.4 / §8.2）：可混用只发生在**会话边界之间**，不发生在会话中途。
-- 唯一的一致性约束来自 §8.3.1 的**单调收紧**：子的严格度**不得低于**父（`passthrough` 最松）。
+- 一致性约束来自 §8.3.1 父子规则（2026-12-09 用户裁）：创建默认跟随父·显式可放宽/收紧·父 mode 未知保守 `placeholder`（旧「单调收紧·子严格度不得低于父」废止）。
 
 #### D1：内化为 core —— 决策层与机制层都在 core，只隔一个**内部 seam**
 
@@ -502,7 +502,7 @@ export interface ContextProjectionPlan {
 - **运行时降级**（本表第 2/3 行：决策层抛错/超时/返回非法值）：该 run **fail-open 到 `passthrough`**，
   即"这一 run 不投射"。这是运行时故障的保命路径，且**只影响该 run**、必发 `degraded` 事件 + 审计标
   `effective_mode`；不是"把会话放松到 `passthrough`"，会话声明仍是 `placeholder`。
-- 判据：**会话声明只会变严（§8.3.1），单 run 可以 fail-open，但 fail-open 必须留痕可查。**
+- 判据：**会话声明按 §8.3.1 父子规则（2026-12-09 用户裁：默认跟随父·显式可放宽/收紧·父 mode 未知保守 `placeholder`），单 run 可以 fail-open，但 fail-open 必须留痕可查。**
 
 #### 4.5 core 渲染器（唯一文本作者）
 
@@ -673,7 +673,7 @@ P10 硬兜底（0.85 不受 mode 影响）；P11 `externalize` 拒绝路径唯�
 无部分写入）**且** `archive_notice` 在读回探针缺失时降级 `placeholder` + 审计标 `degraded`；
 P12 无全局白名单（删掉声明后 C1h 必须回到红；legacy 会话必须红）；
 P13 入口一致性：8.3 全表入口传 `externalize` 返回**同一**错误码 `projection_mode_unavailable`；
-`agent send` 传任何 mode 返回 `projection_mode_immutable`；子 agent 越权返回 `projection_mode_not_allowed`
+`agent send` 传任何 mode 返回 `projection_mode_immutable`；子 agent 父 mode 未知时显式放松返回 `projection_mode_not_allowed`（§8.3.1 规则3）
 （三者不得混用、不得有入口返回 OK）。
 接线：`package.json` 加 `check:projection-modes`，与 `check:append-only-context`、`check:tool-result-clear` 同组。
 
@@ -689,7 +689,7 @@ P13 入口一致性：8.3 全表入口传 `externalize` 返回**同一**错误�
 | 0.52 之前已有会话（有 `cleared_tool_call_ids`、无声明） | **`placeholder`**（创建时补一条 `source:'legacy'` 声明） | 这些会话上一轮就是"占位视图"，切成 `passthrough` 会让同一批历史在下一轮"原文又回来"——前缀一次性变化、缓存全废，体验是"上下文抽搐"。注意：补的声明有 `declaration_id`，但这些会话**没有** `context_projection_audit`，D4 条件 3 不满足 ⇒ C1h 对它们**仍然红**（已裁定：不开临时放行）。0.53 起默认值也是 `placeholder`，所以旧会话与新会话的视图口径天然一致（差别只在 `source`）。 |
 | 0.53 起新建会话 | **`placeholder`**（**2026-11-15 用户裁定**：「先用 placeholder」；原稿为 `passthrough`） | 成本账实测（645 段净赚 **36:1**、临界缓存折扣 `r* = 2.68%`）说明段内冻结占位是**净赚**的，而不是 §1.2 那个 4.7% 那样"白付"。防爆价值（0.20 触顶 ⇒ 提前压一次）也随默认值一起留下。要"一字不改看原文"就**显式** opt-in `passthrough`（逃生门，§8.1 依据行）。 |
 | 显式声明 `externalize` | **拒绝**（`projection_mode_unavailable`） | 本轮不实现，不静默换成别的模式（§4.3 第 3 条）。 |
-| 显式声明 `archive_notice` 但读回路径不可用 | **降级 `placeholder`** + `projection_degraded{readback_unavailable}` | 卡不能指向不存在的路径（§2.3f）。**2026-11-15 用户裁定的推论**：降级目标原稿是 `passthrough`，默认值改为 `placeholder` 后降级目标随之改为默认值——降级不得顺手把会话放松到 `passthrough`（§8.3.1 单调收紧）。 |
+| 显式声明 `archive_notice` 但读回路径不可用 | **降级 `placeholder`** + `projection_degraded{readback_unavailable}` | 卡不能指向不存在的路径（§2.3f）。**2026-11-15 用户裁定的推论**：降级目标原稿是 `passthrough`，默认值改为 `placeholder` 后降级目标随之改为默认值——降级落到默认值 `placeholder`（§8.1），不顺手放松到 `passthrough`（与 §8.3.1 规则3保守兜底同旨）。 |
 
 默认值唯一来源：`config.context.projectionDefaultMode`（**core 内建默认 `'placeholder'`**，2026-11-15 用户裁定）。
 
@@ -737,8 +737,8 @@ mode"这件事只发生在**会话创建之前**；任何"创建之后再改"的
 | # | 会话种类 | 默认 mode | 依据 |
 | --- | --- | --- | --- |
 | 1 | WebUI 交互主会话（用户在对话框里直接聊的那个） | **`placeholder`** | **2026-11-15 用户裁定**（「先用 placeholder」，含主会话）。原稿给 `passthrough`（理由："用户正盯着这份历史看，存档与请求不一致须显式同意"），该理由仍然成立但**反向使用**：正因为默认值会代劳，才要由用户显式 opt-in `passthrough` 才能看到原文。用户正看着历史时，`placeholder` 的视图差异由 §8.5 权限卡片在创建时披露。 |
-| 2 | agent 自己开的首个会话（`agent create` / `vessel run` 未传 mode） | **`placeholder`** | **2026-11-15 用户裁定**（含首个会话）。与全局默认一致。agent 的"自选权"只开在 rotate 上（8.4），不在创建时隐式征用；且 rotate 也只能在单调收紧方向上选（§8.4 / §8.3.1）。 |
-| 3 | team 成员会话（子 agent，`agent hire` 建的） | **继承父会话 mode**（`source:'inherited'`），但**允许收紧、禁止放松**：父 `placeholder` ⇒ 子 ∈ {`placeholder`, `archive_notice`}（`passthrough` 被拒，码 `projection_mode_not_allowed`）；父 `passthrough` ⇒ 子 ∈ {`passthrough`, `placeholder`, `archive_notice`} | 子 agent 的上下文是父上下文的一部分；父子模式不一致会让"同一批历史两个视图"，且共享缓存前缀时最吃亏。**继承是默认动作**（`source:'inherited'`），显式收紧要写 `source:'session_created'` 并留 `declaration_id`。规则改写见 §8.3.1（2026-11-15 用户裁定：原稿是"父 `passthrough` ⇒ 子只能 `passthrough`"）。 |
+| 2 | agent 自己开的首个会话（`agent create` / `vessel run` 未传 mode） | **`placeholder`** | **2026-11-15 用户裁定**（含首个会话）默认 `placeholder`，与全局默认一致。**2026-12-09 用户裁**：创建时**显式** opt-in 放行（根·§8.3.1 规则1；父已知·规则2 可放宽/收紧），未显式仍默认 `placeholder`；rotate 同（§8.4·默认跟随当前·显式可改变）。 |
+| 3 | team 成员会话（子 agent，`agent hire` 建的） | **默认继承父会话 mode**（`source:'inherited'`）；**显式可改变（放宽或收紧均可）**：父 `placeholder` ⇒ 子显式 `passthrough` **放行**（2026-12-09 用户裁·§8.3.1 规则2）；父会话存在但 mode 未知 ⇒ 保守 `placeholder`（规则3·显式 `passthrough` 拒 `projection_mode_not_allowed`） | **默认跟随父**（`source:'inherited'`），显式改变写 `source:'session_created'` 并留 `declaration_id`；除默认跟随外不设其他限制（节点 `allowed_modes` 正交闸仍在）。规则见 §8.3.1（2026-12-09 用户裁定**取消单调收紧硬条款**：原 2026-11-15「允许收紧禁止放松」废止）。 |
 | 4 | 临时任务会话（短寿命一次性任务：`agent create` + 少量 send 后 close） | **`placeholder`** | **2026-11-15 用户裁定**。原稿给 `passthrough`（理由："4.7% 是上界、短寿命会话收益趋近 0"），该理由被成本账推翻：`r* = 2.68%` 的临界点远低于短会话的实际缓存折扣，段内冻结仍净赚（§8.1 依据行）。短会话要"看原文"同样走显式 opt-in。 |
 | 5 | 0.52 之前已存在的会话 | **`placeholder`** + `source:'legacy'` | 保持现行为，见 §7.1（且**不**消费 C1h 豁免，因为无审计记录）；与新的默认值口径一致，差别只在 `source`。 |
 
@@ -791,45 +791,61 @@ mode"这件事只发生在**会话创建之前**；任何"创建之后再改"的
 | 工具 / 入口 | 能传 mode？ | 作用对象 | 有默认兜底？ | 为什么 |
 | --- | --- | --- | --- | --- |
 | `agent create` | **能** | 新建 agent 的**首个会话** | 是（8.1 第 2 行） | 会话还没创建 ⇒ 这是创建参数 |
-| `agent hire` | **能**（受 8.3.1 约束） | 新建 contractor 的**首个会话** | 是（8.1 第 3 行：默认继承父） | 与 create 同构；但它建的是下级成员，能声明的集合受**单调收紧**约束（只能收紧、不能放松） |
+| `agent hire` | **能**（受 8.3.1 约束） | 新建 contractor 的**首个会话** | 是（8.1 第 3 行：默认继承父） | 与 create 同构；建下级成员，**默认跟随父·显式可改变（放宽/收紧均可）**（2026-12-09 用户裁·§8.3.1 规则2·取消单调收紧）；父 mode 未知保守 `placeholder`（规则3） |
 | `agent send` | **不能** | — | — | 目标会话已在用（可能正跑到一半）；带 mode ⇒ `projection_mode_immutable`（8.2） |
 | `agent rotate` | **能** | **下一个 body 的会话**（不是当前会话） | 是（8.1 第 2 行） | rotate 本身就是"开新会话"的动作，新会话尚未创建 ⇒ 合法；但受 8.4 风险条款约束 |
 | `agent post` / `subscribe` / `inbox` / `ask` | **不能** | — | — | 不创建会话，没有声明点 |
 | CLI `vessel run --projection <mode>` | **能** | 本次 run 的首个会话 | 是 | 与 `agent create` 同一条创建路径 |
 | MCP / 插件 / 任意工具入参 | **不能** | — | — | 不开放扩展点（D6）；出现该字段按未知字段拒绝 |
 
-**8.3.1 子 agent 只能收紧、不能放松（硬条款；2026-11-15 用户裁定改写）**
+**8.3.1 会话投影模式的父子规则（2026-12-09 用户裁定改写：取消「单调收紧」硬条款）**
 
-> 2026-11-15 用户裁定：原条款是"父 `passthrough` ⇒ 子只能 `passthrough`"（允许同层、也隐含允许放松），
-> 现改为**单调收紧**方向：**允许收紧、禁止放松**。
+> 2026-11-15 用户裁定曾设「子 agent 只能收紧、不能放松」（单调收紧硬条款）。**2026-12-09 用户裁定取消该硬条款**，
+> 改为下列三条规则（用户原文要点：「B 放行：根无已知父会话时显式 opt-in 放行；『父会话存在但模式未知』仍保守
+> placeholder 不变；父会话存在时，子会话的会话投影模式也可以改变，只是创建时默认跟随父会话，其他不做限制」）。
+> **本节是实质修订，不是「根例外」澄清**——「子 agent 只能收紧」已废止；凡引用旧单调收紧处（§8.1 行2/3、§8.3、
+> §8.4 rotate 推论、§4.4、§2.3f、§10.1 行10、§2.4 一致性约束）一律以本节为准。
 
-- **严格度全序（本 ADR 的唯一权威排序）**：
+- **规则 1（根·无已知父会话）**：根会话（无父会话；`spawnedBy` 是 owner principal〔`ownerId ?? 'human'`〕**非会话**，
+  不计入父会话集）显式 opt-in 任意 mode（节点 `allowed_modes` 内）**放行**；未显式 ⇒ 默认 `placeholder`（§8.1）。
+  ⇒ §8.1 行1 `passthrough` 手动 opt-in 逃生门**对根会话可达**（灰度A 观测前提）。
+- **规则 2（父会话存在·mode 已知）**：创建时**默认跟随父模式**（`source:'inherited'`）；子会话**可显式改变**为任意 mode
+  （**放宽或收紧均可**，节点 `allowed_modes` 内，`source:'session_created'`）；**除「默认跟随父」外不设其他限制**
+  （取消「只能收紧、禁止放松」）。父 `placeholder` ⇒ 子显式 `passthrough` **放行**（放宽允许）；父 `passthrough` ⇒
+  子显式 `placeholder` 亦放行（收紧允许）。
+- **规则 3（父会话存在·mode 未知）**：父会话存在但读不到其模式 ⇒ **保守 `placeholder`**（子不得显式放松到
+  `passthrough`，码 `projection_mode_not_allowed`）。此保守兜底**保留**（2026-12-09 用户裁保留 B 原文这句）。
+  - **判据须辨「无父会话」（规则1·根）vs「父会话存在但 mode 未知」（规则3·保守）**：旧码 `strictest ?? 'placeholder'`
+    把两者混同；实现须以「parentSessionIds 是否含**真实会话 id**」判定，`spawnedBy` owner principal 不触发收窄
+    （owner 实现批负责·回归见 §10.1 行13）。
+- **严格度全序（仅用于规则3保守兜底与降级目标·不再用于「子比父松」拒绝）**：
   `passthrough` **<** `placeholder` **≈** `archive_notice` **<** `externalize`（未实现，恒被拒）。
-  越靠右 = 越"狠"地遮蔽原文 = 越保守（token 上越省）。
-  - `archive_notice` 与 `placeholder` **同层**的理由：两者都**丢掉正文**，差别只在"丢得可不可寻址"
-    （`archive_notice` 给一张归档卡指向 `sessions.events`）⇒ 在"模型看不看得见原文"这个判据上二者等价，
-    不构成严格度差异。因此 `placeholder ↔ archive_notice` 之间的互相切换视为**同层**，不算放松、不算收紧。
-  - 未列出的 mode（如未来的新枚举）**不得**默认插进这个序里：必须在 ADR 里补一行排序才能被声明。
-- **可执行判据（服务端单行）**：设父会话模式为 `m_parent`、子会话请求的模式为 `m_child`，
-  `strict(m_child) < strict(m_parent)` ⇒ **拒绝**，`projection_mode_not_allowed`，会话/成员**创建失败**，
-  **不静默降级**；否则接受（等于同层或收紧）。
-  - 父 `placeholder` ⇒ 子**不得**选 `passthrough`（放松被拒，码 `projection_mode_not_allowed`）；
-  - 父 `passthrough` ⇒ 子**可以**选 `placeholder`（**收紧允许**：token 上更保守，且子会话通常短命，
-    收紧不会带来跨会话缓存断裂的额外代价）；
-  - 父 `passthrough` ⇒ 子选 `archive_notice` 亦合法（更保守一侧）。
-  - 父 `archive_notice` ⇒ 子可选 `{archive_notice, placeholder}`（同层或收紧），**不得** `passthrough`。
-- 允许集合 = `{m | strict(m) ≥ strict(m_parent)}` ∩ 节点策略 `projection.allowed_modes`。
-  `archive_notice` / `externalize` 的**可选性仍受节点 `allowed_modes` 约束**（与严格度是两个正交的闸）：
-  节点不许 ⇒ `projection_mode_unavailable`；父不许 ⇒ `projection_mode_not_allowed`。两个码不得混用。
-- 拒绝理由（静默降级不可接受）：静默降级会产生"我要求了 X、实际跑了 Y"这种无法归因的状态，而模式直接
-  决定"模型看不看得见原文"，归因必须准确。
-- **继承与节点策略冲突时的顺序**（避免"父要 placeholder、节点禁 placeholder"这种死结）：节点策略
-  `allowed_modes` **优先于**继承。父 mode ∉ `allowed_modes` 时，子会话取 `projectionDefaultMode`
-  （缺省兜底），`source` 记 `default`，事件里带 `narrowed_from: 'inherited'`，**不**让成员创建失败
-  （hire/create 的首要职责是把成员建出来）。只有"成员自己显式声明了越权 mode"才失败（上一条）。
-  **注意**：兜底取默认值时若默认值 `placeholder` 比父 `passthrough` **更严**，这是合法收紧；反之若默认值
-  比父更松（例如将来默认改成 `passthrough` 而父是 `placeholder`），兜底必须**取两者较严者**，
-  不得因兜底而放松（单调收紧在所有路径上都要成立，包括兜底和降级）。
+  - `archive_notice` 与 `placeholder` **同层**（都丢正文，差别只在可不可寻址）；未列出的 mode 不得默认插序（须 ADR 补行）。
+- **正交闸（节点策略·与父子规则无关）**：节点 `projection.allowed_modes`（§8.2）仍是第二道闸：节点不许 ⇒
+  `projection_mode_unavailable`（§8.6）；规则3保守兜底违反 ⇒ `projection_mode_not_allowed`。两个码不得混用。
+  **父 mode 已知时子任意 mode（allowed_modes 内）不拒**（规则2·无「父不许」）。
+- **拒绝理由（静默降级不可接受）**：静默降级产生「我要求 X、实际跑 Y」无法归因状态；模式决定「模型看不看得见原文」，
+  归因必须准确。
+- **继承与节点策略冲突时的顺序**：节点 `allowed_modes` **优先于**继承。父 mode ∉ `allowed_modes` 时，子取
+  `projectionDefaultMode`（缺省兜底），`source` 记 `default`，事件带 `narrowed_from:'inherited'`，**不**让成员创建失败
+  （hire/create 首要职责是把成员建出来）。只有「成员显式声明 node `allowed_modes` 外的 mode」或「规则3父 mode 未知时
+  显式放松」才失败。
+- **rotate（§8.4）同受规则2约束**：新会话默认跟随当前会话模式·显式可改变（放宽/收紧）；旧「rotate 不得比当前更松」
+  推论废止（§8.4）。
+
+**gate 矩阵（2026-12-09 用户裁改写）**：
+
+| 父会话状态 | 子显式请求 | 结果 |
+| --- | --- | --- |
+| 无（根·spawnedBy owner principal） | `passthrough` opt-in | **放行**（规则1·node allowed 内） |
+| 无（根） | 未显式 | 默认 `placeholder`（§8.1） |
+| 已知 `placeholder` | `passthrough` | **放行**（规则2·放宽允许） |
+| 已知 `placeholder` | `archive_notice` | 放行（规则2） |
+| 已知 `passthrough` | `placeholder` | 放行（规则2·收紧允许） |
+| 已知任意 | 未显式 | **默认跟随父**（`source:'inherited'`） |
+| 存在但 mode 未知 | `passthrough` | **拒** `projection_mode_not_allowed`（规则3保守） |
+| 存在但 mode 未知 | `placeholder`／未显式 | `placeholder`（规则3） |
+| 任意 | node `allowed_modes` 外 | `projection_mode_unavailable`（§8.2/§8.6） |
 
 #### 8.4 rotate 换模式：风险条款
 
@@ -846,7 +862,7 @@ rotate 是 agent 自己用来**逃上下文上限**的动作 —— 允许它选
    **忽略**（按默认兜底），落 `context.projection_rejected{reason:'agent_mode_selection_disabled', requested}`。
    **不**中断 rotate —— rotate 的首要职责是换 body，不能因为模式策略失败把 agent 卡死。
 4. **拒绝语义分两类，不要混**：
-   - **越权**（子 agent 超出父/节点允许集合）⇒ **拒绝并失败**（8.3.1）；
+   - **越权**（子显式 mode 超出**节点**允许集合·或父 mode 未知时显式放松）⇒ **拒绝并失败**（8.3.1 规则3／§8.2）；
    - **策略禁自选**（节点不允许 agent 选）⇒ **忽略 + 记账 + 继续 rotate**（本条 ③）。
    两者的区别必须写进错误码与事件 reason，不能都返回"成功"。
 
@@ -854,10 +870,11 @@ rotate 是 agent 自己用来**逃上下文上限**的动作 —— 允许它选
 ⇒ 降级 `placeholder` + `readback_unavailable`（§2.3f，与 §7.1 第 4 行同一条降级规则；降级目标是默认值
 `placeholder`，不得放松到 `passthrough`），handoff 里的 reason 照写（降级事实不得隐去）。
 
-另（**2026-11-15 用户裁定的推论**）：rotate 的 mode 自选同样受 **§8.3.1 单调收紧**约束——新会话的模式
-不得比**当前会话**更松（当前会话 `placeholder` ⇒ rotate 不得选 `passthrough`）。理由：rotate 是 agent
-自己发起的换体动作，若允许它借 rotate 把会话放松到 `passthrough`，§8.3.1 对 hire/create 的收紧就形同虚设
-（agent 只要先 rotate 就能出圈）。用户要让某个会话看原文，走创建期显式 opt-in，不走 rotate。
+另（**2026-12-09 用户裁定改写·废止 2026-11-15 单调收紧推论**）：rotate 的 mode 自选受 **§8.3.1 规则2** 约束——
+新会话**默认跟随当前会话模式**，**显式可改变（放宽或收紧均可）**（当前会话 `placeholder` ⇒ rotate 显式选
+`passthrough` **放行**）。旧推论「rotate 不得比当前更松（防 agent 借 rotate 出圈）」随单调收紧硬条款一并废止
+（2026-12-09 用户裁「其他不做限制」）。rotate 的 handoff 自证（本条②）、节点策略禁自选（本条③）、落声明+事件
+（本条①）约束**保留**；当前会话 mode 未知 ⇒ 保守 `placeholder`（§8.3.1 规则3）。
 
 #### 8.5 权限卡片内容（逐字段，approve 前展示）
 
@@ -936,9 +953,10 @@ rotate 是 agent 自己用来**逃上下文上限**的动作 —— 允许它选
 | 7 | **投射决策粒度** | **run**：每个 run 起点（新 run 与 resume）重算并冻结集合，run 内所有请求共用；"段"只保留给压缩/缓存重基座语境（§2.4）。模式仍是会话级不可变，二者分开 |
 | 8 | **入口与默认兜底** | 会话种类默认表（§8.1）；锁点在服务端（§8.2，`projection_mode_immutable`）；工具矩阵（§8.3）；rotate 四条（§8.4）；权限卡片 8 字段含 C1h 披露行（§8.5）；`externalize` 入口一律拒绝（§8.6） |
 | 9 | **默认 mode（2026-11-15 用户裁定）** | **`placeholder`**——主会话 / agent 首个会话 / 短任务会话一律 `placeholder`；`passthrough` 降级为**手动 opt-in 逃生门**（长文件阅读类会话用）；旧会话 `placeholder` + `source:'legacy'` 不变。依据：645 段实测净赚 **36:1**、`r* = 2.68%`；长文件阅读类 `r < 6.4%` 才转亏（§8.1 依据行、§7.1、§7.2） |
-| 10 | **子 agent 提权规则（2026-11-15 用户裁定）** | 改为**允许收紧、禁止放松**（单调收紧）：严格度序 `passthrough < placeholder ≈ archive_notice`；`strict(子) < strict(父)` ⇒ `projection_mode_not_allowed`；节点 `allowed_modes` 仍是正交的第二道闸（§8.3.1，rotate 同受约束 §8.4） |
+| 10 | **子 agent 提权规则（2026-11-15 用户裁定·〔2026-12-09 废止·见行13〕）** | 〔历史〕曾改为**允许收紧、禁止放松**（单调收紧）：`strict(子) < strict(父)` ⇒ `projection_mode_not_allowed`。**2026-12-09 用户裁取消单调收紧硬条款**（行13）：父已知子显式可放宽/收紧·根 opt-in 放行·父未知保守 `placeholder`。节点 `allowed_modes` 正交闸不变。 |
 | 11 | **模式可跨会话混用（2026-11-15 用户裁定）** | 模式是**会话级**属性，不同会话可各自声明不同模式（父 `placeholder` + 子 `archive_notice` 合法）；同一批量/团队**不要求**统一；同一会话内仍不可变（§2.5、§8.2） |
 | 12 | **实现分期（2026-11-15 用户裁定）** | **U1**（声明与锁：字段落盘、`declaration_id`、不可变拒绝、`sessions.get` 暴露 `projection_mode`/`projection_locked`，**不接线**、行为不变）→ **U2**（`passthrough` 接线 + 门禁按 mode 判定，T6 只对 `placeholder` 生效）→ **U3**（`archive_notice`：run 起点追加归档卡 + 靠 `sessions.events` 读回）；**`externalize` 本轮不实现**（只留枚举位 + 拒绝路径）。详见附录 B |
+| 13 | **父子投影规则（2026-12-09 用户裁定·取消单调收紧）** | **三条规则**（§8.3.1）：①根（无已知父会话·`spawnedBy` owner principal 非会话）显式 opt-in 任意 mode 放行；②父会话存在且 mode 已知 ⇒ 创建默认跟随父（`source:'inherited'`）·子显式可改变（**放宽或收紧均可**·`source:'session_created'`）·除默认跟随外不设其他限制；③父会话存在但 mode 未知 ⇒ 保守 `placeholder`（显式 `passthrough` 拒 `projection_mode_not_allowed`）。节点 `allowed_modes` 正交闸保留；rotate 同规则2（§8.4 旧单调收紧推论废止）。**回归**：根 opt-in 放行／父已知子可放宽也可收紧／父未知仍 placeholder／未显式默认跟随父。**优先级**：灰度A R-02/R-03 前置·与 R-02/03 同批推进（不算插队）·spawn 修批 A 独立。 |
 
 **10.2 剩余未定事项（本轮不就绪，不得写成已决）**
 
@@ -996,8 +1014,8 @@ rotate 是 agent 自己用来**逃上下文上限**的动作 —— 允许它选
   `source`、`params` 快照），旧会话读取时按 §7.1 生成 `source:'legacy'` 声明。
 - 锁：服务端在任何"创建之后"的入口改 mode ⇒ `projection_mode_immutable`（§8.2）。
 - 读取：`sessions.get` 暴露 `projection_mode` / `projection_locked`（`sessions.list` 同）。
-- 判定：创建期按 §8.1 表取默认值（**`placeholder`**）与 §8.3.1 的单调收紧做**校验与拒绝**
-  （`projection_mode_not_allowed` / `projection_mode_unavailable`）——**只校验、不执行**。
+- 判定：创建期按 §8.1 表取默认值（**`placeholder`**）与 §8.3.1 父子规则（2026-12-09 用户裁：默认跟随父·显式可放宽/收紧·父 mode 未知保守）做**校验与拒绝**
+  （`projection_mode_not_allowed`〔规则3〕 / `projection_mode_unavailable`〔节点策略〕）——**只校验、不执行**。
 - 明确**不**包含：`passthrough` 的投射分派、T6 的按 mode 分支、归档卡渲染、任何 `modes_enabled` 生效逻辑。
 - 验收：行为与 0.52 逐字节相同（T1–T5、T7–T9、R4、C1h 全绿）；新增门禁项只有"声明/锁/读取"三类。
 
