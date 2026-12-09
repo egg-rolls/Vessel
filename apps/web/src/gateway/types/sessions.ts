@@ -245,9 +245,11 @@ export interface Message {
   timestamp?: number;
   /**
    * R-02 F3（additive·展示归并键）：这条 `user.message` 由哪条 inbox 消息直投而来。
-   * **仅直投时存在**；不参与模型上下文、不影响确定性 `message_id`（`${runId}:user`）。
-   * 用途：时间线上同 `inbox_message_id` 的「待执行」行（`agent.inbox.pending`）在此消息到达时撤下。
-   * 旧数据无此字段 ⇒ 保持今天行为（不撤、不猜）。
+   * **注意（backend 契约）**：落盘壳与模型上下文都被 context-truth 摘键 ⇒
+   * `session.messages` 历史侧**实际恒无此键**；归并的权威来源是 `user.message` 事件的
+   * **`data.inbox_message_id` 兄弟字段**（见 `state/events.ts` 的 `RunGroup.inputInboxMessageId`）。
+   * 此处声明保留为前向兼容：若将来落盘壳也带键，渲染层无需再改。
+   * 不参与模型上下文、不影响确定性 `message_id`（`${runId}:user`）；无键 ⇒ 不撤、不猜。
    */
   inbox_message_id?: string;
   /**

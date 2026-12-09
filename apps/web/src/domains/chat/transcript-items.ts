@@ -2972,6 +2972,14 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
   };
   for (const item of history.items) collectSettledInboxId(item);
   for (const item of live) collectSettledInboxId(item);
+  // **主键源**（backend 兄弟字段契约）：`user.message` 事件把 `inbox_message_id` 放在
+  // `data` 的兄弟位上，落盘壳被 context-truth 摘键 ⇒ `session.messages` 历史侧恒无此键。
+  // 因此归并只认 live 分组上解析出来的 `inputInboxMessageId`（见 state/events.ts）。
+  // 上面两条 MessageItem 采集保留：若将来落盘壳也带键，无需再改这里。
+  for (const group of input.liveGroups) {
+    const id = group.inputInboxMessageId;
+    if (typeof id === 'string' && id.length > 0) settledInboxIds.add(id);
+  }
 
   /**
    * R-02 F3 撤回账本：backend 在 recall/discard 时复用同事件带 `reason:'recalled'`

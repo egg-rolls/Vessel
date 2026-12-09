@@ -149,6 +149,15 @@ export interface RunGroup {
    * 缺省 = 旧数据 / 旧 gateway / 非 `user.message` 通道：退回 0.51 的判据，行为不变。
    */
   inputMessageId?: string;
+  /**
+   * R-02 F3（additive）：这一轮输入由哪条 inbox 消息直投而来。
+   *
+   * 来源＝`user.message` 事件 **`data.inbox_message_id` 兄弟字段**（backend 契约：
+   * 落盘壳与模型上下文都被 context-truth 摘键，故 `session.messages` 历史侧恒无此键）。
+   * 用途：时间线上同键的「待执行」行（`agent.inbox.pending`）在真输入到达时撤下。
+   * 缺省＝旧数据／非直投通道 ⇒ 不撤、不猜，行为不变。
+   */
+  inputInboxMessageId?: string;
   output?: string;
   error?: string;
   /** 0.14 additive：run.failed 的结构化错误元数据（缺字段时 undefined）。 */
@@ -518,6 +527,15 @@ export function createFold(runId: string): RunFold {
         if (group.inputRefs === undefined && message !== undefined) {
           const refs = refsOf(message.refs);
           if (refs.length > 0) group.inputRefs = refs;
+        }
+        // R-02 F3 归并键：backend 把 `inbox_message_id` 放在**事件 data 的兄弟字段**上
+        // （不在 `data.message` 本体里，落盘壳也被 context-truth 摘键）⇒ 只能从这里取。
+        // 用途：时间线上同键的「待执行」行（agent.inbox.pending）在真输入到达时撤下。
+        if (group.inputInboxMessageId === undefined) {
+          const inboxId = (ev.data as { inbox_message_id?: unknown }).inbox_message_id;
+          if (typeof inboxId === 'string' && inboxId.length > 0) {
+            group.inputInboxMessageId = inboxId;
+          }
         }
         // 消息身份（0.56）：实时流与落盘那份**同一个字符串**，渲染层按它归并。
         // 与 `group.input` 同一条「最后一份落盘文本为准」的口径（两者同一次发布）。
