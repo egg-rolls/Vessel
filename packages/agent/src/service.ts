@@ -3711,6 +3711,11 @@ export class AgentServiceImpl implements AgentService {
    * 不传 `session_id`** —— 那两类消息本来就不该执行，带上归属会让进程重启后的恢复扫描
    * 把它们重投一次（把「只留档」变成「再执行一遍」）。恢复的唯一判据就是这个字段，
    * 所以这条分界是**语义边界**，不是可选的注释。
+   *
+   * **M-3 补写（additive）**：wake / quiet 条目被 idle 直投接管时，`trackInbox` 的
+   * append 是同 id 幂等 no-op，归属会丢；所以 `inbox.hold` 在接管那一刻把缺失的
+   * `session_id` 补成 `bodyId`（见 `AgentInboxStore.hold`）。补的时机是「真的要执行」，
+   * 不是 append 时 ⇒ 留档条目的恢复语义逐字不变。
    */
   private trackInbox(agentId: string, message: AgentMessage, bodyId: string): void {
     if (this.inbox === undefined) return;
@@ -4743,7 +4748,9 @@ export class AgentServiceImpl implements AgentService {
    *
    * **源判据（runlost-graceful-restart-audit §5.3，补 G3）**：human 源 ∪ agent 源
    * （含自述转发）——只要带 `session_id`。`session_id` 是 input 投递的唯一持久判据：
-   * wake/quiet 条目**不带**它（G4 语义边界不动），天然排除。0.55 硬错误闸事故的
+   * wake/quiet 条目在 append 时**不带**它（G4 语义边界不动；它们只在被 idle 直投接管
+   * 的那一刻由 `hold` 补写，见 `AgentInboxStore.hold`），所以「还没被任何 body 接管」
+   * 的留档条目天然排除。0.55 硬错误闸事故的
    * 「报告唤醒循环」由 admitInternal 内的预算/cycle/hop/hardStop 闸拦（细筛），
    * 不靠 source 粗筛——粗筛放宽、细筛原样，安全闸不变。
    *
@@ -6265,8 +6272,9 @@ export class AgentServiceImpl implements AgentService {
    * 再让 `dispatchInbox` 决定这一步能不能把**队头正文直投**出去 —— 目标忙时它什么都不做
    * （这一轮继续跑完），空下来后由队头直投接上；真的投不进去才退回 synthetic 摘要唤醒。
    * 唤醒失败也不影响已落盘的消息。
-   * 预算走 wake 口径：不 ensure 新 conversation、只认 cycle blocked、跳过 hop /
-   * wall-clock / turns / tokens，每批最多 bump 1 次 edge。
+   * 预算走 wake 口径：不 ensure 新 conversation（第一遍只读检查）、只认 cycle blocked、跳过 hop /
+   * wall-clock / turns / tokens，每批最多 bump 1 次 edge；真的投出去那一遍（edge bump）
+   * 会把这条唤醒落进 conversation store 作可追溯记录（q-zombie-runs M-3，预算数不变）。
    */
   private async wakeDelivery(
     target: MemberRecord,
@@ -6418,6 +6426,12 @@ export class AgentServiceImpl implements AgentService {
    *
    * 每轮只取**一条**（队头）：其余留在队列，本轮跑完 `settleHandle` 再来一次。
    *
+   * **M-3（q-zombie-runs-finalize-hardening，additive）**：这一投同时补齐「这条消息的
+   * 归属」——wake / quiet 投递时条目没有 `session_id`（见 inbox 模块头的语义边界），
+   * 直投让它成为某具 body 的本轮 run input，`inbox.hold` 就在那一刻把归属补成该 body
+   * 的 session 并落盘；成功投出后这里再落一条 `agent.inbox.wake_attributed`
+   * （消息 → 会话 → run）作可追溯交叉判据。留档条目（没被接管的）行为零变化。
+   *
    * 什么时候**不能**直投、只能留队列或退回唤醒（判据与理由）：
    * - 目标忙 / rotate 窗口 / draining / 没有 live body（`canDispatchInbox` 为 false）：
    *   没有能接活的执行单元。硬投要么打断这轮，要么为了投递去 spawn 一具身体 ——
@@ -6452,8 +6466,9 @@ export class AgentServiceImpl implements AgentService {
     if (record === undefined || entry === undefined) return false;
     this.inboxPending.add(agentId);
     let delivered = false;
+    const attributed = head.session_id === undefined;
     try {
-      await this.admitInternal(
+      const outcome = await this.admitInternal(
         {
           // q-pii-redaction-unify：磁盘副本已句柄化（存储作用域）；直投目标可能是
           // rotate 后的新 body —— 先把真值从存储作用域解出（内存），admit 的 append
@@ -6485,6 +6500,25 @@ export class AgentServiceImpl implements AgentService {
         { redelivery: true },
       );
       delivered = true;
+      // M-3 落记录（可追溯）：这条队头条目**原本没有归属**（wake / quiet 投递的常态，
+      // append 时故意不写 `session_id`）却被直投成了一轮 run —— 把「消息 → 会话 → run」
+      // 落一条结构化日志。`hold` 补的 session_id 是磁盘侧的同一事实，两者合起来才是
+      // 「这轮 run 是被哪条唤醒触发、属于哪个会话」的可查交叉判据。
+      // 只在这个缺口上打日志：正常 input 投递本来就有归属，其事件链路已足够。
+      if (attributed) {
+        this.logger.info('agent.inbox.wake_attributed', {
+          agent_id: agentId,
+          message_id: head.id,
+          session_id: entry.bindingId,
+          // deferred（rotate / draining / hardStop）没有 run id —— 不编造。
+          ...(outcome.result.run_id !== undefined ? { run_id: outcome.result.run_id } : {}),
+          ...(head.conversation_id !== undefined ? { conversation_id: head.conversation_id } : {}),
+          // 触发源（wake = 订阅/通知唤醒；team @ / bash 结果也走这条路）。
+          from: head.source,
+          status: outcome.result.status,
+          queued_ms: this.now() - head.ts,
+        });
+      }
     } catch (error) {
       this.logger.warn('agent.inbox.deliver_failed', {
         agent_id: agentId,

@@ -85,8 +85,10 @@ export interface BudgetDeliveryInput {
    * - delivery（缺省）：完整检查并计数 hop / edge / last_activity；
    * - read_only：只查 blocked / cycle / limits，不计数、不落库（message_id urgent）；
    * - wake：inbox 的 wake 投递模式用的口径 —— 只查 cycle（以及显式 origin 的
-   *   team 一致性），不 ensure 新 conversation、不计 hop / wall-clock / turns / tokens、
-   *   不改 last_activity。
+   *   team 一致性），不计 hop / wall-clock / turns / tokens、不改 last_activity。
+   *   **第一遍只读检查（edge='check'）不 ensure 新 conversation、不落记录**；
+   *   真的投出去那一遍（edge='bump'）会 ensure 一条 conversation 记录并计一条边
+   *   —— 让 wake 触发的 run 有可追溯的会话归属（q-zombie-runs M-3，additive）。
    */
   mode?: 'delivery' | 'read_only' | 'wake';
   /**

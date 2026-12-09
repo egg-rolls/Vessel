@@ -53,11 +53,22 @@
  * 输入」，**只在 `input` 投递上写**（唯一写入点 `AgentService.trackInbox`）。它一箭三雕：
  * 条带按会话过滤、进程重启后知道往哪个 session 重投、展示时可做身份前缀。
  *
- * `wake` / `quiet` 条目**不写** `session_id`：它们本来就不该变成 run input（`quiet` 的
+ * `wake` / `quiet` 投递**不写** `session_id`：它们本来就不该变成 run input（`quiet` 的
  * 典型场景是「投递失败后只留档给模型 read」），写了会让恢复路径把它们重投一次。
  * 于是「投递意图」被编码进「字段是否存在」，不引入新的 enum / 不新增条目种类。
  * 缺字段 = 归属未知：条带永不显示、恢复永不碰、`session_id` 过滤永不命中（宁可隐藏
  * 也不串台），但 list / read / delete 一切照旧。
+ *
+ * **补写时机（q-zombie-runs-finalize-hardening M-3，additive）**：`wake` 条目的
+ * `session_id` 不是永缺 —— 它**在 `hold`（被某具 body 的 mailbox 接管）那一刻补写**，
+ * 也就是「这条真的成了该 body 的下一轮 run input」的那一刻（与 `input` 投递的
+ * `trackInbox` 同一语义边界，只是晚一步落：wake 落盘时还不知道会被哪具 body 接管）。
+ * 只补缺失值、首次为准、重复 `hold` 幂等；**未接管的留档条目仍然没有** `session_id`
+ * ⇒ 启动恢复（唯一判据就是该字段）照旧不碰它们，`quiet` 的「不要执行」语义零变化。
+ * 为什么要补：wake/quiet 条目被 idle 直投成一轮 run 之后，磁盘上原本没有任何
+ * 「这条 → 哪个会话」的链接（`append` 同 id 幂等，`trackInbox` 的第二次 append 是
+ * no-op），wake 触发的 run 于是成了无法回溯归属的孤儿；补上之后条带过滤、事后追溯
+ * （哪一轮 run 由哪条唤醒触发、属于哪个会话）与崩溃后重投回同一会话都有了判据。
  *
  * **`refs`（附件引用，additive）**：只有路径与元信息，随 `input` 投递一并落盘，恢复重投
  * 时带上，附件不丢。旧文件缺该字段照常加载（按「无引用」降级）。
@@ -208,8 +219,10 @@ export interface StoredInboxMessage {
   status: 'unread' | 'consumed';
   consumed_by_session?: string;
   /**
-   * 归属：这条消息是哪个会话（body）的下一轮输入。**只有 `input` 投递会写**（见模块
-   * 头注释）。缺省 = 归属未知（老文件 / 非 input 投递）⇒ 条带不显示、恢复不碰。
+   * 归属：这条消息是哪个会话（body）的下一轮输入。**`input` 投递在 `trackInbox` 写、
+   * `wake` / `quiet` 在 `hold`（真的被某具 body 接管）那一刻补写**（见模块头注释）。
+   * 缺省 = 归属未知（老文件 / 还没被任何 body 接管的 wake、quiet 留档）⇒ 条带不显示、
+   * 启动恢复不碰。
    */
   session_id?: string;
   /** 附件引用：只有路径 + 元信息，恢复重投时原样带回（不丢附件）。 */
@@ -472,6 +485,11 @@ export interface AgentInboxPort {
    * `bodyId`（= session id）是持有者身份：`releaseHeldFor` 只释放它自己持有的消息，
    * 多 live body 时不会误放别的 body 在途队列。`held` 只存在内存，崩溃即全部失效 →
    * 未消费消息回到 unread 可读。
+   *
+   * M-3（additive）：接管同时**补写归属** —— 条目没有 `session_id` 时（`wake` / `quiet`
+   * 投递的常态）把它补成 `bodyId` 并落盘。这是「这条消息真的成了该 body 的本轮 run
+   * input」那一刻，所以补写是安全的：从未被接管的留档条目仍然无归属，启动恢复照旧
+   * 不碰（判据仍是「有没有 `session_id`」）。只补缺失值，既有归属不改写。
    */
   hold(agentId: string, id: string, bodyId: string): void;
   /** 单条解除持有（投递因 rotate/close 失败时保留未读）。 */
@@ -1122,9 +1140,19 @@ export class AgentInboxStore implements AgentInboxPort {
     const state = this.stateFor(agentId);
     const previous = state.held.get(id);
     state.held.set(id, bodyId);
-    // 计数不变不发：同 body 重 hold / 未知 id / 已 consumed 条目都不改 unread/pending。
-    if (previous === bodyId) return;
     const message = state.messages.find((entry) => entry.id === id);
+    // M-3：接管即补归属（只补缺失值，首次为准）。wake / quiet 投递时故意不写
+    // `session_id`（「只留档」不该被启动恢复重执行），但它一旦被直投接管，这条就已经是
+    // 该 body 的本轮 run input —— 归属必须落盘，否则 wake 触发的 run 无法回溯到会话。
+    // 未接管的留档条目不会走到这里 ⇒ 恢复判据（字段是否存在）语义不变。
+    const attributed =
+      message !== undefined && message.session_id === undefined && message.status === 'unread';
+    if (attributed) {
+      message.session_id = bodyId;
+      void this.enqueueWrite(state);
+    }
+    // 计数不变不发：同 body 重 hold / 未知 id / 已 consumed 条目都不改 unread/pending。
+    if (previous === bodyId && !attributed) return;
     if (message === undefined || message.status !== 'unread') return;
     this.notifyChange(agentId, {
       reason: 'held',

@@ -159,8 +159,17 @@ export class ConversationBudget implements ConversationBudgetPort {
     const now = this.now();
     const mode = input.mode ?? 'delivery';
     const existing = this.store.get(input.conversation_id);
-    // wake：不 ensure 新 conversation；不存在就跳过全部检查、不落记录。
-    if (mode === 'wake' && existing === undefined) return { ok: true };
+    // 边处理：bump = 检查并计数；check = 只检查；skip = 同 run 去重后整体跳过。
+    // 提前到这里算：wake 的「是否落记录」也由它决定（见下）。
+    const edgeMode = input.edge ?? (mode === 'read_only' ? 'check' : 'bump');
+    // wake：不 ensure 新 conversation —— **第一遍只读检查那一遍**不存在就跳过全部检查、
+    // 不落记录（append / 投递失败时不该留下任何记账，见 AgentService.wakeDelivery）。
+    // q-zombie-runs-finalize-hardening M-3（additive）：**真的投出去那一遍**（edge='bump'）
+    // 例外 —— 唤醒也落一条 conversation 记录（这条唤醒发生在哪个会话、谁唤醒了谁），
+    // 让 wake 触发的 run 有可追溯的会话归属，而不是只在内存里擦肩而过。
+    // 预算口径不变：wake 仍跳过 hop / wall-clock / turns / tokens（唤醒不消耗预算），
+    // 只按上面的 edgeMode 计一条边，hops 保持 0。
+    if (mode === 'wake' && existing === undefined && edgeMode !== 'bump') return { ok: true };
     if (
       input.origin_explicit === true &&
       existing?.team_id !== undefined &&
@@ -223,7 +232,7 @@ export class ConversationBudget implements ConversationBudgetPort {
     // 计数是滑动窗口：一条有向边的重复只在「最近一个 cooldown 窗口」内计，
     // 即「同一有向边每个 cooldownSeconds 窗口最多 maxRepeats 次」。窗口外按 0 计，
     // 否则 (from,to) 会在整条 conversation 生命周期里累积，把多轮往返判死。
-    const edgeMode = input.edge ?? (mode === 'read_only' ? 'check' : 'bump');
+    // （`edgeMode` 在本方法开头已算好：wake 的落记录判据与它同源。）
     let edgeCount = 0;
     const hasEdge = isAgentId(input.from) && isAgentId(input.to);
     if (edgeMode !== 'skip' && hasEdge) {
@@ -243,7 +252,8 @@ export class ConversationBudget implements ConversationBudgetPort {
 
     if (mode === 'read_only') return { ok: true };
 
-    // wake 只在已有记录上计边；不存在时上面已返回。
+    // wake 的主路径（第一遍只读检查）已在上面提前返回；走到这里的 wake 是**真的投出去**
+    // 那一遍 ⇒ 允许 ensure（落一条可追溯记录），但不加 hops / last_activity（唤醒不消耗预算）。
     const conversation = existing ?? this.store.ensure(input.conversation_id, teamId, now);
     if (mode === 'delivery') {
       conversation.last_activity = now;
