@@ -9,19 +9,22 @@
  * 改坏即红：
  * - 删掉 `src/agent/agent-control.ts` create 白名单里的 projection 映射 ⇒ 第一组红；
  * - 把 gateway 注入键改回 `projection`（端口契约外键名）⇒ 第一组红；
- * - 删掉 `normalizeCreateFailure` 的投射域码 case ⇒ 第二组红（域码被吞成 internal）；
- * - 改动 ADR-104 §8.3.1 单调收紧裁决 ⇒ 第三组红。
+ * - 删掉 `normalizeCreateFailure` 的投射域码 case ⇒ 第三组红（域码被吞成 internal）；
+ * - 改动 ADR-104 §8.3.1 三条父子规则（父已知可放宽/父未知保守）⇒ 第四组红。
+ *
+ * 2026-12-09 用户裁（ADR-104 §8.3.1 改写）：**单调收紧已废止**——父 mode 已知时子显式
+ * 可放宽也可收紧；只有「父会话存在但 mode 未知」才保守拒 `passthrough`。本文件第四组
+ * 原验的旧口径（`assertProjectionModeAllowedForChild('placeholder','passthrough')` 必抛）
+ * 已随之改写为规则2/规则3 分验（原断言在新规则下必红）。
  */
 import { describe, expect, it } from 'bun:test';
 import type { AgentService } from '../../packages/agent/src/index';
 import {
   armProjectionDeclaration,
-  assertProjectionModeAllowedForChild,
   declareProjection,
-  isProjectionModeAllowedForChild,
   knownProjectionMode,
-  type ProjectionMode,
   resetProjectionDeclarations,
+  resolveSessionProjection,
 } from '../../packages/core/src/context/projection-policy';
 import { createAgentMethods } from '../../packages/serve/src/gateway/methods/agents';
 import { RpcError } from '../../packages/serve/src/rpc';
@@ -114,18 +117,23 @@ describe('agents.create wire → control → service：projection 透传', () =>
 });
 
 /**
- * 分支事实（别再把「agents.create 恒带 spawnedBy」当成前提——scratch 实机推翻过）：
- * 父收窄只在 service 收到 `spawnedBy`（或 `parent_id`）时适用。
+ * 分支事实（2026-12-09 用户裁后重钉·别把「agents.create 恒带 spawnedBy ⇒ 恒被收窄」当前提）：
+ *
+ * 父子规则只在**候选 id 是真实会话**时才落到规则2/3（`projection-parents.ts` 的
+ * `isSession`：live body ∥ 已退役 ∥ 已声明；保留 principal 与未登记 id **不是会话**）。
  *
  * - 纯 create / `workspace` / `team_id` 分支：只 spread `identity`（owner 传输无 agent 身份时为空），
- *   ⇒ 无父 ⇒ `parentSessionIds:[undefined,undefined]` ⇒ **不**收窄 ⇒ passthrough 可过；
- * - `from_session_id` / `kind:'peer'` / `kind:'contractor'` 分支：写 `spawnedBy: ownerId ?? 'human'`
- *   ⇒ 有父 ⇒ 父 placeholder 时 passthrough 被拒 `projection_mode_not_allowed`。
+ *   ⇒ 无 `spawnedBy` ⇒ 无父 ⇒ 规则1（根）⇒ passthrough **放行**；
+ * - `from_session_id` / `kind:'peer'` / `kind:'contractor'` 分支：写 `spawnedBy: ownerId ?? 'human'`；
+ *   owner 为 owner principal（`human`）⇒ **不是会话** ⇒ 仍是根 ⇒ passthrough **放行**
+ *   （**本批用户裁的翻转点**：旧码把 'human' 当「父 mode 未知」而误拒）；
+ *   仅当 owner 是本机在册成员会话时才走规则2（可放宽）/规则3（父未知保守）。
  *
- * 这两条用例守的是「哪条入口能观测到 passthrough」——canary 闸3 的断言口径依赖它。
+ * 这两条用例守的是「哪条入口能观测到 passthrough」——canary 闸3 的断言口径依赖它；
+ * 规则层（根/父已知/父未知）由 `adr104-projection-rules.test.ts` 27 例独立守。
  */
-describe('agents.create 分支事实：谁带 spawnedBy（父收窄适用面）', () => {
-  it('纯 create（owner 传输·无 agent 身份）不写 spawnedBy ⇒ 父收窄不适用（passthrough 可过）', async () => {
+describe('agents.create 分支事实：谁写 spawnedBy（父会话判据适用面）', () => {
+  it('纯 create（owner 传输·无 agent 身份）不写 spawnedBy ⇒ 无父 ⇒ 规则1 放行', async () => {
     const { seen } = await callCreate({
       agents: [{ name: 'probe-proj', projection_mode: 'passthrough' }],
     });
@@ -134,7 +142,7 @@ describe('agents.create 分支事实：谁带 spawnedBy（父收窄适用面）'
     expect(seen[0]?.parent_id).toBeUndefined();
   });
 
-  it("kind:'contractor' 分支写 spawnedBy ⇒ 父收窄适用（父 placeholder 时 passthrough 被拒）", async () => {
+  it("kind:'contractor' 分支写 spawnedBy='human' ⇒ owner principal 非会话 ⇒ 规则1 根 ⇒ passthrough 放行", async () => {
     const { seen } = await callCreate({
       agents: [{ name: 'probe-proj', kind: 'contractor', projection_mode: 'passthrough' }],
     });
@@ -152,7 +160,7 @@ describe('投射域码拒：normalizeCreateFailure 不吞域码（修①后拒�
     },
     {
       code: 'projection_mode_not_allowed',
-      error: '子会话不能放松父会话的投射模式：父 placeholder ⇒ 子请求 passthrough',
+      error: '父会话存在但投射模式未知（保守按 placeholder）：子会话不能显式放宽到 passthrough',
     },
   ] as const;
 
@@ -188,10 +196,13 @@ describe('声明落地（S1 接线证）：service 的 projection 值 → 非 pl
     const declaration = declareProjection({ mode: seen[0]?.projection as string });
     expect(declaration.mode).toBe('archive_notice');
     expect(declaration.mode).not.toBe('placeholder');
-    // 父 placeholder 不阻碍它（同层，§8.3.1 只禁放松）。
-    expect(() =>
-      assertProjectionModeAllowedForChild('placeholder', declaration.mode),
-    ).not.toThrow();
+    // 父 placeholder 不阻碍它（同层）；§8.3.1 规则2：父已知 ⇒ 子显式任意（放宽/收紧/同层）。
+    expect(
+      resolveSessionProjection({
+        requested: declaration.mode,
+        parents: [{ session_id: 'parent', mode: 'placeholder' }],
+      }),
+    ).toEqual({ mode: 'archive_notice', basis: 'parent_known' });
     // 声明落进程内登记表后读回一致（首会话状态写入前合并的就是这条）。
     resetProjectionDeclarations();
     armProjectionDeclaration('probe-first-session', declaration);
@@ -199,25 +210,49 @@ describe('声明落地（S1 接线证）：service 的 projection 值 → 非 pl
     resetProjectionDeclarations();
   });
 
-  it('passthrough 在父 placeholder 下被拒 ⇒ projection_mode_not_allowed', () => {
-    // ADR-104 §8.1 行3 / §8.3.1 / §8.4：父 placeholder ⇒ 子不得 passthrough（放松被拒）。
-    // agents.create 恒带 spawnedBy（owner 传输 identity / 工具 caller），故该拒路径在
-    // spawn 面上**是常态**：这不是丢键，是校验真的在跑（闸3 的 S1 口径须按此重钉）。
+  it('规则2：父已知 ⇒ 子显式放宽不被拒（2026-12-09 用户裁翻转·旧断言必红）', () => {
+    // ADR-104 §8.3.1 规则2：父会话存在且 mode 已知 ⇒ 默认跟随父，子显式**可放宽也可收紧**。
+    // 旧口径（`assertProjectionModeAllowedForChild('placeholder','passthrough')` 必抛）已废止。
+    expect(
+      resolveSessionProjection({
+        requested: 'passthrough',
+        parents: [{ session_id: 'parent', mode: 'placeholder' }],
+      }),
+    ).toEqual({ mode: 'passthrough', basis: 'parent_known' });
+    // 收紧同样放行（父 passthrough ⇒ 子 placeholder）。
+    expect(
+      resolveSessionProjection({
+        requested: 'placeholder',
+        parents: [{ session_id: 'parent', mode: 'passthrough' }],
+      }),
+    ).toEqual({ mode: 'placeholder', basis: 'parent_known' });
+    // 未显式 ⇒ 默认跟随父（§8.1 来源 inherited）。
+    expect(
+      resolveSessionProjection({ parents: [{ session_id: 'parent', mode: 'passthrough' }] }),
+    ).toEqual({ mode: 'passthrough', basis: 'parent_known', inherited_from: 'parent' });
+  });
+
+  it('规则3：父会话存在但 mode 未知 ⇒ 显式 passthrough 仍拒 projection_mode_not_allowed', () => {
+    // 「真正无法裁决」＝父会话存在但读不到 mode（规则3 保守兜底·2026-12-09 用户裁保留）。
+    // 这不是已废止的单调收紧：父 mode 已知时子可放宽（上一用例）。
     let caught: unknown;
     try {
-      assertProjectionModeAllowedForChild('placeholder', 'passthrough');
+      resolveSessionProjection({
+        requested: 'passthrough',
+        parents: [{ session_id: 'parent-unknown-mode' }],
+      });
     } catch (error) {
       caught = error;
     }
     expect((caught as { code?: string } | undefined)?.code).toBe('projection_mode_not_allowed');
-    // 父模式读不到（未知）时 core 本身放行；**service 侧**用 `strictest ?? 'placeholder'`
-    // 兜底成保守 placeholder（declareSessionProjection，service.ts:1401-1402）⇒ 同样被拒。
-    const unknownParentMode: ProjectionMode | undefined = undefined;
-    expect(isProjectionModeAllowedForChild(unknownParentMode, 'passthrough')).toBe(true);
-    const resolvedParent: ProjectionMode = unknownParentMode ?? 'placeholder';
-    expect(() => assertProjectionModeAllowedForChild(resolvedParent, 'passthrough')).toThrow();
-    // 父 passthrough ⇒ 子 passthrough 合法（同层）。
-    expect(() => assertProjectionModeAllowedForChild('passthrough', 'passthrough')).not.toThrow();
+    // 同层放行；未显式 ⇒ 保守 placeholder。
+    expect(
+      resolveSessionProjection({ requested: 'archive_notice', parents: [{ session_id: 'x' }] }),
+    ).toEqual({ mode: 'archive_notice', basis: 'parent_unknown' });
+    expect(resolveSessionProjection({ parents: [{ session_id: 'x' }] })).toEqual({
+      mode: 'placeholder',
+      basis: 'parent_unknown',
+    });
   });
 
   it('bogus ⇒ projection_declaration_invalid；externalize ⇒ projection_mode_unavailable', () => {
