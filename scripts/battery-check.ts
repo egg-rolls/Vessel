@@ -4,8 +4,8 @@
  * battery-check —— 订阅检测脚本（doc-subscription script 源，q-battery-subscription）：
  * Windows 电量检查，低于 20% 输出固定警告串，否则 stdout 全空。零存储零状态零依赖
  * （Bun 内置 + powershell Get-CimInstance Win32_Battery）；信息性非 gate，永不 exit 1，
- * 不接 CI / hook。提醒归提醒，不执行任何关机/休眠动作（停机由各舰队队长经主机侧 CLI 人工执行；
- * 不得经 vessel 工具 admin RPC；队长不得 stop 自身 runtime 所依的舰队）。
+ * 不接 CI / hook。提醒归提醒，不执行任何关机/休眠动作（停机由各舰队队长执行：可直接
+ * `vessel stop`，含自我 stop、经任意途径；用户侧兜底 `vessel stop`）。
  *
  * 订阅契约（docs/architecture/subscription-scripts.md）：没问题就不输出。
  * 警告串固定、不带百分比数字——diff 去重下越限只通知一次（首次全量）；
@@ -21,18 +21,16 @@ import { spawnSync } from 'node:child_process';
 
 const LOW_THRESHOLD = 20;
 /**
- * 固定警告串（main 裁示 M-1 定稿·用户裁 5371e232 优先）：
- * ①立即停工＋通知各舰队队长 ②队长走主机侧 CLI（bash）执行 `vessel stop`，**不得经 vessel 工具
- * admin RPC**（vessel 工具 admin RPC 属人工批准面；且 vessel 桥只能操作本机平台）③自限：不得 stop 自身 runtime
- * 所依的舰队（自身舰队上报 main／用户按端口 PID 兜底）④执行前后各上报 main 与用户一次。
+ * 固定警告串（main 裁示 2026-12-08 定稿：取消自限与 admin RPC 限制——`vessel stop` 为**优雅停机**
+ * （`node-drain.ts`：safepoint／硬预算 120s 到点只返回卡点·**绝不自动强杀**））：
+ * ①立即停工（靠平台优雅 drain）＋通知各舰队队长 ②队长可直接执行 `vessel stop`
+ * （**含自我 stop·经任意途径**）③用户侧兜底 `vessel stop`（远端舰队须在目标主机执行）。
  * 串固定、不带实际读数百分比；本脚本只输出提醒，不执行任何停机动作。
  */
 const WARNING = [
-  '电量低于 20%：立即停止在飞作业、不启动新作业，并通知各舰队队长。',
-  '队长经主机侧 CLI（bash）执行 vessel stop；不得经 vessel 工具 admin RPC。',
-  '自限：不得 stop 自身 runtime 所依的舰队；自身舰队上报 main／用户按端口 PID 兜底。',
-  '执行前后各上报 main 与用户一次。',
-  '用户侧兜底命令：vessel stop（远端舰队须在目标主机执行）。',
+  '电量低于 20%：立即停止在飞作业（靠平台优雅 drain）、不启动新作业，并通知各舰队队长。',
+  '队长可直接执行 vessel stop（含自我 stop·经任意途径）。',
+  '用户侧兜底：vessel stop（远端舰队须在目标主机执行）。',
 ].join('');
 
 /**
