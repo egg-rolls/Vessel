@@ -194,7 +194,11 @@ import { t } from '../../../i18n';
 import { SAFEPOINT_BUDGET_MS } from '../../../node/node-drain';
 import { nodeJsonPath } from '../../../node/node-identity';
 // 0.56：派生 token（显式配置永远优先；未配置时自动派生，绝不再「未配置就挂」）。
-import { effectiveNodeToken, effectivePlatformToken } from '../../../node/token-derive';
+import {
+  effectiveNodeToken,
+  effectivePlatformToken,
+  readKnownNodeId,
+} from '../../../node/token-derive';
 import { modelPriceResolver } from '../../../observability/usage-pricing';
 import { assertUniqueFeishuAppIds } from '../../../plugin/feishu-wiring';
 import { RpcClientError } from '../../../rpc';
@@ -929,6 +933,9 @@ function runningTargets(entries: GatewayStateEntry[]): GatewayStateEntry[] {
 /**
  * 显式 node_id 与其它运行实例重复时拒绝（0.14）。
  * 自动生成的 node_id 不在此检查范围。
+ *
+ * q-registry-identity（R-25 ③）：pid 记录不再承载 node_id ⇒ 记录缺该字段时从该实例
+ * dataDir 的 `node.json` 身份面读（readKnownNodeId 单源、只读，不创建）。身份守卫不丢。
  */
 function duplicateExplicitNodeId(
   entries: GatewayStateEntry[],
@@ -937,13 +944,15 @@ function duplicateExplicitNodeId(
 ): GatewayStateEntry | undefined {
   const nodeId = config.host?.nodeId;
   if (nodeId === undefined || nodeId === '') return undefined;
-  return entries.find(
-    (entry) =>
-      entry.instance !== instance &&
-      entry.record !== undefined &&
-      (entry.state === 'running' || entry.state === 'degraded') &&
-      entry.record.node_id === nodeId,
-  );
+  return entries.find((entry) => {
+    if (entry.instance === instance) return false;
+    if (entry.record === undefined) return false;
+    if (entry.state !== 'running' && entry.state !== 'degraded') return false;
+    const recordNodeId =
+      entry.record.node_id ??
+      (entry.pidPath !== undefined ? readKnownNodeId(path.dirname(entry.pidPath)) : undefined);
+    return recordNodeId === nodeId;
+  });
 }
 
 /**
