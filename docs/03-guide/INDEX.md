@@ -13,17 +13,15 @@ triggers: [使用, 会话, 订阅, 看板, 权限, 批准, approvals]
 
 ## 本页目录（已就绪页面）
 
-> J2 计数区：本节行数＝本目录**活跃页**数（不含 `INDEX.md`、不含 `_archive/`）。Phase 1 阶段为 0，Phase 2 逐页补齐。
+> J2 计数区：本节**数据行数＝本目录活跃页数**（活跃页＝本目录下不含 `INDEX.md`、不含 `_archive/` 的 `.md`）。
 
-（暂无——Phase 2 落地后在此登记）
+| 页面 | 一句话 |
+|---|---|
+| [`sessions-and-subscriptions.md`](sessions-and-subscriptions.md) | 建/续接会话、六类显式订阅源与三类隐式源、通知为什么只给一行 |
+| [`approvals.md`](approvals.md) | 一次／本会话／总是的实际生效范围、谁有权应答、安全地板、非交互缺省放行 |
+| [`troubleshooting-quick.md`](troubleshooting-quick.md) | 三问速查：症状→一句话→05 详页 |
+| [`board-and-tasks.md`](board-and-tasks.md) | 看板字段对使用者的含义、怎么扫板、归档为什么必须人确认 |
 
-## 计划页面（Phase 2 · **不计入 J2**）
-
-| 页面 | 状态 | 要点 |
-|---|---|---|
-| `sessions-and-subscriptions.md` | 计划中 | 建会话、订阅来源（文件／健康／脚本／总线）、怎么读通知 |
-| `board-and-tasks.md` | 计划中 | **只讲字段对使用者的含义**（状态／优先级／负责人），不讲团队流程 |
-| `approvals.md` | 计划中 | 权限弹窗：允许一次／总是／拒绝的语义与风险 |
-| `troubleshooting-quick.md` | 计划中 | 三问速查（指向 05 详页） |
+本章 4 页**全部就绪**（无计划页）。
 
 > **本页边界（写作判据）**：**删掉团队角色名与闸门编号后，本页仍成立**——不写派活、不写审批链、不写内部台账。
