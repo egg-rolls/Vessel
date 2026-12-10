@@ -2044,6 +2044,11 @@ async function runWithConfig(result: BootstrapResult) {
     const gatewayOptions: GatewayOptions = {
       // capabilities.list 需要真实版本；缺省会退化为 0.0.0。
       version: readPackageVersion(),
+      // R-33：health.get.engine 的进程内可用性投影（child 模式 supervisor 直读；
+      // pool 模式同批后续接 PoolTransport 聚合）。缺省 ⇒ health 无 engine 块。
+      ...(result.toolsEngine?.supervisor !== undefined
+        ? { engineStatus: () => result.toolsEngine?.supervisor?.status() }
+        : {}),
       // 0.13 Addendum A：权限交互持久化目录（serve 负责文件格式与原子写）。
       // 0.15：命名实例落到 <dataDir>/instances/<instance>，避免同 dataDir 互相覆盖。
       interactionsDir: ensureInteractionsDir(dataDir, foregroundGatewayInstance),

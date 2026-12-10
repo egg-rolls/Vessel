@@ -516,12 +516,30 @@ export interface ConfigBTierPort {
   audit(entry: CapabilityAuditEntry): void;
 }
 
+/**
+ * R-33 additive：引擎可用性视图（health.get.engine 的进程内投影）。
+ * 与 src/tools-engine/supervisor.ts 的 EngineSupervisorStatus 结构对齐（跨层不复用类型，
+ * serve 不依赖 src 装配层）。
+ */
+export interface EngineAvailabilityView {
+  state: 'running' | 'degraded' | 'suspended';
+  last_failure?: { at: number; kind: string; message: string };
+  next_retry_at?: number;
+  restarts?: number;
+  unavailable_rejections?: number;
+}
+
 export interface ConfigMethodsDeps {
   defaultTenantId: string;
   version?: string;
   config?: ConfigGatewayOptionsLike;
   /** health.get 的 runtime 快照（0.15 E6；单执行面）。 */
   runtimeSnapshot(): Record<string, unknown>;
+  /**
+   * R-33 additive：引擎可用性投影（mode-aware 进程内读径由装配层注入；
+   * child→supervisor.status·pool→PoolTransport 聚合）。缺省 ⇒ 不输出 engine 块。
+   */
+  engineStatus?(): EngineAvailabilityView | undefined;
   /** 方法表在组装完成后才有值；handler 调用时解析。 */
   methodTable(): RpcMethodTable;
   toolDescriptions(): Array<{ name: string; description?: string }>;
@@ -593,6 +611,7 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
     nodeInfo,
     startedAt,
     runtimeSnapshot,
+    engineStatus,
   } = deps;
 
   function configControl(): ConfigGatewayOptionsLike {
@@ -660,9 +679,30 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           started_at: { type: 'number' },
           /** 0.15 E6：active run 与 scheduler 快照。 */
           runtime: runtimeSnapshotSchema,
+          /** R-33 additive：引擎三态可用性（child/pool mode-aware 进程内投影）。 */
+          engine: {
+            type: 'object',
+            required: ['state'],
+            properties: {
+              state: { type: 'string', enum: ['running', 'degraded', 'suspended'] },
+              last_failure: {
+                type: 'object',
+                required: ['at', 'kind', 'message'],
+                properties: {
+                  at: { type: 'number' },
+                  kind: { type: 'string' },
+                  message: { type: 'string' },
+                },
+              },
+              next_retry_at: { type: 'number' },
+              restarts: { type: 'integer' },
+              unavailable_rejections: { type: 'integer' },
+            },
+          },
         },
       },
       handler: () => {
+        const engine = engineStatus?.();
         return {
           status: 'ok',
           clients: clientCount(),
@@ -671,6 +711,7 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           node: nodeInfo(),
           started_at: startedAt,
           runtime: runtimeSnapshot(),
+          ...(engine !== undefined ? { engine } : {}),
         };
       },
     },

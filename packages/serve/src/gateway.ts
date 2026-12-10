@@ -118,6 +118,7 @@ import {
   createConfigMethods,
   createPluginsMethods,
   createToolMethods,
+  type EngineAvailabilityView,
   mergePluginList,
 } from './gateway/methods/config.js';
 import { createEngineMethods } from './gateway/methods/engine.js';
@@ -292,6 +293,11 @@ export interface GatewayOptions {
   proxySecret?: string;
   /** 节点名（可选，展示用） */
   nodeName?: string;
+  /**
+   * R-33 additive：health.get.engine 的进程内可用性投影（装配层注入：
+   * child→supervisor.status·pool→PoolTransport 聚合）。缺省 ⇒ 无 engine 块。
+   */
+  engineStatus?: () => EngineAvailabilityView | undefined;
   /** 节点 id；缺省随机。federation / hub 必须使用同一个值（U3） */
   nodeId?: string;
   /** 静态 web 目录（可选，托管 apps/web/dist） */
@@ -2778,6 +2784,7 @@ export function startGateway(opts: GatewayOptions): Gateway {
     protocolInfo,
     nodeInfo,
     startedAt,
+    ...(opts.engineStatus !== undefined ? { engineStatus: opts.engineStatus } : {}),
   };
   // WS authz P0：canonical 谓词（设计稿 §2）。enabled 绑定 auth.enabled＋localOnly 豁免。
   const sessionAuthz: SessionAuthz = createSessionAuthz({

@@ -261,3 +261,55 @@ describe('findCoreDisableAttempt（hot-apply 第一闸·纯函数）', () => {
     ).toBeUndefined();
   });
 });
+
+describe('health.get additive engine 块（R-33 可见性）', () => {
+  async function healthHandler(engineStatus?: () => unknown) {
+    const { createConfigMethods } = await import('../../packages/serve/src/gateway/methods/config');
+    const deps = {
+      defaultTenantId: 't',
+      runtimeSnapshot: () => ({}),
+      methodTable: () => new Map(),
+      toolDescriptions: () => [],
+      plugins: () => [],
+      pluginHost: () => undefined,
+      clientCount: () => 0,
+      latestSeq: () => 0,
+      protocolInfo: { name: 'vessel.gateway', version: 1, min: 1, features: [] },
+      nodeInfo: () => ({
+        node_id: 'n',
+        name: 'n',
+        pid: 1,
+        started_at: 0,
+        endpoint: '',
+        role: 'standalone',
+        status: 'idle',
+        capabilities: { tools: [], max_concurrency: 1, protocol: 1 },
+      }),
+      startedAt: 0,
+      ...(engineStatus !== undefined ? { engineStatus } : {}),
+    };
+    const methods = createConfigMethods(deps as never);
+    const health = methods.find((method) => method.name === 'health.get');
+    if (health === undefined) throw new Error('health.get missing');
+    return (health.handler as unknown as () => Record<string, unknown>)();
+  }
+
+  it('注入投影 ⇒ engine 块含真实三态（缺省 dep ⇒ 无 engine 块）', async () => {
+    const withEngine = await healthHandler(() => ({
+      state: 'suspended',
+      next_retry_at: 123,
+      last_failure: { at: 100, kind: 'exit', message: 'boom' },
+      restarts: 2,
+      unavailable_rejections: 5,
+    }));
+    expect(withEngine.engine).toEqual({
+      state: 'suspended',
+      next_retry_at: 123,
+      last_failure: { at: 100, kind: 'exit', message: 'boom' },
+      restarts: 2,
+      unavailable_rejections: 5,
+    });
+    const without = await healthHandler();
+    expect(without.engine).toBeUndefined();
+  });
+});
