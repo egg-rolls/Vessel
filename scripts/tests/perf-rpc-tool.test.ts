@@ -628,6 +628,76 @@ describe('perf rpc · inbox 投递→可见（isolated scratch）', () => {
     expect(fresh.reproduced_over_5s).toBe(false);
   });
 
+  it('bug3 残留回归（ops 两包反证）：预算内没观测到的面 ⇒ applicable:false ＋ unobserved，不算 >5s', async () => {
+    // 忙态 + 会话有绑定，但 list/detail 始终看不到 marker（链路未观测到），inbox 看到了。
+    // 旧行为：null 仍 applicable ⇒ reproduced_over_5s true ⇒ probe 强制 within:false（假红）。
+    const fake = makeFakeTarget({
+      health: idleHealth({ runtime: { runs_live: { running: 1, queued: 0 } } }),
+      echoDelivery: false,
+    });
+    const result = await perfRpcCommand(
+      baseOptions(fake, {
+        faces: 'list',
+        agent: 'agent-1',
+        samples: 1,
+        freshness: true,
+        allowBusy: true,
+        scratch: true,
+        dataDir: SCRATCH_DATA,
+        freshnessTimeoutMs: 60,
+        json: true,
+      }),
+    );
+    const fresh = (JSON.parse(result.stdout) as PerfRpcJson).freshness;
+    expect(fresh).toBeDefined();
+    if (fresh === undefined) return;
+    // inbox 仍是可观测面（驱动的是 inbox 轮询）→ 应当可见
+    expect(fresh.faces.inbox.applicable).toBe(true);
+    expect(fresh.faces.inbox.visible_s).not.toBeNull();
+    // list/detail 没观测到 ⇒ 退出 applicable，并留 unobserved 痕迹（不是「慢」）
+    expect(fresh.faces.list.applicable).toBe(false);
+    expect(fresh.faces.list.unobserved).toBe(true);
+    expect(fresh.faces.list.visible_s).toBeNull();
+    expect(fresh.faces.detail.applicable).toBe(false);
+    expect(fresh.faces.detail.unobserved).toBe(true);
+    // 关键：不再因为 null 触发复现标记
+    expect(fresh.reproduced_over_5s).toBe(false);
+  });
+
+  it('真 >5s 复现仍判：可观测且 visible_s>5 ⇒ reproduced_over_5s true', async () => {
+    // inbox 第 7 次轮询才可见；假时钟每次 now() 前进 1s ⇒ 可见时间必然 >5s（可观测的慢）。
+    const fake = makeFakeTarget({
+      echoDelivery: false,
+      inboxVisibleAfterPolls: 7,
+      health: idleHealth({ runtime: { runs_live: { running: 1, queued: 0 } } }),
+    });
+    let ticks = 0;
+    const slowClock = (): number => {
+      ticks += 1;
+      return 1_000_000 + ticks * 1_000;
+    };
+    const result = await perfRpcCommand({
+      target: fake.target,
+      now: slowClock,
+      sleep: async () => undefined,
+      faces: 'list',
+      agent: 'agent-1',
+      samples: 1,
+      freshness: true,
+      allowBusy: true,
+      scratch: true,
+      dataDir: SCRATCH_DATA,
+      freshnessTimeoutMs: 120_000,
+      json: true,
+    } as Parameters<typeof perfRpcCommand>[0]);
+    const fresh = (JSON.parse(result.stdout) as PerfRpcJson).freshness;
+    expect(fresh).toBeDefined();
+    if (fresh === undefined) return;
+    expect(fresh.faces.inbox.applicable).toBe(true);
+    expect(fresh.faces.inbox.visible_s ?? 0).toBeGreaterThan(5);
+    expect(fresh.reproduced_over_5s).toBe(true);
+  });
+
   it('--freshness 缺 --agent ⇒ 明确报错（不静默出一份空读数）', async () => {
     const fake = makeFakeTarget();
     const result = await perfRpcCommand(

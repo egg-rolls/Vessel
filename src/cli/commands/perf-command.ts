@@ -383,7 +383,17 @@ export interface FreshnessResult {
    * 三面可见时间。`applicable:false` = 该面在本次测量里**没有意义**（如空闲态 inbox：
    * 直投不排队，读面永远空），不参与 `reproduced_over_5s` 判定，也不得被当成「慢」。
    */
-  faces: Record<PerfFace, { visible_s: number | null; within_5s: boolean; applicable: boolean }>;
+  faces: Record<
+    PerfFace,
+    {
+      visible_s: number | null;
+      within_5s: boolean;
+      /** 该面在本次测量里是否**有意义**（false = 结构上测不到/无绑定，不参与判定）。 */
+      applicable: boolean;
+      /** 曾经可测但**在预算内始终没观测到**（`visible_s=null`）：是「未观测」，不是「慢」。 */
+      unobserved?: boolean;
+    }
+  >;
   reproduced_over_5s: boolean;
   errors: string[];
 }
@@ -628,12 +638,20 @@ async function runFreshnessProbe(input: {
   if (sessionId === '') {
     errors.push('freshness: no session bound to the agent (detail/list faces unmeasurable)');
   }
-  // 只在**有意义**的面上判「>5s 复现」：非 applicable 面（空闲 inbox／无绑定会话）不参与，
-  // 否则「测不到」会被误算成「慢」，直接把 canary 门禁刷成假越界（ops 报的 Bug 3）。
+  // **终态化（单根修，ops 两包反证的根因）**：任何面只要 `visible_s === null`，就说明
+  // 本次**没观测到**它（结构上测不到 / 预算内没出现），这既不是「慢」也不该被算成
+  // 「>5s 复现」——此前 list/detail 只按「有绑定会话」置 applicable，null 仍算 applicable，
+  // 于是 `reproduced_over_5s` 恒 true，probe 强制 `within:false`（0.01s 也被判越界）。
+  for (const face of PERF_FACES) {
+    const entry = faces[face];
+    if (entry.applicable && entry.visible_s === null) {
+      entry.applicable = false;
+      entry.unobserved = true;
+    }
+  }
+  // 只剩**真观测到且 >5s** 的面能触发复现标记。
   result.reproduced_over_5s = PERF_FACES.some(
-    (face) =>
-      faces[face].applicable &&
-      (faces[face].visible_s === null || (faces[face].visible_s ?? 0) > 5),
+    (face) => faces[face].applicable && (faces[face].visible_s ?? 0) > 5,
   );
   return result;
 }

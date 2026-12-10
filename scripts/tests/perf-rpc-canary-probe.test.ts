@@ -385,6 +385,140 @@ describe('canary probe · 判件包', () => {
     expect(pkg.reference_comparison.over_reference).toEqual([]);
   });
 
+  it('ops 反证复现（忙包 55aaff41）：0.01s ＋ list/detail 未观测 ⇒ within:true，不假红', () => {
+    const busy = payload({
+      faces: {
+        list: {
+          rpc: 'sessions.list',
+          mode: 'read',
+          stats: {
+            count: 10,
+            errors: 0,
+            min_ms: 1,
+            p50_ms: 2,
+            p95_ms: 3,
+            max_ms: 4,
+            samples_ms: [1, 2],
+          },
+        },
+        detail: {
+          rpc: 'sessions.get',
+          mode: 'read',
+          stats: {
+            count: 10,
+            errors: 0,
+            min_ms: 5,
+            p50_ms: 8,
+            p95_ms: 12,
+            max_ms: 14,
+            samples_ms: [5, 8],
+          },
+        },
+        inbox: {
+          rpc: 'agents.send→agents.inbox',
+          mode: 'delivery',
+          stats: {
+            count: 10,
+            errors: 0,
+            min_ms: 2,
+            p50_ms: 5,
+            p95_ms: 9,
+            max_ms: 11,
+            samples_ms: [2, 5],
+          },
+        },
+      },
+      freshness: {
+        ...payload().freshness,
+        faces: {
+          list: { visible_s: null, within_5s: false, applicable: false, unobserved: true },
+          detail: { visible_s: null, within_5s: false, applicable: false, unobserved: true },
+          inbox: { visible_s: 0.01, within_5s: true, applicable: true },
+        },
+        reproduced_over_5s: false,
+      },
+    } as Partial<PerfRpcJson>);
+    const pkg = buildProbePackage(busy, {
+      agent: AGENT,
+      samples: 10,
+      toolExitCode: 0,
+      errors: [],
+    });
+    expect(pkg.reference_comparison.freshness_max_s).toEqual({
+      value: 0.01,
+      unit: 's',
+      limit: 2,
+      within: true,
+    });
+    expect(pkg.reference_comparison.over_reference).toEqual([]);
+  });
+
+  it('ops 反证复现（空闲包 9ecd97c4）：全面 null ⇒ 不虚假 false，over_reference 为空', () => {
+    const idle = payload({
+      faces: {
+        list: {
+          rpc: 'sessions.list',
+          mode: 'read',
+          stats: {
+            count: 10,
+            errors: 0,
+            min_ms: 1,
+            p50_ms: 2,
+            p95_ms: 3,
+            max_ms: 4,
+            samples_ms: [1, 2],
+          },
+        },
+        detail: {
+          rpc: 'sessions.get',
+          mode: 'read',
+          stats: {
+            count: 10,
+            errors: 0,
+            min_ms: 5,
+            p50_ms: 8,
+            p95_ms: 12,
+            max_ms: 14,
+            samples_ms: [5, 8],
+          },
+        },
+        inbox: {
+          rpc: 'agents.send→agents.inbox',
+          mode: 'delivery',
+          stats: {
+            count: 0,
+            errors: 0,
+            min_ms: null,
+            p50_ms: null,
+            p95_ms: null,
+            max_ms: null,
+            samples_ms: [],
+          },
+          skipped: true,
+          skip_reason: 'node is idle',
+        },
+      },
+      freshness: {
+        ...payload().freshness,
+        faces: {
+          list: { visible_s: null, within_5s: false, applicable: false, unobserved: true },
+          detail: { visible_s: null, within_5s: false, applicable: false, unobserved: true },
+          inbox: { visible_s: null, within_5s: false, applicable: false },
+        },
+        reproduced_over_5s: false,
+      },
+    } as Partial<PerfRpcJson>);
+    const pkg = buildProbePackage(idle, {
+      agent: AGENT,
+      samples: 10,
+      toolExitCode: 0,
+      errors: [],
+    });
+    expect(pkg.reference_comparison.freshness_max_s.value).toBeNull();
+    expect(pkg.reference_comparison.freshness_max_s.within).toBeNull();
+    expect(pkg.reference_comparison.over_reference).toEqual([]);
+  });
+
   it('新鲜度 >5s 复现 ⇒ freshness 参考比较判越界', () => {
     const slow = payload({
       freshness: {

@@ -98,6 +98,8 @@ export interface ProbeArgs {
   port?: number;
   /** 用法 B：建一个专属 agent（名字），返回的 id 当投递目标。 */
   createAgent?: string;
+  /** 详情/列表面的归属会话（缺省由 agent 反查；给了就以它为准）。 */
+  session?: string;
   /** 用法 B：跑完保留 scratch 目录（排障用）。 */
   keep: boolean;
   instance?: string;
@@ -139,6 +141,7 @@ export function parseProbeArgs(argv: readonly string[]): ParseResult {
     '--bootstrap',
     '--port',
     '--create-agent',
+    '--session',
   ]);
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -252,6 +255,9 @@ export function parseProbeArgs(argv: readonly string[]): ParseResult {
         ? { createAgent: createAgent.trim() }
         : {}),
       keep: booleans.has('--keep'),
+      ...(values.get('--session') !== undefined
+        ? { session: values.get('--session') as string }
+        : {}),
       ...(values.get('--instance') !== undefined
         ? { instance: values.get('--instance') as string }
         : {}),
@@ -664,8 +670,12 @@ function printHuman(pkg: CanaryPackage): string {
   }
   if (pkg.freshness !== undefined) {
     const bits = (['list', 'detail', 'inbox'] as const).map((name) => {
-      const value = pkg.freshness?.visible_s[name].visible_s ?? null;
-      return `${name}=${value === null ? 'not-visible' : `${value}s`}`;
+      const face = pkg.freshness?.visible_s[name];
+      const value = face?.visible_s ?? null;
+      if (value !== null) return `${name}=${value}s`;
+      // 区分三态：没观测到（曾经可测）/ 不适用（结构上测不到）/ 未知
+      if (face?.unobserved === true) return `${name}=not-observed`;
+      return `${name}=${face?.applicable === false ? 'n/a' : 'not-visible'}`;
     });
     lines.push(
       `  freshness: ${bits.join('  ')} reproduced_over_5s=${pkg.freshness.reproduced_over_5s}`,
@@ -784,6 +794,7 @@ async function runProbeBody(args: ProbeArgs): Promise<number> {
       ? { instance: args.instance }
       : {}),
     agent: agentId,
+    ...(args.session !== undefined ? { session: args.session } : {}),
     ...(args.timeoutMs !== undefined ? { freshnessTimeoutMs: args.timeoutMs } : {}),
   });
   if (result.exitCode === 2) {
