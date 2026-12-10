@@ -434,6 +434,36 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
           }
         })();
       },
+      // R-33 F1：状态变化 = 事件（fail-loud），不只 logger。noticeBus 晚绑定（此闭包
+      // 在 notice 装配前定义，运行期已就绪）；安全级通知，静音/off 不得掩盖可用性事故。
+      onStateChange: (event) => {
+        const detail =
+          event.state === 'running'
+            ? `engine recovered (was ${event.previous})`
+            : `engine ${event.state} (was ${event.previous})`;
+        if (event.state !== 'running') {
+          logger.error('tools-engine state changed', {
+            state: event.state,
+            previous: event.previous,
+            last_failure: event.last_failure,
+            next_retry_at: event.next_retry_at,
+          });
+        }
+        noticeBus?.publishSafety({
+          scope: 'engine',
+          summary: detail.slice(0, 200),
+          details: [
+            `state: ${event.state}`,
+            ...(event.last_failure !== undefined
+              ? [`last_failure: ${event.last_failure.kind}: ${event.last_failure.message}`]
+              : []),
+            ...(event.next_retry_at !== undefined
+              ? [`next_retry_at: ${new Date(event.next_retry_at).toISOString()}`]
+              : []),
+          ],
+          ok: event.state === 'running',
+        });
+      },
     });
     engineSupervisorRef.current = engineSupervisor;
     // 预算内失败自动重试；预算尽 disabled（start 抛最后一次错误）→ 工具 fail-closed，
@@ -927,6 +957,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
         restarts: supervisor.restarts,
         disabled: supervisor.disabled,
         transport_active: supervisor.transport.active,
+        state: supervisor.status().state,
         unavailable_rejections: supervisor.unavailableRejections,
       };
     },
@@ -1118,6 +1149,8 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
     reloadLocalPlugins: sharedPluginReloader,
     inProcessPluginRows,
     toolsEngine: { client: engineClient, supervisor: engineSupervisor, bridgeDeny: bridgeDenyRef },
+    // R-33：pool 模式 health.engine 进程内读径（child 模式 ref.current 为 undefined）。
+    poolTransportRef,
     ...(agentControl !== undefined ? { agent: agentControl } : {}),
     // 运行期通知总线：serve 壳复用它（配置热应用 / 版本检查 / 成员停下同一条通路）。
     ...(noticeBus !== undefined ? { notice: noticeBus } : {}),

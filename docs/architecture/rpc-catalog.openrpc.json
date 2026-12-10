@@ -2863,6 +2863,10 @@
                     "transport_active": {
                       "type": "boolean"
                     },
+                    "state": {
+                      "type": "string",
+                      "enum": ["running", "degraded", "suspended"]
+                    },
                     "unavailable_rejections": {
                       "type": "integer",
                       "minimum": 0
@@ -2915,6 +2919,7 @@
                               "starting",
                               "ready",
                               "draining",
+                              "suspended",
                               "disabled",
                               "adopted",
                               "external"
@@ -9278,7 +9283,7 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:6bd18cbb49d73f97f1525b01d493c9f16da03b314239b7e428092c20b3455137",
+  "x-schema-hash": "sha256:6ff0a78856ff923a366fe9ffac3a72753b3caa3ef2a35d56b04d7429a2ad7095",
   "x-config-schema-version": 1,
   "x-ghosts": [],
   "x-unregistered": [

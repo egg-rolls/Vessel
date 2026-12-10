@@ -352,3 +352,17 @@ describe('MINIMAL_HOST_TOOLS 永不 wireTool（引擎挂时仍可用）', () => 
     expect([...wired].sort()).toEqual(['bash', 'edit', 'write']);
   });
 });
+
+describe('池三态聚合 derivePoolAvailabilityState（R-33·与 child 同语义）', () => {
+  it('全可用 running / 部分 degraded / 无可用或路由空 suspended', async () => {
+    const { derivePoolAvailabilityState } = await import(
+      '../../plugins/tools/engine-client/src/pool'
+    );
+    expect(derivePoolAvailabilityState(0, 0)).toBe('suspended');
+    expect(derivePoolAvailabilityState(2, 2)).toBe('running');
+    expect(derivePoolAvailabilityState(2, 1)).toBe('degraded');
+    expect(derivePoolAvailabilityState(2, 0)).toBe('suspended');
+    // 负控：degraded 不得被误判为 running（部分可用仍有服务面但容量降级）。
+    expect(derivePoolAvailabilityState(3, 2)).toBe('degraded');
+  });
+});

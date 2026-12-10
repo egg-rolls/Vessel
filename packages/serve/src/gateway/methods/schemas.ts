@@ -794,6 +794,8 @@ export const metricsSnapshotSchema = {
         restarts: { type: 'integer', minimum: 0 },
         disabled: { type: 'boolean' },
         transport_active: { type: 'boolean' },
+        // R-33 additive：三态可用性（旧读者读 disabled，不破）。
+        state: { type: 'string', enum: ['running', 'degraded', 'suspended'] },
         unavailable_rejections: { type: 'integer', minimum: 0 },
       },
     },
@@ -823,7 +825,16 @@ export const metricsSnapshotSchema = {
               slot: { type: 'integer', minimum: 0 },
               status: {
                 type: 'string',
-                enum: ['starting', 'ready', 'draining', 'disabled', 'adopted', 'external'],
+                // R-33：新增 'suspended'（自愈中）；保留 'disabled' 供旧读数兼容。
+                enum: [
+                  'starting',
+                  'ready',
+                  'draining',
+                  'suspended',
+                  'disabled',
+                  'adopted',
+                  'external',
+                ],
               },
               restarts: { type: 'integer', minimum: 0 },
               owned: { type: 'boolean' },

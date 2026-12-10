@@ -45,9 +45,11 @@ export interface MetricsSnapshot {
    */
   engine?: {
     restarts: number;
-    /** ★F1 熔断先导 gauge：重启预算尽。 */
+    /** ★F1 熔断先导 gauge：重启预算尽（= state==='suspended'，R-33 兼容旧读数）。 */
     disabled: boolean;
     transport_active: boolean;
+    /** R-33 additive：三态可用性（running/degraded/suspended）。 */
+    state?: 'running' | 'degraded' | 'suspended';
     unavailable_rejections?: number;
   };
   engine_pool?: {
@@ -163,10 +165,15 @@ function toEngine(value: unknown): MetricsSnapshot['engine'] {
     return undefined; // gauge 必须是真值；缺一个布尔就不认这个块（不猜）。
   }
   const rejections = toOptionalCount(value.unavailable_rejections);
+  const state =
+    value.state === 'running' || value.state === 'degraded' || value.state === 'suspended'
+      ? value.state
+      : undefined;
   return {
     restarts: toCount(value.restarts),
     disabled: value.disabled,
     transport_active: value.transport_active,
+    ...(state !== undefined ? { state } : {}),
     ...(rejections !== undefined ? { unavailable_rejections: rejections } : {}),
   };
 }

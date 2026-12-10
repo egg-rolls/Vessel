@@ -51,6 +51,11 @@ import {
   PLUGIN_MAX_RESTARTS,
   PLUGIN_RESTART_WINDOW_MS,
 } from '@vessel-agent/serve';
+import {
+  EngineAvailability,
+  type EngineAvailabilityEvent,
+  type EngineFailureKind,
+} from '../tools-engine/availability';
 import { type CommandRunner, createCommandRunner, isBeforeBoot, isProcessAlive } from './pid';
 
 // ── S7 冻结签名（逐字） ──────────────────────────────────────
@@ -67,13 +72,25 @@ export interface PoolSupervisorOptions {
   maxRestarts?: number;
   restartDelayMs?: number;
   probeIntervalMs?: number;
+  /** R-33：suspended 慢退避曲线（30s→1m→5m→15m→30m cap，缺省同 child）。 */
+  suspendBackoffMs?: readonly number[];
+  /** R-33：suspended 慢退避滑窗（缺省 30min）。 */
+  suspendWindowMs?: number;
+  /** R-33：滑窗内最多慢尝试（缺省 4）。 */
+  suspendMaxAttempts?: number;
+  /** R-33：状态变化回调（fail-loud；装配层接 noticeBus/事件流）。 */
+  onStateChange?(event: EngineAvailabilityEvent): void;
   now?: () => number;
 }
 
 export interface PoolMemberView {
   id: string;
   port: number;
-  status: 'starting' | 'ready' | 'draining' | 'disabled' | 'adopted' | 'external';
+  /**
+   * R-33：`suspended` 替旧永久 `disabled`（自愈中）；`disabled` 保留仅为旧读数兼容
+   * （旧 disabled 读作 suspended），本实现不再发出。
+   */
+  status: 'starting' | 'ready' | 'draining' | 'suspended' | 'disabled' | 'adopted' | 'external';
   restarts: number;
   owned: boolean;
 }
@@ -166,7 +183,8 @@ interface PoolMember {
   origin: 'spawned' | 'adopted' | 'external';
   status: PoolMemberView['status'];
   restarts: number;
-  restartTimestamps: number[];
+  /** R-33：三态自愈状态机（与 child supervisor 同一已测实现）。 */
+  availability: EngineAvailability;
   restartTimer?: ReturnType<typeof setTimeout>;
   link?: ControlLink;
   spawn?: ReturnType<typeof Bun.spawn>;
@@ -564,6 +582,26 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
   const now = options.now ?? Date.now;
   const runCommand = createCommandRunner();
 
+  /** R-33：每个池成员一个三态状态机（与 child supervisor 同一已测实现）。 */
+  function makeAvailability(): EngineAvailability {
+    return new EngineAvailability({
+      restartWindowMs,
+      maxRestarts,
+      restartDelayMs,
+      now,
+      ...(options.suspendBackoffMs !== undefined
+        ? { suspendBackoffMs: options.suspendBackoffMs }
+        : {}),
+      ...(options.suspendWindowMs !== undefined
+        ? { suspendWindowMs: options.suspendWindowMs }
+        : {}),
+      ...(options.suspendMaxAttempts !== undefined
+        ? { suspendMaxAttempts: options.suspendMaxAttempts }
+        : {}),
+      ...(options.onStateChange !== undefined ? { onEvent: options.onStateChange } : {}),
+    });
+  }
+
   const enginesDir = path.join(options.poolDir, 'engines');
   const routingPath = path.join(options.poolDir, 'routing.json');
   // 池级日志目录 = settings.dataDir（S7 注释）；缺省回落 poolDir。
@@ -652,6 +690,7 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
     const target = healthyStatus(member);
     if (member.status === target) return;
     member.status = target;
+    member.availability.noteSuccess();
     member.drainingSince = undefined;
     member.lastInflight = undefined;
     logger.info('pool engine recovered', { id: member.id, port: member.port });
@@ -699,10 +738,12 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
 
   /**
    * exit / pid 死 → one-for-one 容量恢复（external 除外：不监督、不补位）。
-   * 重启历史随槽位继承；预算尽 → disabled + routing 除名 + escalate。
+   * 重启历史随槽位继承；R-33：预算尽 → suspended + routing 除名 + 退化退避自愈
+   * （唯一永久止＝stop()；旧 disabled 语义已废）。
    */
   function handleExit(member: PoolMember): void {
-    if (stopped || member.status === 'disabled') return;
+    // R-33：suspended 也要继续自愈 ⇒ 仅 stopped 短路（旧 disabled 永久短路已删）。
+    if (stopped) return;
     if (member.restartTimer !== undefined) return; // 已排上重启（exited 与探测可能同批到达）
     member.spawn = undefined; // 作废旧 settleSpawn
     const link = member.link;
@@ -716,40 +757,55 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
       return;
     }
     logger.warn('pool engine exited', { id: member.id, pid: member.pid, owned: member.owned });
-    scheduleRespawn(member);
+    scheduleRespawn(member, 'exit', 'engine exited');
   }
 
-  /** 滑动窗口预算（tools-engine/supervisor.ts 同口径）；预算尽 disabled，不静默补位。 */
-  function scheduleRespawn(member: PoolMember): void {
-    if (stopped || member.status === 'disabled') return;
-    if (member.restartTimer !== undefined) return;
-    const timestamp = now();
-    member.restartTimestamps = member.restartTimestamps.filter(
-      (ts) => timestamp - ts < restartWindowMs,
-    );
-    member.status = 'starting';
+  /** 清空槽位运行态（respawn 前；routing 靠 status 除名）。 */
+  function resetSlot(member: PoolMember): void {
     member.port = 0;
     member.pid = 0;
     member.startedAt = 0;
     member.controlToken = '';
     member.dataToken = '';
-    if (member.restartTimestamps.length >= maxRestarts) {
-      member.status = 'disabled';
-      logger.error('pool engine disabled after repeated failures (not replacing)', {
-        id: member.id,
-        restarts: member.restartTimestamps.length,
-        windowMs: restartWindowMs,
-      });
-      void publish(); // routing 除名
+  }
+
+  /**
+   * R-33：失败 → 三态自愈接线（architect ④·child/pool 同一 EngineAvailability）。
+   * - fast_retry（≤3/10min 预算内）⇒ status 'starting' 快速重试；
+   * - suspend（预算尽）⇒ status 'suspended' + 慢退避 30s→1m→5m→15m→30m cap（30min 滑窗
+   *   K≤4）；计时器触发时先 `noteSuspendAttempt()` 再 spawn。**唯一永久止＝stop()**。
+   * routing.json 线协议不变：starting/suspended 均不入 routing（旧读者零感知）。
+   */
+  function scheduleRespawn(member: PoolMember, kind: EngineFailureKind, message: string): void {
+    if (stopped) return;
+    if (member.origin === 'external') return; // external 不监督、不补位
+    if (member.restartTimer !== undefined) return;
+    resetSlot(member);
+    const decision = member.availability.noteFailure(kind, message);
+    if (decision.kind === 'fast_retry') {
+      member.status = 'starting';
+      void publish(); // 死 engine 立即除名（starting 不入 routing）
+      member.restartTimer = setTimeout(() => {
+        member.restartTimer = undefined;
+        if (stopped) return;
+        void spawnEngine(member, true);
+      }, decision.delayMs);
       return;
     }
-    member.restartTimestamps.push(timestamp);
-    void publish(); // 死 engine 立即除名（starting 不入 routing）
+    member.status = 'suspended';
+    logger.error('pool engine suspended after repeated failures (self-healing)', {
+      id: member.id,
+      state: member.availability.current,
+      next_retry_at: member.availability.snapshot.next_retry_at,
+      windowMs: restartWindowMs,
+    });
+    void publish(); // routing 除名（suspended 不入 routing，线协议不变）
     member.restartTimer = setTimeout(() => {
       member.restartTimer = undefined;
       if (stopped) return;
+      member.availability.noteSuspendAttempt();
       void spawnEngine(member, true);
-    }, restartDelayMs);
+    }, decision.delayMs);
   }
 
   // ── spawn / 就绪 ───────────────────────────────────────────
@@ -789,7 +845,7 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
       origin: 'spawned',
       status: 'starting',
       restarts: 0,
-      restartTimestamps: [],
+      availability: makeAvailability(),
       probing: false,
     };
   }
@@ -818,7 +874,7 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
       handle = await open(path.join(logDir, `engine-${id}.log`), 'a', 0o600);
     } catch (error) {
       logger.error('pool engine log open failed', { id, message: errorMessage(error) });
-      scheduleRespawn(member);
+      scheduleRespawn(member, 'start_failed', `log open failed: ${errorMessage(error)}`);
       return;
     }
 
@@ -837,7 +893,7 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
     } catch (error) {
       await handle.close().catch(() => undefined); // benign: 句柄清理，失败不掩盖结果。
       logger.error('pool engine spawn failed', { id, message: errorMessage(error) });
-      scheduleRespawn(member);
+      scheduleRespawn(member, 'start_failed', `spawn failed: ${errorMessage(error)}`);
       return;
     }
     await handle.close().catch(() => undefined); // benign: 句柄清理，失败不掩盖结果。
@@ -846,7 +902,7 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
     member.spawn = child;
     // 运行期 exit：只认当前 spawn（旧 child 迟到上报不触发重启）。
     void child.exited.then(() => {
-      if (stopped || member.spawn !== child || member.status === 'disabled') return;
+      if (stopped || member.spawn !== child) return;
       handleExit(member);
     });
     void settleSpawn(member, child, isRespawn);
@@ -904,6 +960,8 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
       return;
     }
     member.status = 'ready';
+    // R-33：任一成功回 running + 清零快速预算/慢退避游标。
+    member.availability.noteSuccess();
     if (isRespawn) member.restarts += 1;
     logger.info('pool engine ready', {
       id: member.id,
@@ -928,12 +986,12 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
     await killPid(child.pid, runCommand, now);
     await waitUntilDead(child.pid, KILL_CONFIRM_MS, now);
     await unlinkStateFile(member.id);
-    scheduleRespawn(member);
+    scheduleRespawn(member, 'start_failed', reason);
   }
 
   /** 控制连接断 ≠ engine 死（detached，S19）；pid 死才走 exit 路径，否则探测重拨。 */
   function onLinkClosed(member: PoolMember): void {
-    if (stopped || member.status === 'starting' || member.status === 'disabled') return;
+    if (stopped || member.status === 'starting' || member.status === 'suspended') return;
     if (!isProcessAlive(member.pid)) handleExit(member);
   }
 
@@ -941,7 +999,7 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
 
   async function probe(member: PoolMember): Promise<void> {
     if (member.probing || stopped) return;
-    if (member.status === 'starting' || member.status === 'disabled') return;
+    if (member.status === 'starting' || member.status === 'suspended') return;
     member.probing = true;
     try {
       if (!isProcessAlive(member.pid)) {
@@ -1007,7 +1065,7 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
             origin,
             status: origin,
             restarts: 0,
-            restartTimestamps: [],
+            availability: makeAvailability(),
             probing: false,
           };
           let link: ControlLink | undefined;
@@ -1017,6 +1075,7 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
             );
             await link.request('ping', {}, PING_TIMEOUT_MS);
             member.link = link;
+            member.availability.noteSuccess();
           } catch {
             link?.close();
             member.status = 'draining';

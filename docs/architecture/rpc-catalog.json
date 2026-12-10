@@ -1,6 +1,6 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:6bd18cbb49d73f97f1525b01d493c9f16da03b314239b7e428092c20b3455137",
+  "schema_hash": "sha256:6ff0a78856ff923a366fe9ffac3a72753b3caa3ef2a35d56b04d7429a2ad7095",
   "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
@@ -2791,6 +2791,10 @@
                   "transport_active": {
                     "type": "boolean"
                   },
+                  "state": {
+                    "type": "string",
+                    "enum": ["running", "degraded", "suspended"]
+                  },
                   "unavailable_rejections": {
                     "type": "integer",
                     "minimum": 0
@@ -2843,6 +2847,7 @@
                             "starting",
                             "ready",
                             "draining",
+                            "suspended",
                             "disabled",
                             "adopted",
                             "external"

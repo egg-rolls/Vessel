@@ -51,6 +51,7 @@ const POOL_STATUSES: readonly string[] = [
   'starting',
   'ready',
   'draining',
+  'suspended',
   'disabled',
   'adopted',
   'external',
@@ -200,7 +201,10 @@ export function createPlatformMetrics(source: PlatformMetricsSource): Prometheus
       collect: () => {
         const facts = enginePool();
         if (facts === undefined) return [];
-        const disabled = facts.members.some((member) => member.status === 'disabled');
+        // R-33：suspended 替旧 disabled（自愈中，仍是熔断领先信号）；disabled 兼容旧读数。
+        const disabled = facts.members.some(
+          (member) => member.status === 'suspended' || member.status === 'disabled',
+        );
         return [{ value: disabled ? 1 : 0, labels }];
       },
     });

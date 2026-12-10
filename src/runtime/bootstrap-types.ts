@@ -5,7 +5,7 @@
  */
 
 import type { AgentService, AgentTeamService, MemberStatus } from '@vessel-agent/agent';
-import type { EngineClient } from '@vessel-agent/engine-client';
+import type { EngineClient, PoolTransport } from '@vessel-agent/engine-client';
 import type { loadConfig, VesselConfig } from '../../packages/config/src/index';
 import type {
   LiveMetricsSources,
@@ -196,6 +196,11 @@ export interface BootstrapResult {
     supervisor?: EngineSupervisor;
     bridgeDeny: { current: string[] };
   };
+  /**
+   * R-33：pool 模式 PoolTransport 活引用（health.engine 进程内可用性读径）；
+   * child 模式 undefined。bootstrap 在 mode=pool 时填充 .current。
+   */
+  poolTransportRef?: { current?: PoolTransport };
   /**
    * 0.17 Phase A：AgentService / TeamService（默认开启）。
    * loopback owner 端点只在交互 REPL / serve 启动；headless 不监听端口。

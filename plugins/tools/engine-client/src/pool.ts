@@ -90,8 +90,40 @@ export interface PoolTransportOptions {
   onEngineNotification?(method: string, params: unknown): void;
 }
 
+/**
+ * R-33 additive：引擎池可用性聚合视图（进程内读径·architect ②；无跨进程 HTTP）。
+ * 与 serve `EngineAvailabilityView` 结构对齐；缺态时只填 state。
+ */
+export interface PoolAvailabilityView {
+  state: 'running' | 'degraded' | 'suspended';
+  last_failure?: { at: number; kind: string; message: string };
+  next_retry_at?: number;
+  restarts?: number;
+  unavailable_rejections?: number;
+}
+
 export interface PoolTransport extends EngineTransport {
   dispose(): void;
+  /**
+   * R-33：池三态可用性聚合（routing ready ∧ 熔断可用）——health.engine/status/metrics
+   * 的进程内读径。无跨进程 HTTP（architect ② 禁跨进程熔断读径）。
+   */
+  availability(): PoolAvailabilityView;
+}
+
+/**
+ * R-33：池三态纯派生（可假计数单测；无 IO）。
+ * routingCount=路由内槽位数；usableCount=其中「ready ∧ 熔断可用 ∧ 连接活」数。
+ * 语义与 child supervisor 三态一致：无可用面 ⇒ suspended（自愈等待，非永久）；
+ * 部分可用 ⇒ degraded（容量降级）；全可用 ⇒ running。
+ */
+export function derivePoolAvailabilityState(
+  routingCount: number,
+  usableCount: number,
+): PoolAvailabilityView['state'] {
+  if (routingCount <= 0 || usableCount <= 0) return 'suspended';
+  if (usableCount >= routingCount) return 'running';
+  return 'degraded';
 }
 
 // ── 内部形状（S5 读面 / 熔断 / 连接槽；不导出） ────────────────
@@ -101,7 +133,7 @@ interface RoutingEngineEntry {
   id: string;
   port: number;
   data_token: string;
-  status: 'ready' | 'draining' | 'disabled';
+  status: 'ready' | 'draining' | 'disabled' | 'suspended';
 }
 
 interface RoutingSnapshot {
@@ -209,7 +241,12 @@ function parseRoutingSnapshot(value: unknown): RoutingSnapshot | undefined {
       return undefined;
     }
     if (typeof item.data_token !== 'string' || item.data_token === '') return undefined;
-    if (item.status !== 'ready' && item.status !== 'draining' && item.status !== 'disabled') {
+    if (
+      item.status !== 'ready' &&
+      item.status !== 'draining' &&
+      item.status !== 'disabled' &&
+      item.status !== 'suspended'
+    ) {
       return undefined;
     }
     engines.push({
@@ -315,6 +352,19 @@ export function createPoolTransport(options: PoolTransportOptions): PoolTranspor
 
   function healthySlots(): EngineSlot[] {
     return [...slots.values()].filter(usable);
+  }
+
+  /**
+   * R-33：池三态聚合（进程内）。
+   * - running：路由内每个槽位都 usable（ready ∧ 熔断可用 ∧ 连接活）；
+   * - degraded：部分可用（仍有服务面，容量降级）；
+   * - suspended：routing 为空 / 全部不可用（等待 routing 恢复或熔断冷却，自愈非永久）。
+   */
+  function poolAvailability(): PoolAvailabilityView {
+    if (disposed) return { state: 'suspended' };
+    const routingSlots = [...slots.values()].filter((slot) => slot.inRouting);
+    const usableCount = routingSlots.filter(usable).length;
+    return { state: derivePoolAvailabilityState(routingSlots.length, usableCount) };
   }
 
   function fireConnectionReady(): void {
@@ -750,7 +800,7 @@ export function createPoolTransport(options: PoolTransportOptions): PoolTranspor
           clearTimeout(slot.reconnectTimer);
           slot.reconnectTimer = undefined;
         }
-        if (entry.status === 'disabled') slot.link?.destroy();
+        if (entry.status === 'disabled' || entry.status === 'suspended') slot.link?.destroy();
       }
     }
   }
@@ -1095,6 +1145,7 @@ export function createPoolTransport(options: PoolTransportOptions): PoolTranspor
     get active() {
       return !disposed && healthySlots().length > 0;
     },
+    availability: poolAvailability,
     async request(method, params, timeoutMs) {
       if (disposed) throw new Error(ENGINE_ERROR.unavailable);
       switch (method) {
