@@ -15,14 +15,17 @@ triggers: [概念, 进程模型, engine pool, 单 child, 联邦, 权限档, 术�
 
 > J2 计数区：本节行数＝本目录**活跃页**数（不含 `INDEX.md`、不含 `_archive/`）。Phase 1 阶段为 0，Phase 2 逐页补齐。
 
-（暂无——Phase 2 落地后在此登记）
+| 页面 | 要点 |
+|---|---|
+| [`process-model.md`](process-model.md) | platform/hub/node/tools-engine child/detached engine pool；**`gateway.pid` 是 node 侧** |
+| [`node-engine-pool.md`](node-engine-pool.md) | 单 child **静默死亡**（无 respawn/无事件）vs pool **one-for-one respawn**＋预算尽 `logger.error` |
 
 ## 计划页面（Phase 2 · **不计入 J2**）
 
 | 页面 | 状态 | 要点 |
 |---|---|---|
-| `process-model.md` | **迁移中**（源：运行架构手册 §1） | platform(8642/`platform.pid`)／hub(8643)／node(8644，**`gateway.pid` 是 node 侧**)／tools-engine child／**detached engine pool（跨 gateway 重启存活、新前台 adopt）** |
-| `node-engine-pool.md` | **迁移中**（源：手册 §5） | **单 child 失败是「哑」的**（无 respawn／无事件，实测 17 分钟无自愈）；pool 会 one-for-one respawn，预算尽 → `disabled`＋除名＋`logger.error` |
+ platform(8642/`platform.pid`)／hub(8643)／node(8644，**`gateway.pid` 是 node 侧**)／tools-engine child／**detached engine pool（跨 gateway 重启存活、新前台 adopt）** |
+ **单 child 失败是「哑」的**（无 respawn／无事件，实测 17 分钟无自愈）；pool 会 one-for-one respawn，预算尽 → `disabled`＋除名＋`logger.error` |
 | `federation.md` | 计划中 | 多节点/联邦：可见性、peers、跨节点调用 |
 | `permission-tiers.md` | 计划中 | 匿名／只读／team／admin／control 的语义与边界 |
 | `glossary.md` | 计划中 | 术语表：node／slot／drain／safepoint／adopt／peers…（统一用词） |

@@ -15,16 +15,22 @@ triggers: [故障, no-token, endpoint 0, engine_unavailable, engine-client, port
 
 > J2 计数区：本节行数＝本目录**活跃页**数（不含 `INDEX.md`、不含 `_archive/`）。Phase 1 阶段为 0，Phase 2 逐页补齐。
 
-（暂无——Phase 2 落地后在此登记）
+| 页面 | 一句话 |
+|---|---|
+| [`status-no-token.md`](status-no-token.md) | **不是故障**：`gateway.pid` 写的是 node 身份 |
+| [`endpoint-port-zero.md`](endpoint-port-zero.md) | 端口 0 仍报 running ⇒ 应 fail-loud 的缺陷面 |
+| [`engine-unavailable.md`](engine-unavailable.md) | child 不在；**host 工具与 RPC 仍可用**（降级通道） |
+| [`engine-client-display-artifact.md`](engine-client-display-artifact.md) | **显示伪影**，不要据此判故障 |
+| [`stop-restart-port-in-use.md`](stop-restart-port-in-use.md) | 旧进程不死→bind 3/3→**静默继续**（R-33） |
 
 ## 计划页面（Phase 2 · **不计入 J2**）
 
 | 症状 | 页面 | 一句话 |
 |---|---|---|
-| 「进程存活但身份未确认：**no-token**」 | `status-no-token.md` | **不是故障**：`gateway.pid` 写的是 node 的身份，status 拿它验 gateway 必然失败 |
-| `endpoint: http://127.0.0.1:0` | `endpoint-port-zero.md` | 自报端口 0 ＝ 没拿到端口仍照常输出；**应当 fail-loud** 的缺陷面 |
-| `engine_unavailable: tool engine is not running` | `engine-unavailable.md` | tools-engine child 不在；**host 原生工具与 RPC 仍可用**（降级通道） |
-| `plugins.list` 显示 `engine-client enabled:false` | `engine-client-display-artifact.md` | **显示伪影**（`factoryPluginDisplayEnabled` 默认 false），**不要据此判故障** |
-| 重启后新进程 `port_in_use`、旧进程不死 | `stop-restart-port-in-use.md` | `terminateChild force=false` 守红线 → 旧进程可能不死 → bind 重试 3/3 → **当前会静默继续** |
+ **不是故障**：`gateway.pid` 写的是 node 的身份，status 拿它验 gateway 必然失败 |
+ 自报端口 0 ＝ 没拿到端口仍照常输出；**应当 fail-loud** 的缺陷面 |
+ tools-engine child 不在；**host 原生工具与 RPC 仍可用**（降级通道） |
+ **显示伪影**（`factoryPluginDisplayEnabled` 默认 false），**不要据此判故障** |
+ `terminateChild force=false` 守红线 → 旧进程可能不死 → bind 重试 3/3 → **当前会静默继续** |
 
 **每页统一结构**：①症状（原文）②判据（只读命令＋读数）③处置 ④**不要误判**。
