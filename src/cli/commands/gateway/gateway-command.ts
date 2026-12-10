@@ -23,6 +23,7 @@ import {
   checkPlatformTokenConflict,
   DATA_DIR_CLI_MARKER_ENV,
   DEFAULT_GATEWAY_OPTIONS,
+  getEnginePoolRoot,
   getUserConfigDir,
   loadConfig,
   resolveAuthSettings,
@@ -4221,10 +4222,12 @@ export async function runPlatformGatewayForeground(
         );
         return 1;
       }
-      // poolDir 与 node 侧同源（bootstrap 解释 (d)）：用户全局配置目录 + engine-pool[-instance]。
+      // poolDir 与 node 侧同源（bootstrap 解释 (d)）：**配置根** + engine-pool[-instance]。
+      // 配置根 = getEnginePoolRoot()（q-pool-sweep-isolation-breach）：隔离实例
+      // （--user-config）落自己的配置根，不再指生产机器根 ⇒ 池目录不越界。
       const poolInstance = enginePool.instance;
       const poolDir = path.join(
-        getUserConfigDir(),
+        getEnginePoolRoot(),
         poolInstance !== undefined && poolInstance !== ''
           ? `engine-pool-${poolInstance}`
           : 'engine-pool',
@@ -4267,9 +4270,11 @@ export async function runPlatformGatewayForeground(
       // 无 idle timeout、无人 adopt/terminate → 永久孤儿。这里 stop/adopt 同口径清扫：
       // owned（id ∈ 上一纪元 routing manifest）terminate，external 永不杀，pid 死清状态。
       // 保守边界：engine_pool 整块移除时 instance 不可知，只扫缺省 engine-pool 目录。
+      // 隔离 seam（q-pool-sweep-isolation-breach·**事故路径**）：池根 = 配置根 ⇒ 隔离
+      // 实例只扫自己的池目录；生产机器根（~/.vessel）只在缺省配置根下被扫。
       const sweepInstance = enginePool?.instance;
       const sweepPoolDir = path.join(
-        getUserConfigDir(),
+        getEnginePoolRoot(),
         sweepInstance !== undefined && sweepInstance !== ''
           ? `engine-pool-${sweepInstance}`
           : 'engine-pool',

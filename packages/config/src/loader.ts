@@ -229,6 +229,37 @@ export function getUserConfigPath(): string {
 }
 
 /**
+ * engine 池根目录（**隔离 seam 在取值处生效**；q-pool-sweep-isolation-breach）。
+ *
+ * 派生序：
+ * 1. `VESSEL_USER_CONFIG` 显式（trim 非空）⇒ 该**配置文件所在目录**
+ *    （`path.dirname(path.resolve(override))`）—— 与 `getUserConfigPath()` 同缝同源：
+ *    同一个 env、同一个 `path.resolve` 口径，`--user-config` 隔离的实例于是有自己的池根；
+ * 2. 否则 ⇒ `getUserConfigDir()`（生产机器根，**逐字旧行为**）。
+ *
+ * 为什么不是直接改 `getUserConfigDir()`：那个函数的语义是「生产机器根」，其余消费面
+ * （data-paths 守卫 / config-backup 的 production|isolated 判定 / data-dir-config-guard /
+ * doc-subscription 迁移 / config init 默认 target）依赖它 —— 全局改会连带移动那些根，
+ * 非 additive。
+ *
+ * 为什么不用 `resolveIsolatedConfigRoot()`（data-paths）：它多一条「`VESSEL_DATA_DIR`
+ * 树外 ⇒ dataDir」分支 —— 而 `VESSEL_DATA_DIR` 在**正常路径**下恒被设置（data 根与配置根
+ * 本就分离），照搬会把生产缺省池目录挪走（非零回归）。本函数只认隔离显式指定的配置根。
+ *
+ * 真实事故（2026-12-10 12:49Z）：隔离 scratch gateway start 的池清扫读生产
+ * `~/.vessel/engine-pool`，按共享 routing manifest 判「上一纪元 owned」terminate 2 个
+ * 生产在活 pool engine。四处池目录派生（gateway poolDir / gateway sweepPoolDir /
+ * bootstrap node mode=pool / stop poolDirFor）一律改经本函数。
+ *
+ * @param env 缺省 `process.env`（daemon / node / hub 子进程继承同一 seam；单测可注入）
+ */
+export function getEnginePoolRoot(env: Record<string, string | undefined> = process.env): string {
+  const override = (env.VESSEL_USER_CONFIG ?? '').trim();
+  if (override !== '') return path.dirname(path.resolve(override));
+  return getUserConfigDir();
+}
+
+/**
  * 从 YAML 文件加载并解析配置，做 snake→camel 映射。
  * 文件不存在（ENOENT）、空文档（0 字节/纯空白/仅注释）或根节点不是对象时返回 fallback；
  * 其它读取/解析错误向上抛出（DECISION-020 §R1.3：不得静默回落默认配置）。

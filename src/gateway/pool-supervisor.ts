@@ -28,6 +28,15 @@
  * start 时读旧 routing 的 engine id 集合：状态文件活 engine ∈ 集合 → adopted，∉ → external
  * （手工/外部启动，永不杀）。首次 start 无旧 routing → 全部 external（保守，判据只收紧不放松）。
  *
+ * **实例域守卫（q-pool-sweep-isolation-breach · 第二因）**：manifest 的归属证明力以「它写自
+ * 本池目录」为前提。routing.json 因此增 additive `pool_dir`（gateway 唯一写者；不新增文件
+ * 实体）；切换清扫（`sweepDisabledPool`）比较本字段与本次目标池目录——**不等 ⇒ 他实例域
+ * manifest ⇒ 整池零写零杀**（不杀、不删状态文件、不删他域 routing，全部计 external）。
+ * 真实事故（2026-12-10 12:49Z）：隔离 scratch gateway start 扫到**生产**池目录，共享
+ * routing manifest 让 external 守卫失效 ⇒ terminate 2 个生产在活 engine（0-2s 自重建）。
+ * 字段缺失（pre-fix 写的旧 routing）⇒ 视为「未知」走旧行为（不当「已证跨域」）；跨域两侧
+ * 都是本函数的判据只收紧方向：已证跨域必不杀，未知不改变既有语义。
+ *
  * 控制连接帧泵走 S10 ndjson codec（@vessel-agent/serve 导出，禁第二份序列化实现）；
  * 协议形状（EngineAuthFrame / ENGINE_WIRE / 8MiB 上限）唯一真源 = engine-client protocol.ts。
  *
@@ -156,6 +165,15 @@ interface RoutingFile {
   revision: number;
   updated_at: number;
   engines: RoutingEngineEntry[];
+  /**
+   * 写出本快照的**池目录**（q-pool-sweep-isolation-breach；additive v1 字段）。
+   *
+   * 用途：切换清扫（`sweepDisabledPool`）的实例域证明 —— 清扫目标池目录与本字段不等时，
+   * 这份 routing 属**他实例域**（共享 / 别名 / 错配目录），整池按 external 永不杀（负控②）。
+   * 读面兼容：engine-client `parseRoutingSnapshot` 只校验 v/epoch/revision/updated_at/
+   * engines，未知字段一律忽略 ⇒ 旧 node 零感知（线协议不扩字段面）。
+   */
+  pool_dir: string;
 }
 
 /** 控制连接句柄（S10 codec 泵 + JSON-RPC pending 关联，消费方自持）。 */
@@ -258,22 +276,45 @@ async function readEngineState(
   }
 }
 
-/** 上一纪元 routing = 监督 manifest（模块级；读失败 → 空集合，保守）。 */
-async function readRoutingIds(routingPath: string): Promise<Set<string>> {
+/** 上一纪元 routing = 监督 manifest（模块级；读失败 → 空 manifest，保守）。 */
+interface RoutingManifest {
+  /** 上一纪元发布过的 engine id 集合（本 gateway 谱系归属证明）。 */
+  ids: Set<string>;
+  /**
+   * 写出该 routing 的池目录（additive `pool_dir`）；旧文件 / 形状不识别 ⇒ undefined
+   * （＝未知，走旧行为，不当「已证跨域」）。
+   */
+  poolDir: string | undefined;
+}
+
+async function readRoutingManifest(routingPath: string): Promise<RoutingManifest> {
   try {
     const raw = await readFile(routingPath, 'utf8');
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed) || parsed.v !== 1 || !Array.isArray(parsed.engines)) {
-      return new Set();
+      return { ids: new Set(), poolDir: undefined };
     }
     const ids = new Set<string>();
     for (const entry of parsed.engines) {
       if (isRecord(entry) && typeof entry.id === 'string') ids.add(entry.id);
     }
-    return ids;
+    const poolDir =
+      typeof parsed.pool_dir === 'string' && parsed.pool_dir.trim() !== ''
+        ? parsed.pool_dir
+        : undefined;
+    return { ids, poolDir };
   } catch {
-    return new Set();
+    return { ids: new Set(), poolDir: undefined };
   }
+}
+
+/** 同一池目录？只做路径归一（`..` / 尾分隔 / 相对段的机械归一，不做 realpath）。 */
+function isSamePoolDir(a: string, b: string): boolean {
+  const normalize = (value: string): string => {
+    const resolved = path.resolve(value);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  return normalize(a) === normalize(b);
 }
 
 /**
@@ -447,7 +488,10 @@ export interface PoolSweepResult {
   terminated: number;
   /** pid 死 / boot 前复用而清理的状态文件数。 */
   cleared: number;
-  /** 留置未动的 external engine 数（∉ manifest，永不杀）。 */
+  /**
+   * 留置未动的 external engine 数（∉ manifest，永不杀）。跨实例域整池留置时 =
+   * 该池目录的状态文件数（一个都不碰）。
+   */
   external: number;
 }
 
@@ -464,6 +508,10 @@ export interface PoolSweepResult {
  * - 清扫后无 engine 状态残留 → 删遗留 routing.json（gateway 唯一写者）；
  *   有 external 残留 → routing 留置（保守，不动 external 的发布态）。
  *
+ * 实例域守卫（q-pool-sweep-isolation-breach）：routing.json 自证的 `pool_dir` ≠ 本次
+ * `options.poolDir` ⇒ 这份 manifest 属他实例域（共享 / 别名 / 错配目录），**整池零写零杀**
+ * 并提前返回（含不删他域 routing）；`pool_dir` 缺失（pre-fix 旧文件）⇒ 未知 ⇒ 旧行为逐字。
+ *
  * 保守边界：routing 缺失/损坏 → manifest 空 → 全判 external 永不杀
  * （doStart 首次 start 同口径；判据只收紧不放松）。
  */
@@ -477,12 +525,27 @@ export async function sweepDisabledPool(options: PoolSweepOptions): Promise<Pool
 
   const entries = await readdir(enginesDir).catch(() => [] as string[]);
   const stateNames = entries.filter((name) => name.endsWith('.json'));
+  const manifest = await readRoutingManifest(routingPath);
+  // 实例域守卫（q-pool-sweep-isolation-breach · 第二因）：这份 routing 若自证属于**他实例域**
+  // （写出的 pool_dir ≠ 本次清扫目标池目录），则整份 manifest 失去归属证明力 ⇒ 整池零写零杀
+  // （不杀、不删状态文件、不删他域 routing），全部计外域留置。判据只收紧不放松。
+  if (manifest.poolDir !== undefined && !isSamePoolDir(manifest.poolDir, options.poolDir)) {
+    result.external = stateNames.length;
+    logger.warn(
+      'pool sweep: routing manifest belongs to another instance domain; pool left untouched',
+      {
+        recorded_pool_dir: manifest.poolDir,
+        sweep_pool_dir: options.poolDir,
+        engine_states: stateNames.length,
+      },
+    );
+    return result;
+  }
   if (stateNames.length === 0) {
     // 无 engine 状态：清遗留 routing（池已禁用，routing 不应再发布任何 engine）。
     await unlink(routingPath).catch(() => undefined); // benign: routing 文件清理尽力而为——残留由下次对账兜底。
     return result;
   }
-  const manifest = await readRoutingIds(routingPath);
   await Promise.all(
     stateNames.map(async (name) => {
       const id = name.slice(0, -'.json'.length);
@@ -498,7 +561,7 @@ export async function sweepDisabledPool(options: PoolSweepOptions): Promise<Pool
         logger.info('pool sweep: engine state cleared (pid dead)', { id, pid: state.pid });
         return;
       }
-      if (!manifest.has(id)) {
+      if (!manifest.ids.has(id)) {
         result.external += 1;
         logger.info('pool sweep: external engine left untouched (never killed)', {
           id,
@@ -631,7 +694,7 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
 
   /** 上一纪元 routing = 监督 manifest（见模块 doc）；读失败 → 空集合（全 external，保守）。 */
   async function readPreviousRoutingIds(): Promise<Set<string>> {
-    return readRoutingIds(routingPath);
+    return (await readRoutingManifest(routingPath)).ids;
   }
 
   // ── routing 发布（S5；唯一写者） ───────────────────────────
@@ -661,6 +724,8 @@ export function createPoolSupervisor(options: PoolSupervisorOptions): PoolSuperv
         data_token: member.dataToken,
         status: member.status === 'draining' ? ('draining' as const) : ('ready' as const),
       })),
+      // 实例域证明（additive）：切换清扫据此判「这份 manifest 是不是本池域的」。
+      pool_dir: options.poolDir,
     };
     const write = publishChain.then(() =>
       atomicWrite(routingPath, JSON.stringify(snapshot), {

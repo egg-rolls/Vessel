@@ -191,6 +191,7 @@ export {
   applyLayerWithSources,
   type ConfigLoadResult,
   DATA_DIR_CLI_MARKER_ENV,
+  getEnginePoolRoot,
   getUserConfigDir,
   getUserConfigPath,
   loadConfig,

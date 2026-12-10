@@ -13,7 +13,7 @@ import {
   type PoolTransport,
 } from '@vessel-agent/engine-client';
 import {
-  getUserConfigDir,
+  getEnginePoolRoot,
   loadConfig,
   resolveEffectiveApiKey,
   type VesselConfig,
@@ -365,11 +365,12 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
   let engineSupervisor: EngineSupervisor | undefined;
   if (config.toolsEngine?.mode === 'pool') {
     // 池 S20：node 数据面 = PoolTransport 直连 gateway 监督的 engine 池（替代 child supervisor）。
-    // poolDir = 用户全局配置目录 + engine-pool[-<instance>]（解释 (d)：--data-dir 不移动 poolDir，
-    // 隔离实例必须设 gateway.engine_pool.instance）。双开关缺省关：本分支仅 mode=pool 显式 opt-in。
+    // poolDir = **配置根** + engine-pool[-<instance>]（解释 (d)：--data-dir 仍不移动 poolDir；
+    // q-pool-sweep-isolation-breach：配置根经 getEnginePoolRoot()，隔离实例（--user-config）
+    // 落自己的池目录，不再指生产机器根）。双开关缺省关：本分支仅 mode=pool 显式 opt-in。
     const poolInstance = config.gateway?.enginePool?.instance;
     const poolDir = path.join(
-      getUserConfigDir(),
+      getEnginePoolRoot(),
       poolInstance !== undefined && poolInstance !== ''
         ? `engine-pool-${poolInstance}`
         : 'engine-pool',

@@ -17,7 +17,7 @@ import * as path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
   type ConfigSources,
-  getUserConfigDir,
+  getEnginePoolRoot,
   loadConfig,
   type VesselConfig,
 } from '../../../../packages/config/src/index';
@@ -605,11 +605,11 @@ function configuredHubDataDir(config: VesselConfig): string | undefined {
   return configured === undefined ? undefined : path.resolve(expandHome(configured));
 }
 
-/** poolDir 与平台启动侧同源（gateway-command.ts:2943-2950 先例；homedir 固定）。 */
+/** poolDir 与平台启动侧同源（**配置根** × engine-pool[-instance]；q-pool-sweep-isolation-breach）。 */
 function poolDirFor(config: VesselConfig): string {
   const poolInstance = config.gateway?.enginePool?.instance;
   return path.join(
-    getUserConfigDir(),
+    getEnginePoolRoot(),
     poolInstance !== undefined && poolInstance !== ''
       ? `engine-pool-${poolInstance}`
       : 'engine-pool',
