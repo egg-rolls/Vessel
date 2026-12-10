@@ -11,7 +11,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 
 # CLI 命令目录（command-spec 单源自动生成）
 
-> source_head: `6f0a15c3bcc60fc4102bde2e8e227cca3ca49c3e` ｜ schema_hash: `1462e42268fe9843e8c2e2b6f492b968c9719c2ef7e3d84da729cbad250e7d7c` ｜ 命令数: 158
+> source_head: `2b3f84d62c82c2a69e7fa1fa74947231ba324c55` ｜ schema_hash: `98290edf78869db5b4a4d44439924c33daa165733fce4648e73c8bedcd610e67` ｜ 命令数: 158
 > 单源＝`src/cli/command-spec/` 各域 `*_SCHEMA`（runtime import，零 codegen 依赖）；flag 语义复用 `src/cli/project.ts` 投射。
 > 本批＝C-a（纯读命令面）；lifecycle 标注（C-b）与幽灵检测（C-c）未含。陈旧检测：`bun run scripts/gen-cli-table.ts --check`。
 
@@ -301,7 +301,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | `hub node add` | 用一次性加入码从本节点加入 hub | — | — | — |
 | `start` | 启动本舰队（平台 + auto_start 节点/hub）；已运行跳过，失败如实报告不回滚。三层区分：舰队 vessel start / 组件 vessel gateway\|node\|hub start / 登记 vessel gateway nodes add（不启动） | [<name>] | --yes, --instance, --port, --all, --timeout, --data-dir | ✓ |
 | `stop` | 优雅停止舰队（等活跃 run 自然跑完，不限时 + 进度；--force 切断 run 并审计）；--connect 远程停 | — | --yes, --force, --timeout, --instance, --port, --all, --connect, --connect-token, --ca, --data-dir, --wait-runs | ✓ |
-| `restart` | 舰队冷重启（停 node，缺省等 run 跑完再停）；平台代码更新优先 vessel gateway restart（保 node、run 不断）；[name] 定向实例或登记 node（缺省整舰队）；--force 传播到 stop 段；--self 预约自重启（立即返回，编排者等触发 run 完成后重启，重启后自动续段 + inbox 重投，--prompt 可选留话） | [<name>] | --yes, --force, --timeout, --instance, --port, --all, --data-dir, --self, --prompt, --session, --run, --wait-timeout, --wait-runs, --orchestrate(hidden), --handoff(hidden), --keep-platform | ✓ |
+| `restart` | 舰队冷重启（停 node，缺省等 run 跑完再停）；平台代码更新优先 vessel gateway restart（保 node、run 不断）；[name] 定向实例或登记 node（缺省整舰队）；--force 传播到 stop 段；--self 预约自重启（立即返回，编排者等触发 run 完成后重启，重启后自动续段 + inbox 重投，--prompt 可选留话） | [<name>] | --yes, --force, --timeout, --instance, --port, --all, --data-dir, --self, --prompt, --session, --run, --wait-timeout, --wait-runs, --orchestrate(hidden), --handoff(hidden), --keep-platform, --preflight, --json | ✓ |
 | `agent` | 成员生命周期与消息投递 | — | — | — |
 | `agent create` | 创建成员（名字/模型/可见性/系统提示词/工作目录） | — | --json, --name, --model, --visibility, --system-prompt, --startup-prompt, --startup-prompt-file, --workspace, --connect, --connect-token, --ca, --node | ✓ |
 | `agent hire` | 雇佣一名 contractor（idle·不起 run） | — | --json, --name, --model, --visibility, --workspace, --connect, --connect-token, --ca, --node | ✓ |
@@ -419,6 +419,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | --timeout | — | number | <dur> | 等待上限（如 10s / 500ms） | — | — | — |
 | --wait-timeout | — | number | <dur> | 自重启编排者等触发 run 完成的预算（如 120s；超时不重启） | — | — | — |
 | --wait-runs | — | boolean | — | 等整 run 自然完成（at=run-end）；缺省在下一安全边界暂停，重启后自动续跑 | — | — | — |
+| --preflight | — | boolean | — | 只读重启预检：回答能不能重启、为什么不能（含 pid 与进程不一致）、该用哪条命令——不写盘不重启 | — | — | — |
 | --older-than | — | number | <dur> | 可选叠加：只清归档 / 停用时刻早于该值的对象（如 30d / 12h；裸数字按天；不传就不看时间） | — | — | — |
 | --out | — | dynamic | <path> | 结果写入该路径 | — | — | — |
 | --filter | — | dynamic | <tag> | 只跑匹配 tag 的用例（可重复） | — | — | — |

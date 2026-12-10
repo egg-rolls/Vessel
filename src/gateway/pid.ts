@@ -148,7 +148,12 @@ export function isGatewayCommandLine(commandLine: string): boolean {
   if (commandLine.trim() === '') return false;
   const vessel = /(^|[\\/\s])vessel(\.cmd|\.exe|\.js)?\b|src[\\/]cli\.(ts|js)\b|\bcli\.(ts|js)\b/i;
   if (!vessel.test(commandLine)) return false;
-  return /\bgateway\b[\s\S]*\bstart\b|(?:^|\s)--serve\b/i.test(commandLine);
+  // q-restart-preflight（R-20）：进程入口不止 `gateway start`——生产实际是
+  // `bun …\src\cli.ts node start`（vessel node start 也持有 node 的 gateway.pid），
+  // `server start` 同理。只认 `gateway … start` 会把**活节点**判成 pid 复用
+  // （isReusedPidForeign=true）⇒ spawn 守卫/实例锁回收误放行（双跑风险）。
+  // 方向只收紧「判非 gateway」这一侧：命令行仍须带 vessel/cli 入口才算本家进程。
+  return /\b(?:gateway|node|server)\b[\s\S]*\bstart\b|(?:^|\s)--serve\b/i.test(commandLine);
 }
 async function readLinuxCmdline(pid: number): Promise<string | undefined> {
   try {

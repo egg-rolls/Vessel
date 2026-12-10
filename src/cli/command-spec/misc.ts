@@ -797,6 +797,9 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
       '--orchestrate',
       '--handoff',
       '--keep-platform',
+      // q-restart-preflight（R-20）：只读预检（can/cannot＋原因＋该用哪条命令）。
+      '--preflight',
+      '--json',
     ],
     flagOverrides: {
       '--port': gatewayPortOverride('restart'),
@@ -834,6 +837,14 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
       if (name !== undefined && hasSelector) {
         return 'restart <name> cannot be combined with --instance, --port, or --all';
       }
+      // q-restart-preflight：--preflight 是只读面（不 stop/start），与内部编排者模式互斥；
+      // --json 只服务预检（restart 破坏段保持人类可读输出）。
+      if (f['--preflight'] === true && f['--orchestrate'] === true) {
+        return 'restart --preflight cannot be combined with --orchestrate';
+      }
+      if (f['--json'] === true && f['--preflight'] !== true) {
+        return 'restart --json requires --preflight (only the read-only preflight emits JSON)';
+      }
       return null;
     },
     load: async () => {
@@ -842,6 +853,18 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
         run: async (parsed) => {
           const f = parsed.flags;
           const name = parsed.positionals[0];
+          // q-restart-preflight（R-20）：只读预检独立命令面（不进入 restart 破坏段）。
+          if (f['--preflight'] === true) {
+            const { restartPreflightCommand } = await import(
+              '../commands/fleet/restart-preflight-command'
+            );
+            return restartPreflightCommand({
+              json: f['--json'] === true,
+              ...(f['--data-dir'] !== undefined ? { dataDir: f['--data-dir'] } : {}),
+              ...(f['--wait-timeout'] !== undefined ? { waitTimeoutMs: f['--wait-timeout'] } : {}),
+              at: f['--wait-runs'] === true ? 'run-end' : 'boundary',
+            });
+          }
           return restartFleetCommand({
             ...(name !== undefined ? { name } : {}),
             yes: f['--yes'],

@@ -302,6 +302,8 @@ export const zhCN = {
   'flag.timeout': '等待上限（如 10s / 500ms）',
   'flag.waitTimeout': '自重启编排者等触发 run 完成的预算（如 120s；超时不重启）',
   'flag.waitRuns': '等整 run 自然完成（at=run-end）；缺省在下一安全边界暂停，重启后自动续跑',
+  'flag.preflight':
+    '只读重启预检：回答能不能重启、为什么不能（含 pid 与进程不一致）、该用哪条命令——不写盘不重启',
   'flag.self': '预约自重启：立即返回，编排者等触发 run 到达断点后优雅重启，重启后自动续接',
   'flag.prompt': '自重启可选留话（受理时投进 inbox，重启后 unread 重投）',
   'flag.session': '触发者会话 id（缺省读 VESSEL_SESSION_ID）',

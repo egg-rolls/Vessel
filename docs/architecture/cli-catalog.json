@@ -1,7 +1,7 @@
 {
-  "source_head": "6f0a15c3bcc60fc4102bde2e8e227cca3ca49c3e",
-  "generated_at": "2026-12-11T04:39:42.012Z",
-  "schema_hash": "1462e42268fe9843e8c2e2b6f492b968c9719c2ef7e3d84da729cbad250e7d7c",
+  "source_head": "2b3f84d62c82c2a69e7fa1fa74947231ba324c55",
+  "generated_at": "2026-12-11T05:14:48.203Z",
+  "schema_hash": "98290edf78869db5b4a4d44439924c33daa165733fce4648e73c8bedcd610e67",
   "command_count": 158,
   "commands": [
     {
@@ -4904,6 +4904,22 @@
           "required": false,
           "placeholder": null,
           "help_key": "flag.keepPlatform"
+        },
+        {
+          "name": "--preflight",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.preflight"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
         }
       ],
       "exclusive": [["--instance", "--port", "--all"]],

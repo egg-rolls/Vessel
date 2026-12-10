@@ -370,6 +370,8 @@ export const FLAG_DEFS = {
   },
   // q-restart-p2a（§11.3 裁定①）：run-end 断点的 CLI 拼写（缺省 boundary 安全点暂停）。
   '--wait-runs': { flag: '--wait-runs', value: { kind: 'boolean' }, help: 'flag.waitRuns' },
+  // q-restart-preflight（R-20）：只读重启预检（can/cannot＋原因＋正确命令）。
+  '--preflight': { flag: '--preflight', value: { kind: 'boolean' }, help: 'flag.preflight' },
   '--older-than': {
     flag: '--older-than',
     value: { kind: 'number', placeholder: '<dur>', parse: parseOlderThanMs },

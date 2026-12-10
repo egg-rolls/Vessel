@@ -335,6 +335,8 @@ export const en: Record<MessageKey, string> = {
     'self-restart orchestrator budget to wait for the triggering run (e.g. 120s; aborts on timeout)',
   'flag.waitRuns':
     'wait for whole runs to finish (at=run-end); default stops at the next safe boundary and auto-resumes after restart',
+  'flag.preflight':
+    'read-only restart preflight: can/cannot + why (incl. pid-vs-process mismatch) + which command to use — no writes, no restart',
   'flag.self':
     'reserve a self-restart: returns immediately; orchestrator restarts gracefully after the triggering run reaches the stop point',
   'flag.prompt':
