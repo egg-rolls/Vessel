@@ -294,6 +294,49 @@ describe('R-26 v5 快照传输缝（canary W-1210-FE-B FAIL 根因·PM 裁③·�
   });
 });
 
+describe('R-26 v5d 拓扑锚定（PM 裁 a·canary 第三轮 G1 根因·纯函数缝）', () => {
+  test('pickAnchor：首个非选中 registry 节点（选中 node 自身死亡仍可学）', () => {
+    expect(wiringMod.pickAnchor(['A', 'B'], 'B', null)).toBe('A');
+    expect(wiringMod.pickAnchor(['A', 'B', 'C'], 'A', null)).toBe('B');
+  });
+  test('pickAnchor：单 node fleet 回退选中（诚实边界·平台亦死连接横幅承载）', () => {
+    expect(wiringMod.pickAnchor(['A'], 'A', null)).toBe('A');
+    expect(wiringMod.pickAnchor([], null, null)).toBeNull();
+  });
+  test('pickAnchor：last-known-good 保持（候选内不跳锚）·失效回默认', () => {
+    expect(wiringMod.pickAnchor(['A', 'B'], 'B', 'B')).toBe('B');
+    expect(wiringMod.pickAnchor(['A', 'B'], 'B', 'C')).toBe('A');
+  });
+  test('nextAnchor：候选序环回轮换', () => {
+    expect(wiringMod.nextAnchor(['A', 'B'], 'A')).toBe('B');
+    expect(wiringMod.nextAnchor(['A', 'B'], 'B')).toBe('A');
+    expect(wiringMod.nextAnchor(['A'], 'A')).toBe('A');
+    expect(wiringMod.nextAnchor([], null)).toBeNull();
+  });
+  test('loadFleetSnapshot：node-fault⇒onNodeFault 轮换钩子＋loud 0（D4 抑制）', async () => {
+    const store = new storeMod.NodeReachabilityStore();
+    const { rpc } = (() => {
+      const r = async <T,>(): Promise<T> => {
+        throw new nodeMod.GatewayHttpError('node_unreachable', 'x', 502);
+      };
+      return { rpc: r };
+    })();
+    const loud: string[] = [];
+    let rotated = 0;
+    await wiringMod.loadFleetSnapshot(
+      rpc,
+      store,
+      (d) => loud.push(d),
+      () => true,
+      () => {
+        rotated += 1;
+      },
+    );
+    expect(rotated).toBe(1);
+    expect(loud.length).toBe(0);
+  });
+});
+
 describe('R-26 源码锁（防漂移）', () => {
   const read = async (rel: string) => {
     const { readFile } = await import('node:fs/promises');
@@ -356,7 +399,11 @@ describe('R-26 源码锁（防漂移）', () => {
     expect(wiring).not.toContain('platformClient.rpc');
     // v5c：源锁锁**正典形态**非现实现快照（canary 第二轮方法学注记②·旧锁钉死缺 proxy 缺陷形态）
     // 正典＝ConnectionProvider:208 proxyMode?{proxy:true}:{}；此 client 仅平台模式构造⇒proxy 恒真
-    expect(wiring).toContain('new GatewayClient(nodeUrl, { proxy: true })');
+    expect(wiring).toContain('new GatewayClient(anchorUrl, { proxy: true })');
+    // v5d 拓扑正典（PM 裁 a·ADR D2 注记）：锚定 registry 活 node 非选中 node（G1 自指盲区修）
+    expect(wiring).toContain('proxyNodeBaseUrls[anchor]');
+    expect(wiring).toContain('pickAnchor(candidates, selectedNodeId, anchorId)');
+    expect(wiring).not.toContain('new GatewayClient(nodeUrl'); // 单绑选中 node 不回潮
     // fail-loud（PM 裁③）：isNodeFaultError 守卫＋loud toast·禁静默 catch
     expect(wiring).toContain('isNodeFaultError');
     expect(wiring).toContain('nodes.fleet.snapshotFailed');
