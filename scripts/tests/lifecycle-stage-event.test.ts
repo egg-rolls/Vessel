@@ -14,6 +14,8 @@
  * 纯函数测试：零 IO、零端口、零进程；时钟全注入（不依赖真实时间）。
  */
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   assertLifecycleActionId,
   assertLifecycleStageInput,
@@ -34,6 +36,9 @@ import {
   type LifecycleComponentState,
   type LifecycleComponentVerdict,
 } from '../../src/cli/commands/fleet/restart-criteria';
+
+const readSource = (rel: string): string =>
+  readFileSync(join(import.meta.dir, '../..', rel), 'utf8');
 
 const ACTION_ID = 'act_0123456789ab';
 const ACTOR = lifecycleActorFromSourceMarker('cli:gateway', 'agent');
@@ -292,5 +297,31 @@ describe('lifecycle.stage: 单流共用 + lifecycle.result 不互替', () => {
     expect(line).not.toContain('lifecycle.stage');
     // 基线形状未被本模块改动（before 只是判据输入，不参与 result 字段）。
     expect(before[0]?.pid).toBe(111);
+  });
+});
+
+describe('lifecycle.stage: 关键接线存在性（L-125 rebase 复测）', () => {
+  it('stopGateway：per-entry stop_requested/stopping + drain_unavailable + action_id 透传', () => {
+    const src = readSource('src/cli/commands/gateway/gateway-command.ts');
+    expect(src).toContain("stage: 'stop_requested', component: stageComponent");
+    expect(src).toContain("stage: 'stopping', component: stageComponent");
+    expect(src).toContain("reason: 'drain_unavailable'");
+    expect(src).toContain('lifecycle_action_id: lifecycleStage.actionId');
+  });
+
+  it('平台受理点：同 action_id + stop_requested；stuck 归一为受控 reason', () => {
+    const rpc = readSource('packages/serve/src/platform/rpc.ts');
+    expect(rpc).toContain('lifecycle_action_id');
+    expect(rpc).toContain("stage: 'stop_requested'");
+    const gateway = readSource('src/cli/commands/gateway/gateway-command.ts');
+    expect(gateway).toContain('normalizeLifecycleReason(child.reason, child.kind)');
+  });
+
+  it('hub deferred 挂点：stopped partial hub_confirm_timeout（不改 deferredHubVerdicts 判定）', () => {
+    const src = readSource('src/cli/commands/fleet/restart-command.ts');
+    expect(src).toContain('deferredHubOnly');
+    expect(src).toContain("reason: 'hub_confirm_timeout'");
+    expect(src).toContain('deferredHubVerdicts');
+    expect(src).toContain('blockStartOnStuckStop');
   });
 });

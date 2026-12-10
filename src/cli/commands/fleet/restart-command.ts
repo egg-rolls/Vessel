@@ -420,7 +420,9 @@ async function restartChildrenKeepPlatform(
   emitStopTerminals(lifecycleStage, childrenBefore, { deferredHubOnly: hubOnlyStuck });
   emitRestarting(
     lifecycleStage,
-    childrenBefore.filter((component) => component.pid === undefined || !isProcessAlive(component.pid)),
+    childrenBefore.filter(
+      (component) => component.pid === undefined || !isProcessAlive(component.pid),
+    ),
   );
   // 启＝hub→node（反向）。hub 本未运行 ⇒ 不新 spawn（skipped:not-running 由判据回报）。
   let failedStep: string | undefined;
