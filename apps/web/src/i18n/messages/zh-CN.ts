@@ -1160,6 +1160,7 @@ export const messages = {
   'nodes.field.role': '角色',
   'nodes.health.ok': '可达',
   'nodes.fleet.stateTitle': 'fleet 状态（平台注册表读时派生）',
+  'nodes.fleet.snapshotFailed': 'fleet 快照读取失败：{detail}',
   'nodes.health.error': '不可达',
   'nodes.health.loading': '读取中…',
   'nodes.health.unknown': '未知',

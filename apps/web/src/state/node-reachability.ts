@@ -4,7 +4,9 @@
  * 两来源、一个权威（V-18：订阅层对≠集成对，不变量先钉死）：
  * - **事件源**＝`node.reachability_changed`（平台代理探活迁移·WS 桥注入·live-only seq 恒 0）。
  *   只加速迁移，**不参与任何 seq 记账**（与 InboxSignalStore 同范式，不进 EventStore）。
- * - **快照源**＝`platform.fleet.list`（读时派生·pid 存活权威·无周期滞后）＝**对账权威**：
+ * - **快照源**＝`platform.fleet.list` 走 **node canonical 面**（GatewayClient /v1/rpc·
+ *   v5 修：平台 POST /platform/rpc allowlist 无 fleet.*·平台/node RPC 面分离 V-17）·
+ *   读时派生·pid 存活权威·无周期滞后＝**对账权威**：
  *   每次快照覆盖事件态；重连漏事件 / 首探静默基线（serve tracker 首次观测不发事件）
  *   ⇒ 初始故障态一律由快照建立。
  *

@@ -1221,6 +1221,7 @@ export const messages: Record<keyof typeof zhMessages, string> = {
   'nodes.field.role': 'Role',
   'nodes.health.ok': 'Reachable',
   'nodes.fleet.stateTitle': 'Fleet state (read-time derived from the platform registry)',
+  'nodes.fleet.snapshotFailed': 'Fleet snapshot read failed: {detail}',
   'nodes.health.error': 'Unreachable',
   'nodes.health.loading': 'Loading…',
   'nodes.health.unknown': 'Unknown',

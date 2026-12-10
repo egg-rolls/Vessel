@@ -30,10 +30,12 @@ type Harness = typeof import('../../apps/web/src/testing/node-fault-harness');
 type StoreMod = typeof import('../../apps/web/src/state/node-reachability');
 type ReconnectMod = typeof import('../../apps/web/src/gateway/reconnect');
 type NodeMod = typeof import('../../apps/web/src/gateway/node');
+type WiringMod = typeof import('../../apps/web/src/state/use-node-reachability');
 let harness: Harness;
 let storeMod: StoreMod;
 let reconnect: ReconnectMod;
 let nodeMod: NodeMod;
+let wiringMod: WiringMod;
 
 beforeAll(async () => {
   GlobalRegistrator.register();
@@ -42,6 +44,7 @@ beforeAll(async () => {
   storeMod = await import('../../apps/web/src/state/node-reachability');
   reconnect = await import('../../apps/web/src/gateway/reconnect');
   nodeMod = await import('../../apps/web/src/gateway/node');
+  wiringMod = await import('../../apps/web/src/state/use-node-reachability');
 }, 30_000); // 冷启动（首次 transpile 缓存）可超默认 5s；显式放宽防门 6 偶发假红
 
 afterAll(() => {
@@ -215,6 +218,82 @@ describe('R-26 G1 · node 级错误不进全局 toast（真实生产抑制径）
   });
 });
 
+describe('R-26 v5 快照传输缝（canary W-1210-FE-B FAIL 根因·PM 裁③·行为级）', () => {
+  // 缝＝wiring 走哪个 RPC 面＋失败是否 loud。旧 PlatformClient 径 not_found 被静默吞
+  // ⇒ 快照永不到 ⇒ faultFor 恒 null（342 全绿因 store 直喂 mock·wiring 无测）。
+  function rpcSpy(result: unknown, error?: unknown) {
+    const calls: { method: string; params: unknown }[] = [];
+    const rpc = async <T,>(method: string, params?: unknown): Promise<T> => {
+      calls.push({ method, params });
+      if (error !== undefined) throw error;
+      return result as T;
+    };
+    return { calls, rpc };
+  }
+
+  test('快照成功 ⇒ 方法名 platform.fleet.list＋整份覆盖＋fleetLoaded（G1 初始态建立）', async () => {
+    const store = new storeMod.NodeReachabilityStore();
+    const { calls, rpc } = rpcSpy({
+      fleets: [fleetRow('down', { node_id: NODE_ID, reason: 'dead' })],
+    });
+    const loud: string[] = [];
+    await wiringMod.loadFleetSnapshot(rpc, store, (d) => loud.push(d));
+    expect(calls.length).toBe(1);
+    expect(calls[0].method).toBe('platform.fleet.list');
+    expect(store.getSnapshot().fleetLoaded).toBe(true);
+    expect(store.faultFor({ nodeId: NODE_ID })?.reason).toBe('dead');
+    expect(loud.length).toBe(0);
+  });
+
+  test('not_found/传输错误 ⇒ fail-loud（PM 裁③：静默吞错比错误本身贵·R-35 同族）', async () => {
+    const store = new storeMod.NodeReachabilityStore();
+    const { rpc } = rpcSpy(
+      null,
+      new nodeMod.GatewayHttpError('not_found', 'method not found', 404),
+    );
+    const loud: string[] = [];
+    await wiringMod.loadFleetSnapshot(rpc, store, (d) => loud.push(d));
+    expect(loud.length).toBe(1); // 必须 loud——旧静默 catch 在此 FAIL
+    expect(store.getSnapshot().fleetLoaded).toBe(false);
+  });
+
+  test('node-fault 错误 ⇒ D4 抑制（不进全局 toast·inline 提示面承载）', async () => {
+    const store = new storeMod.NodeReachabilityStore();
+    const { rpc } = rpcSpy(null, new nodeMod.GatewayHttpError('node_unreachable', 'x', 502));
+    const loud: string[] = [];
+    await wiringMod.loadFleetSnapshot(rpc, store, (d) => loud.push(d));
+    expect(loud.length).toBe(0);
+  });
+
+  test('disposed（isActive=false）⇒ 不覆盖不 loud（卸载守卫）', async () => {
+    const store = new storeMod.NodeReachabilityStore();
+    const { rpc } = rpcSpy({ fleets: [fleetRow('down', { node_id: NODE_ID })] });
+    const loud: string[] = [];
+    await wiringMod.loadFleetSnapshot(
+      rpc,
+      store,
+      (d) => loud.push(d),
+      () => false,
+    );
+    expect(store.getSnapshot().fleetLoaded).toBe(false);
+    expect(loud.length).toBe(0);
+  });
+
+  test('负控：旧静默 catch 径（吞 not_found）⇒ loud 判据必 FAIL（证分辨力）', async () => {
+    const legacySilent = async (rpc: () => Promise<unknown>) => {
+      try {
+        await rpc();
+      } catch {
+        /* 旧径：静默吞——PM 裁③废 */
+      }
+    };
+    const loud: string[] = [];
+    const { rpc } = rpcSpy(null, new nodeMod.GatewayHttpError('not_found', 'x', 404));
+    await legacySilent(rpc);
+    expect(loud.length).toBe(0); // 旧径吞错 ⇒ 「loud≥1」判据 FAIL（与真实新径同套断言）
+  });
+});
+
 describe('R-26 源码锁（防漂移）', () => {
   const read = async (rel: string) => {
     const { readFile } = await import('node:fs/promises');
@@ -267,5 +346,22 @@ describe('R-26 源码锁（防漂移）', () => {
     const store = await read('state/node-reachability.ts');
     expect(store).toContain("from '@vessel-agent/serve/platform/reachability'");
     expect(store).not.toContain("state === 'down' ?"); // 不手写映射副本
+  });
+
+  test('v5 快照传输面源锁：wiring 走 node canonical 面（GatewayClient）·禁 PlatformClient·失败 fail-loud', async () => {
+    const wiring = await read('state/use-node-reachability.ts');
+    // node 面（/v1/rpc）——平台 POST /platform/rpc allowlist 无 fleet.*（V-17 面分离）
+    expect(wiring).toContain("import { GatewayClient } from '../gateway/client'");
+    expect(wiring).not.toContain("from '../gateway/platform'"); // 旧错误面 import 不回潮
+    expect(wiring).not.toContain('platformClient.rpc');
+    expect(wiring).toContain('new GatewayClient(nodeUrl)');
+    // fail-loud（PM 裁③）：isNodeFaultError 守卫＋loud toast·禁静默 catch
+    expect(wiring).toContain('isNodeFaultError');
+    expect(wiring).toContain('nodes.fleet.snapshotFailed');
+    expect(wiring).not.toMatch(/catch\s*\{\s*\/\//); // 无空静默 catch
+    const en = await read('i18n/messages/en.ts');
+    const zh = await read('i18n/messages/zh-CN.ts');
+    expect(en).toContain('nodes.fleet.snapshotFailed');
+    expect(zh).toContain('nodes.fleet.snapshotFailed');
   });
 });
