@@ -21,7 +21,7 @@ triggers: [federation, peers, node_id, team_id, token_env, token_secret, directi
 | `federation.allow_file_secrets` | 布尔 | **true** | `false` ⇒ 平台密钥库不可用时**不**回退到 0600 文件（fail-closed） |
 | `federation.peers[]` | 数组 | `[]` | 见下表 |
 
-> ⚠ 事实标注：`packages/config/src/types/team.ts:58` 的注释写「缺省关闭」，但**运行时判定是 `enabled: federation?.enabled !== false`**（`src/federation/federation-config.ts:206`）——即**缺省开**。本页按运行时代码写。两者不一致，待裁（见页尾「已知文档/代码不一致」）。
+> ⚠ 事实标注：`packages/config/src/types/team.ts:58` 的注释曾写「缺省关闭」，但**运行时判定是 `enabled: federation?.enabled !== false`**（`src/federation/federation-config.ts:206`）——即**缺省开**。本页按运行时代码写。注释已由后端域裁定**改为匹配实现**（`b4016263`，分支 `feat/federation-default-comment`，待合入 main）；合入后本条注记即可删除。
 
 ## `peers[]` 每字段
 
@@ -71,9 +71,11 @@ vessel config explain federation.peers --json
 - 「非回环 peer 用 http 起不来」→ 非回环必须 https（校验期就报，不给你明文通道）。
 - 「`federation` 整块没写，是不是关的」→ **是开的**（无 peer 时不产生流量）；要关就显式 `enabled: false`。
 
-## 已知文档/代码不一致（待裁，不在此处下结论）
+## 注释与实现的一致性（已处置·记录备查）
 
-`packages/config/src/types/team.ts:58` 注释：「缺省关闭；不做自动发现」；`src/federation/federation-config.ts:206` 实现：`enabled: federation?.enabled !== false`（缺省开）。本页取**实现**。修订注释放哪一侧，属产品口径决定。
+`packages/config/src/types/team.ts:58` 原注释「缺省关闭；不做自动发现」与 `src/federation/federation-config.ts:206` 实现 `enabled: federation?.enabled !== false`（缺省开）方向相反。
+
+处置结果：**改注释匹配实现**（不缩小现有能力）——`b4016263`，分支 `feat/federation-default-comment`，**待合入 main**。本页按实现写，即终态口径。
 
 ## 出处
 
