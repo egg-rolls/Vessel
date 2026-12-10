@@ -13,18 +13,19 @@ triggers: [安装, 部署, 快速开始, quickstart, first session]
 
 ## 本页目录（已就绪页面）
 
-> J2 计数区：本节行数＝本目录**活跃页**数（不含 `INDEX.md`、不含 `_archive/`）。Phase 1 阶段为 0，Phase 2 逐页补齐。
+> J2 计数区：本节**数据行数＝本目录活跃页数**（活跃页＝本目录下不含 `INDEX.md`、不含 `_archive/` 的 `.md`）。
 
-（暂无——Phase 2 落地后在此登记）
+| 页面 | 一句话 |
+|---|---|
+| [`install.md`](install.md) | 源码／Docker／反代三种形态的前置与边界、端口段、装完必跑的三条只读自检 |
+| [`first-session.md`](first-session.md) | 起进程 → 看见回复 → （可选）连 hub，含**无 API Key 的 mock 路径**与每步自检 |
+| [`inline-note.md`](inline-note.md) | **三条就地解释**：`no-token`／`engine_unavailable`／pool 双开关——多数情况不用动手 |
 
-## 计划页面（Phase 2 · **不计入 J2**）
+## 待迁移（**不计入 J2**）
 
 | 页面 | 状态 | 说明 |
 |---|---|---|
-| `install.md` | 计划中 | 安装与部署（含端口占用与反向代理注意事项） |
-| `quickstart.md` | **迁移中**（源：`user/quickstart.md`，逐行搬） | 最小可行路径 |
-| `first-session.md` | 计划中 | 起 node → 连 hub → 建会话 → 看见回复 |
-| `inline-note.md` | 计划中 | **就地三行解释**（见下） |
+| `quickstart.md` | **未迁移**（源：`user/quickstart.md`，M5 逐行搬） | 逐步安装命令仍在原处 `docs/user/quickstart.md`；本页目录不重复其内容 |
 
 ## 就地三行解释（先看这个，少走弯路）
 
