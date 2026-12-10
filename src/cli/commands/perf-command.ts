@@ -60,7 +60,11 @@ export const PERF_DEFAULT_WARMUP = 1;
 export const PERF_MESSAGE_WINDOW = 50;
 /** 新鲜度断言：任一面 > 5s 即复现（R-02 端到端阈值口径）。 */
 export const PERF_FRESHNESS_SLOW_MS = 5_000;
-/** 单笔投递的可见等待上限（inbox 面每个样本一次投递）。 */
+/**
+ * 单笔投递的可见等待上限**缺省值**（inbox 面每个样本一次投递）。
+ * 用户给了 `--timeout` 就按用户的预算走（`options.freshnessTimeoutMs`）；此前硬编码 30s
+ * 导致 10 样本空等 25 分钟（ops 报的 bug 2）。
+ */
 export const PERF_DELIVERY_TIMEOUT_MS = 30_000;
 export const PERF_FRESHNESS_TIMEOUT_MS = 30_000;
 const POLL_INTERVAL_MS = 200;
@@ -348,7 +352,17 @@ export interface PerfRpcJson {
   detail_session_id?: string;
   agent_id?: string;
   faces: Partial<
-    Record<PerfFace, { rpc: string; mode: 'read' | 'delivery'; stats: DurationStats }>
+    Record<
+      PerfFace,
+      {
+        rpc: string;
+        mode: 'read' | 'delivery';
+        stats: DurationStats;
+        /** 该面本次**未测**（不是失败）：如空闲态的 inbox 面（直投不排队，读面必空）。 */
+        skipped?: boolean;
+        skip_reason?: string;
+      }
+    >
   >;
   data_scale: DataScale;
   server_timing?: { methods: RpcTimingMethodSnapshot[]; omitted_methods: number } | null;
@@ -365,7 +379,11 @@ export interface FreshnessResult {
   delivered_at: number;
   poll_interval_ms: number;
   timeout_ms: number;
-  faces: Record<PerfFace, { visible_s: number | null; within_5s: boolean }>;
+  /**
+   * 三面可见时间。`applicable:false` = 该面在本次测量里**没有意义**（如空闲态 inbox：
+   * 直投不排队，读面永远空），不参与 `reproduced_over_5s` 判定，也不得被当成「慢」。
+   */
+  faces: Record<PerfFace, { visible_s: number | null; within_5s: boolean; applicable: boolean }>;
   reproduced_over_5s: boolean;
   errors: string[];
 }
@@ -493,6 +511,8 @@ async function runFreshnessProbe(input: {
   target: ControlPlaneTarget;
   agentId: string | undefined;
   sessionId: string;
+  /** 空闲态：inbox 读面结构上测不到（直投不排队），该面标 applicable:false 且不参与判定。 */
+  idle: boolean;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   timeoutMs: number;
@@ -500,9 +520,9 @@ async function runFreshnessProbe(input: {
   const { target, now, sleep } = input;
   const errors: string[] = [];
   const faces: FreshnessResult['faces'] = {
-    list: { visible_s: null, within_5s: false },
-    detail: { visible_s: null, within_5s: false },
-    inbox: { visible_s: null, within_5s: false },
+    list: { visible_s: null, within_5s: false, applicable: input.sessionId !== '' },
+    detail: { visible_s: null, within_5s: false, applicable: input.sessionId !== '' },
+    inbox: { visible_s: null, within_5s: false, applicable: !input.idle },
   };
   const result: FreshnessResult = {
     marker: '',
@@ -551,12 +571,11 @@ async function runFreshnessProbe(input: {
     faces[face].within_5s = seconds <= PERF_FRESHNESS_SLOW_MS / 1000;
   };
   const allVisible = (): boolean =>
-    faces.inbox.visible_s !== null &&
-    (sessionId === '' || (faces.detail.visible_s !== null && faces.list.visible_s !== null));
+    PERF_FACES.every((name) => !faces[name].applicable || faces[name].visible_s !== null);
 
   const deadline = deliveredAt + input.timeoutMs;
   while (now() < deadline && !allVisible()) {
-    if (faces.inbox.visible_s === null) {
+    if (faces.inbox.applicable && faces.inbox.visible_s === null) {
       try {
         const snapshot = await target.request<unknown>('agents.inbox', {
           agent_id: input.agentId,
@@ -609,8 +628,12 @@ async function runFreshnessProbe(input: {
   if (sessionId === '') {
     errors.push('freshness: no session bound to the agent (detail/list faces unmeasurable)');
   }
+  // 只在**有意义**的面上判「>5s 复现」：非 applicable 面（空闲 inbox／无绑定会话）不参与，
+  // 否则「测不到」会被误算成「慢」，直接把 canary 门禁刷成假越界（ops 报的 Bug 3）。
   result.reproduced_over_5s = PERF_FACES.some(
-    (face) => faces[face].visible_s === null || (faces[face].visible_s ?? 0) > 5,
+    (face) =>
+      faces[face].applicable &&
+      (faces[face].visible_s === null || (faces[face].visible_s ?? 0) > 5),
   );
   return result;
 }
@@ -761,6 +784,21 @@ export async function perfRpcCommand(options: PerfRpcOptions = {}): Promise<Comm
 
     // ── ⑥ 采样 ──
     for (const face of faces) {
+      // 空闲态的 inbox 面**结构上测不到**：直投不排队 ⇒ 消息不会在 agents.inbox 停留，
+      // 每个样本都会空等到超时（ops 的空等 25 分钟）。这里直接跳过并如实标注，
+      // 不写、不 timeout、不计错（`skipped` 不是失败）。
+      if (face === 'inbox' && !isBusy(out.idle)) {
+        out.faces.inbox = {
+          rpc: FACE_RPC.inbox,
+          mode: 'delivery',
+          skipped: true,
+          skip_reason:
+            'node is idle: direct delivery never queues, so agents.inbox cannot show the marker ' +
+            '(measure this face with --allow-busy on a busy node)',
+          stats: summarizeDurations([], 0),
+        };
+        continue;
+      }
       const durations: number[] = [];
       let faceErrors = 0;
       for (let i = 0; i < samples; i += 1) {
@@ -806,7 +844,9 @@ export async function perfRpcCommand(options: PerfRpcOptions = {}): Promise<Comm
           agentId: options.agent,
           now,
           sleep,
-          timeoutMs: PERF_DELIVERY_TIMEOUT_MS,
+          // `--timeout`（freshnessTimeoutMs）是**投递/新鲜度共用的等待预算**：给了就用，
+          // 没给才落到 30s 缺省。此前硬编码 30s 导致 10 样本空等 25 分钟（ops 报的 bug）。
+          timeoutMs: options.freshnessTimeoutMs ?? PERF_DELIVERY_TIMEOUT_MS,
         });
         if (delivery.visible) {
           durations.push(delivery.ms);
@@ -843,6 +883,7 @@ export async function perfRpcCommand(options: PerfRpcOptions = {}): Promise<Comm
         target,
         agentId: options.agent,
         sessionId: detailSessionId,
+        idle: !isBusy(out.idle),
         now,
         sleep,
         timeoutMs: options.freshnessTimeoutMs ?? PERF_FRESHNESS_TIMEOUT_MS,

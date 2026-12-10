@@ -291,14 +291,8 @@ export function assertCanaryIsolation(input: {
       error: root.error.replace(/^--freshness refused:/, 'canary probe refused:'),
     };
   }
-  if (input.instance !== undefined && input.instance.trim() === 'default') {
-    return {
-      ok: false,
-      error:
-        'canary probe refused: --instance default is the production instance name; ' +
-        'point --instance at the isolated canary instance.',
-    };
-  }
+  // 实例名**不作为**隔离判据：`default` 是合法的 scratch 实例名（ops 实测在跑）；
+  // 真正的闸是上面的 data-root 判据（生产根 REFUSE）。按名字拒会误伤 scratch canary。
   const connect = input.connectUrl?.trim() ?? '';
   if (connect !== '' && !input.allowRemote) {
     return {
@@ -498,6 +492,8 @@ export async function bootstrapScratchCanary(input: {
 /** 判件包里的一面读数（阈值参考值只作比较，定论归 canary/owner）。 */
 export interface VerdictFace {
   value: number | null;
+  /** `value` 与 `limit` 的单位；p95 面 = `ms`，新鲜度面 = `s`（显示与比较必须同标）。 */
+  unit: 'ms' | 's';
   limit: number;
   within: boolean | null;
 }
@@ -560,33 +556,40 @@ export function buildProbePackage(
   const detailStats = payload.faces.detail?.stats ?? emptyStats();
   const inboxStats = payload.faces.inbox?.stats ?? emptyStats();
   /** 读数 vs 参考阈值（缺读数 = null，不编造「在界内」）。 */
-  const compare = (value: number | null, limit: number): VerdictFace => ({
+  const compare = (value: number | null, limit: number, unit: 'ms' | 's'): VerdictFace => ({
     value,
+    unit,
     limit,
     within: value === null ? null : value <= limit,
   });
-  const list = compare(listStats.p95_ms, reference.list_p95);
-  const detail = compare(detailStats.p95_ms, reference.detail_p95);
-  const inbox = compare(inboxStats.p95_ms, reference.inbox_p95);
+  const list = compare(listStats.p95_ms, reference.list_p95, 'ms');
+  const detail = compare(detailStats.p95_ms, reference.detail_p95, 'ms');
+  const inbox = compare(inboxStats.p95_ms, reference.inbox_p95, 'ms');
 
   const visibleValues =
     payload.freshness === undefined
       ? []
       : (['list', 'detail', 'inbox'] as const)
+          // 只用**有意义**的面：`applicable:false`（结构上测不到，如空闲态 inbox）不参与
+          // 判定，否则「测不到」会被算成「>5s 复现」→ 假越界门禁（ops 报的 Bug 3）。
+          .filter((name) => payload.freshness?.faces[name].applicable === true)
           .map((name) => payload.freshness?.faces[name].visible_s ?? null)
           .filter((value): value is number => value !== null);
-  const freshnessMax = visibleValues.length === 0 ? null : Math.max(...visibleValues);
+  const freshnessMaxS = visibleValues.length === 0 ? null : Math.max(...visibleValues);
+  const freshnessLimitS = reference.freshness_p95 / 1000;
   const freshness: VerdictFace = {
-    value: freshnessMax,
-    limit: reference.freshness_p95,
+    // 数值与上限都用**秒**（字段名也带 _s）；比较在秒上做，杜绝 ms/s 混算。
+    value: freshnessMaxS,
+    unit: 's',
+    limit: freshnessLimitS,
     within:
       payload.freshness === undefined
         ? null
         : payload.freshness.reproduced_over_5s
           ? false
-          : freshnessMax === null
+          : freshnessMaxS === null
             ? null
-            : freshnessMax * 1000 <= reference.freshness_p95,
+            : freshnessMaxS <= freshnessLimitS,
   };
 
   const over: string[] = [];
@@ -650,6 +653,10 @@ function printHuman(pkg: CanaryPackage): string {
   );
   for (const name of ['list', 'detail', 'inbox'] as const) {
     const stats = pkg.readings[name];
+    if (stats.count === 0 && stats.errors === 0) {
+      lines.push(`  ${name.padEnd(7)} (not measured: no applicable samples)`);
+      continue;
+    }
     lines.push(
       `  ${name.padEnd(7)} n=${stats.count} err=${stats.errors} min=${stats.min_ms ?? '-'} ` +
         `p50=${stats.p50_ms ?? '-'} p95=${stats.p95_ms ?? '-'} max=${stats.max_ms ?? '-'}`,
@@ -669,7 +676,8 @@ function printHuman(pkg: CanaryPackage): string {
     `  reference: list p95=${comparison.list_p95.value ?? '-'}/${comparison.list_p95.limit}ms ` +
       `detail p95=${comparison.detail_p95.value ?? '-'}/${comparison.detail_p95.limit}ms ` +
       `inbox p95=${comparison.inbox_p95.value ?? '-'}/${comparison.inbox_p95.limit}ms ` +
-      `freshness=${comparison.freshness_max_s.value ?? '-'}/${comparison.freshness_max_s.limit}ms`,
+      `freshness_max=${comparison.freshness_max_s.value ?? '-'}s/` +
+      `${comparison.freshness_max_s.limit}s`,
   );
   lines.push(
     `  over_reference=${comparison.over_reference.length === 0 ? '(none)' : comparison.over_reference.join(',')}`,

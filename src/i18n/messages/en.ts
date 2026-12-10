@@ -383,7 +383,7 @@ export const en: Record<MessageKey, string> = {
   'flag.allowBusy':
     'sample even when running>0 (you are measuring queue contention, not API performance)',
   'flag.perfTimeout':
-    'polling budget for the freshness assertion (e.g. 30s; never-visible counts as a >5s reproduction)',
+    'wait budget for inbox delivery and the freshness assertion (e.g. 30s; applies to both)',
   'flag.perfAgent':
     'target member id for delivery / readings (required by the inbox face and --freshness)',
   'flag.nodeTokenPrint': 'Print the node token value (node token)',

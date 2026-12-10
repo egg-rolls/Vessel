@@ -343,7 +343,7 @@ export const zhCN = {
   'flag.freshness': '新鲜度断言：写一笔可识别标记→秒级采样三面可见时间（仅 --scratch 隔离实例）',
   'flag.scratch': '声明隔离实例（写路径探针必需；生产负控 REFUSE）',
   'flag.allowBusy': '允许 running>0 时采样（测的是队列争用，不是接口性能）',
-  'flag.perfTimeout': '新鲜度断言的轮询预算（如 30s；超时未可见即计入 >5s 复现）',
+  'flag.perfTimeout': 'inbox 投递与新鲜度断言的共用等待预算（如 30s）',
   'flag.perfAgent': '投递 / 读数的目标成员 id（inbox 面与 --freshness 必需）',
   'flag.nodeTokenPrint': '打印节点 token 值（node token）',
   'flag.help': '显示该命令的用法',

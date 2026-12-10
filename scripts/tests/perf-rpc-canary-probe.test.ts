@@ -3,7 +3,8 @@
  *
  * 锁住的不变量：
  * 1. **纯 argv**：缺 `--data-dir/--user-config/--agent` 一律 exit 2（绝不回落到生产配置）；
- * 2. **隔离闸**：生效 data 根 = 生产缺省根 ⇒ REFUSE；`--instance default` ⇒ REFUSE；
+ * 2. **隔离闸**：生效 data 根 = 生产缺省根 ⇒ REFUSE（**只**倚 data-root，实例名不作判据——
+ *    `default` 是合法 scratch 名）；
  *    远端 `--connect` 未 `--allow-remote` ⇒ REFUSE（远端无法自证隔离）；
  * 3. **判件包形状**：三面 p95 + 新鲜度可见秒数 + 服务端 handler 时间 + 数据规模；
  *    参考阈值比较只作 reference（缺读数 = null，不编造成「在界内」）；
@@ -126,15 +127,27 @@ describe('canary probe · 隔离闸', () => {
     if (!result.ok) expect(result.error).toContain('production root');
   });
 
-  it('--instance default ⇒ REFUSE（生产实例名）', () => {
+  it('--instance default 在 scratch data 根下**放行**（名不是隔离判据）', () => {
+    // bug 回归：曾按实例名拒 `default`，误伤合法的 scratch canary（ops 实测 default 可跑）。
+    expect(
+      assertCanaryIsolation({
+        dataDir: CANARY_DATA,
+        productionRoot: PROD_ROOT,
+        instance: 'default',
+        allowRemote: false,
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  it('生产根仍 REFUSE（真闸不看名字）', () => {
     const result = assertCanaryIsolation({
-      dataDir: CANARY_DATA,
+      dataDir: PROD_ROOT,
       productionRoot: PROD_ROOT,
       instance: 'default',
       allowRemote: false,
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toContain('default');
+    if (!result.ok) expect(result.error).toContain('production root');
   });
 
   it('远端 --connect 未显式 --allow-remote ⇒ REFUSE', () => {
@@ -252,9 +265,9 @@ function payload(overrides: Partial<PerfRpcJson> = {}): PerfRpcJson {
       poll_interval_ms: 200,
       timeout_ms: 30_000,
       faces: {
-        list: { visible_s: 1.2, within_5s: true },
-        detail: { visible_s: 0.4, within_5s: true },
-        inbox: { visible_s: 0.2, within_5s: true },
+        list: { visible_s: 1.2, within_5s: true, applicable: true },
+        detail: { visible_s: 0.4, within_5s: true, applicable: true },
+        inbox: { visible_s: 0.2, within_5s: true, applicable: true },
       },
       reproduced_over_5s: false,
       errors: [],
@@ -300,14 +313,86 @@ describe('canary probe · 判件包', () => {
     expect(missing.errors).toContain('detail: timeout');
   });
 
+  it('bug 回归：0.31s 且 reproduced=false ⇒ within=true，且单位一致（s/s、ms/ms）', () => {
+    const fast = payload({
+      freshness: {
+        ...payload().freshness,
+        faces: {
+          list: { visible_s: 0.31, within_5s: true, applicable: true },
+          detail: { visible_s: 0.2, within_5s: true, applicable: true },
+          inbox: { visible_s: 0.12, within_5s: true, applicable: true },
+        },
+        reproduced_over_5s: false,
+      },
+    } as Partial<PerfRpcJson>);
+    const pkg = buildProbePackage(fast, {
+      agent: AGENT,
+      samples: 5,
+      toolExitCode: 0,
+      errors: [],
+    });
+    const comparison = pkg.reference_comparison;
+    expect(comparison.freshness_max_s.value).toBe(0.31);
+    expect(comparison.freshness_max_s.unit).toBe('s');
+    expect(comparison.freshness_max_s.limit).toBe(2); // 2000ms 上限换成秒
+    expect(comparison.freshness_max_s.within).toBe(true);
+    expect(comparison.over_reference).not.toContain('freshness_max_s');
+    // p95 面一律 ms/ms，不与秒混标
+    expect(comparison.list_p95.unit).toBe('ms');
+    expect(comparison.list_p95.limit).toBe(300);
+    expect(comparison.detail_p95.unit).toBe('ms');
+    expect(comparison.inbox_p95.unit).toBe('ms');
+  });
+
+  it('bug 回归：applicable=false 的面（空闲 inbox）不参与新鲜度判定，不制造假越界', () => {
+    const withinFaces = payload().faces;
+    const idle = payload({
+      // p95 面全部在界内（本测例只考察 freshness 判定，不掺 p95 越界）
+      faces: {
+        ...withinFaces,
+        detail: {
+          rpc: 'sessions.get',
+          mode: 'read',
+          stats: {
+            count: 5,
+            errors: 0,
+            min_ms: 100,
+            p50_ms: 200,
+            p95_ms: 500,
+            max_ms: 520,
+            samples_ms: [100, 200, 300, 400, 500],
+          },
+        },
+      },
+      freshness: {
+        ...payload().freshness,
+        faces: {
+          list: { visible_s: 0.3, within_5s: true, applicable: true },
+          detail: { visible_s: 0.2, within_5s: true, applicable: true },
+          inbox: { visible_s: null, within_5s: false, applicable: false },
+        },
+        reproduced_over_5s: false,
+      },
+    } as Partial<PerfRpcJson>);
+    const pkg = buildProbePackage(idle, {
+      agent: AGENT,
+      samples: 5,
+      toolExitCode: 0,
+      errors: [],
+    });
+    expect(pkg.reference_comparison.freshness_max_s.value).toBe(0.3);
+    expect(pkg.reference_comparison.freshness_max_s.within).toBe(true);
+    expect(pkg.reference_comparison.over_reference).toEqual([]);
+  });
+
   it('新鲜度 >5s 复现 ⇒ freshness 参考比较判越界', () => {
     const slow = payload({
       freshness: {
         ...payload().freshness,
         faces: {
-          list: { visible_s: 7.4, within_5s: false },
-          detail: { visible_s: 3.1, within_5s: true },
-          inbox: { visible_s: 0.2, within_5s: true },
+          list: { visible_s: 7.4, within_5s: false, applicable: true },
+          detail: { visible_s: 3.1, within_5s: true, applicable: true },
+          inbox: { visible_s: 0.2, within_5s: true, applicable: true },
         },
         reproduced_over_5s: true,
       },

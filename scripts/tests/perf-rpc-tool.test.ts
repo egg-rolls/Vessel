@@ -326,12 +326,16 @@ describe('perf rpc · 写路径隔离闸', () => {
   it('CLI 注入的 --data-dir 不得污染「生产基线」判定（env materialize 回归）', async () => {
     // 回归：曾把 defaultDataDir 取自 CLI 加载后的 config（--data-dir 已 materialize 进
     // config.data_dir），于是隔离实例被误判成生产根 → 写路径探针无谓 REFUSE。
-    const fake = makeFakeTarget();
+    // 忙态取样：空闲态 inbox 面会按设计跳过（另一个测例覆盖），这里要的是「闸放行后真写了」。
+    const fake = makeFakeTarget({
+      health: idleHealth({ runtime: { runs_live: { running: 1, queued: 0 } } }),
+    });
     const result = await perfRpcCommand(
       baseOptions(fake, {
         faces: 'inbox',
         agent: 'agent-1',
         samples: 1,
+        allowBusy: true,
         scratch: true,
         dataDir: SCRATCH_DATA,
         // 模拟 CLI：env 里带 VESSEL_DATA_DIR，config 上已 materialize 成同一个隔离根
@@ -476,13 +480,38 @@ describe('perf rpc · idle 检测', () => {
 // ── 4. inbox 面（写路径·scratch 放行）与新鲜度断言 ──
 
 describe('perf rpc · inbox 投递→可见（isolated scratch）', () => {
-  it('scratch 放行：每样本一次投递＋轮询，耗时入该面样本', async () => {
+  it('**空闲态跳过 inbox 面**：不投递、不计错、标注 skipped（省 30s 空等）', async () => {
     const fake = makeFakeTarget();
     const result = await perfRpcCommand(
       baseOptions(fake, {
         faces: 'inbox',
         agent: 'agent-1',
+        samples: 10,
+        scratch: true,
+        dataDir: SCRATCH_DATA,
+        json: true,
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    const payload = JSON.parse(result.stdout) as PerfRpcJson;
+    expect(payload.faces.inbox?.skipped).toBe(true);
+    expect(payload.faces.inbox?.skip_reason).toContain('idle');
+    expect(payload.faces.inbox?.stats.count).toBe(0);
+    expect(payload.faces.inbox?.stats.errors).toBe(0);
+    // 空闲态一次写都不发
+    expect(fake.calls.filter((call) => call.method === 'agents.send')).toHaveLength(0);
+  });
+
+  it('忙态（--allow-busy）scratch 放行：每样本一次投递＋轮询，耗时入该面样本', async () => {
+    const fake = makeFakeTarget({
+      health: idleHealth({ runtime: { runs_live: { running: 1, queued: 0 } } }),
+    });
+    const result = await perfRpcCommand(
+      baseOptions(fake, {
+        faces: 'inbox',
+        agent: 'agent-1',
         samples: 2,
+        allowBusy: true,
         scratch: true,
         dataDir: SCRATCH_DATA,
         json: true,
@@ -499,12 +528,16 @@ describe('perf rpc · inbox 投递→可见（isolated scratch）', () => {
   });
 
   it('投递被拒（agent 不存在）⇒ 该样本记错误、exit 1，不伪造耗时', async () => {
-    const fake = makeFakeTarget({ sendRejected: { code: 'agent_not_found' } });
+    const fake = makeFakeTarget({
+      sendRejected: { code: 'agent_not_found' },
+      health: idleHealth({ runtime: { runs_live: { running: 1, queued: 0 } } }),
+    });
     const result = await perfRpcCommand(
       baseOptions(fake, {
         faces: 'inbox',
         agent: 'ghost',
         samples: 1,
+        allowBusy: true,
         scratch: true,
         dataDir: SCRATCH_DATA,
         json: true,
@@ -516,14 +549,42 @@ describe('perf rpc · inbox 投递→可见（isolated scratch）', () => {
     expect(result.exitCode).toBe(1);
   });
 
+  it('inbox 等待尊重 --timeout（不再硬编码 30s）', async () => {
+    // inbox 永远不可见 ⇒ 超时文案必须显示用户给的预算，而不是 30000
+    const fake = makeFakeTarget({
+      health: idleHealth({ runtime: { runs_live: { running: 1, queued: 0 } } }),
+      inboxVisibleAfterPolls: 1_000_000,
+    });
+    const result = await perfRpcCommand(
+      baseOptions(fake, {
+        faces: 'inbox',
+        agent: 'agent-1',
+        samples: 1,
+        allowBusy: true,
+        scratch: true,
+        dataDir: SCRATCH_DATA,
+        freshnessTimeoutMs: 90,
+        json: true,
+      }),
+    );
+    const payload = JSON.parse(result.stdout) as PerfRpcJson;
+    expect(payload.errors.join(' ')).toContain('within 90ms');
+    expect(payload.errors.join(' ')).not.toContain('30000ms');
+    expect(result.exitCode).toBe(1);
+  });
+
   it('--freshness：三面可见秒数 + >5s 复现标记（只在 scratch 写）', async () => {
-    const fake = makeFakeTarget({ echoDelivery: true });
+    const fake = makeFakeTarget({
+      echoDelivery: true,
+      health: idleHealth({ runtime: { runs_live: { running: 1, queued: 0 } } }),
+    });
     const result = await perfRpcCommand(
       baseOptions(fake, {
         faces: 'list',
         agent: 'agent-1',
         samples: 1,
         freshness: true,
+        allowBusy: true,
         scratch: true,
         dataDir: SCRATCH_DATA,
         json: true,
@@ -540,6 +601,31 @@ describe('perf rpc · inbox 投递→可见（isolated scratch）', () => {
     expect(fresh.faces.list.visible_s).not.toBeNull();
     expect(fresh.reproduced_over_5s).toBe(false);
     expect(fake.calls.filter((call) => call.method === 'agents.send')).toHaveLength(1);
+  });
+
+  it('空闲态 freshness：inbox 面 applicable=false，且不被算成 >5s 复现（bug 3 根因）', async () => {
+    const fake = makeFakeTarget({ echoDelivery: true });
+    const result = await perfRpcCommand(
+      baseOptions(fake, {
+        faces: 'list',
+        agent: 'agent-1',
+        samples: 1,
+        freshness: true,
+        scratch: true,
+        dataDir: SCRATCH_DATA,
+        json: true,
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    const fresh = (JSON.parse(result.stdout) as PerfRpcJson).freshness;
+    expect(fresh).toBeDefined();
+    if (fresh === undefined) return;
+    expect(fresh.faces.inbox.applicable).toBe(false);
+    expect(fresh.faces.inbox.visible_s).toBeNull();
+    expect(fresh.faces.detail.applicable).toBe(true);
+    expect(fresh.faces.detail.visible_s).not.toBeNull();
+    // 空闲态下 inbox 测不到 ≠ 慢
+    expect(fresh.reproduced_over_5s).toBe(false);
   });
 
   it('--freshness 缺 --agent ⇒ 明确报错（不静默出一份空读数）', async () => {
