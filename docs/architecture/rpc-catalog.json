@@ -1,6 +1,6 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:6ff0a78856ff923a366fe9ffac3a72753b3caa3ef2a35d56b04d7429a2ad7095",
+  "schema_hash": "sha256:ad92bb190816b6f1459721e5ffdf2e4bba74d8a15f511d1d4c2834870ba79869",
   "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
@@ -447,7 +447,7 @@
               },
               "last_failure": {
                 "type": "object",
-                "required": ["at", "kind", "message"],
+                "required": ["kind", "message"],
                 "properties": {
                   "at": {
                     "type": "number"

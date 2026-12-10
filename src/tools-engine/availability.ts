@@ -21,7 +21,17 @@ export type EngineAvailabilityState = 'running' | 'degraded' | 'suspended';
 export type EngineFailureKind = 'timeout' | 'exit' | 'start_failed';
 
 export interface EngineAvailabilityFailure {
-  at: number;
+  /**
+   * 失败时刻（M3 起携带独立信息）：
+   * - `number`：**真实**失败时刻——进程退出时为 Win32 `GetProcessTimes` 的 `ExitTime`
+   *   （`died_at` 真退出），无退出信息的失败（`start_failed` / 超时）为检测时刻；
+   * - 缺失：退出发生但真退出时刻不可得（非 win32 / 句柄失败 / 读取失败）⇒ `died_at='unknown'`，
+   *   **不得**回落检测时刻（否则 `died_at ≡ observed_at` 恒等别名、零独立信息）。
+   *
+   * ⚠ 本字段**只作记录与事件透传**；退避/预算/滑窗/状态迁移一律用内部 `this.now()`
+   *   计时（真退出时刻绝不参与计时决策·architect 亲核无回归约束）。
+   */
+  at?: number;
   kind: EngineFailureKind;
   message: string;
 }
@@ -139,18 +149,30 @@ export class EngineAvailability {
     this.transition('running', at);
   }
 
-  /** 观测到一次失败；返回下次重试决策（fast_retry / suspend）。 */
-  noteFailure(kind: EngineFailureKind, message: string): EngineFailureDecision {
-    const at = this.now();
-    this.lastFailure = { at, kind, message };
+  /**
+   * 观测到一次失败；返回下次重试决策（fast_retry / suspend）。
+   *
+   * @param at M3 additive（architect §9.1=A）：`last_failure.at` 的记录口径。
+   *   - `number` ⇒ 该值（进程退出时为**真退出** `ExitTime`；无退出信息时为检测时刻）；
+   *   - `null`   ⇒ **省略** `last_failure.at`（退出发生但真退出不可得＝unknown）；
+   *   - `undefined`（缺省·如 `start_failed` 无进程退出）⇒ 现行为：检测时刻 `now`。
+   *
+   * ⚠ 内部计时恒用 `now = this.now()`：`at` 只进 `lastFailure` 记录（事件透传报告面），
+   *   绝不参与快速预算/退避/滑窗/状态迁移 ⇒ 退避与预算无回归。
+   */
+  noteFailure(kind: EngineFailureKind, message: string, at?: number | null): EngineFailureDecision {
+    const now = this.now();
+    this.lastFailure = at === null ? { kind, message } : { at: at ?? now, kind, message };
     // 已在 suspended：慢退避重试再次失败 ⇒ 继续按退避曲线排下一次（自愈不中止）。
-    if (this.state === 'suspended') return this.suspendRetry(at);
+    if (this.state === 'suspended') return this.suspendRetry(now);
     // 快速预算（degraded 窗）：≤maxRestarts/restartWindowMs。
-    this.fastTimestamps = this.fastTimestamps.filter((ts) => at - ts < this.config.restartWindowMs);
-    if (this.fastTimestamps.length >= this.config.maxRestarts) return this.enterSuspend(at);
-    this.fastTimestamps.push(at);
-    this.nextRetryAt = at + this.config.restartDelayMs;
-    this.transition('degraded', at);
+    this.fastTimestamps = this.fastTimestamps.filter(
+      (ts) => now - ts < this.config.restartWindowMs,
+    );
+    if (this.fastTimestamps.length >= this.config.maxRestarts) return this.enterSuspend(now);
+    this.fastTimestamps.push(now);
+    this.nextRetryAt = now + this.config.restartDelayMs;
+    this.transition('degraded', now);
     return { kind: 'fast_retry', delayMs: this.config.restartDelayMs };
   }
 

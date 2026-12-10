@@ -523,7 +523,12 @@ export interface ConfigBTierPort {
  */
 export interface EngineAvailabilityView {
   state: 'running' | 'degraded' | 'suspended';
-  last_failure?: { at: number; kind: string; message: string };
+  /**
+   * M3（§9.1=A 契约放宽）：`at` 由 required 放宽为可选——`number`＝真实失败时刻
+   * （进程退出时为 Win32 `ExitTime`）；**缺失**＝退出发生但真退出时刻不可得
+   * （非 win32／句柄失败／读取失败）⇒ 消费面（R-36）落 `died_at='unknown'`。
+   */
+  last_failure?: { at?: number; kind: string; message: string };
   next_retry_at?: number;
   restarts?: number;
   unavailable_rejections?: number;
@@ -687,7 +692,9 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
               state: { type: 'string', enum: ['running', 'degraded', 'suspended'] },
               last_failure: {
                 type: 'object',
-                required: ['at', 'kind', 'message'],
+                // M3（§9.1=A·architect 闸2 5b1eeb7e 已批）：`at` 放宽为可选——缺失＝
+                // 退出发生但真退出时刻不可得（unknown），消费面落 died_at='unknown'。
+                required: ['kind', 'message'],
                 properties: {
                   at: { type: 'number' },
                   kind: { type: 'string' },

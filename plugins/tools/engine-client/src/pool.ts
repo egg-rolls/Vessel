@@ -96,7 +96,8 @@ export interface PoolTransportOptions {
  */
 export interface PoolAvailabilityView {
   state: 'running' | 'degraded' | 'suspended';
-  last_failure?: { at: number; kind: string; message: string };
+  /** M3（§9.1=A）：`at` 可选——缺失＝退出但真退出时刻不可得（died_at='unknown'）。 */
+  last_failure?: { at?: number; kind: string; message: string };
   next_retry_at?: number;
   restarts?: number;
   unavailable_rejections?: number;

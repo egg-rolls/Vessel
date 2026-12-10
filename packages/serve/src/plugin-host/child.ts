@@ -24,6 +24,12 @@ import { type PluginHostError, pluginError, pluginErrorCodeOf } from './errors.j
 import { normalizePluginHttpEndpoint } from './http.js';
 import { attachNdjsonReader, createNdjsonWriter } from './ndjson.js';
 import type { PluginDescriptor, PluginErrorCode, PluginEventDto } from './types.js';
+import {
+  closeExitHandle,
+  openExitHandle,
+  readExitTimeMs,
+  type WinExitHandle,
+} from './win-exit-time.js';
 
 /** 协议版本（contract §3） */
 export const PLUGIN_PROTOCOL_VERSION = 1;
@@ -51,6 +57,14 @@ export interface ChildExitInfo {
   /** 引发退出的宿主侧错误码（timeout / payload / crashed）。 */
   errorCode?: PluginErrorCode;
   message?: string;
+  /**
+   * M3 additive：**进程真退出时刻**（unix ms·win32 GetProcessTimes `ExitTime`）。
+   * - `number`：捕获成功（内核记录的终止时刻，与「检测时刻」独立）；
+   * - `null`：真实退出但时刻不可得（非 win32 / OpenProcess 失败 / GetProcessTimes 失败）
+   *   ⇒ 下游 `last_failure.at` 省略、`died_at` 落字符串 `"unknown"`（**不得**回落检测时刻）；
+   * - `undefined`：未尝试捕获（测试假 child / 非进程退出路径）⇒ 下游回落检测时刻。
+   */
+  exitedAt?: number | null;
 }
 
 export interface ChildProcessHooks {
@@ -287,6 +301,11 @@ export class ChildPluginProcess {
   private reportedHttpEndpoint?: string;
 
   private proc?: ReturnType<typeof Bun.spawn>;
+  /**
+   * M3：进程退出时刻句柄。**必须在 spawn 成功后（进程存活）立即打开**——已死 pid 的
+   * `OpenProcess` 返回 null（勘察 §1.7 实测）。持有至 `finish()` 读完 `ExitTime` 后关闭。
+   */
+  private exitHandle: WinExitHandle | null = null;
   private stdin?: FileSink;
   private ndjsonWriter?: { writeFrame(frame: Record<string, unknown>): boolean };
   private nextId = 1;
@@ -336,6 +355,9 @@ export class ChildPluginProcess {
       });
     }
 
+    // M3：spawn 成功即开退出时刻句柄（进程此刻存活）。失败 ⇒ null ⇒ died_at='unknown'。
+    this.exitHandle = openExitHandle(this.proc.pid);
+
     const stdin = this.proc.stdin;
     if (stdin !== undefined && typeof stdin !== 'number') {
       this.stdin = stdin;
@@ -365,8 +387,8 @@ export class ChildPluginProcess {
     const stderr = this.proc.stderr;
     if (typeof stderr !== 'number') void this.pumpStderr(stderr);
     void this.proc.exited.then(
-      (code) => this.finish(code, null),
-      () => this.finish(null, null),
+      (code) => this.finish(code, null, this.takeExitTime()),
+      () => this.finish(null, null, this.takeExitTime()),
     );
 
     try {
@@ -467,6 +489,8 @@ export class ChildPluginProcess {
 
     const proc = this.proc;
     if (proc === undefined) {
+      // M3：无进程可读退出时刻 ⇒ 关句柄（幂等·无泄漏）。
+      this.closeExit();
       this.status = 'stopped';
       return;
     }
@@ -734,9 +758,30 @@ export class ChildPluginProcess {
     await this.terminate();
   }
 
-  private finish(code: number | null, signal: string | null): void {
+  /**
+   * M3：读真退出时刻并关闭句柄（幂等）。
+   *
+   * - 句柄在 spawn 后打开、本进程持有 ⇒ 进程退出后 `GetProcessTimes` 仍可读 `ExitTime`；
+   * - 非 win32 / 打开失败 / 读取失败 ⇒ `null`（真实退出但时刻未知），**绝不**用
+   *   `Date.now()` 顶替（否则又是 `died_at ≡ observed_at` 恒等别名）。
+   */
+  private takeExitTime(): number | null {
+    const exitedAt = readExitTimeMs(this.exitHandle);
+    this.closeExit();
+    return exitedAt;
+  }
+
+  /** 关退出时刻句柄（幂等·无双重关闭）。 */
+  private closeExit(): void {
+    closeExitHandle(this.exitHandle);
+    this.exitHandle = null;
+  }
+
+  private finish(code: number | null, signal: string | null, exitedAt?: number | null): void {
     if (this.reportedExit) return;
     this.reportedExit = true;
+    // 兜底关句柄（幂等）：正常路径已由 takeExitTime 关闭；此处防未来直调 finish 泄漏。
+    this.closeExit();
     if (this.heartbeatTimer !== undefined) clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = undefined;
     const wasActive = this.status === 'active' || this.status === 'starting';
@@ -754,6 +799,7 @@ export class ChildPluginProcess {
       code,
       signal,
       expected,
+      ...(exitedAt !== undefined ? { exitedAt } : {}),
       ...(this.exitCode !== undefined ? { errorCode: this.exitCode } : {}),
       ...(this.exitMessage !== undefined ? { message: this.exitMessage } : {}),
     });

@@ -196,12 +196,13 @@ export function createEngineSupervisor(options: EngineSupervisorOptions): Engine
   function handleFailure(
     kind: EngineFailureKind,
     message: string,
+    at?: number | null,
   ): 'scheduled' | 'suspended' | 'none' {
     if (stopped) return 'none';
     if (restartTimer !== undefined) {
       return availability.suspended ? 'suspended' : 'scheduled';
     }
-    const decision = availability.noteFailure(kind, message);
+    const decision = availability.noteFailure(kind, message, at);
     if (decision.kind === 'fast_retry') {
       restartTimer = setTimeout(() => {
         restartTimer = undefined;
@@ -243,8 +244,16 @@ export function createEngineSupervisor(options: EngineSupervisorOptions): Engine
       expected: info.expected,
       errorCode: info.errorCode,
       message: info.message,
+      // M3：真退出时刻（number）／null＝退出但时刻未知（下游 died_at='unknown'）／
+      // 缺省＝未尝试捕获（测试假 child）。
+      exited_at: info.exitedAt,
     });
-    handleFailure('exit', info.message || info.errorCode || `exit code ${info.code}`);
+    // M3（§9.1=A）：真退出时刻透传 `last_failure.at`；`exitedAt` 缺省（假 child）⇒ 回落检测时刻。
+    handleFailure(
+      'exit',
+      info.message || info.errorCode || `exit code ${info.code}`,
+      info.exitedAt,
+    );
   }
 
   function attemptStart(isRestart: boolean): void {
