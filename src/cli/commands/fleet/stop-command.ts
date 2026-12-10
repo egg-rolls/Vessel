@@ -641,7 +641,9 @@ async function stopRemoteFleet(input: {
         await client.request('platform.health.get', {});
       } catch {
         print(ui.warn(t('stop.remote.unreachable')));
-        finishRemoteStage('success');
+        // R-27 生效判据：远程不可达 ≠ 已证 pid 死亡（反代故障/网络不可区分）⇒
+        // 不报 success；如实 partial/other（动作已受理但生效不可确认）。
+        finishRemoteStage('partial', 'other');
         return 0;
       }
       if (now() >= deadline) break;
