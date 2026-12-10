@@ -55,7 +55,7 @@ export interface FederationPeerConfig {
   allowDirectory?: boolean;
 }
 
-/** S7：跨节点 federation（缺省关闭；不做自动发现）。 */
+/** S7：跨节点 federation（缺省开启：enabled !== false；无 peers 配置则无对端可连·不做自动发现）。 */
 export interface FederationConfig {
   enabled?: boolean;
   /**
