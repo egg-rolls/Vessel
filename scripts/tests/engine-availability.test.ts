@@ -1,0 +1,216 @@
+/**
+ * R-33（P0 止血）三态自愈单测：`EngineAvailability` 纯状态机的行为契约。
+ *
+ * 修前红（锚 supervisor.ts:129-135）：预算尽即永久 disabled、无自愈路径、状态
+ * 只有布尔 disabled。本测试锁四裁点①的硬参数（architect 2026-12-10）：
+ *  - 状态序列 running→degraded→suspended，每跳发状态事件（负控：静默跳变 FAIL）；
+ *  - suspended 退避 30s→1m→5m→15m→30m cap；
+ *  - 30min 滑窗 K≤4（防重启风暴，有界非永久）；
+ *  - 快速预算 ≤3/10min 原样保留，任一成功回 running 清零快速预算；
+ *  - 两窗正交：suspended 慢退避不占用 fast 预算，恢复后 fast 预算从零计。
+ */
+import { describe, expect, it } from 'bun:test';
+import {
+  DEFAULT_SUSPEND_BACKOFF_MS,
+  DEFAULT_SUSPEND_MAX_ATTEMPTS,
+  DEFAULT_SUSPEND_WINDOW_MS,
+  EngineAvailability,
+  type EngineAvailabilityEvent,
+} from '../../src/tools-engine/availability';
+
+type MachineConfig = {
+  restartWindowMs: number;
+  maxRestarts: number;
+  restartDelayMs: number;
+  now: () => number;
+  onEvent?: (event: EngineAvailabilityEvent) => void;
+  suspendBackoffMs?: readonly number[];
+  suspendWindowMs?: number;
+  suspendMaxAttempts?: number;
+};
+
+function harness(overrides: Partial<MachineConfig> = {}) {
+  let t = 1_000_000;
+  const events: EngineAvailabilityEvent[] = [];
+  const now = () => t;
+  const machine = new EngineAvailability({
+    restartWindowMs: 10 * 60_000,
+    maxRestarts: 3,
+    restartDelayMs: 1_000,
+    now,
+    onEvent: (event: EngineAvailabilityEvent) => events.push(event),
+    ...overrides,
+  });
+  return {
+    machine,
+    events,
+    now,
+    advance: (ms: number) => {
+      t += ms;
+    },
+    get t() {
+      return t;
+    },
+  };
+}
+
+const KIND = 'start_failed' as const;
+
+describe('EngineAvailability 三态序列与事件', () => {
+  it('running→degraded→suspended 每跳发事件（fail-loud 非静默）', () => {
+    const h = harness();
+    expect(h.machine.current).toBe('degraded');
+
+    // 首次成功启动：静默回 running（不把引导期的初始 degraded 当故障播报）。
+    h.machine.noteSuccess();
+    expect(h.machine.current).toBe('running');
+    expect(h.events).toHaveLength(0);
+
+    // 快速预算 ≤3/10min：前 3 次失败排 fast 重试，第 4 次耗尽进 suspended。
+    for (let i = 1; i <= 3; i += 1) {
+      expect(h.machine.noteFailure(KIND, `boom-${i}`)).toEqual({
+        kind: 'fast_retry',
+        delayMs: 1_000,
+      });
+      expect(h.machine.current).toBe('degraded');
+      h.advance(1_000);
+    }
+    const fourth = h.machine.noteFailure(KIND, 'boom-4');
+    expect(fourth.kind).toBe('suspend');
+    expect(h.machine.current).toBe('suspended');
+
+    const states = h.events.map((event) => `${event.previous}->${event.state}`);
+    // 负控：静默跳变（无事件）即 FAIL。
+    expect(states).toEqual(['running->degraded', 'degraded->suspended']);
+    expect(h.events[0]?.last_failure?.kind).toBe(KIND);
+    expect(h.events[1]?.next_retry_at).toBeGreaterThan(h.t);
+  });
+
+  it('suspended 退避曲线 30s→1m→5m→15m→30m cap', () => {
+    expect(DEFAULT_SUSPEND_BACKOFF_MS).toEqual([30_000, 60_000, 300_000, 900_000, 1_800_000]);
+    const h = harness();
+    h.machine.noteSuccess();
+    let suspended: ReturnType<typeof h.machine.noteFailure> | undefined;
+    for (let i = 0; i < 4; i += 1) {
+      h.advance(1_000);
+      suspended = h.machine.noteFailure(KIND, `boom-${i}`);
+    }
+    expect(h.machine.current).toBe('suspended');
+    // 进入 suspended 的首次慢重试 = 曲线首档 30s。
+    expect(suspended).toEqual({ kind: 'suspend', delayMs: 30_000 });
+
+    const delays: number[] = [];
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      // 计时器触发：先记一次慢尝试，再让该次尝试失败（仍在 suspended）。
+      h.machine.noteSuspendAttempt();
+      h.advance(1_000);
+      const decision = h.machine.noteFailure(KIND, `retry-${attempt}`);
+      expect(decision.kind).toBe('suspend');
+      delays.push(decision.delayMs);
+      h.advance(decision.delayMs);
+    }
+    expect(delays).toEqual([60_000, 300_000, 900_000, 1_800_000, 1_800_000, 1_800_000]);
+  });
+
+  it('30min 滑窗 K≤4：窗口内慢尝试达上限后推迟到最老尝试滑出窗口', () => {
+    const h = harness({
+      suspendWindowMs: 100_000,
+      suspendMaxAttempts: 4,
+      suspendBackoffMs: [1_000],
+    });
+    h.machine.noteSuccess();
+    for (let i = 0; i < 4; i += 1) {
+      h.advance(1_000);
+      h.machine.noteFailure(KIND, `boom-${i}`);
+    }
+    // 快速排满 4 次慢尝试（每次间隔 0，便于触发窗口守卫）。
+    for (let i = 0; i < DEFAULT_SUSPEND_MAX_ATTEMPTS; i += 1) {
+      h.machine.noteSuspendAttempt();
+    }
+    h.advance(3);
+    const decision = h.machine.noteFailure(KIND, 'retry');
+    expect(decision.kind).toBe('suspend');
+    // 最老尝试在 window 起点，须等它滑出 100s 窗口，而不是复用 1s 退避。
+    expect(decision.delayMs).toBeGreaterThanOrEqual(100_000 - 3);
+    // 有界非永久：仍返回 retry 决策（不是「永久停止」）。
+    expect(h.machine.current).toBe('suspended');
+  });
+
+  it('默认窗口参数：30min 窗 · K=4 · 曲线累计前四次 ≤30min', () => {
+    expect(DEFAULT_SUSPEND_WINDOW_MS).toBe(30 * 60_000);
+    expect(DEFAULT_SUSPEND_MAX_ATTEMPTS).toBe(4);
+    const cumulative = DEFAULT_SUSPEND_BACKOFF_MS.slice(0, 4).reduce((a, b) => a + b, 0);
+    expect(cumulative).toBeLessThanOrEqual(DEFAULT_SUSPEND_WINDOW_MS);
+  });
+});
+
+describe('快速预算与自愈边界', () => {
+  it('任一成功回 running 清零快速预算（不累积历史失败）', () => {
+    const h = harness();
+    h.machine.noteSuccess();
+    // 3 次失败（用满 fast 预算）后成功。
+    for (let i = 1; i <= 3; i += 1) {
+      h.advance(1_000);
+      h.machine.noteFailure(KIND, `fail-${i}`);
+    }
+    h.advance(1_000);
+    h.machine.noteSuccess();
+    expect(h.machine.current).toBe('running');
+    expect(h.machine.snapshot.next_retry_at).toBeUndefined();
+
+    // 预算已清零：再 3 次失败仍 fast_retry（若不清零，第 1 次就会因累计 ≥3 进 suspended）。
+    for (let i = 1; i <= 3; i += 1) {
+      h.advance(1_000);
+      expect(h.machine.noteFailure(KIND, `after-${i}`).kind).toBe('fast_retry');
+    }
+    h.advance(1_000);
+    expect(h.machine.noteFailure(KIND, 'after-4').kind).toBe('suspend');
+  });
+
+  it('suspended 慢退避与快速预算正交：慢尝试失败不触发 fast 预算判断', () => {
+    const h = harness();
+    h.machine.noteSuccess();
+    for (let i = 0; i < 4; i += 1) {
+      h.advance(1_000);
+      h.machine.noteFailure(KIND, `boom-${i}`);
+    }
+    expect(h.machine.current).toBe('suspended');
+    // 大量慢尝试始终留在 suspended（自愈中），不静默永久停。
+    for (let i = 0; i < 10; i += 1) {
+      h.machine.noteSuspendAttempt();
+      h.advance(1_000);
+      const decision = h.machine.noteFailure(KIND, 'slow');
+      expect(decision.kind).toBe('suspend');
+      expect(h.machine.current).toBe('suspended');
+      h.advance(decision.delayMs);
+    }
+  });
+});
+
+describe('EngineSupervisor 三态投影（不 spawn）', () => {
+  it('未 start 时 status=degraded、disabled=false、transport.active=false、拒绝计入 unavailable_rejections', async () => {
+    const { createEngineSupervisor } = await import('../../src/tools-engine/supervisor');
+    const ENGINE_ERROR_STUB = 'engine_unavailable';
+    const supervisor = createEngineSupervisor({
+      entryPath: '/nonexistent/entry.ts',
+      rootDir: '/nonexistent',
+      dataDir: '/nonexistent',
+      onToolCallback: async () => undefined,
+      onEngineNotification: () => {},
+      onReady: () => {},
+    });
+    // 三态投影（负控：旧代码无 status() ⇒ 直接 TypeError）。
+    expect(supervisor.status()).toEqual({
+      state: 'degraded',
+      restarts: 0,
+      unavailable_rejections: 0,
+    });
+    // 旧 disabled getter 兼容：未 suspended ⇒ false。
+    expect(supervisor.disabled).toBe(false);
+    expect(supervisor.transport.active).toBe(false);
+    // fail-closed：非 running 一律 engine_unavailable，并累计降级事实。
+    await expect(supervisor.transport.request('noop', {})).rejects.toThrow(ENGINE_ERROR_STUB);
+    expect(supervisor.status().unavailable_rejections).toBe(1);
+    await supervisor.stop();
+  });
+});
