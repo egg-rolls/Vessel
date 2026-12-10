@@ -29,6 +29,7 @@ import {
   lifecycleStageFields,
   newLifecycleActionId,
   normalizeLifecycleReason,
+  unattributedLifecycleActor,
 } from '../../packages/serve/src/lifecycle-stage';
 import {
   buildLifecycleResult,
@@ -246,11 +247,26 @@ describe('lifecycle.stage: actor 单源派生（不落明文）', () => {
     expect(human.principal_key).toMatch(/^[0-9a-f]{16}$/);
   });
 
-  it('面标记 actor（CLI/平台 RPC 无 principal）：kind 由调用面给，key 仍是哈希', () => {
+  it('CLI 面标记：kind 由 TTY 提示级给，key 仍是哈希', () => {
     const actor = lifecycleActorFromSourceMarker('cli:gateway', 'human');
     expect(actor.kind).toBe('human');
     expect(actor.principal_key).toBe(hashLifecyclePrincipalKey('cli:gateway'));
     expect(JSON.stringify(actor)).not.toContain('cli:gateway');
+  });
+
+  it('无 principal 服务端面 ⇒ unknown＋attribution_degraded（R-35 D4 不回落 human）', () => {
+    const actor = unattributedLifecycleActor('platform:gateway.shutdown:loopback');
+    expect(actor.kind).toBe('unknown');
+    expect(actor.attribution_degraded).toBe(true);
+    expect(JSON.stringify(actor)).not.toContain('platform');
+    // 负控：unknown 不带 attribution_degraded 直接拒绝（防回落面）。
+    expect(() =>
+      createLifecycleStageEmitter({
+        actionId: ACTION_ID,
+        actor: { kind: 'unknown', principal_key: hashLifecyclePrincipalKey('x') },
+        emit: () => undefined,
+      }),
+    ).toThrow(/attribution_degraded/);
   });
 });
 
@@ -313,6 +329,7 @@ describe('lifecycle.stage: 关键接线存在性（L-125 rebase 复测）', () =
     const rpc = readSource('packages/serve/src/platform/rpc.ts');
     expect(rpc).toContain('lifecycle_action_id');
     expect(rpc).toContain("stage: 'stop_requested'");
+    expect(rpc).toContain('unattributedLifecycleActor');
     const gateway = readSource('src/cli/commands/gateway/gateway-command.ts');
     expect(gateway).toContain('normalizeLifecycleReason(child.reason, child.kind)');
   });

@@ -217,6 +217,7 @@ export const EVENT_FIELDS: Record<string, readonly FieldSpec[]> = {
     { key: 'elapsed', from: ['elapsed_ms'], kind: 'ms' },
     { key: 'actor', from: ['actor_kind'] },
     { key: 'principal', from: ['principal_key'], kind: 'text' },
+    { key: 'attribution_degraded' },
     { key: 'ts', kind: 'text' },
   ],
   /** 平台代理：node 在超时内没有回响应头（回 504）。 */

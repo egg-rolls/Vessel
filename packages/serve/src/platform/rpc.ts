@@ -12,9 +12,9 @@ import {
   isLifecycleActionId,
   LIFECYCLE_STAGE_EVENT,
   type LifecycleStageActor,
-  lifecycleActorFromSourceMarker,
   lifecycleStageFields,
   newLifecycleActionId,
+  unattributedLifecycleActor,
 } from '../lifecycle-stage.js';
 import { logEvent } from '../log-event.js';
 import { RPC_VERSION, type RpcRequest } from '../rpc.js';
@@ -485,11 +485,12 @@ export async function handlePlatformRpc(
         );
       }
       logEvent('info', 'platform.shutdown.accepted', { source });
-      // R-24／R-27：受理拍 = 平台侧动作起点（stop_requested）。actor 是平台面标记
-      // （平台 RPC 按设计不映射 node principal，见 auth.ts 文件头）；身份归因仍在
-      // capability-audit。action_id 与 CLI 同 id，跨进程可 join。
+      // R-24／R-27：受理拍 = 平台侧动作起点（stop_requested）。平台 RPC 按设计不映射
+      // node principal（auth.ts 文件头）⇒ R-35 D4 fail-closed：actor=unknown＋
+      // attribution_degraded，**不回落 human/main**；身份归因仍在 capability-audit。
+      // action_id 与 CLI 同 id，跨进程可 join。
       const actionId = lifecycleActionId ?? newLifecycleActionId();
-      const lifecycleActor = lifecycleActorFromSourceMarker(`platform:gateway.shutdown:${source}`);
+      const lifecycleActor = unattributedLifecycleActor(`platform:gateway.shutdown:${source}`);
       const stageEmitter = createLifecycleStageEmitter({
         actionId,
         actor: lifecycleActor,

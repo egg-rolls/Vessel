@@ -102,7 +102,24 @@ export const LIFECYCLE_COMPONENT_KINDS: readonly LifecycleComponentKind[] = [
   'hub',
 ];
 
-export const LIFECYCLE_ACTOR_KINDS: readonly LifecycleActorKind[] = ['human', 'main', 'agent'];
+export const LIFECYCLE_ACTOR_KINDS: readonly LifecycleActorKind[] = [
+  'human',
+  'main',
+  'agent',
+  'unknown',
+];
+
+/**
+ * **无 principal 观测面**的 actor（R-35 D4 fail-closed）：kind=unknown＋
+ * attribution_degraded，**不回落 human/main**。principal_key 仍是面标记哈希（不落明文）。
+ */
+export function unattributedLifecycleActor(marker: string): LifecycleStageActor {
+  return {
+    kind: 'unknown',
+    principal_key: hashLifecyclePrincipalKey(marker),
+    attribution_degraded: true,
+  };
+}
 
 /** 组件（对齐 restart-criteria.ts 的 LifecycleComponentState：kind＋name）。 */
 export type LifecycleComponentKind = 'platform' | 'node' | 'hub';
@@ -120,12 +137,18 @@ export function defaultLifecycleComponentName(kind: LifecycleComponentKind): str
   return 'node';
 }
 
-export type LifecycleActorKind = 'human' | 'main' | 'agent';
+export type LifecycleActorKind = 'human' | 'main' | 'agent' | 'unknown';
 
 export interface LifecycleStageActor {
   kind: LifecycleActorKind;
   /** sha256(principalKey) 前 16 位——**不落明文**。 */
   principal_key: string;
+  /**
+   * R-35 D4 归因 fail-closed：无 principal 的观测面**不得回落 human/main**，标
+   * `kind:'unknown'`＋本字段。lifecycle actor 是「事件发起面」，R-35 receipt actor
+   * 是「归因主体」；两侧在无 principal 时都必须是 unknown。
+   */
+  attribution_degraded?: true;
 }
 
 /** 一条 lifecycle.stage（事件总线形状）。 */
@@ -198,11 +221,12 @@ export function lifecycleActorFromPrincipal(principal: {
 }
 
 /**
- * **面标记** actor（CLI / 平台 RPC 没有 principal 时使用）。
+ * **面标记** actor（CLI 触发面；有 TTY 提示级 kind 时使用）。
  *
  * 诚实界：这不是身份，只是「从哪个面发起」的稳定标记（对齐 restart-audit 的
  * `CLI_RESTART_PRINCIPAL_KEY='cli:gateway'` 先例）；`principal_key` 仍是哈希。
- * 真正的身份归因在既有 engine-audit / capability-audit（本事件不新开身份源）。
+ * **无 principal 的服务端观测面**必须用 {@link unattributedLifecycleActor}
+ * （R-35 D4：unknown＋attribution_degraded，不回落 human/main）。
  */
 export function lifecycleActorFromSourceMarker(
   marker: string,
@@ -349,13 +373,16 @@ export function createLifecycleStageEmitter(
 ): LifecycleStageEmitter {
   const actionId = assertLifecycleActionId(options.actionId);
   if (!options.actor || !LIFECYCLE_ACTOR_KINDS.includes(options.actor.kind)) {
-    throw new Error('lifecycle.stage: actor.kind must be human|main|agent');
+    throw new Error('lifecycle.stage: actor.kind must be human|main|agent|unknown');
   }
   if (
     typeof options.actor.principal_key !== 'string' ||
     !/^[0-9a-f]{16}$/.test(options.actor.principal_key)
   ) {
     throw new Error('lifecycle.stage: actor.principal_key must be 16 hex chars (sha256 prefix)');
+  }
+  if (options.actor.kind === 'unknown' && options.actor.attribution_degraded !== true) {
+    throw new Error('lifecycle.stage: unknown actor requires attribution_degraded=true (R-35 D4)');
   }
   const monotonicNow = options.monotonicNow ?? (() => performance.now());
   const wallNow = options.wallNow ?? (() => Date.now());
@@ -376,7 +403,11 @@ export function createLifecycleStageEmitter(
         elapsed_ms: Math.max(0, Math.round(now - baseline)),
         ...(input.outcome !== undefined ? { outcome: input.outcome } : {}),
         ...(input.reason !== undefined ? { reason: input.reason } : {}),
-        actor: { kind: options.actor.kind, principal_key: options.actor.principal_key },
+        actor: {
+          kind: options.actor.kind,
+          principal_key: options.actor.principal_key,
+          ...(options.actor.attribution_degraded === true ? { attribution_degraded: true } : {}),
+        },
       };
       options.emit(event);
       return event;
@@ -402,6 +433,7 @@ export function lifecycleStageFields(event: LifecycleStageEvent): Record<string,
     ...(event.reason !== undefined ? { reason: event.reason } : {}),
     actor_kind: event.actor.kind,
     principal_key: event.actor.principal_key,
+    ...(event.actor.attribution_degraded === true ? { attribution_degraded: true } : {}),
     ts: event.ts,
   };
 }

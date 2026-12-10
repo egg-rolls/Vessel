@@ -45,7 +45,6 @@ import {
   type LifecycleReason,
   type LifecycleStageActor,
   type LifecycleStageEmitter,
-  lifecycleActorFromSourceMarker,
   lifecycleStageFields,
   logEvent,
   newLifecycleActionId,
@@ -57,6 +56,7 @@ import {
   runShutdownStep,
   type ShutdownStepEmit,
   startPlatformGateway,
+  unattributedLifecycleActor,
 } from '../../../../packages/serve/src/index';
 import { formatConfigErrors } from '../../../config/config-error-format';
 import { expandHome, resolveDataDir } from '../../../data/data-paths';
@@ -4581,7 +4581,7 @@ export async function runPlatformGatewayForeground(
       const stageComponentName = input?.lifecycle_component_name ?? 'main';
       const stageActor =
         input?.lifecycle_actor ??
-        lifecycleActorFromSourceMarker(`platform:shutdown:${stageComponentName}`);
+        unattributedLifecycleActor(`platform:shutdown:${stageComponentName}`);
       const lifecycleStage = createLifecycleStageEmitter({
         actionId: stageActionId,
         actor: stageActor,

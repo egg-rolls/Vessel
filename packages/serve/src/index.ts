@@ -323,6 +323,7 @@ export {
   newLifecycleActionId,
   normalizeLifecycleReason,
   TERMINAL_LIFECYCLE_STAGES,
+  unattributedLifecycleActor,
 } from './lifecycle-stage.js';
 export {
   createLocalRpcDispatcher,
