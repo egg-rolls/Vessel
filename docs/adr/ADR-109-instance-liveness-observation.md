@@ -76,16 +76,20 @@ fleet 状态。实现：`docs/dev/ops/scripts/instance-liveness-probe.py --recor
 - 验收机检：`liveness-event-check.py`（A 档六项：存在性/四字段/observer 自述不得冒充代述/died_at
   存在性与语义/时延）＋ `instance-liveness-probe.py`（B 档：显式 unknown＋mtime 不写盘负控）。
   两者均为只读运维工具，**不构成验收依据**（验收须人核）。
-- **A 档时延口径澄清（architect-steward 裁 2026-12-10T06:59Z·(B)·R-36 判件·5s 端到端靶不放宽）**：
-  验收靶＝**端到端 kill T0→事件 ts ≤5s**（卡意图/runbook/PM 判词一致·非仅事件内自洽）。**事件码段**
-  （supervisor 检测退出→`gateway.lost` 持久化）实测 3ms≤5s（R-36 自有段达标）；**端到端**实测 ~7.2s
-  **＞5s 未达标**，超界大头＝**上游 child-exit 检测延迟**（`packages/serve/src/plugin-host/child.ts:367
-  proc.exited` 等 stdio 管道收尾·Windows ~6s·serve/R-33 域）——**系可修实现缺陷非物理下限**（裸 `Bun.spawn`
-  控制组 591ms 实证 5s 可达），由 `q-child-exit-detection-latency` 卡（backend-steward 域·并
-  `q-child-expected-exit-semantics` P2 批·因阻 R-36 提优先）修复后复测≤5s 再全靶判。**不放宽到 10s**
-  （「采不到不降判据」·测得超界后降阈＝先测再改·治理尺子不可二次弯）。`died_at`＝supervisor **检测时刻**
-  （对真死亡近似·误差＝上游检测延迟），**非真退出时刻**（负控「与 WRN 差 3ms」只证事件码段同步·不证检测＝真死亡）。
-  上文「滞后 ≤5s」指 `died_at↔observed_at` 事件内自洽（同一退出回调同源写入恒≈0·**不构成端到端证据**）；
-  端到端由机检 `--t0-ms`（E6b≤5s）检·当前真红。决定 1「探活节拍上界 5s」系探活检测假设下的理由；A 档实为
-  事件驱动，检测延迟是可修缺陷（非物理常数），修复在上游另卡。R-36 现状＝事件层 PASS·端到端未达标·B 档靶仍红·
-  生产面未验·未入 main；合入序 R-33→R-36。详见 `docs/dev/reports/q-r36-a-tier-latency-criteria-ruling-architect-2026-12-10.md` §8。
+- **A 档时延与 died_at 语义澄清（architect-steward 裁 2026-12-10·R-36 判件·详见 reports §8–§10）**：
+  - **5s 常量真身**：`src/gateway/lifecycle-notice.ts:297 INSTANCE_LIVENESS_MAX_LAG_MS=5_000`（探活节拍上界·
+    `src/gateway/pool-supervisor.ts:108 DEFAULT_PROBE_INTERVAL_MS` 同口径）是 **died_at↔observed_at 事件内自洽
+    滞后界**（`:309-311` >5s⇒unknown），**非端到端 kill→事件界**。事件驱动实现两值同源恒≈0⇒该自洽检恒真·
+    **不构成端到端证据**（E6）；端到端由机检 `--t0-ms`（E6b）检。
+  - **端到端靶 ≤5s（operative·候检测修复）**：事件码段（检测→持久化）实测 3ms≤5s；端到端实测 ~7.2s＞5s 未达标·
+    超界＝上游 child-exit 检测延迟（`packages/serve/src/plugin-host/child.ts:367 proc.exited` 等 stdio 收尾·
+    Windows ~6s·**可修实现缺陷非物理下限**·裸 `Bun.spawn` 对照 591ms）。由 `q-child-exit-detection-latency` 卡
+    （backend-steward 域·contractor `8c24b33b`·并 `q-child-expected-exit-semantics` P2 批提优先）修复后复测≤5s 再全靶判。
+  - **died_at 目标语义＝真退出时刻 OR unknown**（裁§10·纠「检测时刻近似诚实」过宽）：当前 died_at＝检测时刻且
+    **≡observed_at 恒等**（`src/runtime/bootstrap.ts:490 observedAt=event.at`／`:491 diedAt=last_failure.at`·
+    独立字段源但值恒等）⇒**零独立信息＝observed_at 别名**⇒负控②「不得把 observed_at 冒充 died_at」语义面不满足
+    （字面 no-copy 满足）。**不接受恒等当近似诚实**。目标：检测卡改**进程句柄等待**⇒Windows `GetProcessTimes`
+    捕获**真退出时刻**写 died_at（≠observed_at·负控②真满足）；真值不可得时写 **unknown**（不写≡observed_at 的检测时刻）。
+    **检测卡 scope 含真退出捕获**（检测延迟＋died_at 语义两缺陷同卡修）。修复前 interim died_at=unknown。
+  - **事件层 PASS（除 died_at 语义外）**·端到端未达标·E7（同值）WARN 候修复·B 档靶仍红·生产面未验·未入 main；
+    合入序 R-33→检测卡→R-36。
