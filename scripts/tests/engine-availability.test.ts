@@ -329,3 +329,26 @@ describe('factoryPluginDisplayEnabled 显示真实性（ops e1e9434f）', () => 
     ).toBe(false);
   });
 });
+
+describe('MINIMAL_HOST_TOOLS 永不 wireTool（引擎挂时仍可用）', () => {
+  it('read/grep/inbox 不 wire；edit/write/bash 仍委托引擎', async () => {
+    const { MINIMAL_HOST_TOOLS, syncBasicToolsEngineWiring } = await import(
+      '../../src/tools-engine/wiring'
+    );
+    const wired: string[] = [];
+    const unwired: string[] = [];
+    const client = {
+      wireTool: (def: { name: string }) => wired.push(def.name),
+      unwireTool: (name: string) => unwired.push(name),
+    };
+    const defs = ['read', 'grep', 'inbox', 'edit', 'write', 'bash'].map((name) => ({ name }));
+    const host = { getTool: (name: string) => defs.find((def) => def.name === name) };
+    syncBasicToolsEngineWiring(client as never, host as never, {});
+    expect(MINIMAL_HOST_TOOLS).toEqual(['read', 'grep', 'inbox']);
+    for (const name of MINIMAL_HOST_TOOLS) {
+      expect(wired).not.toContain(name);
+      expect(unwired).toContain(name);
+    }
+    expect([...wired].sort()).toEqual(['bash', 'edit', 'write']);
+  });
+});

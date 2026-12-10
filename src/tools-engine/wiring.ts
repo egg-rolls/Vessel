@@ -28,7 +28,17 @@ import type { PluginHost } from '@vessel-agent/core';
 import type { EngineClient, ExecClass, ToolRoute } from '@vessel-agent/engine-client';
 
 /** 批次 1 白名单（设计契约 §1；顺序无关，逐个按名取 live 定义）。 */
-const BASIC_TOOLS_WHITELIST: readonly string[] = ['read', 'edit', 'write', 'bash'];
+const BASIC_TOOLS_WHITELIST: readonly string[] = ['edit', 'write', 'bash'];
+
+/**
+ * R-33 最小主进程工具集（architect 认）：只读/无外部依赖者**永不 wireTool** 到引擎，
+ * 引擎挂（degraded/suspended）时仍可读日志/看板/收发消息。
+ * - `read`：从批次 1 白名单移除（I/O 轻、只读，失去引擎隔离影响可接受）；
+ * - `grep`：本就不在白名单（主进程执行）；
+ * - `inbox`：callback 经引擎中介（forward 先判 transport.active）⇒ 另在 agent 装配层
+ *   解绑（`wireInboxTool` 不再 wireTool，见 agent-assembly）。
+ */
+export const MINIMAL_HOST_TOOLS: readonly string[] = ['read', 'grep', 'inbox'];
 
 /** bash 逐调用分流：args.async === true → callback（host 编排），否则 worker。 */
 function bashExecClass(args: unknown): ExecClass {
@@ -55,6 +65,8 @@ export function syncBasicToolsEngineWiring(
   // 装配路径（tenant-runtime-factory）无 try/catch ⇒ 启动显式失败，不静默回落 off。
   const config: BasicToolsConfig = parseBasicToolsConfig(rawConfig);
   const boundary: PathBoundary = buildPathBoundary(config);
+  // R-33：最小主进程集恒不 wireTool（引擎侧若曾经接线，这里幂等解绑）。
+  for (const name of MINIMAL_HOST_TOOLS) client.unwireTool(name);
   for (const name of BASIC_TOOLS_WHITELIST) {
     const def = host.getTool(name);
     if (def === undefined) {

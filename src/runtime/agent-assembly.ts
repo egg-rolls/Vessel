@@ -457,17 +457,13 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     ...(config.agent?.ownerId !== undefined ? { ownerId: config.agent.ownerId } : {}),
     // 成员停下 / 被关闭 → 定向到父 session 的一条 runtime.notice（scope agent，★D5）。
     ...(peerNotices !== undefined ? { peerStops: peerNotices.report } : {}),
-    // tools-engine P2 批次 3：inbox 逐 body 接线（原闭包含 agentId，callback 经 pending
-    // 关联执行，成员身份不由 engine 提供）。spawn / 热刷新都经 inboxTool() 触发；喂账本
-    // 幂等全量（指纹不变 engine 侧 no-op），失败只记日志。
-    wireInboxTool: (tool) => {
-      engineClient.wireTool(tool, callbackRoute('inbox'));
-      void engineClient.pushRegistry().catch((error: unknown) => {
-        logger.warn('tools-engine registry push failed (inbox)', {
-          message: error instanceof Error ? error.message : String(error),
-        });
-      });
-    },
+    // R-33（architect 认）：inbox 恒留**主进程直执行**，永不 wireTool 到引擎——
+    // 引擎 degraded/suspended 时成员仍能收件箱读。端口形状保留（runtime.ts:2050
+    // 调用点不变），此处仅不再转发/推注册表（inbox 不属引擎执行面）。
+    // 对拢 inbox-inject-toggle-r2：injectInbox 闸只判 `this.inbox !== undefined`
+    // 与 `entry.inboxState`（runtime.ts:2018-2020,2159），不依赖工具是否 wire 到引擎；
+    // hold/claim/consume 语义在原 host 闭包内不变，单一路径无重复消费。
+    wireInboxTool: () => {},
     logger,
     // 成员 ExecutionUnit 与父级共用 tenant 存储：同 session_id 可在新进程恢复历史。
     session,
