@@ -15,17 +15,15 @@ triggers: [api, rpc, agents.update, gateway.restart, gateway.shutdown, plugin.ma
 
 ## 本页目录（已就绪页面）
 
-> J2 计数区：本节行数＝本目录**活跃页**数（不含 `INDEX.md`、不含 `_archive/`）。Phase 1 阶段为 0，Phase 2 逐页补齐。
+> J2 计数区：本节**数据行数＝本目录活跃页数**（活跃页＝本目录下不含 `INDEX.md`、不含 `_archive/` 的 `.md`）。
 
-（暂无——Phase 2 落地后在此登记）
+| 页面 | 一句话 |
+|---|---|
+| [`agents.md`](agents.md) | `agents.update` 批量按条回执＋`applies_to` 决定「现在生效／下一具身体」；`parent_id` 是改归属（防环） |
+| [`gateway.md`](gateway.md) | `gateway.restart`／`gateway.shutdown`：受理≠完成，验收看 `settle`／`blockers`／外部观测量 |
+| [`plugins.md`](plugins.md) | 插件四方法分工；`plugin.marketplace.set-enabled` 写配置、靠宿主重载生效 |
+| [`known-false-success.md`](known-false-success.md) | 五处「回执成功但没生效」的汇总：表现／触发条件／规避三步 |
 
-## 计划页面（Phase 2 · **不计入 J2**）
-
-| 页面 | 状态 | 覆盖 |
-|---|---|---|
-| `agents.md` | 计划中 | `agents.list`／`agents.update`（**含 `parent_id`：parent=owner 单一语义、一次性不可自行回退**）／`agents.close` |
-| `gateway.md` | 计划中 | `gateway.restart`／`gateway.shutdown`（异步受理＋轮询 health 的语义） |
-| `plugins.md` | 计划中 | `plugin.marketplace.set-enabled` 等 |
-| `known-false-success.md` | 计划中 | 汇总「回执成功但没生效」的已知面：**表现／触发条件／规避三步**；排障明细见 [05](../05-troubleshooting/INDEX.md) |
+本章 4 页**全部就绪**（无计划页）。
 
 > 读者优先级：**外部集成者 > 内部脚本作者**。内部人能读源码，产品文档的增量价值在于「外部读不到的那部分」。
