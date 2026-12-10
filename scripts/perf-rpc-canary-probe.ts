@@ -8,10 +8,21 @@
  * 跑，才有活体的「投递→可见」读数。缺的正是这一步的编排：把 canary 的 data 根 /
  * 配置 / 成员 id 收齐 → 复用工具 → 出一份带参考阈值比较的判件包。
  *
- * 关于 node-kind 凭证闸（按 architect 裁 c02d3f95 定稿）：
+ * 关于 node-kind 凭证闸（**A/B 对照实锤** ＋ architect 裁 c02d3f95）：
+ *
+ * 同一份配置文件、同一个 data 根，**只改参数名**，结果天差地别（2026-12-10 亲核）：
+ *   A `node start --daemon --config    <cfg> --data-dir <data>`
+ *     ⇒ 拒。原文：`✗ apiKey: Project config must not contain secrets; use the _env form instead`
+ *        （`--config` 是**项目层**，且仍叠加生产用户层 `~/.vessel/config.yaml`）
+ *   B `node start --daemon --user-config <cfg> --data-dir <data>`
+ *     ⇒ 起。原文：`Node API started (pid …): http://127.0.0.1:<port>`
+ * ⇒ 拦截在**路径/参数面**（项目层 vs 用户层），**不是**「守卫拒 inline apiKey」，也不是守卫 gap；
+ * 顶层 legacy `apiKey` 在**用户层**是合法凭证来源（`hasBootRegistryKey` 认），故自建 scratch
+ * 走 `--user-config` 即可，零真 key、零 env 注入。
+ *
  * 启动闸 `hasBootRegistryKey` 只认三种来源：**顶层 legacy `apiKey`**、`credentials.json`
  * 信封、env 间接值。**嵌套 `provider.apiKey` 不算凭证来源**（通用报错「未配置 API Key。
- * 先交互运行 `vessel` 完成配置。」）——这不是 secrets 守卫拦截。
+ * 先交互运行 `vessel` 完成配置。」）——这是「凭证来源判定」，与上面的「项目层守卫」是两件事。
  *
  * **隔离由路径承载，不由值前缀承载**（architect 裁：值前缀不构成豁免，真 key 可命名
  * `scratch-*` 伪装 ⇒ 安全边界会弱化）。因此本脚本的 scratch 配置：
