@@ -184,6 +184,7 @@ import {
   timeStartup,
 } from './observability/startup-timing';
 import { usagePluginPrices } from './observability/usage-pricing';
+import { findCoreDisableAttempt } from './plugin/core-plugins';
 import { resolveMcpServers } from './plugin/mcp-wiring';
 import {
   buildPluginConfigMap,
@@ -1798,6 +1799,9 @@ async function runWithConfig(result: BootstrapResult) {
     // 原地 mutate 免疫（合法结构件，15.7）。L1-06 B2：原 plugin-watch 同监听用户
     // config 的双 watcher 竞态根已结构消（configPaths 删，感知单源 = config-watch）。
     let lastConsumedConfig: VesselConfig = sanitizeConfigForSnapshot(liveConfig);
+    // R-33 第一闸：validate 趟加载到的新配置（hot-apply 拒绝 core-disable 的比较基准）。
+    // 不用 liveConfig 作 after：RPC 写路径会在 apply 前同步重赋值 liveConfig（见上注）。
+    let pendingNextConfig: VesselConfig | undefined;
     // 危险 notice 按域分组（单 scope 不变量：每域一条；域映射 = 分类器单源
     // dangerNoticeScope，与 R8 自静默检测共用同一映射，零词表副本）。
     const publishDangerNotices = (
@@ -1840,6 +1844,8 @@ async function runWithConfig(result: BootstrapResult) {
         const loaded = await loadConfig(
           nodeConfigPath !== undefined ? { configPath: nodeConfigPath } : {},
         );
+        // R-33 第一闸：记下本趟待应用配置（apply 前对 core-disable transition 做判断）。
+        pendingNextConfig = loaded.config;
         // O6：内容指纹供 config-watch 同内容去重 —— 写后 trigger 已应用的那笔写入，
         // 其迟到 fs.watch 回声不再跑第二遍管线 / 发空 diff notice 盖掉 hot-applied 摘要。
         return { ...toConfigReloadOutcome(loaded), fingerprint: stableValue(loaded.config) };
@@ -1853,6 +1859,28 @@ async function runWithConfig(result: BootstrapResult) {
         // q-config-edit-bypass + ②-d：before = 本链上次消费深快照（声明处注记根因），
         // 供「空差异但内容真变了」判定与危险分类共用；不读 apply 时的 liveConfig。
         const before = lastConsumedConfig;
+        // R-33 第一闸（core 保护·hot-apply fail-closed·architect 认）：拒绝任何「显式把
+        // core 插件置关」的 transition，整趟 apply 不应用。落点只此（非通用校验器），
+        // 保「启动/运维显式关」语义；第二层效果面不变量（三态机）兜名单漏判。
+        // 返回 rejection 而非抛错：消费本趟基准，防写后验证对同一内容反复重试。
+        const coreAttempt =
+          pendingNextConfig !== undefined
+            ? findCoreDisableAttempt(before.plugins, pendingNextConfig.plugins)
+            : undefined;
+        if (coreAttempt !== undefined) {
+          logger.error('config.watch.core_disable_rejected', {
+            path: watchTargetPath,
+            plugin: coreAttempt.plugin,
+          });
+          return {
+            rejected: true as const,
+            summary: `config not applied: core plugin '${coreAttempt.plugin}' cannot be disabled by hot-apply`,
+            details: [
+              `plugin: ${coreAttempt.plugin}`,
+              'core plugins may only be disabled by an explicit restart, not by config hot-apply',
+            ],
+          };
+        }
         const outcome = await reloadRunner.reloadWithSummaries(scopes);
         // L1-06 B2：plugins.* diff → 共享 reloader（单飞 + trailing 保序，设计稿 §4）。
         // 序不变量：plugin reload 恒晚于 permission/tools apply（reloadWithSummaries

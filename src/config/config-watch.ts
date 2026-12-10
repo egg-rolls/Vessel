@@ -75,6 +75,19 @@ export interface ConfigReloadOutcome {
   fingerprint?: string;
 }
 
+/**
+ * R-33 additive：apply 的「拒阻」结果（非抛错）。
+ *
+ * 与抛错的区别：拒阻表示「校验通过但按治理规则不应用」（如 core-disable 第一闸）。
+ * 拒阻仍**消费本趟内容基准**（推进 fingerprint / lastRaw）——否则写后验证会因内容
+ * 与基准不同而每秒重试同一趟，形成拒绝风暴。发 `ok:false` 显式 notice（非静默）。
+ */
+export interface ConfigApplyRejection {
+  rejected: true;
+  summary: string;
+  details?: string[];
+}
+
 export interface ConfigWatchOptions {
   /** 被监听的文件路径（`getUserConfigPath()`） */
   configPath: string;
@@ -87,8 +100,10 @@ export interface ConfigWatchOptions {
    * 校验通过后应用。返回值 = 差异行（线格式 `scope: <detail>`），按行首 scope token
    * 分组、每组各自发一条成功 notice（§3.3 单 scope 不变量）；无前缀行归 config 组。
    * 抛错时视为应用失败（发失败 notice，不吞掉日志）。
+   * R-33 additive：返回 `ConfigApplyRejection` 表示「校验通过但拒阻不应用」——
+   * 消费本趟基准 + 发 ok:false notice（防写后验证重试风暴）。
    */
-  apply: () => Promise<string[]>;
+  apply: () => Promise<string[] | ConfigApplyRejection>;
   /** 失败 / 成功的通知出口（形状见契约 §3）；成功时按 scope 组逐条调用 */
   notify: (notice: RuntimeNotice) => void;
   logger?: Logger;
@@ -395,15 +410,30 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
         return;
       }
 
-      let summaries: string[];
+      let applied: string[] | ConfigApplyRejection;
       try {
-        summaries = await options.apply();
+        applied = await options.apply();
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         options.logger?.error('config.watch.apply_failed', { path: target, error: detail });
         options.notify({ scope, summary: `config apply failed: ${detail}`, ok: false });
         return;
       }
+      if (!Array.isArray(applied)) {
+        // R-33：校验通过但治理规则拒阻（如 core-disable 第一闸）——不应用，显式 loud。
+        options.logger?.warn('config.watch.rejected', { path: target, summary: applied.summary });
+        options.notify({
+          scope,
+          summary: applied.summary,
+          ...(applied.details !== undefined ? { details: applied.details } : {}),
+          ok: false,
+        });
+        // 消费本趟内容基准：拒的是「这次内容」，写后验证不得对同一内容反复重试。
+        if (outcome.fingerprint !== undefined) lastAppliedFingerprint = outcome.fingerprint;
+        lastRaw = raw;
+        return;
+      }
+      const summaries: string[] = applied;
       if (closed) return;
       // S2 前版快照：apply 成功后、推进 lastRaw 前落内存前版（护重启后第一笔
       // 外部写之外的每趟消费；首趟 lastRaw=undefined 由启动基线快照覆盖）。

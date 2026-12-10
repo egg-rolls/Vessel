@@ -214,3 +214,50 @@ describe('EngineSupervisor 三态投影（不 spawn）', () => {
     await supervisor.stop();
   });
 });
+
+describe('findCoreDisableAttempt（hot-apply 第一闸·纯函数）', () => {
+  it('core 从启用置显式关 ⇒ 命中（条目缺省 = 启用）', async () => {
+    const { CORE_PLUGINS, findCoreDisableAttempt } = await import('../../src/plugin/core-plugins');
+    expect(CORE_PLUGINS).toContain('engine-client');
+    expect(CORE_PLUGINS).toContain('basic-tools');
+    expect(findCoreDisableAttempt(undefined, [{ name: 'engine-client', enabled: false }])).toEqual({
+      plugin: 'engine-client',
+    });
+    expect(
+      findCoreDisableAttempt(
+        [{ name: 'basic-tools', enabled: true }],
+        [{ name: 'basic-tools', enabled: false }],
+      ),
+    ).toEqual({ plugin: 'basic-tools' });
+  });
+
+  it('负控：重开 core / 关非 core / 条目整体缺省（覆盖层=启用）都不命中', async () => {
+    const { findCoreDisableAttempt } = await import('../../src/plugin/core-plugins');
+    // 从关改开。
+    expect(
+      findCoreDisableAttempt(
+        [{ name: 'engine-client', enabled: false }],
+        [{ name: 'engine-client', enabled: true }],
+      ),
+    ).toBeUndefined();
+    // 关非 core 插件。
+    expect(
+      findCoreDisableAttempt(
+        [{ name: 'engine-client', enabled: true }],
+        [
+          { name: 'engine-client', enabled: true },
+          { name: 'media', enabled: false },
+        ],
+      ),
+    ).toBeUndefined();
+    // core 条目从 after 消失 ⇒ 覆盖层语义仍启用，不算 disable。
+    expect(findCoreDisableAttempt([{ name: 'engine-client', enabled: true }], [])).toBeUndefined();
+    // 前后都关（held）不是 transition。
+    expect(
+      findCoreDisableAttempt(
+        [{ name: 'engine-client', enabled: false }],
+        [{ name: 'engine-client', enabled: false }],
+      ),
+    ).toBeUndefined();
+  });
+});
