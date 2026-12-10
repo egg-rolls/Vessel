@@ -8,16 +8,18 @@
  * 跑，才有活体的「投递→可见」读数。缺的正是这一步的编排：把 canary 的 data 根 /
  * 配置 / 成员 id 收齐 → 复用工具 → 出一份带参考阈值比较的判件包。
  *
- * 关于 node-kind 凭证闸（已亲核，2026-12-10 更正旧表述）：
+ * 关于 node-kind 凭证闸（按 architect 裁 c02d3f95 定稿）：
  * 启动闸 `hasBootRegistryKey` 只认三种来源：**顶层 legacy `apiKey`**、`credentials.json`
- * 信封、env 间接值。**嵌套 `provider.apiKey` 不算凭证来源**（会得到通用报错
- * 「未配置 API Key。先交互运行 `vessel` 完成配置。」）——这不是 secrets 守卫拦截：
- * 守卫（`findExplicitSecretPaths` → `Project config must not contain secrets; use the
- * _env form instead`）只作用于**项目层**（仓内 config），**`--user-config` 用户层不拦顶层
- * `apiKey`**（ops 实测 + 本脚本实测）。所以自建可用「顶层 `apiKey: scratch-*` 占位」，
- * 无需真 key、无需 env 注入：
- *   - 配置文件走 **`--user-config`**（不是 `--config` 项目层）；
- *   - 文件放在**仓外** tmp（`--bootstrap` 无值时默认 `<os.tmpdir()>/perf-rpc-canary-*`）。
+ * 信封、env 间接值。**嵌套 `provider.apiKey` 不算凭证来源**（通用报错「未配置 API Key。
+ * 先交互运行 `vessel` 完成配置。」）——这不是 secrets 守卫拦截。
+ *
+ * **隔离由路径承载，不由值前缀承载**（architect 裁：值前缀不构成豁免，真 key 可命名
+ * `scratch-*` 伪装 ⇒ 安全边界会弱化）。因此本脚本的 scratch 配置：
+ *   - 走 **`--user-config`**（用户层；**不是** `--config` 项目层——项目/生产路径被守卫拒是
+ *     **正确行为**，不是 gap）；
+ *   - 文件放在**仓外** tmp（`--bootstrap` 无值时默认 `<os.tmpdir()>/perf-rpc-canary-*`）；
+ *   - `apiKey` 是**字面占位**（值本身无意义、从不使用）；零泄露由「仓外 tmp＋跑完即删」
+ *     这条路径条件保证，不靠命名约定。
  * 除自建外，脚本也面向两种现成形态：
  *   (a) **canary 已有凭证**（推荐）：`--data-dir <canary data 根> --user-config <canary
  *       配置> --instance <canary 实例名>`，本地 attach；
@@ -306,6 +308,9 @@ export function assertCanaryIsolation(input: {
  * `apiKeyEnv`（需要 env 注入）。值本身永远是假的：探针只跑 RPC 面，不指望 LLM 成功。
  */
 export const SCRATCH_API_KEY_PLACEHOLDER = 'scratch-dummy-not-a-real-key';
+// 说明：这个值只是「让 hasBootRegistryKey 看到非空顶层 apiKey」的**字面占位**，从不用于请求。
+// 安全性不靠 `scratch-` 命名（architect 裁：值前缀不是豁免机制），而靠「仓外 tmp 用户配置
+// ＋跑完即删」这条路径条件。
 
 /**
  * 缺省 scratch 目录：**仓外**系统 tmp（ops 口径：scratch 配置不放仓内）。
@@ -318,7 +323,8 @@ export function defaultScratchDir(): string {
 /** scratch canary 配置（端口全部隔离；纯 argv 写入，零 env）。 */
 export function scratchCanaryConfigYaml(port: number): string {
   return [
-    '# perf-rpc-canary-probe 自建 scratch canary（隔离端口/数据根；绝不指向生产）',
+    '# perf-rpc-canary-probe 自建 scratch canary（仓外 tmp；隔离端口/数据根；绝不指向生产）',
+    '# apiKey 是字面占位：只用来过 hasBootRegistryKey 凭证闸，从不用于任何请求。',
     `apiKey: ${SCRATCH_API_KEY_PLACEHOLDER}`,
     'defaultProvider: openai',
     'defaultModel: gpt-4o-mini',
