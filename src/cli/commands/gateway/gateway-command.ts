@@ -1066,13 +1066,16 @@ export async function writeForegroundGatewayPid(options: {
   // 微批 2b：写 pid **前**先读旧记录（`pid old→new` 的 old 来源）。优雅退出的旧进程会自删
   // 自己的记录 ⇒ 读不到 = 首次启动或旧进程已干净退出；读得到 = 旧进程没走优雅退出清理。
   const previous = await readGatewayPidRecord(options.dataDir, instance, kind);
+  // q-registry-identity（R-25 ③）：pid 记录只登记**进程身份**（pid/started_at/host/port/
+  // version/daemon），不再把 node_id 混写进 gateway.pid。node 身份另在既有节点登记面
+  // （node.json 身份 + 舰队索引条目 node_id）——一个主体一份记录，调用方不用猜「这个 pid 是谁」。
+  // 读侧保持向后兼容：parseGatewayPid 仍接受携带 node_id 的历史记录（存量盘上记录不被判坏）。
   const record: GatewayPidRecord = {
     pid: process.pid,
     started_at: new Date(options.startedAt ?? Date.now()).toISOString(),
     host: options.host,
     port: options.port,
     version: options.version ?? readPackageVersion(),
-    ...(options.nodeId !== undefined ? { node_id: options.nodeId } : {}),
     ...(instance !== DEFAULT_GATEWAY_INSTANCE ? { instance } : {}),
     ...(options.daemon !== undefined ? { daemon: options.daemon } : {}),
   };
@@ -1111,7 +1114,8 @@ export async function writeForegroundGatewayPid(options: {
     host: record.host,
     port: record.port,
     version: record.version,
-    ...(record.node_id !== undefined ? { node_id: record.node_id } : {}),
+    // node 身份登记在索引条目（不是 pid 记录）：fleet.list/节点控制仍能按 node_id 定位。
+    ...(options.nodeId !== undefined ? { node_id: options.nodeId } : {}),
     ...(record.daemon !== undefined ? { daemon: record.daemon } : {}),
   };
   await registerFleetEntry(indexEntry).catch((error: unknown) => {
@@ -3167,12 +3171,17 @@ export async function startDaemonCommand(
     if (result.unconfirmed === true) {
       print(ui.warn(t('gateway.startedUnconfirmed', { pid: result.record.pid })));
     } else {
-      print(ui.ok(t('gateway.started', { pid: result.record.pid, url })));
+      // q-registry-identity（R-25 ④）：端口必须带**主体前缀**——platform 记录端口是
+      // gateway 口（8642），node 口（8644）另取配置/记录，禁止张冠李戴。
+      print(ui.ok(t('gateway.started', { pid: result.record.pid, port: result.record.port, url })));
     }
     // start 即退（用户裁定 #1）：退出前把 pid/port/node name 一次说全。
     const nodeName = await startupNodeName(context.config, context.dataDir, result.record);
     if (nodeName !== undefined) {
-      print(ui.dim(t('gateway.startedNode', { name: nodeName, port: result.record.port })));
+      // 平台族下 result.record.port 是**平台**端口；node 行必须报 node 自己的监听口。
+      const nodePort =
+        stateKind === 'platform' ? nodeListenFromConfig(context.config).port : result.record.port;
+      print(ui.dim(t('gateway.startedNode', { name: nodeName, port: nodePort })));
     }
     print(ui.dim(t('gateway.logPath', { path: result.logPath })));
     print(ui.dim(t('gateway.startFleetHint')));
@@ -4977,7 +4986,11 @@ export async function runPlatformGatewayForeground(
         }),
       );
     } else {
-      print(ui.ok(t('gateway.started', { pid: process.pid, url: platformUrl })));
+      print(
+        ui.ok(
+          t('gateway.started', { pid: process.pid, port: platformGateway.port, url: platformUrl }),
+        ),
+      );
       for (const node of nodes) {
         const info = stateNow.get(node.entry.node_id);
         print(

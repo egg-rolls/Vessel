@@ -497,8 +497,8 @@ export const en: Record<MessageKey, string> = {
   'gateway.stopNodesDrainWait':
     'stop --stop-nodes is draining (stopper pid {pid}); waiting for it to finish before start/adopt so we do not take over node/hub that are about to be stopped',
   'gateway.startFailed': 'Gateway failed to start: {detail}',
-  'gateway.started': 'Gateway started (pid {pid}): {url}',
-  'gateway.startedNode': 'node: {name} (port {port})',
+  'gateway.started': 'Gateway started (pid {pid}): gateway:{port} {url}',
+  'gateway.startedNode': 'node: {name} (node:{port})',
   'gateway.logPath': 'Log: {path}',
   'gateway.startFleetHint': 'Fleet-level start (skips running + summary): vessel start',
   'gateway.webDistMissing':

@@ -449,8 +449,8 @@ export const zhCN = {
   'gateway.stopNodesDrainWait':
     'stop --stop-nodes 正在 drain（停止方 pid {pid}）；候它停完再启动/接管，避免接管即将被停的 node/hub',
   'gateway.startFailed': 'Gateway 启动失败：{detail}',
-  'gateway.started': 'Gateway 已启动（pid {pid}）：{url}',
-  'gateway.startedNode': '节点：{name}（端口 {port}）',
+  'gateway.started': 'Gateway 已启动（pid {pid}）：gateway:{port} {url}',
+  'gateway.startedNode': '节点：{name}（node:{port}）',
   'gateway.logPath': '日志：{path}',
   'gateway.startFleetHint': '舰队级启动（已运行跳过 + 汇总）：vessel start',
   'gateway.webDistMissing':
