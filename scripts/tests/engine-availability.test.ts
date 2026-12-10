@@ -366,3 +366,64 @@ describe('池三态聚合 derivePoolAvailabilityState（R-33·与 child 同语�
     expect(derivePoolAvailabilityState(3, 2)).toBe('degraded');
   });
 });
+
+describe('R-33 静默死亡修复：child exited(expected=true) 仍自愈', () => {
+  it('心跳超时→terminate→expected=true 退出 ⇒ degraded＋事件＋排 respawn；stop 后不再自愈', async () => {
+    const { createEngineSupervisor } = await import('../../src/tools-engine/supervisor');
+    const exits: Array<(info: unknown) => void> = [];
+    let spawns = 0;
+    const fakeSpawn = (hooks: { onExit: (info: unknown) => void }) => {
+      exits.push(hooks.onExit);
+      spawns += 1;
+      let status = 'new';
+      return {
+        get status() {
+          return status;
+        },
+        start() {
+          status = 'active';
+          return Promise.resolve();
+        },
+        terminate() {
+          status = 'stopped';
+          return Promise.resolve();
+        },
+        engineRequest: () => Promise.resolve({}),
+        engineNotify: () => {},
+      };
+    };
+    const events: Array<{ state: string }> = [];
+    const supervisor = createEngineSupervisor({
+      entryPath: '/nonexistent',
+      rootDir: '/nonexistent',
+      dataDir: '/nonexistent',
+      onToolCallback: () => Promise.resolve(undefined),
+      onEngineNotification: () => {},
+      onReady: () => {},
+      spawnChild: fakeSpawn as never,
+      restartDelayMs: 1_000,
+      onStateChange: (event) => events.push({ state: event.state }),
+    });
+    await supervisor.start();
+    expect(supervisor.status().state).toBe('running');
+    expect(events).toHaveLength(0); // 引导期静默（不把初始 degraded 当故障）
+
+    // 复现今日 04:29：heartbeat timeout → fail() → terminate() → exit expected=true。
+    exits[0]?.({
+      code: 143,
+      signal: null,
+      expected: true,
+      errorCode: 'plugin_timeout',
+      message: 'plugin.heartbeat timed out after 15000ms',
+    });
+    // 负控：若仍按 info.expected 短路，state 会停在 running 且无事件（旧 bug）。
+    expect(supervisor.status().state).toBe('degraded');
+    expect(events.map((event) => event.state)).toContain('degraded');
+
+    // stop() 唯一永久止：此后再退出不得自愈/不得新 spawn。
+    const spawnsBeforeStop = spawns;
+    await supervisor.stop();
+    exits[0]?.({ code: 0, signal: null, expected: true });
+    expect(spawns).toBe(spawnsBeforeStop);
+  });
+});

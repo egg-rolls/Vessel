@@ -33,6 +33,22 @@ import {
   type EngineFailureKind,
 } from './availability';
 
+/**
+ * R-33：supervisor 需要的最小 child 契约（ChildPluginProcess 结构化满足）。
+ * 抽出接口仅为测试可注入假 child（验证 exit→自愈不受 expected 短路回归）。
+ */
+export interface SupervisedChildProcess {
+  readonly status: string;
+  start(): Promise<void>;
+  terminate(): Promise<void>;
+  engineRequest(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
+  engineNotify(method: string, params: unknown): void;
+}
+
+export type SpawnEngineChild = (hooks: {
+  onExit(info: ChildExitInfo): void;
+}) => SupervisedChildProcess;
+
 export interface EngineSupervisorOptions {
   /** src/tools-engine/entry.ts 绝对路径（装配层用 import.meta.dir 算）。 */
   entryPath: string;
@@ -49,6 +65,8 @@ export interface EngineSupervisorOptions {
   onReady(): void;
   /** 状态变化必回调（装配层接 noticeBus/事件流，fail-loud 非仅 logger）。 */
   onStateChange?(event: EngineAvailabilityEvent): void;
+  /** 测试注入：替换真实 ChildPluginProcess（缺省走真实 spawn）。 */
+  spawnChild?: SpawnEngineChild;
   restartWindowMs?: number;
   maxRestarts?: number;
   restartDelayMs?: number;
@@ -122,7 +140,7 @@ export function createEngineSupervisor(options: EngineSupervisorOptions): Engine
     permissions: { fs: [] },
   };
 
-  let child: ChildPluginProcess | undefined;
+  let child: SupervisedChildProcess | undefined;
   let stopped = false;
   let restartTimer: ReturnType<typeof setTimeout> | undefined;
   let restartCount = 0;
@@ -144,8 +162,17 @@ export function createEngineSupervisor(options: EngineSupervisorOptions): Engine
     startReject = undefined;
   }
 
-  function spawnChild(): ChildPluginProcess {
-    const next = new ChildPluginProcess({
+  function spawnChild(): SupervisedChildProcess {
+    let next: SupervisedChildProcess;
+    const onExit = (info: ChildExitInfo) => {
+      // 只认当前 child 的退出（旧 child 的迟到上报不触发重启）。
+      if (child === next) handleExit(info);
+    };
+    if (options.spawnChild !== undefined) {
+      next = options.spawnChild({ onExit });
+      return next;
+    }
+    next = new ChildPluginProcess({
       descriptor,
       settings: options.settings ?? {},
       dataDir: options.dataDir,
@@ -153,10 +180,7 @@ export function createEngineSupervisor(options: EngineSupervisorOptions): Engine
       hooks: {
         onToolCallback: (params) => options.onToolCallback(params),
         onEngineNotification: (method, params) => options.onEngineNotification(method, params),
-        onExit: (info) => {
-          // 只认当前 child 的退出（旧 child 的迟到上报不触发重启）。
-          if (child === next) handleExit(info);
-        },
+        onExit,
       },
     });
     return next;
@@ -199,15 +223,28 @@ export function createEngineSupervisor(options: EngineSupervisorOptions): Engine
   }
 
   function handleExit(info: ChildExitInfo): void {
-    // R-33：suspended 也要继续自愈 ⇒ 只在 stopped 时短路（旧 disabled 短路已删）。
-    if (info.expected || stopped) return;
+    // R-33 静默死亡修复（今日 outage root cause 实证）：
+    // `ChildPluginProcess.finish()` 的 expected 混义「host 主动 terminate」与「无需重启」：
+    // 心跳/请求超时 → `fail()`（child.ts:578）→ `terminate()` 置 expectedExit=true
+    // （child.ts:454）⇒ finish 用 `expected = expectedExit || !wasActive`（child.ts:745）
+    // 报 expected=true，而 finish 同一函数先 rejectAll(`Plugin process exited.`) 再
+    // onExit（child.ts:744,753）。旧 supervisor 以 `if (info.expected || stopped) return;`
+    // 在 warn 之前丢弃 ⇒ 预算不涨、不 respawn、无事件、无 log＝**静默死亡**（今日 04:29
+    // 实证：plugin.log plugin.heartbeat timed out → process exited 143 expected=true →
+    // 17min 无 child ready，直到 ops restart）。
+    // 修复：expected 对 engine supervisor 无「无需重启」语义——引擎唯一主动 terminate
+    // 都发生在 stopped=true 之后。故只在 stopped 短路；任何非 stopped 退出都进三态机
+    // 自愈（degraded→suspended→respawn）并发状态事件（fail-loud）。插件 manager 另有
+    // unhealthy 机制（manager.ts:1734-1742），此处不复用其 expected 语义。
+    if (stopped) return;
     logger.warn('tools-engine child exited unexpectedly', {
       code: info.code,
       signal: info.signal,
+      expected: info.expected,
       errorCode: info.errorCode,
       message: info.message,
     });
-    handleFailure('exit', info.message || `exit code ${info.code}`);
+    handleFailure('exit', info.message || info.errorCode || `exit code ${info.code}`);
   }
 
   function attemptStart(isRestart: boolean): void {
