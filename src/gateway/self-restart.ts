@@ -46,6 +46,11 @@ export interface SelfRestartHandoff {
   targets: Array<{ instance: string; port?: number; host?: string }>;
   /** 编排者 pid（spawn 后回填；归属复核 / 留痕）。 */
   orchestrator_pid?: number;
+  /**
+   * R-24／R-27：本次动作的 lifecycle.stage action_id（预约时生成，detached 编排者
+   * 复用同一 id；additive，旧盘面无此字段 ⇒ 编排者自生成）。
+   */
+  lifecycle_action_id?: string;
 }
 
 export function selfRestartHandoffPath(dataDir: string): string {
@@ -93,6 +98,10 @@ export function parseSelfRestartHandoff(raw: unknown): SelfRestartHandoff | unde
     targets,
     ...(typeof record.orchestrator_pid === 'number'
       ? { orchestrator_pid: record.orchestrator_pid }
+      : {}),
+    ...(typeof record.lifecycle_action_id === 'string' &&
+    /^act_[0-9a-f]{12}$/.test(record.lifecycle_action_id)
+      ? { lifecycle_action_id: record.lifecycle_action_id }
       : {}),
   };
 }

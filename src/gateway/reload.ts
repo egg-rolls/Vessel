@@ -145,6 +145,14 @@ export interface ShutdownGatewayOptions {
    */
   server_stop?: boolean;
   createClient?: (options: { baseUrl: string; token: string; timeoutMs: number }) => ReloadClient;
+  /**
+   * R-24／R-27：additive 关联字段。CLI 为一次 stop/restart 动作生成 `act_<12hex>`，
+   * 经 gateway.shutdown params 贯穿到目标进程，使两端的 lifecycle.stage 可 join。
+   * 缺省不传（老目标忽略；平台受理点自生成）。
+   */
+  lifecycle_action_id?: string;
+  /** 平台组件名（CLI 知道实例名时传入；目标缺省 main）。 */
+  lifecycle_component_name?: string;
 }
 
 /** q-restart-p2b：gateway.shutdown 返回的一条结构化卡点（safepoint blocked）。 */
@@ -199,6 +207,12 @@ export async function shutdownGateway(
       ...(options.drain_mode !== undefined ? { drain_mode: options.drain_mode } : {}),
       ...(options.intent !== undefined ? { intent: options.intent } : {}),
       ...(options.server_stop === true ? { server_stop: true } : {}),
+      ...(options.lifecycle_action_id !== undefined
+        ? { lifecycle_action_id: options.lifecycle_action_id }
+        : {}),
+      ...(options.lifecycle_component_name !== undefined
+        ? { lifecycle_component_name: options.lifecycle_component_name }
+        : {}),
     });
     if (!isRecord(raw) || typeof raw.stopping !== 'boolean') {
       return {

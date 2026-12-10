@@ -26,6 +26,10 @@ import {
   loadConfig,
   type VesselConfig,
 } from '../../../../packages/config/src/index';
+import {
+  type LifecycleStageEmitter,
+  newLifecycleActionId,
+} from '../../../../packages/serve/src/index';
 import { expandHome, resolveDataDir } from '../../../data/data-paths';
 import { cleanupChainOrphansWindows, spawnDetachedClean } from '../../../gateway/clean-spawn';
 import { isHumanTerminal } from '../../../gateway/gateway-banner';
@@ -68,6 +72,7 @@ import {
 import { startHubStep } from '../hub-command';
 import { nodeRestartCommand } from '../node-command';
 import { renderDataDirProvenance } from './data-dir-provenance';
+import { createCliLifecycleStageEmitter } from './lifecycle-stage-emit';
 import {
   buildLifecycleResult,
   captureLifecycleState,
@@ -244,6 +249,115 @@ export async function restartFleetCommand(options: RestartFleetOptions = {}): Pr
 }
 
 /**
+ * R-24／R-27：停段 terminal（生效判据＝pid 存活复核；skipped/未运行不产 stage）。
+ * 三个 restart 入口共用，避免各写一套 outcome 映射。
+ */
+function emitStopTerminals(
+  emitter: LifecycleStageEmitter,
+  before: readonly LifecycleComponentState[],
+  options: { deferredHubOnly?: boolean } = {},
+): void {
+  for (const item of checkStoppedComponents(before)) {
+    if (item.pid === undefined) continue; // not-running ⇒ skipped（不产 stage）
+    if (item.stopped) {
+      emitter.emitStage({
+        stage: 'stopped',
+        component: { kind: item.kind, name: item.name },
+        outcome: 'success',
+      });
+      continue;
+    }
+    if (options.deferredHubOnly === true && item.kind === 'hub') {
+      // q-hub-stop-confirm-timeout-partial：hub 确认超时但进程仍活 ⇒ 不否决其他组件；
+      // 动作流如实标 partial + hub_confirm_timeout（skipped(deferred) 的 stage 挂点）。
+      emitter.emitStage({
+        stage: 'stopped',
+        component: { kind: item.kind, name: item.name },
+        outcome: 'partial',
+        reason: 'hub_confirm_timeout',
+      });
+      continue;
+    }
+    emitter.emitStage({
+      stage: 'stopped',
+      component: { kind: item.kind, name: item.name },
+      outcome: 'failed',
+      reason: 'stop_stuck',
+    });
+  }
+}
+
+/** 停段请求：platform 组件的 stop_requested/stopping 由 stopGateway 发（共享 emitter）。 */
+function emitStopRequestedForChildren(
+  emitter: LifecycleStageEmitter,
+  before: readonly LifecycleComponentState[],
+): void {
+  for (const component of before) {
+    if (component.kind === 'platform' || component.owned === false) continue;
+    emitter.emitStage({
+      stage: 'stop_requested',
+      component: { kind: component.kind, name: component.name },
+    });
+  }
+}
+
+/** verify 结果 → terminal ready：verified=success；unknown=partial+start_unverified；skipped 不产。 */
+function emitReadyTerminals(
+  emitter: LifecycleStageEmitter,
+  verdicts: readonly LifecycleComponentVerdict[],
+): void {
+  for (const verdict of verdicts) {
+    if (verdict.verdict === 'skipped') continue;
+    if (verdict.verdict === 'verified') {
+      emitter.emitStage({
+        stage: 'ready',
+        component: { kind: verdict.kind, name: verdict.name },
+        outcome: 'success',
+      });
+      continue;
+    }
+    emitter.emitStage({
+      stage: 'ready',
+      component: { kind: verdict.kind, name: verdict.name },
+      outcome: 'partial',
+      reason: 'start_unverified',
+    });
+  }
+}
+
+/** 启段失败：已停组件统一 ready failed + start_failed（terminal 必发，不能静默）。 */
+function emitReadyFailed(
+  emitter: LifecycleStageEmitter,
+  before: readonly LifecycleComponentState[],
+): void {
+  for (const component of before) {
+    if (component.owned === false) continue;
+    // hub-only 延后 adopt 时 hub 仍活：它没进 stop/start 段，不能记 ready failed。
+    if (component.pid !== undefined && isProcessAlive(component.pid)) continue;
+    emitter.emitStage({
+      stage: 'ready',
+      component: { kind: component.kind, name: component.name },
+      outcome: 'failed',
+      reason: 'start_failed',
+    });
+  }
+}
+
+/** 启段边界：stopping→restarting（只对已确认停下的组件）。 */
+function emitRestarting(
+  emitter: LifecycleStageEmitter,
+  before: readonly LifecycleComponentState[],
+): void {
+  for (const component of before) {
+    if (component.owned === false) continue;
+    emitter.emitStage({
+      stage: 'restarting',
+      component: { kind: component.kind, name: component.name },
+    });
+  }
+}
+
+/**
  * --keep-platform（闸2 裁点①反向开关）：重启 node＋hub，保留 platform。
  * 停＝node→hub（stopGateway keepPlatform 接缝）；启＝hub→node（startHubStep spawn＋
  * 平台 supervisor respawn）。platform 组件 ⇒ skipped:keep-platform（additive 回报）。
@@ -261,8 +375,12 @@ async function restartChildrenKeepPlatform(
   previous: readonly { instance: string }[],
   captureOptions: { dataDir: string; instances: string[]; hubDataDir: string },
   before: readonly LifecycleComponentState[],
+  lifecycleStage: LifecycleStageEmitter,
 ): Promise<number> {
   const { deps, print, printErr } = input;
+  // --keep-platform：platform 保留（不产 stage），只对 node/hub 发过程流。
+  const childrenBefore = before.filter((component) => component.kind !== 'platform');
+  emitStopRequestedForChildren(lifecycleStage, childrenBefore);
   const selector: GatewaySelector =
     input.entries.length === 1 && previous[0] !== undefined
       ? { instance: previous[0].instance }
@@ -276,10 +394,13 @@ async function restartChildrenKeepPlatform(
     restartAuditRequested: { reason: 'cli_full_stop', intent: 'restart' },
     selector,
     entries: input.entries,
+    lifecycleStage,
     ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
     ...(input.force === true ? { force: true } : {}),
   });
-  if (stopCode !== 0 && !deferredHubOnlyStuck(stuckStoppedComponents(before))) {
+  const hubOnlyStuck = deferredHubOnlyStuck(stuckStoppedComponents(before));
+  if (stopCode !== 0 && !hubOnlyStuck) {
+    emitStopTerminals(lifecycleStage, childrenBefore);
     print(formatLifecycleResult(buildLifecycleResult('restart --keep-platform', [], 'stop')));
     printErr(ui.err(t('restart.stopFailed')));
     return stopCode;
@@ -291,7 +412,16 @@ async function restartChildrenKeepPlatform(
     print,
     printErr,
   });
-  if (stuckCode !== undefined) return stuckCode;
+  if (stuckCode !== undefined) {
+    emitStopTerminals(lifecycleStage, childrenBefore);
+    return stuckCode;
+  }
+  // 停段已全部生效 ⇒ 进入启段（stopped→restarting→ready）。
+  emitStopTerminals(lifecycleStage, childrenBefore, { deferredHubOnly: hubOnlyStuck });
+  emitRestarting(
+    lifecycleStage,
+    childrenBefore.filter((component) => component.pid === undefined || !isProcessAlive(component.pid)),
+  );
   // 启＝hub→node（反向）。hub 本未运行 ⇒ 不新 spawn（skipped:not-running 由判据回报）。
   let failedStep: string | undefined;
   const hubBefore = findLifecycleComponent(before, 'hub', 'hub');
@@ -342,6 +472,12 @@ async function restartChildrenKeepPlatform(
           ),
           hubBefore,
         );
+  if (failedStep !== undefined) emitReadyFailed(lifecycleStage, childrenBefore);
+  else
+    emitReadyTerminals(
+      lifecycleStage,
+      verdicts.filter((v) => v.kind !== 'platform'),
+    );
   const result = buildLifecycleResult('restart --keep-platform', verdicts, failedStep);
   print(formatLifecycleResult(result));
   if (result.status !== 'complete' && result.status !== 'skipped') {
@@ -449,10 +585,14 @@ async function restartInstances(input: {
     hubDataDir,
   };
   const before = await captureLifecycleState(captureOptions);
+  // R-24／R-27：一次 restart 动作一个 action_id（stop 段 + start 段共用累计时钟）。
+  const lifecycleStage = createCliLifecycleStageEmitter({ print, printErr });
   // --keep-platform（反向开关）：重启 node+hub 保留平台（独立径，平台组件 skipped 回报）。
   if (input.keepPlatform === true) {
-    return restartChildrenKeepPlatform(input, previous, captureOptions, before);
+    return restartChildrenKeepPlatform(input, previous, captureOptions, before, lifecycleStage);
   }
+  // 停段请求（platform 由 stopGateway 发；node/hub 在本层发）。
+  if (entries.length > 0) emitStopRequestedForChildren(lifecycleStage, before);
 
   // ── stop 段（D11：未全成不 start）。复用 stopGateway 共享接缝（优雅不限时 + 进度 / force）。──
   if (entries.length > 0) {
@@ -469,10 +609,12 @@ async function restartInstances(input: {
       restartAuditRequested: { reason: 'cli_full_stop', intent: 'restart' },
       selector,
       entries,
+      lifecycleStage,
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
       ...(input.force === true ? { force: true } : {}),
     });
-    if (stopCode !== 0 && !deferredHubOnlyStuck(stuckStoppedComponents(before))) {
+    const deferredHub = deferredHubOnlyStuck(stuckStoppedComponents(before));
+    if (stopCode !== 0 && !deferredHub) {
       // partial additive 回报（脚本可判）：stop 未全成 ⇒ 不 start，如实报失败点。
       // q-hub-stop-confirm-timeout-partial：残留集只有 hub（停止确认超时但进程仍活）⇒
       // 不进本分支 —— 继续 start（hub 交 beginHub adopt），下一段硬闸统一 warn。
@@ -485,6 +627,7 @@ async function restartInstances(input: {
           ...(item.pid !== undefined ? { pid_before: item.pid } : {}),
         }),
       );
+      emitStopTerminals(lifecycleStage, before);
       print(formatLifecycleResult(buildLifecycleResult('restart', stopVerdicts, 'stop')));
       printErr(ui.err(t('restart.stopFailed')));
       return stopCode;
@@ -497,10 +640,19 @@ async function restartInstances(input: {
       print,
       printErr,
     });
-    if (stuckCode !== undefined) return stuckCode;
+    if (stuckCode !== undefined) {
+      emitStopTerminals(lifecycleStage, before);
+      return stuckCode;
+    }
+    // 停段全部生效（hub-only 延后 adopt 时 hub 记 partial）；进入启段。
+    emitStopTerminals(lifecycleStage, before, { deferredHubOnly: deferredHub });
   }
 
   // ── start 段：收敛到 startFleetCommand 共享接缝（T3；targets = 停前快照原样恢复）。──
+  emitRestarting(
+    lifecycleStage,
+    before.filter((component) => component.pid === undefined || !isProcessAlive(component.pid)),
+  );
   for (const target of previous) {
     print(ui.info(t('restart.starting', { instance: target.instance })));
   }
@@ -510,6 +662,7 @@ async function restartInstances(input: {
     ...(previous.length > 0 ? { targets: previous } : { selector: { all: true } }),
   });
   if (startCode !== 0) {
+    emitReadyFailed(lifecycleStage, before);
     print(formatLifecycleResult(buildLifecycleResult('restart', [], 'start')));
     printErr(ui.err(t('restart.failed')));
     return 1;
@@ -534,10 +687,12 @@ async function restartInstances(input: {
       return map;
     },
   });
-  const result = buildLifecycleResult(
-    'restart',
-    deferredHubVerdicts(verdicts, findLifecycleComponent(before, 'hub', 'hub')),
+  const deferredVerdicts = deferredHubVerdicts(
+    verdicts,
+    findLifecycleComponent(before, 'hub', 'hub'),
   );
+  emitReadyTerminals(lifecycleStage, deferredVerdicts);
+  const result = buildLifecycleResult('restart', deferredVerdicts);
   print(formatLifecycleResult(result));
   if (result.status !== 'complete' && result.status !== 'skipped') {
     printErr(ui.err(t('restart.failed')));
@@ -754,6 +909,8 @@ export async function selfRestartReserveCommand(input: SelfRestartReserveInput):
     wait_timeout_ms: waitTimeoutMs,
     at,
     node: { data_dir: dataDir, pid: nodeRecord.pid },
+    // R-24／R-27：动作 id 在预约时生成，detached 编排者复用（跨进程同 id）。
+    lifecycle_action_id: newLifecycleActionId(),
     targets: targets.entries.map((entry) => ({
       instance: entry.instance,
       ...(entry.record?.port !== undefined ? { port: entry.record.port } : {}),
@@ -976,7 +1133,14 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
     extraNodes: [{ name: 'triggering-node', dataDir: handoff.node.data_dir }],
   };
   const before = await captureLifecycleState(captureOptions);
+  // R-24／R-27：编排者复用预约时生成的 action_id（旧盘面缺字段 ⇒ 自生成）。
+  const lifecycleStage = createCliLifecycleStageEmitter({
+    actionId: handoff.lifecycle_action_id ?? newLifecycleActionId(),
+    print,
+    printErr,
+  });
   if (entries.length > 0) {
+    emitStopRequestedForChildren(lifecycleStage, before);
     const selector: GatewaySelector =
       entries.length === 1 && entries[0] !== undefined
         ? { instance: entries[0].instance }
@@ -992,8 +1156,10 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
       restartAuditRequested: { reason: 'cli_full_stop', intent: 'restart' },
       selector,
       entries,
+      lifecycleStage,
     });
-    if (stopCode !== 0 && !deferredHubOnlyStuck(stuckStoppedComponents(before))) {
+    const deferredHub = deferredHubOnlyStuck(stuckStoppedComponents(before));
+    if (stopCode !== 0 && !deferredHub) {
       // partial additive 回报（脚本可判）：stop 未全成 ⇒ 不 start（D11），如实报失败点。
       // q-hub-stop-confirm-timeout-partial：只在残留集**非** hub-only 时保持「拒 start」；
       // hub-only（确认超时但 hub 仍活）⇒ 继续 start，hub 交 beginHub adopt。
@@ -1006,6 +1172,7 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
           ...(item.pid !== undefined ? { pid_before: item.pid } : {}),
         }),
       );
+      emitStopTerminals(lifecycleStage, before);
       print(formatLifecycleResult(buildLifecycleResult('restart --self', stopVerdicts, 'stop')));
       await clearSelfRestartHandoff(handoffDir);
       printErr(ui.err('self-restart orchestrator: stop failed; NOT starting (no double-run)'));
@@ -1019,9 +1186,11 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
       printErr,
     });
     if (stuckCode !== undefined) {
+      emitStopTerminals(lifecycleStage, before);
       await clearSelfRestartHandoff(handoffDir);
       return stuckCode;
     }
+    emitStopTerminals(lifecycleStage, before, { deferredHubOnly: deferredHub });
   } else {
     print(ui.warn('self-restart orchestrator: no matching platform entries at stop time'));
   }
@@ -1039,11 +1208,16 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
 
   // ── start：收敛到 startFleetCommand 共享接缝（T3；原实例/端口恢复）。
   // R-5③ 预检（上）与 R-3 健康确认（下）保留在编排路径（D-7）。──
+  emitRestarting(
+    lifecycleStage,
+    before.filter((component) => component.pid === undefined || !isProcessAlive(component.pid)),
+  );
   for (const target of handoff.targets) {
     print(ui.info(`self-restart orchestrator: starting ${target.instance}`));
   }
   const startCode = await startFleetCommand({ ...deps, targets: handoff.targets });
   if (startCode !== 0) {
+    emitReadyFailed(lifecycleStage, before);
     await clearSelfRestartHandoff(handoffDir);
     printErr(ui.err('self-restart orchestrator: start failed (see instance logs)'));
     return 1;
@@ -1082,10 +1256,12 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
     },
   });
   await clearSelfRestartHandoff(handoffDir);
-  const result = buildLifecycleResult(
-    'restart --self',
-    deferredHubVerdicts(verdicts, findLifecycleComponent(before, 'hub', 'hub')),
+  const deferredVerdicts = deferredHubVerdicts(
+    verdicts,
+    findLifecycleComponent(before, 'hub', 'hub'),
   );
+  emitReadyTerminals(lifecycleStage, deferredVerdicts);
+  const result = buildLifecycleResult('restart --self', deferredVerdicts);
   print(formatLifecycleResult(result));
   if (result.status !== 'complete' && result.status !== 'skipped') {
     printErr(

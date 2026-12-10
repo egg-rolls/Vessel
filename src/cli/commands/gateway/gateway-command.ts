@@ -37,10 +37,20 @@ import {
   CLI_RESTART_PRINCIPAL_KEY,
   capabilityAuditFilePath,
   classifyGatewayStartAudit,
+  createLifecycleStageEmitter,
   formatEventLine,
   isSupervisorSpawn,
+  LIFECYCLE_STAGE_EVENT,
+  type LifecycleComponentKind,
+  type LifecycleReason,
+  type LifecycleStageActor,
+  type LifecycleStageEmitter,
+  lifecycleActorFromSourceMarker,
+  lifecycleStageFields,
   logEvent,
+  newLifecycleActionId,
   normalizeAllowedOrigins,
+  normalizeLifecycleReason,
   type PlatformPortAllocationResult,
   platformListenGuard,
   recordGatewayRestartAuditToFile,
@@ -195,6 +205,7 @@ import { readPackageVersion } from '../../../shared/version';
 import type { GatewayCommand, GatewayInstallTarget, GatewaySelector } from '../../args';
 import { type ControlPlaneTarget, resolveControlPlaneTarget } from '../../control-plane-target';
 import { ui } from '../../output';
+import { createCliLifecycleStageEmitter } from '../fleet/lifecycle-stage-emit';
 
 /** 依赖注入（CLI 只用默认值；测试注入平台/路径/命令执行） */
 export interface GatewayCommandDeps {
@@ -1183,11 +1194,28 @@ export async function stopGateway(
      * 旧停止方行为零变化。调用方负责后续 node/hub 的启动（hub start＋平台 respawn）。
      */
     keepPlatform?: boolean;
+    /**
+     * R-24／R-27：共享动作的 lifecycle.stage 发射器（stop/restart 父命令创建并传入，
+     * 保证同一 action_id 与同一 elapsed 基线贯穿各组件）。缺省 = 本函数自建一个动作
+     * （直接 `gateway stop` 路径）并自己发 terminal stage。
+     */
+    lifecycleStage?: LifecycleStageEmitter;
   } = {},
 ): Promise<number> {
   const context = await resolveContext(options);
   const print = options.print ?? console.log;
   const printErr = options.printErr ?? console.error;
+  // R-24／R-27：一次 stop 动作一个 action_id。父命令（vessel stop/restart）传入共享
+  // emitter ⇒ 本函数只补 per-entry stop_requested/stopping；独立 `gateway stop` ⇒
+  // 自建动作并自己发 terminal stopped。
+  const lifecycleStage =
+    options.lifecycleStage ??
+    createCliLifecycleStageEmitter({
+      actionId: newLifecycleActionId(),
+      print,
+      printErr,
+    });
+  const ownsLifecycleTerminal = options.lifecycleStage === undefined;
   // 用户裁定 #5：缺省不限时 drain（undefined）；显式 --timeout 才是可选上限。
   const timeoutMs = options.timeoutMs;
   // 强杀后的确认等待预算（kill 应当很快；与优雅 drain 的不限时等待分开）。
@@ -1429,6 +1457,42 @@ export async function stopGateway(
       }
     }
 
+    // R-24／R-27：本 entry 不变量 —— stop_requested（受理）→ stopping（执行）→
+    // stopped（生效已确认）。terminal 只在“本函数拥有动作”时发（父命令共享 emitter
+    // 时由父命令按组件判据统一发，避免一组件两条 terminal）。
+    const stageComponent: { kind: LifecycleComponentKind; name: string } = {
+      kind: stateKind === 'platform' ? 'platform' : 'node',
+      name: entry.instance,
+    };
+    let stageTerminalEmitted = false;
+    /** 非正常收尾的受控 reason（quiesce 兜底强杀 / RPC 回退强杀）；undefined = 正常成功。 */
+    let stageFallback: LifecycleReason | undefined;
+    /** drain 快照不可用只报一次（R-27：不可知 ≠ 0 run 的证据）。 */
+    let stageDrainUnavailableEmitted = false;
+    const finishLifecycleStage = (
+      outcome: 'success' | 'partial' | 'failed',
+      reason?: LifecycleReason,
+    ): void => {
+      if (!ownsLifecycleTerminal || stageTerminalEmitted) return;
+      stageTerminalEmitted = true;
+      if (outcome === 'success') {
+        lifecycleStage.emitStage({ stage: 'stopped', component: stageComponent, outcome });
+        return;
+      }
+      lifecycleStage.emitStage({
+        stage: 'stopped',
+        component: stageComponent,
+        outcome,
+        reason: reason ?? 'other',
+      });
+    };
+    lifecycleStage.emitStage({ stage: 'stop_requested', component: stageComponent });
+    // R-24／R-27：同一 action_id 随 gateway.shutdown params 贯穿到目标进程。
+    const lifecycleArg = {
+      lifecycle_action_id: lifecycleStage.actionId,
+      lifecycle_component_name: stageComponent.name,
+    };
+
     try {
       // handoff 交接：**先**写 marker 再发终止信号，旧平台在 shutdown 分支消费它
       // （`supervisor.stop({ keep: true })`）。非 handoff 停止先清掉残留 marker，
@@ -1478,6 +1542,8 @@ export async function stopGateway(
           intent: options.restartAuditRequested.intent,
         });
       }
+      // R-27：进入执行段（drain / force 强杀前）——stop_requested→stopping 的边界。
+      lifecycleStage.emitStage({ stage: 'stopping', component: stageComponent });
       // 用户裁定 #5：force = 显式非正常退出 —— 快照 + 强杀 + 审计，跳过优雅等待。
       // force 仍做归属复核（entry 状态机已在上面确认 running/degraded）与条件清理。
       if (force) {
@@ -1553,6 +1619,7 @@ export async function stopGateway(
                   ...drainModeArg,
                   ...intentArg,
                   ...serverStopArg,
+                  ...lifecycleArg,
                 })
               : { ok: false, error: resolution.message, code: resolution.code };
             // F1/SD-2：凭据错配（401）回退强杀前先试一次匿名优雅（回环匿名可能仍开着）。
@@ -1566,6 +1633,7 @@ export async function stopGateway(
                 ...drainModeArg,
                 ...intentArg,
                 ...serverStopArg,
+                ...lifecycleArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;
@@ -1581,6 +1649,7 @@ export async function stopGateway(
               requestTimeoutMs: drainRequestTimeoutMs,
               ...drainModeArg,
               ...intentArg,
+              ...lifecycleArg,
             });
             // F1/SD-2：同上 —— 401 不直接强杀，先试匿名优雅。
             if (!graceful.ok && graceful.code === 'unauthorized' && (token ?? '') !== '') {
@@ -1591,6 +1660,7 @@ export async function stopGateway(
                 requestTimeoutMs: drainRequestTimeoutMs,
                 ...drainModeArg,
                 ...intentArg,
+                ...lifecycleArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;
@@ -1622,6 +1692,8 @@ export async function stopGateway(
                 ),
               );
               failed = true;
+              // R-27：卡点＝执行段失败，不是“已停”。outcome=failed + 受控 reason。
+              finishLifecycleStage('failed', 'drain_blocked');
               continue;
             }
             // 默认不限时等死（K5：等待预算在停止方）；显式 --timeout 才是可选上限。
@@ -1632,8 +1704,20 @@ export async function stopGateway(
               sleep,
               ...(timeoutMs !== undefined ? { timeoutMs } : {}),
               postQuiesceTimeoutMs: POST_QUIESCE_EXIT_TIMEOUT_MS,
-              onProgress: (info) =>
-                print(ui.info(formatDrainProgressLine(`${stateKind} ${entry.instance}`, info))),
+              onProgress: (info) => {
+                print(ui.info(formatDrainProgressLine(`${stateKind} ${entry.instance}`, info)));
+                // R-27 读数可信性：drain 快照不可用 ⇒ 显式 partial/drain_unavailable，
+                // 绝不让「快照不可用」被读成「0 个 run 在跑」的干净证据。
+                if (info.snapshotUnavailable && !stageDrainUnavailableEmitted) {
+                  stageDrainUnavailableEmitted = true;
+                  lifecycleStage.emitStage({
+                    stage: 'stopping',
+                    component: stageComponent,
+                    outcome: 'partial',
+                    reason: 'drain_unavailable',
+                  });
+                }
+              },
               sampleRuns: nodeRunSampler(record, samplerToken, samplerTls),
             });
             drained = wait.dead;
@@ -1683,6 +1767,8 @@ export async function stopGateway(
               await terminateProcess(pid, context.platform, true, context.dataDir);
               // 进入既有 kill-confirm + 条件清理（与 force 分支同口径）。
               drained = true;
+              // R-27：drain 完成但退出链挂死 ⇒ 有界兜底强杀＝partial（不是优雅成功）。
+              stageFallback = 'quiesce_timeout';
             }
           }
         }
@@ -1690,6 +1776,8 @@ export async function stopGateway(
           // 显式 --timeout 到点：不自动强杀，如实报告阻塞者 + 升级提示，exit 1（§5.3 D4）。
           printErr(ui.err(t('stop.drain.timeout', { pid, timeout: `${timeoutMs}ms` })));
           failed = true;
+          // R-27：显式预算到点、进程保留 ⇒ failed + drain_timeout（不谎报已停）。
+          finishLifecycleStage('failed', 'drain_timeout');
           continue;
         }
         if (!drained) {
@@ -1719,12 +1807,15 @@ export async function stopGateway(
             formatEventLine(skippedEvent, skippedFields),
           );
           await terminateProcess(pid, context.platform, false, context.dataDir);
+          // R-27：优雅受理失败（老版本/网络/token）⇒ 强杀回退成功也算 partial。
+          stageFallback = 'shim_failed';
         }
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
         printErr(ui.err(t('gateway.stopFailed', { pid, detail: errorMessage(error) })));
         failed = true;
+        finishLifecycleStage('failed', 'other');
         continue;
       }
     }
@@ -1743,6 +1834,8 @@ export async function stopGateway(
     if (!stopped) {
       printErr(ui.err(t('gateway.stopTimeout', { pid, timeout: `${killConfirmMs}ms` })));
       failed = true;
+      // R-27：确认等待超时＝强杀后仍活 ⇒ failed + stop_stuck。
+      finishLifecycleStage('failed', 'stop_stuck');
       continue;
     }
 
@@ -1764,6 +1857,9 @@ export async function stopGateway(
         ),
       );
     }
+    // R-27：生效已确认（pid 死 + 条件清理后）才发 terminal stopped；清理失败记 partial。
+    if (stageFallback !== undefined) finishLifecycleStage('partial', stageFallback);
+    else finishLifecycleStage(clean ? 'success' : 'partial', clean ? undefined : 'other');
   }
 
   // 0.55 停机可核：`gateway stop` 说清「node/hub 仍在跑」，整体关闭说清「停了谁、
@@ -4467,9 +4563,47 @@ export async function runPlatformGatewayForeground(
      * 上层（restart 编排）会在 start 前用 pid 存活复核再拦一次（不静默继续）。
      */
     let stopStuckChildren: StoppedChildDetail[] = [];
+    /** R-24／R-27：本次平台关停的动作上下文（handle 在 process.exit 前补 terminal）。 */
+    let shutdownStage: { emitter: LifecycleStageEmitter; componentName: string } | undefined;
+    /** 平台事件落盘 promises（process.exit 前显式 flush，不丢最后一条 terminal）。 */
+    const shutdownStagePersistence: Promise<void>[] = [];
     const performPlatformShutdown = async (input?: {
       intent?: 'stop' | 'restart';
+      /** R-24／R-27：gateway.shutdown 受理时传入的动作 id（平台进程与 CLI 同 id）。 */
+      lifecycle_action_id?: string;
+      /** 平台组件名（CLI 知道实例名时传入；缺省 main）。 */
+      lifecycle_component_name?: string;
+      /** 平台进程内派生的 actor（不从 params 取身份）。 */
+      lifecycle_actor?: LifecycleStageActor;
     }): Promise<{ stuckChildren: StoppedChildDetail[] }> => {
+      // R-24／R-27：平台退出序列的过程流（同一 action_id；平台侧从受理拍累计）。
+      const stageActionId = input?.lifecycle_action_id ?? newLifecycleActionId();
+      const stageComponentName = input?.lifecycle_component_name ?? 'main';
+      const stageActor =
+        input?.lifecycle_actor ??
+        lifecycleActorFromSourceMarker(`platform:shutdown:${stageComponentName}`);
+      const lifecycleStage = createLifecycleStageEmitter({
+        actionId: stageActionId,
+        actor: stageActor,
+        emit: (event) => {
+          const fields = lifecycleStageFields(event);
+          const level = event.outcome === 'failed' || event.outcome === 'partial' ? 'warn' : 'info';
+          platformShutdownEmit(level, LIFECYCLE_STAGE_EVENT, fields);
+          // 与 platform.stop.stuck 同 sink 落盘（停止方 stdout 不进 gateway.log 的补偿）。
+          shutdownStagePersistence.push(
+            persistStopAuditLine(
+              gatewayLogPath(dataDir, instance),
+              formatEventLine(LIFECYCLE_STAGE_EVENT, fields),
+            ),
+          );
+        },
+      });
+      shutdownStage = { emitter: lifecycleStage, componentName: stageComponentName };
+      // R-27：执行段开始（平台组件）。
+      lifecycleStage.emitStage({
+        stage: 'stopping',
+        component: { kind: 'platform', name: stageComponentName },
+      });
       // 构建中被叫停（`gateway stop` / Ctrl-C / 外部 SIGTERM）：**真的**杀掉构建子进程，
       // 并留一行 `web.build.interrupted` —— 用户要的是「知道这次构建被中断了」，
       // 而不是下次发现 dist 半新半旧却查不到痕迹。
@@ -4513,6 +4647,13 @@ export async function runPlatformGatewayForeground(
               kind: child.kind,
               pid: child.pid,
               reason: child.reason ?? 'unknown',
+            });
+            // R-27：stuck 不另设 stage —— 在执行段（stopping）用受控 reason 表达。
+            lifecycleStage.emitStage({
+              stage: 'stopping',
+              component: { kind: child.kind, name: child.name },
+              outcome: 'failed',
+              reason: normalizeLifecycleReason(child.reason, child.kind),
             });
           }
           const guidance = stuckProcessGuidance(
@@ -4640,6 +4781,24 @@ export async function runPlatformGatewayForeground(
             // 旧口径无条件 exit(0)：停止方看到的「平台已退」被当成「全停干净」，随后
             // 新平台盲 spawn/接管旧 node（平台新 / node 旧 版本永久错配）。
             const stuck = shutdownResult?.stuckChildren ?? [];
+            // R-27：进程退出前发平台组件 terminal（生效时刻）；先 flush 落盘再 exit。
+            if (shutdownStage !== undefined) {
+              if (stuck.length > 0) {
+                shutdownStage.emitter.emitStage({
+                  stage: 'stopped',
+                  component: { kind: 'platform', name: shutdownStage.componentName },
+                  outcome: 'failed',
+                  reason: 'stop_stuck',
+                });
+              } else {
+                shutdownStage.emitter.emitStage({
+                  stage: 'stopped',
+                  component: { kind: 'platform', name: shutdownStage.componentName },
+                  outcome: 'success',
+                });
+              }
+            }
+            await Promise.all(shutdownStagePersistence).catch(() => undefined); // benign: best-effort 落盘，不阻断退出。
             process.exit(stuck.length > 0 ? 1 : 0);
           },
           remoteAllowed: config.gateway?.remoteShutdown === true,

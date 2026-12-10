@@ -7,6 +7,15 @@
  * @module @vessel-agent/serve/platform/rpc
  */
 
+import {
+  createLifecycleStageEmitter,
+  isLifecycleActionId,
+  LIFECYCLE_STAGE_EVENT,
+  type LifecycleStageActor,
+  lifecycleActorFromSourceMarker,
+  lifecycleStageFields,
+  newLifecycleActionId,
+} from '../lifecycle-stage.js';
 import { logEvent } from '../log-event.js';
 import { RPC_VERSION, type RpcRequest } from '../rpc.js';
 import type { PlatformAuthResult } from './auth.js';
@@ -93,7 +102,15 @@ export interface PlatformRpcContext {
    */
   shutdown?: {
     /** gateway-lifecycle-notice（P3）：additive intent 透传（缺省 stop，旧停止方零变化）。 */
-    handle: (input?: { intent?: 'stop' | 'restart' }) => Promise<void>;
+    handle: (input?: {
+      intent?: 'stop' | 'restart';
+      /** R-24／R-27：CLI 传入的动作 id（缺省由受理点自生成）；平台侧同 id 发射 stage。 */
+      lifecycle_action_id?: string;
+      /** 平台组件名（CLI 知道实例名时传入；缺省 main）。 */
+      lifecycle_component_name?: string;
+      /** 平台进程内派生的 actor（不从 params 取身份）。 */
+      lifecycle_actor?: LifecycleStageActor;
+    }) => Promise<void>;
     /** config gateway.remote_shutdown === true；缺省 false。 */
     remoteAllowed: boolean;
     /**
@@ -431,6 +448,27 @@ export async function handlePlatformRpc(
         logEvent('warn', 'platform.shutdown.rejected', { code: 'invalid_params', source });
         return failure(id, 'invalid_params', 'server_stop must be a boolean', 400, extra);
       }
+      // R-24／R-27：action_id 由调用方（CLI）生成并贯穿到平台进程；直调缺省自生成。
+      // 非法格式拒绝（受控形状，不让自由文本污染动作流）。
+      let lifecycleActionId: string | undefined;
+      if (shutdownParams.lifecycle_action_id !== undefined) {
+        if (!isLifecycleActionId(shutdownParams.lifecycle_action_id)) {
+          logEvent('warn', 'platform.shutdown.rejected', { code: 'invalid_params', source });
+          return failure(
+            id,
+            'invalid_params',
+            'lifecycle_action_id must match act_<12hex>',
+            400,
+            extra,
+          );
+        }
+        lifecycleActionId = shutdownParams.lifecycle_action_id;
+      }
+      const rawComponentName = shutdownParams.lifecycle_component_name;
+      const lifecycleComponentName =
+        typeof rawComponentName === 'string' && rawComponentName.trim() !== ''
+          ? rawComponentName.trim().slice(0, 64)
+          : 'main';
       // 闸 7（六闸鉴权之后，不向未授权调用者泄露常驻位）：常驻主 server 只受理携旗标
       // 请求——vessel stop（local M1 早退/remote 早退）与 RPC 直调一律豁免拒绝，指路
       // vessel server stop。per-fleet（resident 未注入/false）无本闸，行为零回归。
@@ -447,9 +485,33 @@ export async function handlePlatformRpc(
         );
       }
       logEvent('info', 'platform.shutdown.accepted', { source });
+      // R-24／R-27：受理拍 = 平台侧动作起点（stop_requested）。actor 是平台面标记
+      // （平台 RPC 按设计不映射 node principal，见 auth.ts 文件头）；身份归因仍在
+      // capability-audit。action_id 与 CLI 同 id，跨进程可 join。
+      const actionId = lifecycleActionId ?? newLifecycleActionId();
+      const lifecycleActor = lifecycleActorFromSourceMarker(`platform:gateway.shutdown:${source}`);
+      const stageEmitter = createLifecycleStageEmitter({
+        actionId,
+        actor: lifecycleActor,
+        emit: (event) => {
+          const level = event.outcome === 'failed' || event.outcome === 'partial' ? 'warn' : 'info';
+          logEvent(level, LIFECYCLE_STAGE_EVENT, lifecycleStageFields(event));
+        },
+      });
+      stageEmitter.emitStage({
+        stage: 'stop_requested',
+        component: { kind: 'platform', name: lifecycleComponentName },
+      });
       setTimeout(() => {
         // 退出序列自身的失败由组合根闭包记录；这里不吞进程退出（停止侧有强杀兜底）。
-        void shutdown.handle(intent !== undefined ? { intent } : undefined).catch(() => undefined);
+        void shutdown
+          .handle({
+            ...(intent !== undefined ? { intent } : {}),
+            lifecycle_action_id: actionId,
+            lifecycle_component_name: lifecycleComponentName,
+            lifecycle_actor: lifecycleActor,
+          })
+          .catch(() => undefined);
       }, 0);
       return success(id, { stopping: true }, extra);
     }

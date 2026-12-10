@@ -21,6 +21,10 @@ import {
   loadConfig,
   type VesselConfig,
 } from '../../../../packages/config/src/index';
+import {
+  type LifecycleReason,
+  normalizeLifecycleReason,
+} from '../../../../packages/serve/src/index';
 import { expandHome, resolveDataDir } from '../../../data/data-paths';
 import { isHumanTerminal } from '../../../gateway/gateway-banner';
 import { loadNodeRegistry } from '../../../gateway/node-registry';
@@ -51,6 +55,7 @@ import {
 } from '../gateway/gateway-command';
 import { stopHubStep } from '../hub-command';
 import { renderDataDirProvenance } from './data-dir-provenance';
+import { createCliLifecycleStageEmitter } from './lifecycle-stage-emit';
 import {
   buildLifecycleResult,
   captureLifecycleState,
@@ -218,6 +223,21 @@ async function stopLocalFleet(input: {
   });
   const poolDir = poolDirFor(config);
   const poolFiles = await listPoolEngineFiles(poolDir);
+  // R-24／R-27：一次 stop 动作一个 action_id；platform 组件的 stop_requested/stopping
+  // 由 stopGateway（共享 emitter）补，node/hub 在本层按基线组件发射（去重：独立 hub
+  // 早退分支仍要发，但同一组件不重复发 stop_requested）。
+  const lifecycleStage = createCliLifecycleStageEmitter({ print, printErr });
+  const startedLifecycleComponents = new Set<string>();
+  const startLifecycleComponent = (kind: 'platform' | 'node' | 'hub', name: string): void => {
+    const key = `${kind}:${name}`;
+    if (startedLifecycleComponents.has(key)) return;
+    startedLifecycleComponents.add(key);
+    lifecycleStage.emitStage({ stage: 'stop_requested', component: { kind, name } });
+  };
+  for (const component of before) {
+    if (component.kind === 'platform' || component.owned === false) continue;
+    startLifecycleComponent(component.kind, component.name);
+  }
 
   print(ui.info(t('stop.inventory.title', { dataDir })));
   // P3：破坏段前显式渲染 dataDir provenance + 条件响亮 warn（非交互，--yes/--force 语义保留）。
@@ -282,10 +302,29 @@ async function stopLocalFleet(input: {
         component.pid !== undefined &&
         isProcessAlive(component.pid)
       ) {
+        startLifecycleComponent('hub', 'hub');
+        lifecycleStage.emitStage({
+          stage: 'stopping',
+          component: { kind: 'hub', name: 'hub' },
+        });
         const hubStop = await stopHubStep(hubDir, {
           ...(input.force === true ? { force: true } : {}),
         });
         hubFailed = hubStop.status === 'failed';
+        if (hubStop.status === 'stopped') {
+          lifecycleStage.emitStage({
+            stage: 'stopped',
+            component: { kind: 'hub', name: 'hub' },
+            outcome: 'success',
+          });
+        } else if (hubStop.status === 'failed') {
+          lifecycleStage.emitStage({
+            stage: 'stopped',
+            component: { kind: 'hub', name: 'hub' },
+            outcome: 'failed',
+            reason: normalizeLifecycleReason(hubStop.reason, 'hub'),
+          });
+        }
         edgeVerdicts.push({
           kind: 'hub',
           name: 'hub',
@@ -325,6 +364,7 @@ async function stopLocalFleet(input: {
     stopResidentServer: true,
     selector,
     timeoutMs: input.timeoutMs,
+    lifecycleStage,
     ...(input.force === true ? { force: true } : {}),
     ...(input.at !== undefined ? { at: input.at } : {}),
   });
@@ -350,6 +390,24 @@ async function stopLocalFleet(input: {
         verdicts.push(skippedLifecycleVerdict('node', node.name, 'not-running'));
       }
     }
+  }
+  // R-24／R-27：组件 terminal（生效判据＝pid 存活复核结果；skipped 组件不产 stage）。
+  for (const verdict of verdicts) {
+    if (verdict.verdict === 'skipped') continue;
+    if (verdict.verdict === 'verified') {
+      lifecycleStage.emitStage({
+        stage: 'stopped',
+        component: { kind: verdict.kind, name: verdict.name },
+        outcome: 'success',
+      });
+      continue;
+    }
+    lifecycleStage.emitStage({
+      stage: 'stopped',
+      component: { kind: verdict.kind, name: verdict.name },
+      outcome: 'failed',
+      reason: normalizeLifecycleReason(verdict.reason, verdict.kind),
+    });
   }
   print(
     formatLifecycleResult(buildLifecycleResult('stop', verdicts, code !== 0 ? 'stop' : undefined)),
@@ -488,6 +546,27 @@ async function stopRemoteFleet(input: {
     if (decision === 'refused') return 1;
     if (decision === 'cancelled') return 0;
 
+    // R-24／R-27：远程 stop 也是同一个动作流（platform 组件；实例名未知 ⇒ main）。
+    const lifecycleStage = createCliLifecycleStageEmitter({ print, printErr });
+    const remoteComponent = { kind: 'platform' as const, name: 'main' };
+    lifecycleStage.emitStage({ stage: 'stop_requested', component: remoteComponent });
+    lifecycleStage.emitStage({ stage: 'stopping', component: remoteComponent });
+    const finishRemoteStage = (
+      outcome: 'success' | 'partial' | 'failed',
+      reason?: LifecycleReason,
+    ): void => {
+      if (outcome === 'success') {
+        lifecycleStage.emitStage({ stage: 'stopped', component: remoteComponent, outcome });
+        return;
+      }
+      lifecycleStage.emitStage({
+        stage: 'stopped',
+        component: remoteComponent,
+        outcome,
+        reason: reason ?? 'other',
+      });
+    };
+
     // S7.4：gateway.shutdown {} 经 /platform/rpc。record 等价形状承载 --connect origin
     // （nodeListenFromConfig 先例）；tls 由 url 协议决定（https 由反代终结）。
     const url = new URL(baseUrl);
@@ -505,6 +584,8 @@ async function stopRemoteFleet(input: {
       rpcPath: '/platform/rpc',
       // G1=(a)：远程目标含常驻主 ⇒ 携旗标过闸7（additive；老 build 忽略）。
       server_stop: true,
+      lifecycle_action_id: lifecycleStage.actionId,
+      lifecycle_component_name: remoteComponent.name,
       // q-restart-p2b：safepoint drain-oracle 可能阻塞至硬预算才返回卡点，给足等待上限。
       requestTimeoutMs: SAFEPOINT_BUDGET_MS + 15_000,
       ...(input.at === 'run-end' ? { drain_mode: 'run-end' as const } : {}),
@@ -531,6 +612,7 @@ async function stopRemoteFleet(input: {
         printErr(ui.err(t('stop.remote.failed', { detail: result.error })));
         if (result.code === 'unauthorized') printErr(ui.err(t('stop.remote.tokenHint')));
       }
+      finishRemoteStage('failed', normalizeLifecycleReason(result.code));
       return 1;
     }
     // q-restart-p2b：safepoint 硬预算到点返回卡点（stopping:false）——远程进程不退出、
@@ -544,6 +626,7 @@ async function stopRemoteFleet(input: {
           ),
         );
       }
+      finishRemoteStage('failed', 'drain_blocked');
       return 1;
     }
     print(ui.info(t('stop.remote.accepted')));
@@ -558,12 +641,14 @@ async function stopRemoteFleet(input: {
         await client.request('platform.health.get', {});
       } catch {
         print(ui.warn(t('stop.remote.unreachable')));
+        finishRemoteStage('success');
         return 0;
       }
       if (now() >= deadline) break;
       await sleep(500);
     }
     printErr(ui.err(t('stop.remote.timeout', { timeout: input.timeoutMs })));
+    finishRemoteStage('failed', 'stop_stuck');
     return 1;
   } finally {
     await client.close().catch(() => undefined); // benign: 探针客户端关闭，失败不掩盖结果。
