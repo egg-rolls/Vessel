@@ -45,6 +45,7 @@ import {
   type RpcMethodDefinition,
   type RpcMethodTable,
 } from '../../rpc.js';
+import type { RpcTimingSnapshot } from '../../rpc-timing.js';
 import type { ConfigGatewayOptionsLike } from '../../tenant.js';
 import { optionalStringParam, stringParam } from './common.js';
 import { runtimeSnapshotSchema, stringListSchema } from './schemas.js';
@@ -545,6 +546,11 @@ export interface ConfigMethodsDeps {
    * child→supervisor.status·pool→PoolTransport 聚合）。缺省 ⇒ 不输出 engine 块。
    */
   engineStatus?(): EngineAvailabilityView | undefined;
+  /**
+   * additive（perf-rpc-tool）：RPC handler 计时读数（进程内有界注册表）。
+   * 缺省不注入 ⇒ health.get 不带 `rpc_timing` 字段（逐字旧行为）。
+   */
+  rpcTiming?(): RpcTimingSnapshot;
   /** 方法表在组装完成后才有值；handler 调用时解析。 */
   methodTable(): RpcMethodTable;
   toolDescriptions(): Array<{ name: string; description?: string }>;
@@ -706,6 +712,39 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
               unavailable_rejections: { type: 'integer' },
             },
           },
+          /**
+           * additive（perf-rpc-tool）：RPC handler 计时（服务端视角，进程内有界窗口）。
+           *
+           * 用途：把客户端墙钟拆成「handler 时间」与「传输/排队时间」——R-02／R-03
+           * 读数不可判的一半原因是这两个数此前混在一起。缺省不注入计时源 ⇒ 不出现。
+           */
+          rpc_timing: {
+            type: 'object',
+            required: ['since', 'upto', 'sample_cap', 'method_cap', 'omitted_methods', 'methods'],
+            properties: {
+              since: { type: 'number' },
+              upto: { type: 'number' },
+              sample_cap: { type: 'integer' },
+              method_cap: { type: 'integer' },
+              omitted_methods: { type: 'integer' },
+              methods: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['method', 'count', 'errors', 'min_ms', 'p50_ms', 'p95_ms', 'max_ms'],
+                  properties: {
+                    method: { type: 'string' },
+                    count: { type: 'integer' },
+                    errors: { type: 'integer' },
+                    min_ms: { type: 'number' },
+                    p50_ms: { type: 'number' },
+                    p95_ms: { type: 'number' },
+                    max_ms: { type: 'number' },
+                  },
+                },
+              },
+            },
+          },
         },
       },
       handler: () => {
@@ -719,6 +758,7 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           started_at: startedAt,
           runtime: runtimeSnapshot(),
           ...(engine !== undefined ? { engine } : {}),
+          ...(deps.rpcTiming !== undefined ? { rpc_timing: deps.rpcTiming() } : {}),
         };
       },
     },

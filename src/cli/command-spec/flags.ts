@@ -678,6 +678,80 @@ export const FLAG_DEFS = {
     value: { kind: 'boolean' },
     help: 'flag.allowNonInteractive',
   },
+  // ── perf（`vessel perf rpc` 测量工具；additive，不改任何既有命令行为） ──
+  // 采样面：逗号列表（list=sessions.list / detail=会话详情首屏 / inbox=投递→可见）。
+  '--face': {
+    flag: '--face',
+    value: {
+      kind: 'string',
+      placeholder: '<list,detail,inbox>',
+      parse: (raw) => {
+        const faces = raw
+          .split(',')
+          .map((item) => item.trim())
+          .filter((item) => item !== '');
+        const invalid = faces.filter(
+          (face) => face !== 'list' && face !== 'detail' && face !== 'inbox',
+        );
+        if (faces.length === 0 || invalid.length > 0) {
+          return { ok: false, error: `Invalid --face: ${raw} (expected list,detail,inbox)` };
+        }
+        return { ok: true, value: [...new Set(faces)].join(',') };
+      },
+    },
+    help: 'flag.face',
+    invalidError: (raw) => `Invalid --face: ${raw} (expected list,detail,inbox)`,
+  },
+  // 每面采样次数（1..1000）：p95 至少要 20 个样本才有意义，默认 10 是「够快够看」。
+  '--samples': {
+    flag: '--samples',
+    value: {
+      kind: 'number',
+      placeholder: '<n>',
+      parse: (raw) => {
+        if (!/^\d+$/.test(raw)) return null;
+        const value = Number.parseInt(raw, 10);
+        return value >= 1 && value <= 1000 ? value : null;
+      },
+    },
+    help: 'flag.samples',
+    invalidError: (raw) =>
+      /^\d+$/.test(raw) ? `Invalid --samples: ${raw} (1-1000)` : `Invalid --samples: ${raw}`,
+  },
+  // 暖机次数（0..100）：不计入分位——只用来把一次性成本（首连 / 缓存冷）摘出去。
+  '--warmup': {
+    flag: '--warmup',
+    value: {
+      kind: 'number',
+      placeholder: '<n>',
+      parse: (raw) => {
+        if (!/^\d+$/.test(raw)) return null;
+        const value = Number.parseInt(raw, 10);
+        return value >= 0 && value <= 100 ? value : null;
+      },
+    },
+    help: 'flag.warmup',
+    invalidError: (raw) =>
+      /^\d+$/.test(raw) ? `Invalid --warmup: ${raw} (0-100)` : `Invalid --warmup: ${raw}`,
+  },
+  // 新鲜度断言：写一笔可识别标记 → 秒级采样三面可见时间（**仅 scratch**）。
+  '--freshness': {
+    flag: '--freshness',
+    value: { kind: 'boolean' },
+    help: 'flag.freshness',
+  },
+  // 隔离实例声明：写标记 / inbox 投递这类**写路径探针**必须显式声明隔离。
+  '--scratch': {
+    flag: '--scratch',
+    value: { kind: 'boolean' },
+    help: 'flag.scratch',
+  },
+  // 队列争用覆盖：默认 running>0 直接拒采（测的是队列不是接口）。
+  '--allow-busy': {
+    flag: '--allow-busy',
+    value: { kind: 'boolean' },
+    help: 'flag.allowBusy',
+  },
 } as const satisfies Readonly<Record<string, FlagSpec>>;
 
 /** 运行时 flag 规范查找（宽形状访问器；字面量互锁经 ParsedFlags 映射，不在此）。 */

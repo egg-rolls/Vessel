@@ -37,6 +37,7 @@ import {
 } from './command-spec/misc';
 import { MODEL_SCHEMA } from './command-spec/model';
 import { NODE_SCHEMA } from './command-spec/node';
+import { PERF_SCHEMA } from './command-spec/perf';
 import { PLUGIN_SCHEMA } from './command-spec/plugin';
 import { SERVER_SCHEMA } from './command-spec/server';
 import { TEAM_SCHEMA } from './command-spec/team';
@@ -286,6 +287,7 @@ export const COMMAND_SCHEMA: readonly CommandSpec[] = [
   ...TOKEN_SCHEMA,
   ...PLUGIN_SCHEMA,
   ...MISC_LOGS_RPC_SCHEMA,
+  ...PERF_SCHEMA,
   ...KANBAN_SCHEMA,
   ...MODEL_SCHEMA,
   ...SERVER_SCHEMA,

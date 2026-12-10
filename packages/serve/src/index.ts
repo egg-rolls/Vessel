@@ -507,6 +507,16 @@ export {
   validateParams,
 } from './rpc.js';
 export {
+  createRpcTimingRegistry,
+  quantileNearestRank,
+  RPC_TIMING_DEFAULT_METHOD_CAP,
+  RPC_TIMING_DEFAULT_SAMPLE_CAP,
+  type RpcTimingMethodSnapshot,
+  type RpcTimingRegistry,
+  type RpcTimingSample,
+  type RpcTimingSnapshot,
+} from './rpc-timing.js';
+export {
   DEFAULT_SESSION_SEARCH_LIMIT,
   MAX_SESSION_SEARCH_LIMIT,
   normalizeSearchQuery,

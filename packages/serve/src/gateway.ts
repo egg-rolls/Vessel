@@ -229,6 +229,7 @@ import {
   type RpcRequest,
   type RpcResponse,
 } from './rpc.js';
+import { createRpcTimingRegistry } from './rpc-timing.js';
 import type { LiveRunSnapshotLike, RunControlLike, RunControlSnapshotLike } from './run-control.js';
 import { raceShutdownTimeout, runShutdownStep, type ShutdownStepEmit } from './shutdown-step.js';
 import type { TeamControlLike } from './team-control.js';
@@ -2730,10 +2731,21 @@ export function startGateway(opts: GatewayOptions): Gateway {
     };
   };
 
+  /**
+   * additive（perf-rpc-tool）：RPC handler 计时注册表（进程内、有界）。
+   *
+   * 说明：**默认开启**，只存 `{method, duration_ms, ok}`（每方法最近 256 样本 / 最多
+   * 256 方法），不存参数/结果/身份；读数出口 = `health.get().rpc_timing`。这是纯
+   * 加法观测面，不改变任何 RPC 的方法表、参数或返回语义。
+   */
+  const rpcTiming = createRpcTimingRegistry();
+
   const configMethodsDeps = {
     defaultTenantId,
     version: opts.version,
     config: opts.config,
+    // additive（perf-rpc-tool）：health.get 里回读 RPC handler 计时（服务端视角）。
+    rpcTiming: () => rpcTiming.snapshot(),
     // capability-approval M2：B 档写路径端口（缺省不注入 ⇒ 越键表写 not_supported）。
     ...(opts.capabilityApproval !== undefined
       ? { capabilityApproval: opts.capabilityApproval }
@@ -3210,6 +3222,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
       logEvent('warn', 'rpc.result_invalid', { method, path });
       publishDiagnostic('rpc.result_invalid', 'rpc', { method, path });
     },
+    // additive（perf-rpc-tool）：handler 计时入有界注册表；只喂 {method,duration,ok}。
+    onTiming: (sample) => rpcTiming.record(sample),
   });
   let capabilityManifest: CapabilityManifest = dispatcher.manifest();
   const manifest = (): CapabilityManifest => {

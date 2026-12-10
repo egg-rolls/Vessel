@@ -1,8 +1,8 @@
 {
-  "source_head": "ec3aacbb218c8c082e011a565252b74194182f47",
-  "generated_at": "2026-12-09T07:41:28.286Z",
-  "schema_hash": "767105d53328ec267cf25f2d7a66ee15d30924fb1eca7b4501fd07026e74867e",
-  "command_count": 154,
+  "source_head": "a2deb86f1b2966734733b11ed318a21f933c0f06",
+  "generated_at": "2026-12-10T13:01:36.019Z",
+  "schema_hash": "b01df7962f8b050159bee518a9aa4acc92977283be4131fb35d8ccbf78376fe5",
+  "command_count": 156,
   "commands": [
     {
       "path": ["demo"],
@@ -1870,6 +1870,159 @@
         }
       ],
       "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["perf"],
+      "surface": "one-shot",
+      "summary_key": "help.group.perf",
+      "summary": {
+        "zh-CN": "性能测量（warm client 三面计时·只出读数不比阈值）",
+        "en": "Performance measurement (warm-client three-face timing; readings only, no verdict)"
+      },
+      "hidden": true,
+      "positionals": "<sub>",
+      "flags": [],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["perf", "rpc"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.perfRpc",
+      "summary": {
+        "zh-CN": "R-02/R-03 判件测量：warm in-process client 采样 sessions.list / 会话首屏 / inbox 投递→可见（p95/min/中位/max＋数据规模；写路径探针仅 --scratch 隔离实例）",
+        "en": "R-02/R-03 evidence: warm in-process client samples sessions.list / session first screen / inbox delivery→visible (p95/min/median/max + data scale; write probe only on a --scratch isolated instance)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--face",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<list,detail,inbox>",
+          "help_key": "flag.face"
+        },
+        {
+          "name": "--samples",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.samples"
+        },
+        {
+          "name": "--warmup",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.warmup"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--freshness",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.freshness"
+        },
+        {
+          "name": "--scratch",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.scratch"
+        },
+        {
+          "name": "--allow-busy",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.allowBusy"
+        },
+        {
+          "name": "--agent",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.perfAgent"
+        },
+        {
+          "name": "--instance",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.instance"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
+        },
+        {
+          "name": "--timeout",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<dur>",
+          "help_key": "flag.perfTimeout"
+        },
+        {
+          "name": "--connect",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<url>",
+          "help_key": "flag.connect"
+        },
+        {
+          "name": "--connect-token",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<token>",
+          "help_key": "flag.connectToken"
+        },
+        {
+          "name": "--ca",
+          "type": "dynamic",
+          "aliases": ["--connect-ca"],
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.ca"
+        },
+        {
+          "name": "--node",
+          "type": "string",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.node"
+        }
+      ],
+      "has_validate": false,
       "has_load": true
     },
     {

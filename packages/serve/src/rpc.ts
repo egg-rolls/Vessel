@@ -16,6 +16,7 @@ import {
   type RunEvent,
 } from '@vessel-agent/core';
 import { PROTOCOL_VERSION } from './protocol.js';
+import type { RpcTimingSample } from './rpc-timing.js';
 
 /**
  * @deprecated 版本常量唯一来源是 `PROTOCOL_VERSION`；此导出仅为兼容旧导入。
@@ -222,6 +223,15 @@ export interface CreateRpcDispatcherOptions {
    * 回调异常不得影响错误响应。
    */
   onResultInvalid?: (violation: { method: string; path: string }) => void;
+  /**
+   * additive（perf-rpc-tool 测量工具）：RPC handler 计时埋点。
+   *
+   * 缺省不注入 ⇒ 分发路径逐字节不变（不取时钟、不调用任何回调）。注入后每次
+   * **进入 handler** 的分发产出一条 `{method, duration_ms, ok}`：窗口是
+   * 「handler 调用 → 返回/抛错」（结果校验失败算 `ok:false`），**不含**参数校验 /
+   * 权限拒绝等早退分支，也不含任何参数或结果内容。回调异常被吞掉，绝不影响响应。
+   */
+  onTiming?: (sample: RpcTimingSample) => void;
 }
 
 /** 分发器 */
@@ -609,6 +619,19 @@ export function createRpcDispatcher(options: CreateRpcDispatcherOptions): RpcDis
       });
     }
 
+    const timing = options.onTiming;
+    const startedAt = timing === undefined ? 0 : performance.now();
+    /** 计时窗口 = handler 调用；结果校验失败也算失败样本（不编造成功）。 */
+    let handlerOk = true;
+    const emitTiming = (): void => {
+      if (timing === undefined) return;
+      try {
+        timing({ method: method.name, duration_ms: performance.now() - startedAt, ok: handlerOk });
+      } catch {
+        // 埋点异常不影响 RPC 响应（与 onResultInvalid 同口径）。
+      }
+    };
+
     try {
       const result = (await method.handler(params, ctx)) ?? null;
       // 生产默认关闭；测试与 qa 探针用 VESSEL_VALIDATE_RESULTS=1 打开。
@@ -620,6 +643,7 @@ export function createRpcDispatcher(options: CreateRpcDispatcherOptions): RpcDis
           } catch {
             // 事件发布失败不影响错误返回
           }
+          handlerOk = false;
           return failure(id, {
             code: 'internal',
             message: 'RPC result failed schema validation',
@@ -630,7 +654,10 @@ export function createRpcDispatcher(options: CreateRpcDispatcherOptions): RpcDis
       }
       return { v: PROTOCOL_VERSION, id, ok: true, result };
     } catch (error) {
+      handlerOk = false;
       return failure(id, toErrorBody(error));
+    } finally {
+      emitTiming();
     }
   }
 

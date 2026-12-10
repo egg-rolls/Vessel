@@ -237,6 +237,10 @@ export const en: Record<MessageKey, string> = {
   'help.group.node': 'node API lifecycle',
   'help.group.plugin': 'plugin install / enable / disable',
   'help.group.rpc': 'RPC capability discovery (capabilities.list wrapper)',
+  'help.group.perf':
+    'Performance measurement (warm-client three-face timing; readings only, no verdict)',
+  'help.cmd.perfRpc':
+    'R-02/R-03 evidence: warm in-process client samples sessions.list / session first screen / inbox delivery→visible (p95/min/median/max + data scale; write probe only on a --scratch isolated instance)',
   'help.group.kanban': 'task board lightweight read side (kanban.list/view wrappers)',
   'help.group.fleet': 'fleet overview (identity / peers / nodes / gateway)',
   'help.group.team': 'team messages, members and budgets',
@@ -367,6 +371,21 @@ export const en: Record<MessageKey, string> = {
   'flag.caFile': 'CA bundle path for the peer TLS connection',
   'flag.purpose': 'Token purpose (platform|hub|node|proxy)',
   'flag.allowNonInteractive': 'Allow non-interactive mode (refuses interactive prompts by default)',
+  'flag.face':
+    'faces to sample (comma list: list=sessions.list / detail=session first screen / inbox=delivery→visible)',
+  'flag.samples': 'samples per face (1-1000; p95 needs ~20 samples to mean anything)',
+  'flag.warmup':
+    'warmup calls per face (0-100; excluded from quantiles, only removes cold-start cost)',
+  'flag.freshness':
+    'freshness assertion: write one identifiable marker → sample the three faces per second (isolated --scratch instance only)',
+  'flag.scratch':
+    'declare an isolated instance (required for write probes; production negative control REFUSES)',
+  'flag.allowBusy':
+    'sample even when running>0 (you are measuring queue contention, not API performance)',
+  'flag.perfTimeout':
+    'polling budget for the freshness assertion (e.g. 30s; never-visible counts as a >5s reproduction)',
+  'flag.perfAgent':
+    'target member id for delivery / readings (required by the inbox face and --freshness)',
   'flag.nodeTokenPrint': 'Print the node token value (node token)',
   'flag.help': 'show usage for this command',
 

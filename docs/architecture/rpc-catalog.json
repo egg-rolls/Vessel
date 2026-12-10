@@ -1,6 +1,6 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:ad92bb190816b6f1459721e5ffdf2e4bba74d8a15f511d1d4c2834870ba79869",
+  "schema_hash": "sha256:f29092d74e07f928d1ee00fa2132b9fff23b9056cd91b24c39808e635ca05fc6",
   "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
@@ -468,6 +468,57 @@
               },
               "unavailable_rejections": {
                 "type": "integer"
+              }
+            }
+          },
+          "rpc_timing": {
+            "type": "object",
+            "required": ["since", "upto", "sample_cap", "method_cap", "omitted_methods", "methods"],
+            "properties": {
+              "since": {
+                "type": "number"
+              },
+              "upto": {
+                "type": "number"
+              },
+              "sample_cap": {
+                "type": "integer"
+              },
+              "method_cap": {
+                "type": "integer"
+              },
+              "omitted_methods": {
+                "type": "integer"
+              },
+              "methods": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["method", "count", "errors", "min_ms", "p50_ms", "p95_ms", "max_ms"],
+                  "properties": {
+                    "method": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "errors": {
+                      "type": "integer"
+                    },
+                    "min_ms": {
+                      "type": "number"
+                    },
+                    "p50_ms": {
+                      "type": "number"
+                    },
+                    "p95_ms": {
+                      "type": "number"
+                    },
+                    "max_ms": {
+                      "type": "number"
+                    }
+                  }
+                }
               }
             }
           }

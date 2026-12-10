@@ -2,8 +2,8 @@
 title: CLI 命令目录（自动生成）
 kind: current
 triggers: [cli, catalog, 命令表, command-spec, 自动生成, cli-catalog, flags, positionals, schema_hash]
-keywords: [cli-catalog, command-spec, K1c, C-a, schema_hash, 自动生成, 2026-12-09]
-date: 2026-12-09
+keywords: [cli-catalog, command-spec, K1c, C-a, schema_hash, 自动生成, 2026-12-10]
+date: 2026-12-10
 paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.ts]
 ---
 
@@ -11,7 +11,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 
 # CLI 命令目录（command-spec 单源自动生成）
 
-> source_head: `ec3aacbb218c8c082e011a565252b74194182f47` ｜ schema_hash: `767105d53328ec267cf25f2d7a66ee15d30924fb1eca7b4501fd07026e74867e` ｜ 命令数: 154
+> source_head: `a2deb86f1b2966734733b11ed318a21f933c0f06` ｜ schema_hash: `b01df7962f8b050159bee518a9aa4acc92977283be4131fb35d8ccbf78376fe5` ｜ 命令数: 156
 > 单源＝`src/cli/command-spec/` 各域 `*_SCHEMA`（runtime import，零 codegen 依赖）；flag 语义复用 `src/cli/project.ts` 投射。
 > 本批＝C-a（纯读命令面）；lifecycle 标注（C-b）与幽灵检测（C-c）未含。陈旧检测：`bun run scripts/gen-cli-table.ts --check`。
 
@@ -73,6 +73,8 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
   - `logs tail` — 查看 gateway 日志尾部
 - `rpc`〔hidden〕 — RPC 能力发现（capabilities.list 包装）
   - `rpc list` — 列出 RPC 方法 + 参数/返回 schema 摘要（--node 经平台代理定向）
+- `perf`〔hidden〕 — 性能测量（warm client 三面计时·只出读数不比阈值）
+  - `perf rpc` — R-02/R-03 判件测量：warm in-process client 采样 sessions.list / 会话首屏 / inbox 投递→可见（p95/min/中位/max＋数据规模；写路径探针仅 --scratch 隔离实例）
 - `kanban`〔hidden〕 — 任务看板轻量读面（kanban.list/view 包装）
   - `kanban list` — 任务看板每卡一行摘要（kanban.list；--column/--owner/--status 过滤）
   - `kanban view` — 单卡全字段详情（含全量 progress；kanban.view）
@@ -232,6 +234,8 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | `logs tail` | 查看 gateway 日志尾部 | — | --json, --lines, --instance | — |
 | `rpc` | RPC 能力发现（capabilities.list 包装） | — | — | — |
 | `rpc list` | 列出 RPC 方法 + 参数/返回 schema 摘要（--node 经平台代理定向） | — | --json, --connect, --connect-token, --ca, --node | ✓ |
+| `perf` | 性能测量（warm client 三面计时·只出读数不比阈值） | <sub> | — | ✓ |
+| `perf rpc` | R-02/R-03 判件测量：warm in-process client 采样 sessions.list / 会话首屏 / inbox 投递→可见（p95/min/中位/max＋数据规模；写路径探针仅 --scratch 隔离实例） | — | --face, --samples, --warmup, --json, --freshness, --scratch, --allow-busy, --agent, --instance, --data-dir, --timeout, --connect, --connect-token, --ca, --node | — |
 | `kanban` | 任务看板轻量读面（kanban.list/view 包装） | — | — | — |
 | `kanban list` | 任务看板每卡一行摘要（kanban.list；--column/--owner/--status 过滤） | — | --json, --column, --owner, --status, --data-dir, --node, --connect, --connect-token, --ca | ✓ |
 | `kanban view` | 单卡全字段详情（含全量 progress；kanban.view） | <id> | --json, --data-dir, --node, --connect, --connect-token, --ca | ✓ |
@@ -467,6 +471,12 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | --ca-file | — | string | <path> | 对端 TLS 连接的 CA 证书路径 | — | — | — |
 | --purpose | — | string | <platform\|hub\|node\|proxy> | 令牌用途（platform\|hub\|node\|proxy） | — | — | — |
 | --allow-non-interactive | — | boolean | — | 允许非交互模式（缺省拒绝提示交互） | — | — | — |
+| --face | — | string | <list,detail,inbox> | 采样面（逗号列表：list=sessions.list／detail=会话首屏／inbox=投递→可见） | — | — | — |
+| --samples | — | number | <n> | 每面采样次数（1-1000；p95 至少 20 个样本才有意义） | — | — | — |
+| --warmup | — | number | <n> | 暖机次数（0-100；不计入分位，只摘掉冷启成本） | — | — | — |
+| --freshness | — | boolean | — | 新鲜度断言：写一笔可识别标记→秒级采样三面可见时间（仅 --scratch 隔离实例） | — | — | — |
+| --scratch | — | boolean | — | 声明隔离实例（写路径探针必需；生产负控 REFUSE） | — | — | — |
+| --allow-busy | — | boolean | — | 允许 running>0 时采样（测的是队列争用，不是接口性能） | — | — | — |
 
 ## i18n 解析失败清单（标原文 key，不静默丢）
 
