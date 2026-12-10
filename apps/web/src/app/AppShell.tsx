@@ -14,6 +14,7 @@ import { useNodes } from '../gateway/NodeProvider';
 import { t, useLocale } from '../i18n';
 import type { PaletteItem } from '../state/palette';
 import { applyTheme, readStoredTheme, THEME_KEY } from '../state/theme';
+import { useNodeReachabilityWiring } from '../state/use-node-reachability';
 import { resourceData } from '../state/useResource';
 import { useAgentStore } from '../stores/agentStore';
 import { chatDraftKey, useComposerDraftStore } from '../stores/composerDraftStore';
@@ -61,6 +62,8 @@ export function AppShell() {
   const viewRoute = route.domain === 'settings' ? backgroundRoute.current : route;
   // 路由级订阅：Chat 会话页只回放本会话，Team / Runs 只收失效信号（契约 §4.1）。
   useRouteSubscription(route);
+  // R-26：node 可达性全局接线（事件流＋fleet.list 快照对账；chat/nodes 两域共读）。
+  useNodeReachabilityWiring();
   const toast = useToast();
   const toastFeed = useToastFeed();
   const outdated = useOutdatedBuild();

@@ -15,6 +15,7 @@ import { copyText } from '../../components/ui';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import { type NodeView, useNodes } from '../../gateway/NodeProvider';
 import { nodeKeyOf } from '../../gateway/nodes';
+import { isNodeFaultError } from '../../gateway/reconnect';
 import type { NodeTeams } from '../../gateway/team-roster';
 import type { TeamMember, TeamSummary } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
@@ -415,7 +416,9 @@ export function useTeamsView({ route, navigate }: TeamsViewProps) {
       void loadAllLists(nodes, teamControl);
       reloadSummary(node, team.team_id);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）。
+      if (!isNodeFaultError(error))
+        toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setFreezeBusy(null);
     }

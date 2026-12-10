@@ -1,0 +1,271 @@
+/**
+ * 回归测试：R-26 node 故障域隔离（q-node-fault-domain）。
+ *
+ * ADR＝docs/dev/plans/ADR-draft-r26-node-fault-domain.md（architect 过闸 008de8de）；
+ * serve 半段 tip 248e8f47（映射单源 fleetStateToReachability·WS 桥注入 live-only seq0）。
+ *
+ * 仓内判真面（与硬门同跑·门 6）：
+ * - D2/D3/D5  store 语义**行为级**：快照权威／首探静默⇒初始态由快照建立／四非故障态
+ *   消费侧门控／事件加速迁移／恢复两径（事件＋对账）／漏事件快照收敛（G3/G4 的仓内臂）。
+ * - D4  isNodeFaultError 正负控（node_unreachable/node_timeout⇒true；proxy_busy/
+ *   node_not_found/network/401/plain Error⇒false，抑制不过宽）＋**真实生产抑制径**
+ *   （useInteractionResponses catch 路径·mock client 抛错·toast 间谍）⇒ G1 仓内臂。
+ * - 负控（ADR §3·入仓常设）：node-fault 喂旧径（legacyToastPath 直 toast.error）
+ *   ⇒ G1 必须 FAIL（toast 收到 ⇒ 全局污染）；同套断言证分辨力。
+ * - 源码锁（防漂移）：枚举 RPC catch 径文件含 isNodeFaultError 守卫；会话卡提示
+ *   testid/prop 在位；node 区 fleet state 投影在位；i18n 双语文案在位。
+ *
+ * 诚实界：G1「该 node 会话卡恰 1 条/其它 0 条」与 G2「gateway 区不受 node 状态影响」
+ * 的**整屏行为级终判在 canary 真实浏览器窗**（SessionList 需 ConnectionProvider 全量
+ * 上下文，仓内不渲染整屏）；仓内锁的是判据分辨力＋store/predicate/抑制径真值。
+ * happy-dom 全局注册/注销限定本文件（同进程不漏给其它测试）。
+ *
+ * @module scripts/tests/r26-node-fault-domain.test
+ */
+
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
+
+type Harness = typeof import('../../apps/web/src/testing/node-fault-harness');
+type StoreMod = typeof import('../../apps/web/src/state/node-reachability');
+type ReconnectMod = typeof import('../../apps/web/src/gateway/reconnect');
+type NodeMod = typeof import('../../apps/web/src/gateway/node');
+let harness: Harness;
+let storeMod: StoreMod;
+let reconnect: ReconnectMod;
+let nodeMod: NodeMod;
+
+beforeAll(async () => {
+  GlobalRegistrator.register();
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  harness = await import('../../apps/web/src/testing/node-fault-harness');
+  storeMod = await import('../../apps/web/src/state/node-reachability');
+  reconnect = await import('../../apps/web/src/gateway/reconnect');
+  nodeMod = await import('../../apps/web/src/gateway/node');
+}, 30_000); // 冷启动（首次 transpile 缓存）可超默认 5s；显式放宽防门 6 偶发假红
+
+afterAll(() => {
+  delete (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+  GlobalRegistrator.unregister();
+});
+
+// ---- 素材 ----
+function fleetRow(state: string, opts?: { node_id?: string; instance?: string; reason?: string }) {
+  return {
+    data_dir: '/tmp/x',
+    kind: 'node' as const,
+    instance: opts?.instance ?? 'nodeB',
+    ...(opts?.node_id !== undefined ? { node_id: opts.node_id } : {}),
+    port: 8080,
+    pid: 1,
+    version: '0.0.0',
+    state: state as import('../../apps/web/src/gateway/types').FleetState,
+    ...(opts?.reason !== undefined ? { reason: opts.reason } : {}),
+  };
+}
+
+function reachEvent(nodeId: string, reachable: boolean, reason: string) {
+  return {
+    type: storeMod.NODE_REACHABILITY_EVENT,
+    run_id: 'node-reachability',
+    ts: 1000,
+    seq: 0,
+    data: { node_id: nodeId, node_name: 'nodeB', reachable, reason, since: 1000 },
+  } as unknown as import('../../apps/web/src/gateway/types').RunEvent;
+}
+
+const NODE_ID = 'node-b-id';
+
+describe('R-26 D2/D3/D5 · NodeReachabilityStore 语义（行为级）', () => {
+  test('无快照 ⇒ 一切提示静默（首探静默基线：初始态由 fleet.list 建立）', () => {
+    const store = new storeMod.NodeReachabilityStore();
+    store.applyEvent(reachEvent(NODE_ID, false, 'unreachable'));
+    expect(store.faultFor({ nodeId: NODE_ID })).toBeNull();
+    expect(store.getSnapshot().fleetLoaded).toBe(false);
+  });
+
+  test('快照 down/stale ⇒ 提示；running/degraded ⇒ 无提示', () => {
+    const store = new storeMod.NodeReachabilityStore();
+    store.applyFleetSnapshot([fleetRow('down', { node_id: NODE_ID, reason: 'dead' })]);
+    const hint = store.faultFor({ nodeId: NODE_ID });
+    expect(hint).not.toBeNull();
+    expect(hint?.reason).toBe('dead');
+    store.applyFleetSnapshot([fleetRow('stale', { node_id: NODE_ID })]);
+    expect(store.faultFor({ nodeId: NODE_ID })).not.toBeNull();
+    store.applyFleetSnapshot([fleetRow('running', { node_id: NODE_ID })]);
+    expect(store.faultFor({ nodeId: NODE_ID })).toBeNull();
+    store.applyFleetSnapshot([fleetRow('degraded', { node_id: NODE_ID })]);
+    expect(store.faultFor({ nodeId: NODE_ID })).toBeNull();
+  });
+
+  test('D3 消费侧门控：四非故障态即使事件说 false 也不出提示', () => {
+    for (const state of ['starting', 'absent', 'unknown', 'foreign-host']) {
+      const store = new storeMod.NodeReachabilityStore();
+      store.applyFleetSnapshot([fleetRow(state, { node_id: NODE_ID })]);
+      store.applyEvent(reachEvent(NODE_ID, false, 'unreachable'));
+      expect(store.faultFor({ nodeId: NODE_ID })).toBeNull();
+    }
+  });
+
+  test('事件加速迁移：running 快照＋false 事件 ⇒ 提示；true 事件 ⇒ 撤下（G3 事件径）', () => {
+    const store = new storeMod.NodeReachabilityStore();
+    store.applyFleetSnapshot([fleetRow('running', { node_id: NODE_ID })]);
+    expect(store.faultFor({ nodeId: NODE_ID })).toBeNull();
+    store.applyEvent(reachEvent(NODE_ID, false, 'timeout'));
+    const hint = store.faultFor({ nodeId: NODE_ID });
+    expect(hint?.reason).toBe('timeout');
+    store.applyEvent(reachEvent(NODE_ID, true, 'recovered'));
+    expect(store.faultFor({ nodeId: NODE_ID })).toBeNull();
+  });
+
+  test('快照权威（G4）：false 事件后 running 快照覆盖 ⇒ 撤下；漏事件 down 快照 ⇒ 收敛出提示', () => {
+    const store = new storeMod.NodeReachabilityStore();
+    store.applyFleetSnapshot([fleetRow('running', { node_id: NODE_ID })]);
+    store.applyEvent(reachEvent(NODE_ID, false, 'unreachable'));
+    expect(store.faultFor({ nodeId: NODE_ID })).not.toBeNull();
+    // 重连/刷新：快照说 running ⇒ 覆盖事件态（对账权威）。
+    store.applyFleetSnapshot([fleetRow('running', { node_id: NODE_ID })]);
+    expect(store.faultFor({ nodeId: NODE_ID })).toBeNull();
+    // 漏事件（重连窗口没收到迁移帧）：快照 down ⇒ 提示照样收敛出现。
+    store.applyFleetSnapshot([fleetRow('down', { node_id: NODE_ID })]);
+    expect(store.faultFor({ nodeId: NODE_ID })).not.toBeNull();
+  });
+
+  test('D5 恢复两径：down 快照 ⇒ true 事件撤下；down 快照 ⇒ running 快照撤下', () => {
+    const a = new storeMod.NodeReachabilityStore();
+    a.applyFleetSnapshot([fleetRow('down', { node_id: NODE_ID })]);
+    a.applyEvent(reachEvent(NODE_ID, true, 'recovered'));
+    expect(a.faultFor({ nodeId: NODE_ID })).toBeNull();
+    const b = new storeMod.NodeReachabilityStore();
+    b.applyFleetSnapshot([fleetRow('down', { node_id: NODE_ID })]);
+    b.applyFleetSnapshot([fleetRow('running', { node_id: NODE_ID })]);
+    expect(b.faultFor({ nodeId: NODE_ID })).toBeNull();
+  });
+
+  test('node_id 缺省（no-pid-record 噪声）⇒ instance 名回落匹配；快照撤行 ⇒ 条目撤下', () => {
+    const store = new storeMod.NodeReachabilityStore();
+    store.applyFleetSnapshot([fleetRow('down', { instance: 'nodeB' })]);
+    expect(store.faultFor({ name: 'nodeB' })).not.toBeNull();
+    store.applyFleetSnapshot([]);
+    expect(store.faultFor({ name: 'nodeB' })).toBeNull();
+  });
+
+  test('seq 恒 0 帧直通（live-only·不参与 seq 记账：store 快照无 seq 域）', () => {
+    const store = new storeMod.NodeReachabilityStore();
+    store.applyFleetSnapshot([fleetRow('running', { node_id: NODE_ID })]);
+    store.applyEvent(reachEvent(NODE_ID, false, 'unreachable')); // seq:0
+    expect(store.faultFor({ nodeId: NODE_ID })).not.toBeNull();
+    expect('seq' in store.getSnapshot()).toBe(false);
+  });
+});
+
+describe('R-26 D4 · isNodeFaultError 正负控（单源·抑制不过宽）', () => {
+  test('node_unreachable(502)/node_timeout(504) ⇒ true', () => {
+    const E = nodeMod.GatewayHttpError;
+    expect(reconnect.isNodeFaultError(new E('node_unreachable', 'x', 502))).toBe(true);
+    expect(reconnect.isNodeFaultError(new E('node_timeout', 'x', 504))).toBe(true);
+  });
+
+  test('proxy_busy/node_not_found/network/401/plain Error ⇒ false（不是 node 级故障）', () => {
+    const E = nodeMod.GatewayHttpError;
+    expect(reconnect.isNodeFaultError(new E('proxy_busy', 'x', 503))).toBe(false);
+    expect(reconnect.isNodeFaultError(new E('node_not_found', 'x', 404))).toBe(false);
+    expect(reconnect.isNodeFaultError(new E('network', 'x'))).toBe(false);
+    expect(reconnect.isNodeFaultError(new E('unauthorized', 'x', 401))).toBe(false);
+    expect(reconnect.isNodeFaultError(new Error('plain'))).toBe(false);
+    expect(reconnect.isNodeFaultError(undefined)).toBe(false);
+  });
+});
+
+describe('R-26 G1 · node 级错误不进全局 toast（真实生产抑制径）', () => {
+  test('node-fault 喂真实应答 catch 径 ⇒ toast.error 零调用（G1 PASS）', async () => {
+    const E = nodeMod.GatewayHttpError;
+    for (const code of ['node_unreachable', 'node_timeout']) {
+      const spy = harness.makeToastSpy();
+      const probe = harness.renderInteractionProbe(new E(code, 'node down', 502), spy);
+      try {
+        await probe.respondPermission('req-1', 'allow');
+        await probe.respondAsk('req-2', []);
+        expect(spy.errors.length).toBe(0);
+      } finally {
+        probe.unmount();
+      }
+    }
+  });
+
+  test('非 node 错误照旧进 toast（正控：抑制不过宽·断言非恒真）', async () => {
+    const spy = harness.makeToastSpy();
+    const probe = harness.renderInteractionProbe(
+      new nodeMod.GatewayHttpError('internal', 'boom', 500),
+      spy,
+    );
+    try {
+      await probe.respondPermission('req-3', 'deny');
+      expect(spy.errors.length).toBe(1);
+    } finally {
+      probe.unmount();
+    }
+  });
+
+  test('负控（ADR §3）：node-fault 喂旧径 ⇒ toast 收到 ⇒ G1 FAIL（证分辨力）', () => {
+    const spy = harness.makeToastSpy();
+    harness.legacyToastPath(new nodeMod.GatewayHttpError('node_unreachable', 'x', 502), spy);
+    // 旧径全局污染 ⇒ 「toast 零调用」判据必须 FAIL。
+    expect(spy.errors.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('R-26 源码锁（防漂移）', () => {
+  const read = async (rel: string) => {
+    const { readFile } = await import('node:fs/promises');
+    return readFile(new URL(`../../apps/web/src/${rel}`, import.meta.url), 'utf8');
+  };
+
+  test('枚举 RPC catch 径文件均含 isNodeFaultError 守卫（D4 改动面不回潮）', async () => {
+    const files = [
+      'gateway/use-interaction-responses.ts',
+      'domains/chat/ChatView.tsx',
+      'domains/chat/PendingStrip.tsx',
+      'domains/chat/useChatSessions.ts',
+      'domains/chat/useChatSubmit.ts',
+      'domains/integrations/McpPanel.tsx',
+      'domains/kanban/KanbanView.tsx',
+      'domains/runs/useRunsPage.ts',
+      'domains/runs/useRunTrace.ts',
+      'domains/settings/dialog/useSettingsWriter.ts',
+      'domains/teams/useTeamsView.ts',
+      'domains/team/SubscriptionPanel.tsx',
+    ];
+    for (const f of files) {
+      const src = await read(f);
+      expect(src).toContain('isNodeFaultError');
+    }
+  });
+
+  test('会话卡提示（layer3）与 node 区投影（layer2）测点在位', async () => {
+    const list = await read('domains/chat/SessionList.tsx');
+    expect(list).toContain('nodeFaultBySession');
+    expect(list).toContain('session-node-fault:');
+    expect(list).toContain('chat.sessionList.nodeFault');
+    const panel = await read('domains/nodes/NodePanelView.tsx');
+    expect(panel).toContain('node-fleet-state:');
+    expect(panel).toContain('nodeReachabilityStore');
+  });
+
+  test('i18n 双语文案在位；映射单源深引（不手写副本）', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const en = await readFile(
+      new URL('../../apps/web/src/i18n/messages/en.ts', import.meta.url),
+      'utf8',
+    );
+    const zh = await readFile(
+      new URL('../../apps/web/src/i18n/messages/zh-CN.ts', import.meta.url),
+      'utf8',
+    );
+    expect(en).toContain('chat.sessionList.nodeFault');
+    expect(zh).toContain('chat.sessionList.nodeFault');
+    const store = await read('state/node-reachability.ts');
+    expect(store).toContain("from '@vessel-agent/serve/platform/reachability'");
+    expect(store).not.toContain("state === 'down' ?"); // 不手写映射副本
+  });
+});

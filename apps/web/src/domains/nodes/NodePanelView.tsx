@@ -6,7 +6,7 @@
  * 详情只读：健康与实例信息 + Teams / Agents 跳转，不再承载 Team CRUD。
  */
 import { PageScaffold, TableToolbar } from '@vessel-agent/plugin-ui';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Route } from '../../app/router';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState, LoadingState } from '../../components/States';
@@ -19,6 +19,7 @@ import { type NodeView, useNodes } from '../../gateway/NodeProvider';
 import { nodeKeyOf } from '../../gateway/nodes';
 import { displayGatewayUrl } from '../../gateway/url';
 import { t, useLocale } from '../../i18n';
+import { nodeReachabilityStore } from '../../state/use-node-reachability';
 import { isRosterInvalidationEvent, useEventRefreshTick } from '../../state/useEventRefreshTick';
 import { type NodeHealthEntry, nodeHealthEntry, useNodeStore } from '../../stores/nodeStore';
 import { teamListData, useTeamListState, useTeamStore } from '../../stores/teamStore';
@@ -258,6 +259,13 @@ function NodeRow({
   const link = node.current ? connectionState : undefined;
   const status = nodeStatusKind(entry, node, link);
   const statusLabelValue = nodeStatusLabel(entry, node, link);
+  // R-26 layer2（node 区＝该 node 自身状态）：fleet.list 读时派生 state/reason 投影
+  // （additive·既有 StatusChip 可达性语义不动）。无快照 / 匹配不到 ⇒ 不画（诚实降级）。
+  useSyncExternalStore(nodeReachabilityStore.subscribe, nodeReachabilityStore.getSnapshot);
+  const fleetEntry = nodeReachabilityStore.entryFor({
+    nodeId: node.nodeId,
+    name: node.name,
+  });
   const heartbeat = entry?.health
     ? t('hub.nodes.heartbeat', {
         time: formatTimestamp(entry.updatedAt) || t('nodes.health.loading'),
@@ -285,6 +293,16 @@ function NodeRow({
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm tabular-nums text-muted">
           <StatusChip status={status} label={statusLabelValue} />
+          {fleetEntry?.fleetState !== undefined && (
+            <span
+              className="text-2xs text-faint"
+              data-testid={`node-fleet-state:${key}`}
+              title={t('nodes.fleet.stateTitle')}
+            >
+              {fleetEntry.fleetState}
+              {fleetEntry.fleetReason !== undefined ? ` · ${fleetEntry.fleetReason}` : ''}
+            </span>
+          )}
           {(!platformMode || node.current) && (
             <>
               <span>

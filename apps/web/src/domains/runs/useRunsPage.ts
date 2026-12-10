@@ -11,6 +11,7 @@ import { useToast } from '../../components/ToastProvider';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import { useNodes } from '../../gateway/NodeProvider';
 import { nodeKeyOf } from '../../gateway/nodes';
+import { isNodeFaultError } from '../../gateway/reconnect';
 import { onRouteSnapshotInvalidated } from '../../gateway/snapshot-invalidation';
 import { flattenRoster } from '../../gateway/team-roster';
 import { t } from '../../i18n';
@@ -277,7 +278,8 @@ export function useRunsPage(route: RunsRoute, navigate: (route: Route) => void) 
           }
         } catch (error) {
           clearTransition(runId);
-          toast.error(errorMessage(error));
+          // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）。
+          if (!isNodeFaultError(error)) toast.error(errorMessage(error));
         }
       });
     },
@@ -315,7 +317,8 @@ export function useRunsPage(route: RunsRoute, navigate: (route: Route) => void) 
           if (isAlreadyResumedError(error)) {
             toast.info(t('runs.toast.resuming'));
             reloadDurable();
-          } else {
+          } else if (!isNodeFaultError(error)) {
+            // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）。
             toast.error(errorMessage(error));
           }
         }

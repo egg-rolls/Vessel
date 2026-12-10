@@ -10,13 +10,16 @@ import { ResizeHandle } from '../../components/ResizeHandle';
 import { useToast } from '../../components/ToastProvider';
 import { useConnection, useEventSnapshot } from '../../gateway/ConnectionProvider';
 import { useNodes } from '../../gateway/NodeProvider';
+import { isNodeFaultError } from '../../gateway/reconnect';
 import type { AskUserAnswer, Message, PermissionScope, SessionInfo } from '../../gateway/types';
 import { useInboxSignalStream } from '../../gateway/use-inbox-signal-stream';
 import { t } from '../../i18n';
 import type { StoredEvent } from '../../state/events';
 import { InboxSignalStore } from '../../state/inbox-signals';
+import type { NodeFaultHint } from '../../state/node-reachability';
 import { useRuntimeVisibility } from '../../state/runtime-visibility';
 import { sessionTitle } from '../../state/sessions';
+import { nodeReachabilityStore } from '../../state/use-node-reachability';
 import { resourceData } from '../../state/useResource';
 import { useAgentStore } from '../../stores/agentStore';
 import { chatDraftKey, useComposerDraftStore } from '../../stores/composerDraftStore';
@@ -137,6 +140,7 @@ export function ChatView({
     responding,
     respondPermission,
     respondAsk,
+    selectedNodeId,
   } = useConnection();
   const snapshot = useEventSnapshot();
   const toast = useToast();
@@ -317,6 +321,36 @@ export function ChatView({
     inboxStore: inboxSignals,
   });
   const inboxSnapshot = useSyncExternalStore(inboxSignals.subscribe, inboxSignals.getSnapshot);
+
+  // R-26（q-node-fault-domain layer3）：会话 → 所属 node 故障提示。
+  // 归属派生复用既有 roster 节点地址（agentAddressesById，零新反查）；查不到归属
+  // 回落当前连接 node（selectedNodeId）。store 已做消费侧门控（D3：四非故障态不出
+  // 提示；快照权威；事件只加速迁移）⇒ 这里只取派生结果，不重写映射。
+  const reachabilitySnap = useSyncExternalStore(
+    nodeReachabilityStore.subscribe,
+    nodeReachabilityStore.getSnapshot,
+  );
+  const nodeFaultBySession = useMemo(() => {
+    const map = new Map<string, NodeFaultHint>();
+    if (!reachabilitySnap.fleetLoaded) return map;
+    for (const session of sessionsApi.sessionWindow.shown) {
+      const address =
+        session.agent !== undefined
+          ? sessionsApi.agentAddressesById.get(session.agent.id)
+          : undefined;
+      const hint =
+        address !== undefined
+          ? nodeReachabilityStore.faultFor({ name: address.node })
+          : nodeReachabilityStore.faultFor({ nodeId: selectedNodeId ?? undefined });
+      if (hint !== null) map.set(session.session_id, hint);
+    }
+    return map;
+  }, [
+    reachabilitySnap,
+    sessionsApi.sessionWindow.shown,
+    sessionsApi.agentAddressesById,
+    selectedNodeId,
+  ]);
 
   // 0.56 乐观渲染：本地待确认的灰气泡。数据源是**事件流**（`snapshot.entries`，与
   // `LiveItemStore` 同一条），回显一到就撤；没回显且调度器对该会话已无在飞工作时转失败态
@@ -506,7 +540,8 @@ export function ChatView({
       // 新 session 已成为 primary；列表需要刷新才能显示它。
       void sessionsApi.loadSessions(client, { epoch, force: true });
     } catch (error) {
-      toast.error(errorMessage(error));
+      // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）。
+      if (!isNodeFaultError(error)) toast.error(errorMessage(error));
       setCreating(false);
       return;
     }
@@ -604,6 +639,7 @@ export function ChatView({
             agentRoles={sessionsApi.agentRoles}
             agentLabels={sessionsApi.agentLabels}
             agentRetiredLabels={sessionsApi.agentRetiredLabels}
+            nodeFaultBySession={nodeFaultBySession}
             defaultSession={sessionsApi.defaultSessionEntry}
             primarySessionIds={sessionsApi.primarySessionIds}
             query={sessionsApi.query}

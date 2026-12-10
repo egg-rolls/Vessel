@@ -12,6 +12,7 @@ import {
   isRunEndedError,
   type SubmitGuard,
 } from './interactions';
+import { isNodeFaultError } from './reconnect';
 import type { AskUserAnswer, PermissionScope } from './types';
 
 interface Current<T> {
@@ -74,7 +75,9 @@ export function useInteractionResponses({
         // 应答结果不确定（超时 / 连接抖动）：可能服务端已经收下并广播了 response，
         // 但本端没看到。用服务端 pending 列表收敛一次，避免卡片永久留在顶部栏。
         void hydrateInteractions();
-        toast.error(errorMessage(error));
+        // R-26 D4：node 级故障（502/504）不进全局 toast——故障域在该 node，
+        // 呈现走 node 故障面（会话卡提示＋node 区 state）；其余错误照旧。
+        if (!isNodeFaultError(error)) toast.error(errorMessage(error));
       } finally {
         submitGuard.current.end(requestId);
         updateResponding(requestId, false);
@@ -115,7 +118,9 @@ export function useInteractionResponses({
         }
         // 同 respondPermission：结果不确定时以服务端 pending 列表为准收敛。
         void hydrateInteractions();
-        toast.error(errorMessage(error));
+        // R-26 D4：node 级故障（502/504）不进全局 toast——故障域在该 node，
+        // 呈现走 node 故障面（会话卡提示＋node 区 state）；其余错误照旧。
+        if (!isNodeFaultError(error)) toast.error(errorMessage(error));
       } finally {
         submitGuard.current.end(requestId);
         updateResponding(requestId, false);
@@ -142,7 +147,9 @@ export function useInteractionResponses({
           return;
         }
         void hydrateInteractions();
-        toast.error(errorMessage(error));
+        // R-26 D4：node 级故障（502/504）不进全局 toast——故障域在该 node，
+        // 呈现走 node 故障面（会话卡提示＋node 区 state）；其余错误照旧。
+        if (!isNodeFaultError(error)) toast.error(errorMessage(error));
       } finally {
         submitGuard.current.end(requestId);
         updateResponding(requestId, false);

@@ -78,6 +78,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useToast } from '../../components/ToastProvider';
 import { Icon, useEnteringItemKeys } from '../../components/ui';
 import type { GatewayClient } from '../../gateway/client';
+import { isNodeFaultError } from '../../gateway/reconnect';
 import type {
   AgentClaimResponse,
   AgentInboxEntry,
@@ -824,7 +825,7 @@ export function PendingStrip({
           setReloadTick((value) => value + 1);
         }
       } catch (error) {
-        toast.error(errorMessage(error));
+        if (!isNodeFaultError(error)) toast.error(errorMessage(error));
         setReloadTick((value) => value + 1);
       } finally {
         setCancelling((prev) => {
@@ -884,7 +885,8 @@ export function PendingStrip({
             ? prev
             : { ...prev, entries: withEntryStatus(prev.entries, messageId, 'held') },
         );
-        toast.error(t('chat.pending.unholdFailed', { detail: errorMessage(error) }));
+        if (!isNodeFaultError(error))
+          toast.error(t('chat.pending.unholdFailed', { detail: errorMessage(error) }));
         setReloadTick((value) => value + 1);
       } finally {
         setCancelling((prev) => {
@@ -975,11 +977,13 @@ export function PendingStrip({
         }
       } catch (error) {
         // 走到这里可能是 peek 抛错（此时还没动任何东西），也可能是 recall 抛错（草稿已在手里）。
-        toast.error(
-          refilled
-            ? t('chat.pending.editRecallFailed', { detail: errorMessage(error) })
-            : errorMessage(error),
-        );
+        // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）。
+        if (!isNodeFaultError(error))
+          toast.error(
+            refilled
+              ? t('chat.pending.editRecallFailed', { detail: errorMessage(error) })
+              : errorMessage(error),
+          );
         setReloadTick((value) => value + 1);
       } finally {
         setCancelling((prev) => {
@@ -1038,7 +1042,7 @@ export function PendingStrip({
           setReloadTick((value) => value + 1);
         }
       } catch (error) {
-        toast.error(errorMessage(error));
+        if (!isNodeFaultError(error)) toast.error(errorMessage(error));
         setReloadTick((value) => value + 1);
       } finally {
         setCancelling((prev) => {
@@ -1082,7 +1086,7 @@ export function PendingStrip({
         setReloadTick((value) => value + 1);
       }
     } catch (error) {
-      toast.error(errorMessage(error));
+      if (!isNodeFaultError(error)) toast.error(errorMessage(error));
       setReloadTick((value) => value + 1);
     } finally {
       setInterrupting(false);
@@ -1127,7 +1131,7 @@ export function PendingStrip({
         setReloadTick((value) => value + 1);
         return true;
       } catch (error) {
-        toast.error(errorMessage(error));
+        if (!isNodeFaultError(error)) toast.error(errorMessage(error));
         setReloadTick((value) => value + 1);
         return false;
       }

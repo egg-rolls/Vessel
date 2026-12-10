@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../components/ToastProvider';
 import { useConnection, useEventSnapshot } from '../../gateway/ConnectionProvider';
+import { isNodeFaultError } from '../../gateway/reconnect';
 import type { DurableRunSummary, RunEvent, RunStatus } from '../../gateway/types';
 import { t } from '../../i18n';
 import { loadedManifest, manifestMissingMethod } from '../../state/capabilities';
@@ -149,7 +150,8 @@ export function useRunTrace(
       setTrace((prev) => mergeRunEvents(prev, next));
       setHasMore(next.length >= EVENT_PAGE_SIZE);
     } catch (error) {
-      if (generation === traceGeneration.current) {
+      // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）。
+      if (generation === traceGeneration.current && !isNodeFaultError(error)) {
         toast.error(
           t('runs.detail.loadMoreFailed', {
             detail: error instanceof Error ? error.message : String(error),

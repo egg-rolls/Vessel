@@ -8,6 +8,7 @@
  */
 
 export * from './types/agents';
+export * from './types/fleet';
 export * from './types/integrations';
 export * from './types/platform';
 export * from './types/protocol';

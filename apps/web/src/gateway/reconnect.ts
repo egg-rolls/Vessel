@@ -89,6 +89,22 @@ export function classifyProbeError(error: unknown): ProbeErrorClassification {
 }
 
 /**
+ * R-26 D4：**node 级故障**谓词（单源·ADR q-node-fault-domain）。
+ *
+ * 只认代理实证码 502 node_unreachable / 504 node_timeout（serve platform/proxy.ts）——
+ * 这两个码表示「目标 node 不可达/超时」，故障域在该 node，不该进全局 toast
+ * （呈现走 node 故障面：会话卡提示＋node 区 state）。
+ * 注意与 classifyProbeError 的 retryable 集是**子集关系**：proxy_busy（平台代理拥塞）/
+ * node_not_found（路由/注册问题）可重试但不是 node 级故障，不在此列。
+ * RPC catch 径的 toast 抑制统一调本谓词，不手写码副本。
+ */
+const NODE_FAULT_CODES: ReadonlySet<string> = new Set(['node_unreachable', 'node_timeout']);
+
+export function isNodeFaultError(error: unknown): boolean {
+  return error instanceof GatewayHttpError && NODE_FAULT_CODES.has(error.code);
+}
+
+/**
  * probe / connect 失败的 lastError 文案（单源）：network 给「未启动或地址错误」的
  * 可诊断文案，其余取错误消息。use-report-connect-error 即时落盘与 ConnectionProvider
  * 宽限到点 surface 共用这一份，暂存槽不存第二份文案逻辑。

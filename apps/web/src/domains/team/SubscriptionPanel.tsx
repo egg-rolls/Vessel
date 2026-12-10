@@ -24,6 +24,7 @@ import { ErrorState, LoadingState, StaleNotice } from '../../components/States';
 import { useToast } from '../../components/ToastProvider';
 import { Badge, Button, Section, Select } from '../../components/ui';
 import { useConnection } from '../../gateway/ConnectionProvider';
+import { isNodeFaultError } from '../../gateway/reconnect';
 import type { TeamControl } from '../../gateway/team-control';
 import type { SubscriptionCatalogResult, SubscriptionEntry } from '../../gateway/types';
 import { t } from '../../i18n';
@@ -196,7 +197,8 @@ export function SubscriptionPanel({
       else await client.muteSubscription(agentId, source, target);
       await load();
     } catch (error) {
-      toast.error(agentErrorText(error, 'team.member.subs.error'));
+      // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）。
+      if (!isNodeFaultError(error)) toast.error(agentErrorText(error, 'team.member.subs.error'));
     } finally {
       setBusyKey(null);
     }

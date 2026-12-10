@@ -21,6 +21,7 @@ import type { SessionInfo, StatusKind } from '../../gateway/types';
 import { t, useLocale } from '../../i18n';
 import { closedAgentSessionIds } from '../../state/archive-visibility';
 import { useDepthColor } from '../../state/depth-color';
+import type { NodeFaultHint } from '../../state/node-reachability';
 import { groupSessionsByDay, normalizeSessionTitle, sessionTitle } from '../../state/sessions';
 import { avatarMonogram } from '../auth/avatar-initial';
 import { ConnectPrompt, useConnectPromptVisible } from '../gateway/ConnectPrompt';
@@ -162,6 +163,7 @@ export function SessionList({
   agentRoles,
   agentLabels,
   agentRetiredLabels,
+  nodeFaultBySession,
   defaultSession,
   primarySessionIds,
   query,
@@ -230,6 +232,12 @@ export function SessionList({
   agentLabels?: ReadonlyMap<string, string>;
   /** 已退役 body 的会话：'名字（旧身体）'，灰色（0.52）。 */
   agentRetiredLabels?: ReadonlyMap<string, string>;
+  /**
+   * R-26（q-node-fault-domain）：会话 → 所属 node 的故障提示（消费侧门控后）。
+   * 仅故障 node 上的会话有条目（每卡恰 1 条 inline 提示）；其它 node / 无快照 /
+   * 四非故障态 ⇒ 无条目。恢复（事件或快照对账）⇒ 条目消失，提示自动撤下。
+   */
+  nodeFaultBySession?: ReadonlyMap<string, NodeFaultHint>;
   /**
    * 0.27 默认会话入口（`main` 的 primary body）：只在它还没出现在列表行里时补一行，
    * 让空态也有明确的“默认会话”可点。`bodyCount` 用于提示同 agent 还有别的 body。
@@ -539,6 +547,8 @@ export function SessionList({
                     const editing = editingId === session.session_id;
                     const title = sessionTitle(session);
                     const pendingCount = pendingBySession?.get(session.session_id) ?? 0;
+                    // R-26：该会话所属 node 的故障提示（ChatView 按 roster 节点归属派生）。
+                    const nodeFault = nodeFaultBySession?.get(session.session_id);
                     const agentAddress = agentAddresses?.get(session.session_id);
                     // 四级第二行（0.52）：
                     // 1) 节点地址（只有 roster 有 `node:team`，团队成员的显示一个字都不变）；
@@ -901,6 +911,19 @@ export function SessionList({
                               {agentPrimaryBadge && (
                                 <span className="session-agent session-agent-primary">
                                   {t('team.member.primaryBadge')}
+                                </span>
+                              )}
+                              {/* R-26 node 故障提示（layer3）：仅故障 node 的会话卡出 1 条，
+                                  复用 .session-preview 副行排版＋.text-danger 既有语义色
+                                  （零新 CSS/色值）；恢复后条目消失自动撤下。 */}
+                              {nodeFault !== undefined && (
+                                <span
+                                  className="session-preview text-danger"
+                                  data-testid={`session-node-fault:${session.session_id}`}
+                                >
+                                  {t('chat.sessionList.nodeFault', {
+                                    node: nodeFault.name ?? nodeFault.nodeId ?? '',
+                                  })}
                                 </span>
                               )}
                             </button>

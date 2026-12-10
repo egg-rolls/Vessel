@@ -3,6 +3,7 @@ import type { Route } from '../../app/router';
 import { useToast } from '../../components/ToastProvider';
 import type { GatewayClient } from '../../gateway/client';
 import type { NodeView } from '../../gateway/NodeProvider';
+import { isNodeFaultError } from '../../gateway/reconnect';
 import type { TeamControl } from '../../gateway/team-control';
 import type { MessageRef } from '../../gateway/types';
 import { t } from '../../i18n';
@@ -313,7 +314,9 @@ export function useChatSubmit({
       // 引用被准入闸门拒掉时给一句人话（服务端 message 是英文稳定码）；
       // 其它错误保持原样展示。
       const refsRejection = submittedRefs.length > 0 ? refsErrorText(error) : null;
-      toast.error(refsRejection ?? errorMessage(error));
+      // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）；refs 准入拒绝照旧。
+      if (refsRejection !== null || !isNodeFaultError(error))
+        toast.error(refsRejection ?? errorMessage(error));
       // 0.56（用户口径）：**发不出去就回流到待处理条带**，不回输入框。
       //
       // 0.52 的 F5 曾经在这里把正文塞回草稿槽（当时的问题是「消息被吞」）。现在的规矩变了：
@@ -465,7 +468,8 @@ export function useChatSubmit({
           toast.success(t('chat.toast.cancelRequested'));
         }
       } catch (error) {
-        toast.error(errorMessage(error));
+        // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）。
+        if (!isNodeFaultError(error)) toast.error(errorMessage(error));
       } finally {
         setCancelling((prev) => {
           const next = new Set(prev);

@@ -16,6 +16,7 @@ import { useCallback, useState } from 'react';
 import { writeNavPreference } from '../../../app/nav-preference';
 import { useToast } from '../../../components/ToastProvider';
 import { useConnection } from '../../../gateway/ConnectionProvider';
+import { isNodeFaultError } from '../../../gateway/reconnect';
 import { setLocale, t } from '../../../i18n';
 import { loadedManifest, manifestMissingMethod } from '../../../state/capabilities';
 import { readDisplayValue } from '../../../state/display-settings';
@@ -178,7 +179,8 @@ export function useSettingsWriter(): SettingsWriter {
               setWriteUnavailable(true);
               toast.error(t('settings.dialog.writeUnavailable'));
             } else {
-              toast.error(t('settings.dialog.saveFailed', { detail: errorMessage(error) }));
+              if (!isNodeFaultError(error))
+                toast.error(t('settings.dialog.saveFailed', { detail: errorMessage(error) }));
             }
             return;
           }
@@ -226,7 +228,8 @@ export function useSettingsWriter(): SettingsWriter {
             setWriteUnavailable(true);
             toast.error(t('settings.dialog.writeUnavailable'));
           } else {
-            toast.error(t('settings.dialog.saveFailed', { detail: errorMessage(error) }));
+            if (!isNodeFaultError(error))
+              toast.error(t('settings.dialog.saveFailed', { detail: errorMessage(error) }));
           }
           return;
         }
@@ -299,7 +302,8 @@ export function useSettingsWriter(): SettingsWriter {
       setRestartPluginId(undefined);
       toast.success(t('settings.dialog.pluginReloaded'));
     } catch (error) {
-      toast.error(t('settings.dialog.saveFailed', { detail: errorMessage(error) }));
+      if (!isNodeFaultError(error))
+        toast.error(t('settings.dialog.saveFailed', { detail: errorMessage(error) }));
     }
   }, [client, toast]);
 

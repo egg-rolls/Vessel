@@ -29,6 +29,7 @@ import {
 import { useToast } from '../../components/ToastProvider';
 import { Button, CountBadge } from '../../components/ui';
 import { useConnection } from '../../gateway/ConnectionProvider';
+import { isNodeFaultError } from '../../gateway/reconnect';
 import { t, useLocale } from '../../i18n';
 import { resourceData, useResource } from '../../state/useResource';
 import { KanbanCard } from './KanbanCard';
@@ -138,11 +139,13 @@ export function KanbanView() {
       conditionalRef.current = false;
       resource.reload();
     } catch (error) {
-      toast.error(
-        t('kanban.archiveFailed', {
-          message: error instanceof Error ? error.message : String(error),
-        }),
-      );
+      // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）。
+      if (!isNodeFaultError(error))
+        toast.error(
+          t('kanban.archiveFailed', {
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
     } finally {
       setArchiving(false);
     }

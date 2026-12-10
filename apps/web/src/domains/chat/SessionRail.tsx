@@ -3,6 +3,7 @@ import type { PaneResizeApi } from '../../app/usePaneResize';
 import { ResizeHandle } from '../../components/ResizeHandle';
 import type { SessionInfo } from '../../gateway/types';
 import { t } from '../../i18n';
+import type { NodeFaultHint } from '../../state/node-reachability';
 import { SessionList } from './SessionList';
 import type { SessionRefChip } from './session-ref';
 
@@ -29,6 +30,7 @@ export const SessionRail = memo(function SessionRail({
   agentRoles,
   agentLabels,
   agentRetiredLabels,
+  nodeFaultBySession,
   defaultSession,
   primarySessionIds,
   query,
@@ -80,6 +82,8 @@ export const SessionRail = memo(function SessionRail({
   /** 非 team 成员 primary 会话的第二行：`名字@primary`（拿不到节点地址时才有值）。 */
   agentLabels: ReadonlyMap<string, string>;
   agentRetiredLabels: ReadonlyMap<string, string>;
+  /** R-26：会话 → 所属 node 故障提示（仅故障 node 的会话有条目；恢复自动撤下）。 */
+  nodeFaultBySession?: ReadonlyMap<string, NodeFaultHint>;
   /** 归属到已停用 agent 的会话 id：只用来加「待移除」标记，不参与过滤。 */
   defaultSession?: { sessionId: string; label: string; bodyCount: number };
   primarySessionIds: ReadonlySet<string>;
@@ -145,6 +149,7 @@ export const SessionRail = memo(function SessionRail({
           agentRoles={agentRoles}
           agentLabels={agentLabels}
           agentRetiredLabels={agentRetiredLabels}
+          {...(nodeFaultBySession !== undefined ? { nodeFaultBySession } : {})}
           defaultSession={defaultSession}
           primarySessionIds={primarySessionIds}
           query={query}

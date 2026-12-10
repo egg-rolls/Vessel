@@ -8,6 +8,7 @@ import { useToast } from '../../components/ToastProvider';
 import { useConnection } from '../../gateway/ConnectionProvider';
 import type { GatewayClient } from '../../gateway/client';
 import type { NodeView } from '../../gateway/NodeProvider';
+import { isNodeFaultError } from '../../gateway/reconnect';
 import type { TeamControl } from '../../gateway/team-control';
 import type { AskUserRequest, PermissionRequest, SessionDetail } from '../../gateway/types';
 import { t } from '../../i18n';
@@ -348,7 +349,8 @@ export function useChatSessions({
       .catch((error: unknown) => {
         if (cancelled) return;
         setServerSearch(null);
-        toast.error(t('chat.toast.searchFailed', { detail: errorMessage(error) }));
+        if (!isNodeFaultError(error))
+          toast.error(t('chat.toast.searchFailed', { detail: errorMessage(error) }));
       });
     return () => {
       cancelled = true;
@@ -564,7 +566,8 @@ export function useChatSessions({
         return true;
       } catch (error) {
         restoreSessions(previous);
-        toast.error(t('chat.toast.renameFailed', { detail: errorMessage(error) }));
+        if (!isNodeFaultError(error))
+          toast.error(t('chat.toast.renameFailed', { detail: errorMessage(error) }));
         return false;
       }
     },

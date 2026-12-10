@@ -13,6 +13,7 @@ import { StatusChip } from '../../components/StatusChip';
 import { useToast } from '../../components/ToastProvider';
 import { Badge, Button } from '../../components/ui';
 import { useConnection } from '../../gateway/ConnectionProvider';
+import { isNodeFaultError } from '../../gateway/reconnect';
 import { t } from '../../i18n';
 import { buildMcpPaletteActions } from '../../state/palette-actions';
 import {
@@ -65,7 +66,9 @@ export function McpPanel() {
         toast.success(t('integrations.mcp.reconnectSuccess', { name }));
         resource.reload();
       } catch (error) {
-        toast.error(t('integrations.mcp.reconnectFailed', { name, detail: errorMessage(error) }));
+        // R-26 D4：node 级故障不进全局 toast（呈现走 node 故障面）。
+        if (!isNodeFaultError(error))
+          toast.error(t('integrations.mcp.reconnectFailed', { name, detail: errorMessage(error) }));
       } finally {
         setBusy((prev) => {
           const next = new Set(prev);
@@ -88,7 +91,8 @@ export function McpPanel() {
         await client.reconnectMcp(server.name);
         succeeded += 1;
       } catch (error) {
-        failures.push(`${server.name}: ${errorMessage(error)}`);
+        // R-26 D4：node 级故障不进全局 toast（含聚合 detail）——呈现走 node 故障面。
+        if (!isNodeFaultError(error)) failures.push(`${server.name}: ${errorMessage(error)}`);
       } finally {
         setBusy((prev) => {
           const next = new Set(prev);
@@ -100,7 +104,9 @@ export function McpPanel() {
     setReconnectingAll(false);
     resource.reload();
     if (failures.length === 0) {
-      toast.success(t('integrations.mcp.reconnectAllSuccess', { count: succeeded }));
+      // 全 node 级故障（succeeded=0 且 failures 空）⇒ 静默，不假报成功。
+      if (succeeded > 0)
+        toast.success(t('integrations.mcp.reconnectAllSuccess', { count: succeeded }));
     } else if (succeeded === 0) {
       toast.error(t('integrations.mcp.reconnectAllFailed', { detail: failures.join('; ') }));
     } else {
