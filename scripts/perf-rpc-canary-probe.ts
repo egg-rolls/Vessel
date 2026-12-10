@@ -8,11 +8,17 @@
  * 跑，才有活体的「投递→可见」读数。缺的正是这一步的编排：把 canary 的 data 根 /
  * 配置 / 成员 id 收齐 → 复用工具 → 出一份带参考阈值比较的判件包。
  *
- * 关于 node-kind 凭证闸（诚实边界）：
- * node 进程启动闸要求 provider 凭证（`hasBootRegistryKey`）。凭证**只能**来自
- * `credentials.json` 信封或 env 间接值——**配置文件里内联 apiKey 被 secrets 守卫拒**，
- * 也没有 `apiKeyFile` 这类配置键（这是设计使然，不是缺口）。因此本脚本**不**尝试自建
- * 带凭证的 node；它面向两种现成形态：
+ * 关于 node-kind 凭证闸（已亲核，2026-12-10 更正旧表述）：
+ * 启动闸 `hasBootRegistryKey` 只认三种来源：**顶层 legacy `apiKey`**、`credentials.json`
+ * 信封、env 间接值。**嵌套 `provider.apiKey` 不算凭证来源**（会得到通用报错
+ * 「未配置 API Key。先交互运行 `vessel` 完成配置。」）——这不是 secrets 守卫拦截：
+ * 守卫（`findExplicitSecretPaths` → `Project config must not contain secrets; use the
+ * _env form instead`）只作用于**项目层**（仓内 config），**`--user-config` 用户层不拦顶层
+ * `apiKey`**（ops 实测 + 本脚本实测）。所以自建可用「顶层 `apiKey: scratch-*` 占位」，
+ * 无需真 key、无需 env 注入：
+ *   - 配置文件走 **`--user-config`**（不是 `--config` 项目层）；
+ *   - 文件放在**仓外** tmp（`--bootstrap` 无值时默认 `<os.tmpdir()>/perf-rpc-canary-*`）。
+ * 除自建外，脚本也面向两种现成形态：
  *   (a) **canary 已有凭证**（推荐）：`--data-dir <canary data 根> --user-config <canary
  *       配置> --instance <canary 实例名>`，本地 attach；
  *   (b) **canary 用 mock 引擎起**：由 ops/canary 在自己那台机器的 spawn 里选 mock 引擎
@@ -27,7 +33,7 @@
  *     [--plan] [--json] [--out pkg.json]
  *
  * 用法 B（**自建 scratch canary**·凭证闸解·零凭证零 env 注入）：
- *   bun scripts/perf-rpc-canary-probe.ts --bootstrap D:/scratch/canary \
+ *   bun scripts/perf-rpc-canary-probe.ts --bootstrap [D:/scratch/canary 或省略=仓外 tmp] \
  *     [--port 19751] [--create-agent perf-canary] [--samples 3] [--timeout 20s] [--keep]
  *   脚本自己写 scratch 配置（顶层 legacy `apiKey` 占位 → 过 hasBootRegistryKey 闸，走
  *   resolveEffectiveApiKey；**不是** provider.apiKey 内联、**不是** apiKeyEnv），
@@ -51,6 +57,7 @@
 
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { DEFAULT_CONFIG, loadConfig } from '../packages/config/src/index';
 import {
@@ -141,6 +148,11 @@ export function parseProbeArgs(argv: readonly string[]): ParseResult {
     if (valueFlags.has(token)) {
       const next = argv[index + 1];
       if (next === undefined || next.startsWith('--')) {
+        // `--bootstrap` 允许无值：缺省落在**仓外**系统 tmp（ops 口径：scratch 配置不放仓内）。
+        if (token === '--bootstrap') {
+          values.set(token, '');
+          continue;
+        }
         return { ok: false, error: `Missing value for ${token}\n${USAGE}`, exitCode: 2 };
       }
       values.set(token, next);
@@ -151,7 +163,7 @@ export function parseProbeArgs(argv: readonly string[]): ParseResult {
   }
 
   const bootstrapDir = values.get('--bootstrap');
-  const bootstrapping = bootstrapDir !== undefined && bootstrapDir.trim() !== '';
+  const bootstrapping = bootstrapDir !== undefined;
   const dataDir = values.get('--data-dir');
   const userConfig = values.get('--user-config');
   const agent = values.get('--agent');
@@ -214,7 +226,14 @@ export function parseProbeArgs(argv: readonly string[]): ParseResult {
       dataDir: dataDir?.trim() ?? '',
       userConfig: userConfig?.trim() ?? '',
       agent: agent?.trim() ?? '',
-      ...(bootstrapping ? { bootstrapDir: bootstrapDir?.trim() as string } : {}),
+      ...(bootstrapping
+        ? {
+            bootstrapDir:
+              (bootstrapDir ?? '').trim() === ''
+                ? defaultScratchDir()
+                : (bootstrapDir as string).trim(),
+          }
+        : {}),
       ...(port !== undefined ? { port } : {}),
       ...(createAgent !== undefined && createAgent.trim() !== ''
         ? { createAgent: createAgent.trim() }
@@ -287,6 +306,14 @@ export function assertCanaryIsolation(input: {
  * `apiKeyEnv`（需要 env 注入）。值本身永远是假的：探针只跑 RPC 面，不指望 LLM 成功。
  */
 export const SCRATCH_API_KEY_PLACEHOLDER = 'scratch-dummy-not-a-real-key';
+
+/**
+ * 缺省 scratch 目录：**仓外**系统 tmp（ops 口径：scratch 配置不放仓内）。
+ * `--bootstrap` 不带值时用它；带值时用调用方给的路径。
+ */
+export function defaultScratchDir(): string {
+  return path.join(os.tmpdir(), `perf-rpc-canary-${process.pid}-${Date.now().toString(36)}`);
+}
 
 /** scratch canary 配置（端口全部隔离；纯 argv 写入，零 env）。 */
 export function scratchCanaryConfigYaml(port: number): string {

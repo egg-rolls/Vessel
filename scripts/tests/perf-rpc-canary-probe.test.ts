@@ -10,12 +10,15 @@
  * 4. `--plan` 只打印不连目标（零 RPC、零写）。
  */
 import { describe, expect, it } from 'bun:test';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { DEFAULT_CONFIG } from '../../packages/config/src/index';
 import type { PerfRpcJson } from '../../src/cli/commands/perf-command';
 import { resolveDataDir } from '../../src/data/data-paths';
 import {
   assertCanaryIsolation,
   buildProbePackage,
+  defaultScratchDir,
   parseDuration,
   parseProbeArgs,
   runProbe,
@@ -66,6 +69,34 @@ describe('canary probe · argv 解析（纯 argv，无 env）', () => {
       '--agent=member-canary-1',
     ]);
     expect(inline.ok).toBe(true);
+  });
+
+  it('--bootstrap 可无值：缺省落在仓外 tmp（ops 口径）', () => {
+    const parsed = parseProbeArgs(['--bootstrap', '--samples', '2']);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.args.bootstrapDir).toBeDefined();
+    const dir = parsed.args.bootstrapDir as string;
+    expect(path.isAbsolute(dir)).toBe(true);
+    // 仓外：不含工作树路径片段
+    expect(dir.toLowerCase()).not.toContain('worktrees');
+    // 缺省目录 = 系统 tmp 下的 perf-rpc-canary-*
+    expect(path.dirname(dir)).toBe(os.tmpdir());
+    expect(path.basename(dir).startsWith('perf-rpc-canary-')).toBe(true);
+    expect(defaultScratchDir().startsWith(path.join(os.tmpdir(), 'perf-rpc-canary-'))).toBe(true);
+  });
+
+  it('--bootstrap 带值 ⇒ 用调用方路径', () => {
+    const parsed = parseProbeArgs([
+      '--bootstrap',
+      'D:/scratch/canary-3',
+      '--create-agent',
+      'perf-canary',
+    ]);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.args.bootstrapDir).toBe('D:/scratch/canary-3');
+    expect(parsed.args.createAgent).toBe('perf-canary');
   });
 
   it('未知参数 / 非法样本数 / 非法时长 ⇒ exit 2', () => {
