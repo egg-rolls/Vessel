@@ -25,12 +25,8 @@ triggers: [故障, no-token, endpoint 0, engine_unavailable, engine-client, port
 
 ## 计划页面（Phase 2 · **不计入 J2**）
 
-| 症状 | 页面 | 一句话 |
-|---|---|---|
- **不是故障**：`gateway.pid` 写的是 node 的身份，status 拿它验 gateway 必然失败 |
- 自报端口 0 ＝ 没拿到端口仍照常输出；**应当 fail-loud** 的缺陷面 |
- tools-engine child 不在；**host 原生工具与 RPC 仍可用**（降级通道） |
- **显示伪影**（`factoryPluginDisplayEnabled` 默认 false），**不要据此判故障** |
- `terminateChild force=false` 守红线 → 旧进程可能不死 → bind 重试 3/3 → **当前会静默继续** |
+本章 5 页**全部就绪**（无计划页）。
+
+> 注记（2026-12-10）：本目录计划表的 5 行陈旧重复已删除（五页均已迁入上方 J2 计数区）；全库同类残留共 7 行（另 2 行在 `02-concepts/INDEX.md`）。
 
 **每页统一结构**：①症状（原文）②判据（只读命令＋读数）③处置 ④**不要误判**。

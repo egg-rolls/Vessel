@@ -24,8 +24,8 @@ triggers: [概念, 进程模型, engine pool, 单 child, 联邦, 权限档, 术�
 
 | 页面 | 状态 | 要点 |
 |---|---|---|
- platform(8642/`platform.pid`)／hub(8643)／node(8644，**`gateway.pid` 是 node 侧**)／tools-engine child／**detached engine pool（跨 gateway 重启存活、新前台 adopt）** |
- **单 child 失败是「哑」的**（无 respawn／无事件，实测 17 分钟无自愈）；pool 会 one-for-one respawn，预算尽 → `disabled`＋除名＋`logger.error` |
 | `federation.md` | 计划中 | 多节点/联邦：可见性、peers、跨节点调用 |
 | `permission-tiers.md` | 计划中 | 匿名／只读／team／admin／control 的语义与边界 |
 | `glossary.md` | 计划中 | 术语表：node／slot／drain／safepoint／adopt／peers…（统一用词） |
+
+> 注记（2026-12-10）：本目录计划表的 2 行陈旧重复已删除并并入上方 J2 计数区（两页均已迁移）；全库同类残留共 7 行（另 5 行在 `05-troubleshooting/INDEX.md`）。
