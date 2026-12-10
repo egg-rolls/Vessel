@@ -104,6 +104,24 @@ describe('restart preflight · pid 一致性（验收①②）', () => {
     expect(report.recommended_command ?? '').toContain('server restart');
   });
 
+  it('合入≠生效：started_at 早于 checkout commit 时刻 ⇒ predates_checkout=true（可证未拾新码）', async () => {
+    const report = await evaluateRestartPreflight(
+      baseInput({
+        checkout_commit: '9450845f',
+        // 记录 started_at＝NOW-1h（baseInput），提交时刻＝NOW-10min ⇒ 运行代码早于提交。
+        checkout_commit_at: NOW - 10 * 60_000,
+      }),
+    );
+    expect(report.deploy.checkout_commit).toBe('9450845f');
+    expect(report.deploy.predates_checkout).toBe(true);
+    expect(report.notes.join('\\n')).toContain('合入≠生效');
+    // 反向：提交早于启动 ⇒ 无法证明没拾新码（undefined 不写成 false）。
+    const after = await evaluateRestartPreflight(
+      baseInput({ checkout_commit: '9450845f', checkout_commit_at: NOW - 2 * 60 * 60_000 }),
+    );
+    expect(after.deploy.predates_checkout).toBe(false);
+  });
+
   it('pid 被 OS 复用给无关进程 ⇒ can=false「pid 与进程不一致」（不是没有运行中节点）', async () => {
     const report = await evaluateRestartPreflight(
       baseInput({
