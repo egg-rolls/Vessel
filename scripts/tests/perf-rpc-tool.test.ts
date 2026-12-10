@@ -323,6 +323,28 @@ describe('perf rpc · 写路径隔离闸', () => {
     ).toEqual({ ok: true });
   });
 
+  it('CLI 注入的 --data-dir 不得污染「生产基线」判定（env materialize 回归）', async () => {
+    // 回归：曾把 defaultDataDir 取自 CLI 加载后的 config（--data-dir 已 materialize 进
+    // config.data_dir），于是隔离实例被误判成生产根 → 写路径探针无谓 REFUSE。
+    const fake = makeFakeTarget();
+    const result = await perfRpcCommand(
+      baseOptions(fake, {
+        faces: 'inbox',
+        agent: 'agent-1',
+        samples: 1,
+        scratch: true,
+        dataDir: SCRATCH_DATA,
+        // 模拟 CLI：env 里带 VESSEL_DATA_DIR，config 上已 materialize 成同一个隔离根
+        config: { dataDir: SCRATCH_DATA } as never,
+        env: { VESSEL_DATA_DIR: SCRATCH_DATA },
+        json: true,
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    const payload = JSON.parse(result.stdout) as PerfRpcJson;
+    expect(payload.faces.inbox?.stats.count).toBe(1);
+  });
+
   it('inbox 面在生产（无 --scratch）零写入：exit 2 且 agents.send 一次都没发', async () => {
     const fake = makeFakeTarget();
     const result = await perfRpcCommand(

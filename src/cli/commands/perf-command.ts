@@ -31,7 +31,7 @@
 
 import * as path from 'node:path';
 import { quantileNearestRank, type RpcTimingMethodSnapshot } from '@vessel-agent/serve';
-import { loadConfig, type VesselConfig } from '../../../packages/config/src/index';
+import { DEFAULT_CONFIG, loadConfig, type VesselConfig } from '../../../packages/config/src/index';
 import { resolveDataDir } from '../../data/data-paths';
 import { t } from '../../i18n';
 import { RpcClientError } from '../../rpc';
@@ -630,9 +630,10 @@ export async function perfRpcCommand(options: PerfRpcOptions = {}): Promise<Comm
 
   const startedAt = now();
   const probe: 'inbox' | 'freshness' = wantInbox ? 'inbox' : 'freshness';
-  // 生产缺省 data 根（不吃 --data-dir / 环境覆盖）：写路径闸的对照基线。
+  // 生产缺省 data 根 = **默认配置**展开：绝不能吃 --data-dir / VESSEL_DATA_DIR 覆盖，
+  // 否则 CLI 注入的 env 会把「生效根」materialize 进 config，闸就自己把自己判成生产根。
   const config: VesselConfig = options.config ?? (await loadConfig({ env: options.env })).config;
-  const defaultDataDir = resolveDataDir(config, {});
+  const defaultDataDir = resolveDataDir(DEFAULT_CONFIG, {});
 
   // ── ① 隔离闸（第一段，目标解析之前）：拒绝不取决于能否连上 gateway ──
   if (wantWrite) {

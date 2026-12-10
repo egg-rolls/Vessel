@@ -19,22 +19,40 @@
  *       （`VESSEL_MOCK=1`，5 个确定性场景，不联网）。这是**引擎选择**，由 canary 侧决定，
  *       本脚本不注入任何 env（本脚本全程纯 argv）。
  *
- * 用法：
+ * 用法 A（canary 已有实例·本地 attach）：
  *   bun scripts/perf-rpc-canary-probe.ts \
  *     --data-dir D:/canary/data --user-config D:/canary/config/vessel.yaml \
  *     --instance canary --agent member-xxxx \
  *     [--samples 10] [--timeout 30s] [--allow-busy] [--allow-remote] \
  *     [--plan] [--json] [--out pkg.json]
  *
+ * 用法 B（**自建 scratch canary**·凭证闸解·零凭证零 env 注入）：
+ *   bun scripts/perf-rpc-canary-probe.ts --bootstrap D:/scratch/canary \
+ *     [--port 19751] [--create-agent perf-canary] [--samples 3] [--timeout 20s] [--keep]
+ *   脚本自己写 scratch 配置（顶层 legacy `apiKey` 占位 → 过 hasBootRegistryKey 闸，走
+ *   resolveEffectiveApiKey；**不是** provider.apiKey 内联、**不是** apiKeyEnv），
+ *   `node start --daemon` 起活体 node，建一个 agent，跑三面＋新鲜度，最后 stop ＋清目录。
+ *
  * 退出码：0 = 判件包已出且参考阈值全在界内；1 = 判件包已出但**有参考阈值越界**（供
  * canary 门禁用）；2 = 用法错 / 隔离闸 REFUSE（**什么都没写**）。
+ *
+ * 活体实测约束（2026-12-10 亲核·写进这里免得下一个人重踩）：
+ * ① `--bootstrap` 用上述顶层 legacy `apiKey` 占位，**node-kind 实例确实起得来**（实测
+ *    node start --daemon 成功、health.get 通、`list` 面读到 1ms 级 p95）；
+ * ② 但**裸 scratch node 没有成员目录**：`agents.list` 为空，`agents.get/send/inbox` 对
+ *    种子成员 `main` 和新建成员一律 `not_found`（新建成员只落 `<data>/agents/default.json`，
+ *    节点重启后仍不可见；`sessions.create` 也因 `agent_id is required` 建不出会话）。
+ *    ⇒ `detail` / `inbox` / `--freshness` 要活体读数，必须打在**成员可见性正常**的实例
+ *    （真实 canary / 生产同构机群）上；本脚本会把这些失败照实记进判件包的 `errors`，
+ *    **绝不**把「测不到」报成绿。
  *
  * @module vessel/perf-rpc-canary-probe
  */
 
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { DEFAULT_CONFIG } from '../packages/config/src/index';
+import { DEFAULT_CONFIG, loadConfig } from '../packages/config/src/index';
 import {
   assertWriteProbeRootIsolated,
   type DurationStats,
@@ -43,6 +61,7 @@ import {
   type PerfRpcJson,
   perfRpcCommand,
 } from '../src/cli/commands/perf-command';
+import { resolveControlPlaneTarget } from '../src/cli/control-plane-target';
 import { resolveDataDir } from '../src/data/data-paths';
 
 const USAGE = `Usage: bun scripts/perf-rpc-canary-probe.ts --data-dir <canary data root> \\
@@ -53,6 +72,14 @@ export interface ProbeArgs {
   dataDir: string;
   userConfig: string;
   agent: string;
+  /** 用法 B：自建 scratch canary 的目录（配置/数据都放这里）。 */
+  bootstrapDir?: string;
+  /** 用法 B：node 端口基数（gateway=+1，hub=+2）。 */
+  port?: number;
+  /** 用法 B：建一个专属 agent（名字），返回的 id 当投递目标。 */
+  createAgent?: string;
+  /** 用法 B：跑完保留 scratch 目录（排障用）。 */
+  keep: boolean;
   instance?: string;
   samples: number;
   timeoutMs?: number;
@@ -80,7 +107,7 @@ export function parseDuration(raw: string): number | null {
 export function parseProbeArgs(argv: readonly string[]): ParseResult {
   const values = new Map<string, string>();
   const booleans = new Set<string>();
-  const booleanFlags = new Set(['--allow-busy', '--allow-remote', '--plan', '--json']);
+  const booleanFlags = new Set(['--allow-busy', '--allow-remote', '--plan', '--json', '--keep']);
   const valueFlags = new Set([
     '--data-dir',
     '--user-config',
@@ -89,6 +116,9 @@ export function parseProbeArgs(argv: readonly string[]): ParseResult {
     '--samples',
     '--timeout',
     '--out',
+    '--bootstrap',
+    '--port',
+    '--create-agent',
   ]);
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -120,20 +150,39 @@ export function parseProbeArgs(argv: readonly string[]): ParseResult {
     return { ok: false, error: `Unknown argument: ${token}\n${USAGE}`, exitCode: 2 };
   }
 
+  const bootstrapDir = values.get('--bootstrap');
+  const bootstrapping = bootstrapDir !== undefined && bootstrapDir.trim() !== '';
   const dataDir = values.get('--data-dir');
   const userConfig = values.get('--user-config');
   const agent = values.get('--agent');
-  if (dataDir === undefined || dataDir.trim() === '') {
+  if (!bootstrapping && (dataDir === undefined || dataDir.trim() === '')) {
     return { ok: false, error: `--data-dir <canary data root> is required\n${USAGE}`, exitCode: 2 };
   }
-  if (userConfig === undefined || userConfig.trim() === '') {
+  if (!bootstrapping && (userConfig === undefined || userConfig.trim() === '')) {
     return {
       ok: false,
       error: `--user-config <canary config> is required (never fall back to the production config)\n${USAGE}`,
       exitCode: 2,
     };
   }
-  if (agent === undefined || agent.trim() === '') {
+  const createAgent = values.get('--create-agent');
+  const rawPort = values.get('--port');
+  const port = rawPort === undefined ? undefined : Number.parseInt(rawPort, 10);
+  if (
+    rawPort !== undefined &&
+    (!Number.isInteger(port) || port === undefined || port < 1024 || port > 65500)
+  ) {
+    return {
+      ok: false,
+      error: `--port must be an integer 1024-65500 (got ${rawPort})\n${USAGE}`,
+      exitCode: 2,
+    };
+  }
+  if (
+    !bootstrapping &&
+    (createAgent === undefined || createAgent.trim() === '') &&
+    (agent === undefined || agent.trim() === '')
+  ) {
     return {
       ok: false,
       error: `--agent <member id> is required (inbox face + --freshness deliver to it)\n${USAGE}`,
@@ -162,9 +211,15 @@ export function parseProbeArgs(argv: readonly string[]): ParseResult {
   return {
     ok: true,
     args: {
-      dataDir,
-      userConfig,
-      agent: agent.trim(),
+      dataDir: dataDir?.trim() ?? '',
+      userConfig: userConfig?.trim() ?? '',
+      agent: agent?.trim() ?? '',
+      ...(bootstrapping ? { bootstrapDir: bootstrapDir?.trim() as string } : {}),
+      ...(port !== undefined ? { port } : {}),
+      ...(createAgent !== undefined && createAgent.trim() !== ''
+        ? { createAgent: createAgent.trim() }
+        : {}),
+      keep: booleans.has('--keep'),
       ...(values.get('--instance') !== undefined
         ? { instance: values.get('--instance') as string }
         : {}),
@@ -222,6 +277,178 @@ export function assertCanaryIsolation(input: {
     };
   }
   return { ok: true };
+}
+
+/**
+ * scratch canary 的顶层 legacy `apiKey` 占位。
+ *
+ * 凭证闸（`hasBootRegistryKey`）在 legacy 顶层字段存在时走 `resolveEffectiveApiKey` ⇒
+ * 非空即过；这既**不是** `provider.apiKey`（secrets 守卫会拒内联密文），也**不是**
+ * `apiKeyEnv`（需要 env 注入）。值本身永远是假的：探针只跑 RPC 面，不指望 LLM 成功。
+ */
+export const SCRATCH_API_KEY_PLACEHOLDER = 'scratch-dummy-not-a-real-key';
+
+/** scratch canary 配置（端口全部隔离；纯 argv 写入，零 env）。 */
+export function scratchCanaryConfigYaml(port: number): string {
+  return [
+    '# perf-rpc-canary-probe 自建 scratch canary（隔离端口/数据根；绝不指向生产）',
+    `apiKey: ${SCRATCH_API_KEY_PLACEHOLDER}`,
+    'defaultProvider: openai',
+    'defaultModel: gpt-4o-mini',
+    'toolsEngine:',
+    '  mode: child',
+    'ui:',
+    '  language: en',
+    'node:',
+    `  port: ${port}`,
+    'gateway:',
+    `  port: ${port + 1}`,
+    'hub:',
+    '  listen:',
+    `    port: ${port + 2}`,
+    '',
+  ].join('\n');
+}
+
+export interface ScratchCanaryHandle {
+  dir: string;
+  dataDir: string;
+  userConfig: string;
+  port: number;
+  pid: number | null;
+  /** 停 node（`node stop`）＋ 若仍存活按 gateway.pid 强杀 ＋ （默认）删目录。 */
+  teardown: () => Promise<void>;
+}
+
+/** 子进程 env：剔除全部 VESSEL_*（隔离只靠 argv/配置文件，不靠继承的 env 路由）。 */
+function childEnvWithoutVessel(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined || key.startsWith('VESSEL_')) continue;
+    env[key] = value;
+  }
+  return env;
+}
+
+function runCli(args: string[], timeoutMs: number): Promise<{ code: number; output: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(
+      process.execPath,
+      [path.resolve(import.meta.dir, '..', 'src', 'cli.ts'), ...args],
+      {
+        env: childEnvWithoutVessel(),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      },
+    );
+    let output = '';
+    const timer = setTimeout(() => {
+      child.kill();
+    }, timeoutMs);
+    child.stdout?.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, output });
+    });
+  });
+}
+
+/**
+ * 自建 scratch canary：写配置 → `node start --daemon` → 等 health 就绪。
+ * 全部落在 `--bootstrap <dir>` 里；失败时回收已起的进程与目录（不做半拉子）。
+ */
+export async function bootstrapScratchCanary(input: {
+  dir: string;
+  port: number;
+  keep?: boolean;
+}): Promise<{ ok: true; handle: ScratchCanaryHandle } | { ok: false; error: string }> {
+  const dir = path.resolve(input.dir);
+  const dataDir = path.join(dir, 'data');
+  const configDir = path.join(dir, 'config');
+  const userConfig = path.join(configDir, 'vessel.yaml');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(userConfig, scratchCanaryConfigYaml(input.port), 'utf-8');
+
+  const started = await runCli(
+    ['node', 'start', '--daemon', '--user-config', userConfig, '--data-dir', dataDir],
+    120_000,
+  );
+  if (!/Node API started/i.test(started.output)) {
+    return {
+      ok: false,
+      error: `scratch canary failed to start (exit ${started.code}): ${started.output.trim().slice(-600)}`,
+    };
+  }
+
+  const pidFile = path.join(dataDir, 'gateway.pid');
+  let pid: number | null = null;
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    try {
+      const record = JSON.parse(fs.readFileSync(pidFile, 'utf-8')) as {
+        pid?: number;
+        port?: number;
+      };
+      if (typeof record.port === 'number') {
+        pid = typeof record.pid === 'number' ? record.pid : null;
+        break;
+      }
+    } catch {
+      // pid 文件还没落盘：继续等
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  if (pid === null && !fs.existsSync(pidFile)) {
+    return { ok: false, error: `scratch canary never wrote ${pidFile}` };
+  }
+
+  // health 就绪（pid 落盘 ≠ RPC 可服务）。
+  const readyDeadline = Date.now() + 60_000;
+  let lastError = '';
+  while (Date.now() < readyDeadline) {
+    const resolved = await resolveControlPlaneTarget({
+      dataDir,
+      config: (await loadConfig({ env: {}, userConfigPath: userConfig })).config,
+      env: {},
+      requestTimeoutMs: 5_000,
+    });
+    if (resolved.ok) {
+      try {
+        await resolved.target.request('health.get', {});
+        await resolved.target.close();
+        return {
+          ok: true,
+          handle: {
+            dir,
+            dataDir,
+            userConfig,
+            port: input.port,
+            pid,
+            teardown: async () => {
+              await runCli(['node', 'stop', '--force', '--data-dir', dataDir], 60_000);
+              if (input.keep) return;
+              fs.rmSync(dir, { recursive: true, force: true });
+            },
+          },
+        };
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error);
+        await resolved.target.close();
+      }
+    } else {
+      lastError = resolved.error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  await runCli(['node', 'stop', '--force', '--data-dir', dataDir], 60_000);
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { ok: false, error: `scratch canary never became healthy: ${lastError}` };
 }
 
 /** 判件包里的一面读数（阈值参考值只作比较，定论归 canary/owner）。 */
@@ -414,13 +641,45 @@ export async function runProbe(argv: readonly string[]): Promise<number> {
     process.stderr.write(`${parsed.error}\n`);
     return parsed.exitCode;
   }
-  const args = parsed.args;
+  let args = parsed.args;
+  let handle: ScratchCanaryHandle | undefined;
+  if (args.bootstrapDir !== undefined) {
+    const boot = await bootstrapScratchCanary({
+      dir: args.bootstrapDir,
+      port: args.port ?? 19751,
+      keep: args.keep,
+    });
+    if (!boot.ok) {
+      process.stderr.write(`${boot.error}\n`);
+      return 2;
+    }
+    handle = boot.handle;
+    args = {
+      ...args,
+      dataDir: handle.dataDir,
+      userConfig: handle.userConfig,
+      instance: undefined,
+      keep: true, // 目录回收由 handle.teardown() 统一负责
+    };
+  }
+  try {
+    return await runProbeBody(args);
+  } finally {
+    if (handle !== undefined) await handle.teardown();
+  }
+}
+
+/** 隔离闸 + 建 agent（可选）+ 跑工具 + 出判件包（bootstrap 与 attach 两条路共用）。 */
+async function runProbeBody(args: ProbeArgs): Promise<number> {
   // 生产根基线 = **默认配置**展开（不吃 canary 配置，也不吃 cwd 的项目配置）。
   const productionRoot = resolveDataDir(DEFAULT_CONFIG, {});
   const isolation = assertCanaryIsolation({
     dataDir: args.dataDir,
     productionRoot,
-    ...(args.instance !== undefined ? { instance: args.instance } : {}),
+    // scratch 自建实例的 data 根本身就是隔离证据；attach 模式才校验实例名。
+    ...(args.bootstrapDir === undefined && args.instance !== undefined
+      ? { instance: args.instance }
+      : {}),
     allowRemote: args.allowRemote,
   });
   if (!isolation.ok) {
@@ -433,9 +692,30 @@ export async function runProbe(argv: readonly string[]): Promise<number> {
         `  data_dir=${path.resolve(args.dataDir)}\n` +
         `  user_config=${path.resolve(args.userConfig)}\n` +
         `  instance=${args.instance ?? '(attach)'} agent=${args.agent} samples=${args.samples}` +
-        `${args.timeoutMs !== undefined ? ` timeout=${args.timeoutMs}ms` : ''}\n`,
+        `${args.timeoutMs !== undefined ? ` timeout=${args.timeoutMs}ms` : ''}\n` +
+        `${args.bootstrapDir !== undefined ? `  bootstrap_dir=${path.resolve(args.bootstrapDir)}\n` : ''}`,
     );
     return 0;
+  }
+
+  const config = (await loadConfig({ env: {}, userConfigPath: args.userConfig })).config;
+
+  // 用法 B：建一个专属 agent 当投递目标（写操作只在 scratch 实例里发生）。
+  let agentId = args.agent;
+  if (args.createAgent !== undefined) {
+    const created = await createScratchAgent(config, args.dataDir, args.createAgent);
+    if (!created.ok) {
+      process.stderr.write(`${created.error}\n`);
+      return 2;
+    }
+    agentId = created.agentId;
+    if (args.json) process.stderr.write(`scratch agent: ${agentId}\n`);
+  }
+  if (agentId.trim() === '') {
+    process.stderr.write(
+      'probe refused: no agent id (pass --agent <id> or --create-agent <name> for bootstrap)\n',
+    );
+    return 2;
   }
 
   const result = await perfRpcCommand({
@@ -446,10 +726,13 @@ export async function runProbe(argv: readonly string[]): Promise<number> {
     scratch: true,
     allowBusy: args.allowBusy,
     dataDir: args.dataDir,
-    ...(args.instance !== undefined ? { instance: args.instance } : {}),
-    agent: args.agent,
-    ...(args.timeoutMs !== undefined ? { freshnessTimeoutMs: args.timeoutMs } : {}),
+    config,
     env: {},
+    ...(args.instance !== undefined && args.bootstrapDir === undefined
+      ? { instance: args.instance }
+      : {}),
+    agent: agentId,
+    ...(args.timeoutMs !== undefined ? { freshnessTimeoutMs: args.timeoutMs } : {}),
   });
   if (result.exitCode === 2) {
     // 工具的隔离闸 / idle 闸拒绝：原样透出，退出 2（什么都没写）。
@@ -465,14 +748,13 @@ export async function runProbe(argv: readonly string[]): Promise<number> {
     );
     return 2;
   }
+  // 错误只记一份：工具已把每条记账进 JSON 的 errors；stderr 同源，仅在 JSON 缺失时兜底。
+  const stderrLines = result.stderr.trim() === '' ? [] : result.stderr.trim().split('\n');
   const pkg = buildProbePackage(payload, {
-    agent: args.agent,
+    agent: agentId,
     samples: args.samples,
     toolExitCode: result.exitCode,
-    errors: [
-      ...payload.errors,
-      ...(result.stderr.trim() === '' ? [] : result.stderr.trim().split('\n')),
-    ],
+    errors: payload.errors.length > 0 ? payload.errors : stderrLines,
   });
   const serialized = JSON.stringify(pkg, null, 2);
   if (args.out !== undefined) {
@@ -482,6 +764,46 @@ export async function runProbe(argv: readonly string[]): Promise<number> {
   process.stdout.write(`${args.json ? serialized : printHuman(pkg)}\n`);
   if (args.out !== undefined) process.stdout.write(`package written: ${path.resolve(args.out)}\n`);
   return pkg.reference_comparison.over_reference.length === 0 && pkg.tool_exit_code === 0 ? 0 : 1;
+}
+
+/** scratch 实例里建一个 agent（返回 id/session_id）。 */
+async function createScratchAgent(
+  config: Awaited<ReturnType<typeof loadConfig>>['config'],
+  dataDir: string,
+  name: string,
+): Promise<{ ok: true; agentId: string } | { ok: false; error: string }> {
+  const resolved = await resolveControlPlaneTarget({ dataDir, config, env: {} });
+  if (!resolved.ok) return { ok: false, error: `scratch agent create: ${resolved.error}` };
+  try {
+    const payload = await resolved.target.request<unknown>('agents.create', {
+      agents: [{ name }],
+    });
+    const record =
+      typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
+    const results = Array.isArray(record.results) ? record.results : [];
+    const first = results[0];
+    const entry =
+      typeof first === 'object' && first !== null ? (first as Record<string, unknown>) : {};
+    const agent =
+      typeof entry.agent === 'object' && entry.agent !== null
+        ? (entry.agent as Record<string, unknown>)
+        : {};
+    const id = typeof agent.id === 'string' && agent.id !== '' ? agent.id : '';
+    if (entry.ok !== true || id === '') {
+      return {
+        ok: false,
+        error: `scratch agent create rejected: ${JSON.stringify(entry).slice(0, 400)}`,
+      };
+    }
+    return { ok: true, agentId: id };
+  } catch (error) {
+    return {
+      ok: false,
+      error: `scratch agent create failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  } finally {
+    await resolved.target.close().catch(() => undefined);
+  }
 }
 
 if (import.meta.main) {
