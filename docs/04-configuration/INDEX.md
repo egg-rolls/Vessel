@@ -15,18 +15,16 @@ triggers: [配置, engine_pool.size, toolsEngine.mode, web_dist, port, peers, �
 
 ## 本页目录（已就绪页面）
 
-> J2 计数区：本节行数＝本目录**活跃页**数（不含 `INDEX.md`、不含 `_archive/`）。Phase 1 阶段为 0，Phase 2 逐页补齐。
+> J2 计数区：本节**数据行数＝本目录活跃页数**（活跃页＝本目录下不含 `INDEX.md`、不含 `_archive/` 的 `.md`）。
 
-（暂无——Phase 2 落地后在此登记）
+| 页面 | 覆盖的键 |
+|---|---|
+| [`gateway.md`](gateway.md) | `gateway.port`（8642）／`engine_pool.size`（**0＝不建池；`size=1` 报 `engine_pool_invalid_size`；开则 ≥2**）／`max_inflight`／`rss_soft_limit_mb`／`instance`（隔离必设；**poolDir 不随 `--data-dir` 移动**）／`web_dist`（责任链首） |
+| [`tools-engine.md`](tools-engine.md) | `tools_engine.mode`（`child`／`pool`，缺省 `child`）＋与 `engine_pool.size≥2` 的**双开关**四种组合（哪两种直接报错） |
+| [`node.md`](node.md) | `node.port`（8644／legacy 8642，`0`＝系统分配）／`hostname`／`allow_remote`／`drain.mode`；**`gateway.pid` 是 node 侧写** |
+| [`hub.md`](hub.md) | `hub.listen.port`（8643）／`hostname`／非回环**三门槛**／`data_dir` 不得与主 `dataDir` 同／`token_ttl_days` |
+| [`federation-peers.md`](federation-peers.md) | `federation.enabled`／`max_hops`／`rate_limit_per_minute`／`peers[]` 字段与**四类被丢弃**的留痕、别名唯一 fail-loud |
 
-## 计划页面（Phase 2 · **不计入 J2**）
+本章 5 页**全部就绪**（无计划页）。
 
-| 页面 | 状态 | 覆盖的键 |
-|---|---|---|
-| `gateway.md` | 计划中 | `gateway.engine_pool.size`（**0＝停用；启用须 ≥2，`size=1` 被拒**）／`engine_pool.instance`（隔离必设）／`gateway.web_dist`／`gateway.port` |
-| `tools-engine.md` | 计划中 | `toolsEngine.mode`（**`pool` 与 `size≥2` 双开关缺省关**）；**poolDir 由用户配置目录决定，`--data-dir` 不移动** |
-| `node.md` | 计划中 | `node.port`（缺省 8644）／身份文件（**`gateway.pid` 是 node 侧写**） |
-| `hub.md` | 计划中 | `hub.listen.port`（缺省 8643） |
-| `federation-peers.md` | 计划中 | peers 配置与可见性 |
-
-> 结构源：`operations/CONFIG.md` 的键清单骨架（迁移时**键名与缺省值不得改写**，只补四要素列）。
+> 结构源：`operations/CONFIG.md` 的键清单骨架（迁移时**键名与缺省值不得改写**，只补四要素列）；键的深层语义散在 `operations/config-*.md`，本目录只做「一页一域」的查得面。
