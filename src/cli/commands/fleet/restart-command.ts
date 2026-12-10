@@ -72,6 +72,8 @@ import {
   buildLifecycleResult,
   captureLifecycleState,
   checkStoppedComponents,
+  deferredHubOnlyStuck,
+  deferredHubVerdicts,
   findLifecycleComponent,
   formatLifecycleResult,
   type LifecycleComponentState,
@@ -277,12 +279,12 @@ async function restartChildrenKeepPlatform(
     ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
     ...(input.force === true ? { force: true } : {}),
   });
-  if (stopCode !== 0) {
+  if (stopCode !== 0 && !deferredHubOnlyStuck(stuckStoppedComponents(before))) {
     print(formatLifecycleResult(buildLifecycleResult('restart --keep-platform', [], 'stop')));
     printErr(ui.err(t('restart.stopFailed')));
     return stopCode;
   }
-  // P0-stop-restart-failloud：停段收尾复核（残留 ⇒ 不 start）。
+  // P0-stop-restart-failloud：停段收尾复核（残留 ⇒ 不 start；hub-only ⇒ 放行并在闸内 warn）。
   const stuckCode = blockStartOnStuckStop({
     command: 'restart --keep-platform',
     before,
@@ -292,12 +294,25 @@ async function restartChildrenKeepPlatform(
   if (stuckCode !== undefined) return stuckCode;
   // 启＝hub→node（反向）。hub 本未运行 ⇒ 不新 spawn（skipped:not-running 由判据回报）。
   let failedStep: string | undefined;
-  if (findLifecycleComponent(before, 'hub', 'hub') !== undefined) {
-    const hubStart = await startHubStep({
-      hubDataDir: captureOptions.hubDataDir,
-      config: input.config,
-    });
-    if (hubStart.status === 'failed') failedStep = 'start';
+  const hubBefore = findLifecycleComponent(before, 'hub', 'hub');
+  if (hubBefore !== undefined) {
+    // q-hub-stop-confirm-timeout-partial（本卡漏点补）：hub 停段没确认**但进程仍活** ⇒
+    // 不 spawn 第二个 hub（startHubDaemonCommand 见活 hub 会拒，失败点被从 stop 挪到
+    // start 反而更糟）；交给 adopt/deferred，只在本就死了才 spawn（原语义）。
+    const hubAliveNow = hubBefore.pid !== undefined && isProcessAlive(hubBefore.pid);
+    if (hubAliveNow) {
+      printErr(
+        ui.warn(
+          'restart --keep-platform: hub still alive (stop unconfirmed); deferring hub to adopt — not spawning a second hub',
+        ),
+      );
+    } else {
+      const hubStart = await startHubStep({
+        hubDataDir: captureOptions.hubDataDir,
+        config: input.config,
+      });
+      if (hubStart.status === 'failed') failedStep = 'start';
+    }
   }
   if (failedStep === undefined) {
     for (const target of previous) {
@@ -311,18 +326,21 @@ async function restartChildrenKeepPlatform(
   const verdicts =
     failedStep !== undefined
       ? []
-      : (
-          await verifyLifecycleRestart({
-            before,
-            capture: () => captureLifecycleState(captureOptions),
-            sleep: deps.sleep,
-            budgetMs: ORCHESTRATE_HEALTH_WAIT_MS,
-            pollMs: ORCHESTRATE_POLL_MS,
-          })
-        ).map((verdict) =>
-          verdict.kind === 'platform'
-            ? skippedLifecycleVerdict('platform', verdict.name, 'keep-platform')
-            : verdict,
+      : deferredHubVerdicts(
+          (
+            await verifyLifecycleRestart({
+              before,
+              capture: () => captureLifecycleState(captureOptions),
+              sleep: deps.sleep,
+              budgetMs: ORCHESTRATE_HEALTH_WAIT_MS,
+              pollMs: ORCHESTRATE_POLL_MS,
+            })
+          ).map((verdict) =>
+            verdict.kind === 'platform'
+              ? skippedLifecycleVerdict('platform', verdict.name, 'keep-platform')
+              : verdict,
+          ),
+          hubBefore,
         );
   const result = buildLifecycleResult('restart --keep-platform', verdicts, failedStep);
   print(formatLifecycleResult(result));
@@ -343,8 +361,14 @@ async function restartChildrenKeepPlatform(
  *
  * 为什么必须在 start 前拦：旧 node 仍占端口，新 node 要么 bind 重试耗尽后失败、
  * 要么被平台 adopt 成「平台新 / node 旧」的永久版本错配。
+ *
+ * q-hub-stop-confirm-timeout-partial（行为变更·owner 已认可）：残留集**只有 hub** ⇒
+ * 不否决 start。hub 的停止确认 5s 预算常到点（ops 11:07Z 失败腿两条同日同点复现），
+ * 而 hub 仍活时 start 段 `beginHub` 见活 `hub.lock` 走 adopt（不 spawn 第二个 hub）
+ * ⇒ no-double-run 不变；新 hub 版本延后到下一次 hub 专属 restart。含 platform/node
+ * 残留 ⇒ 仍按上面的 fail-loud 原样否决（红线不退让）。
  */
-function blockStartOnStuckStop(input: {
+export function blockStartOnStuckStop(input: {
   command: string;
   before: readonly LifecycleComponentState[];
   print: (line: string) => void;
@@ -352,6 +376,14 @@ function blockStartOnStuckStop(input: {
 }): number | undefined {
   const stuck = stuckStoppedComponents(input.before);
   if (stuck.length === 0) return undefined;
+  if (deferredHubOnlyStuck(stuck)) {
+    input.printErr(
+      ui.warn(
+        `${input.command}: hub unconfirmed; deferring hub to adopt, starting main resources (no-double-run)`,
+      ),
+    );
+    return undefined;
+  }
   const stopVerdicts: LifecycleComponentVerdict[] = checkStoppedComponents(input.before).map(
     (item) => ({
       kind: item.kind,
@@ -440,8 +472,10 @@ async function restartInstances(input: {
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
       ...(input.force === true ? { force: true } : {}),
     });
-    if (stopCode !== 0) {
+    if (stopCode !== 0 && !deferredHubOnlyStuck(stuckStoppedComponents(before))) {
       // partial additive 回报（脚本可判）：stop 未全成 ⇒ 不 start，如实报失败点。
+      // q-hub-stop-confirm-timeout-partial：残留集只有 hub（停止确认超时但进程仍活）⇒
+      // 不进本分支 —— 继续 start（hub 交 beginHub adopt），下一段硬闸统一 warn。
       const stopVerdicts: LifecycleComponentVerdict[] = checkStoppedComponents(before).map(
         (item) => ({
           kind: item.kind,
@@ -500,7 +534,10 @@ async function restartInstances(input: {
       return map;
     },
   });
-  const result = buildLifecycleResult('restart', verdicts);
+  const result = buildLifecycleResult(
+    'restart',
+    deferredHubVerdicts(verdicts, findLifecycleComponent(before, 'hub', 'hub')),
+  );
   print(formatLifecycleResult(result));
   if (result.status !== 'complete' && result.status !== 'skipped') {
     printErr(ui.err(t('restart.failed')));
@@ -956,8 +993,10 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
       selector,
       entries,
     });
-    if (stopCode !== 0) {
+    if (stopCode !== 0 && !deferredHubOnlyStuck(stuckStoppedComponents(before))) {
       // partial additive 回报（脚本可判）：stop 未全成 ⇒ 不 start（D11），如实报失败点。
+      // q-hub-stop-confirm-timeout-partial：只在残留集**非** hub-only 时保持「拒 start」；
+      // hub-only（确认超时但 hub 仍活）⇒ 继续 start，hub 交 beginHub adopt。
       const stopVerdicts: LifecycleComponentVerdict[] = checkStoppedComponents(before).map(
         (item) => ({
           kind: item.kind,
@@ -1043,7 +1082,10 @@ async function restartOrchestrateCommand(input: RestartOrchestrateInput): Promis
     },
   });
   await clearSelfRestartHandoff(handoffDir);
-  const result = buildLifecycleResult('restart --self', verdicts);
+  const result = buildLifecycleResult(
+    'restart --self',
+    deferredHubVerdicts(verdicts, findLifecycleComponent(before, 'hub', 'hub')),
+  );
   print(formatLifecycleResult(result));
   if (result.status !== 'complete' && result.status !== 'skipped') {
     printErr(

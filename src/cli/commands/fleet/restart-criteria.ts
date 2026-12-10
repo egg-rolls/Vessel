@@ -236,6 +236,56 @@ export function stuckStoppedComponents(
   return out;
 }
 
+/**
+ * q-hub-stop-confirm-timeout-partial：**hub 单独一类**停止未确认的判据（判件单源）。
+ *
+ * 为什么需要：hub 的停止确认预算（node-supervisor `SUPERVISOR_STOP_TIMEOUT_MS`＝5s）到点
+ * 未确认，会被停止接缝如实报成 `failedChildren kind:'hub'`（`not confirmed stopped within
+ * 5000ms`），而 restart 曾把它等价成「整个 stop 失败」⇒ 否决 platform/node 的 start
+ * （ops 11:07Z 失败腿·同日两条腿同点复现）。
+ *
+ * 解耦前提（no-double-run 不变）：hub 仍活 ⇒ start 段 `beginHub` 见活 `hub.lock` 走
+ * **adopt**（不 spawn 第二个 hub），故「hub 未确认停止」不等于「不能 start」。含
+ * platform/node 残留 ⇒ 仍必须 fail-loud（旧 node 占端口 ⇒ 平台新/node 旧永久版本错配，
+ * P0-stop-restart-failloud 的红线）。
+ *
+ * 窄窗不放宽：hub **真死**且端口被占（可能另一舰队 hub）⇒ `hub_port_in_use` 闸照旧拒绝
+ * 整平台 start（P1 语义），本判据只覆盖「hub 仍活·确认超时」。
+ */
+export function deferredHubOnlyStuck(
+  stuck: readonly { kind: LifecycleComponentState['kind']; name: string; pid?: number }[],
+): boolean {
+  return stuck.length > 0 && stuck.every((item) => item.kind === 'hub');
+}
+
+/** deferred hub 的 skipped 原因（受控文案；lifecycle.result 脚本可判）。 */
+export const HUB_DEFERRED_REASON =
+  'deferred (hub stop unconfirmed in the stop budget; live hub kept — adopted, not restarted)';
+
+/**
+ * q-hub-stop-confirm-timeout-partial：把**延后 adopt** 的 hub 判据降级成 skipped(deferred)。
+ *
+ * 只改一种情形：hub 的启后判定是 `unknown`（pid＋started_at 未变＝没重启）**且**同一个
+ * hub 进程此刻仍活。这正是「停段确认超时 ⇒ hub 交给 adopt」的形态 —— 对 hub 而言本次动作
+ * 是**有意不重启**（与 `--keep-platform` 的 `platform skipped:keep-platform` 同词汇），
+ * 不是「重启未验证」；若继续报 unknown，调用方会拿到 exit 1 的**假失败**（可能诱发第二轮
+ * 重启）。hub 真死／真重启（verified）／无基线 ⇒ 一律原样返回，不掩盖失败。
+ */
+export function deferredHubVerdicts(
+  verdicts: readonly LifecycleComponentVerdict[],
+  hubBefore: LifecycleComponentState | undefined,
+): LifecycleComponentVerdict[] {
+  if (hubBefore === undefined || hubBefore.kind !== 'hub' || hubBefore.pid === undefined) {
+    return [...verdicts];
+  }
+  if (!isProcessAlive(hubBefore.pid)) return [...verdicts];
+  return verdicts.map((verdict) =>
+    verdict.kind === 'hub' && verdict.verdict === 'unknown'
+      ? skippedLifecycleVerdict('hub', verdict.name, HUB_DEFERRED_REASON)
+      : verdict,
+  );
+}
+
 /** 结构化结果（additive JSON 单行；脚本可判）。 */
 export interface LifecycleResultReport {
   command: string;
