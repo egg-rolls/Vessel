@@ -203,6 +203,22 @@ export const EVENT_FIELDS: Record<string, readonly FieldSpec[]> = {
     { key: 'aborted_inflight', kind: 'value' },
     { key: 'error', kind: 'text' },
   ],
+  /**
+   * R-24／R-27：stop/restart 动作的组件级阶段事件（一次动作一个 action_id；
+   * terminal stage 必带 outcome，非 success 必带受控 reason）。
+   */
+  'lifecycle.stage': [
+    { key: 'stage' },
+    { key: 'action', from: ['action_id'], kind: 'text' },
+    { key: 'component', from: ['component_kind'] },
+    { key: 'name', from: ['component_name'], kind: 'text' },
+    { key: 'outcome' },
+    { key: 'reason', kind: 'text' },
+    { key: 'elapsed', from: ['elapsed_ms'], kind: 'ms' },
+    { key: 'actor', from: ['actor_kind'] },
+    { key: 'principal', from: ['principal_key'], kind: 'text' },
+    { key: 'ts', kind: 'text' },
+  ],
   /** 平台代理：node 在超时内没有回响应头（回 504）。 */
   'gateway.proxy.node_timeout': [
     { key: 'node', from: ['node_name', 'node_id'], kind: 'node' },
