@@ -404,6 +404,12 @@ describe('R-26 源码锁（防漂移）', () => {
     expect(wiring).toContain('proxyNodeBaseUrls[anchor]');
     expect(wiring).toContain('pickAnchor(candidates, selectedNodeId, anchorId)');
     expect(wiring).not.toContain('new GatewayClient(nodeUrl'); // 单绑选中 node 不回潮
+    // v5e 门控正典（PM 裁⑴·canary 第四轮 G1 根因：active 含选中 connected⇒选中死流停用）
+    expect(wiring).toContain('active: platformMode && anchorUrl !== null');
+    expect(wiring).not.toContain('platformMode && connected'); // 选中连接态门控不回潮
+    // v5e ⑵ 即时快照兜底（coalesce 防风暴·connection-drop 集中触发）
+    expect(wiring).toContain('export function requestFleetSnapshot()');
+    expect(wiring).toContain("connectionState !== 'open'");
     // fail-loud（PM 裁③）：isNodeFaultError 守卫＋loud toast·禁静默 catch
     expect(wiring).toContain('isNodeFaultError');
     expect(wiring).toContain('nodes.fleet.snapshotFailed');

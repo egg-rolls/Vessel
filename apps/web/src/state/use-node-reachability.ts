@@ -38,6 +38,21 @@ export const nodeReachabilityStore = new NodeReachabilityStore();
 /** 与 roster 基线同口径（useChatSessions ROSTER_POLL_MS）。 */
 const FLEET_POLL_MS = 60_000;
 
+/** v5e ⑵：即时快照触发器（wiring effect 注册 load·卸载注销）。 */
+let snapshotLoad: (() => void) | null = null;
+let lastSnapshotRequest = 0;
+/**
+ * node-fault 即时快照触发（PM 裁⑵兜底·architect f955041a 约束）：leading-edge 1s coalesce
+ * 防快照风暴·60s 轮询保留兜底·快照 via anchor（共享索引反映跨 node down）。
+ * chat RPC node-fault catch 径调用（事件径⑴为主·此兜底事件漏/重连）。
+ */
+export function requestFleetSnapshot(): void {
+  const now = Date.now();
+  if (now - lastSnapshotRequest < 1000) return;
+  lastSnapshotRequest = now;
+  snapshotLoad?.();
+}
+
 /**
  * 锚选择（纯函数·可测缝·v5d）：首个非选中 registry 节点；单 node fleet 回退选中。
  * currentAnchor 仍在候选内⇒保持（last-known-good·避免每渲染跳锚）。
@@ -91,7 +106,6 @@ export function useNodeReachabilityWiring(): void {
     nodeUrl,
     nodeToken,
     connectionState,
-    hasToken,
     epoch,
     platformNodes,
     selectedNodeId,
@@ -99,7 +113,6 @@ export function useNodeReachabilityWiring(): void {
   } = useConnection();
   const toast = useToast();
   const platformMode = mode === 'platform';
-  const connected = connectionState === 'open' && hasToken;
 
   // v5d 锚定：registry 候选（nodes.list 唯一来源·bootstrap 既有）＋last-known-good 锚状态。
   const candidates = useMemo(() => platformNodes.map((n) => n.node_id), [platformNodes]);
@@ -111,10 +124,13 @@ export function useNodeReachabilityWiring(): void {
       : null;
 
   // 事件流绑锚（跨 node：任一活 node 桥收全部 node 事件·选中 node 死亡事件仍可达）。
+  // v5e 修⑴（PM 裁·architect f955041a 确认·canary 第四轮 G1 根因）：active 去 connected
+  // （选中 node 连接态）——代理鉴权＝平台会话 cookie·锚桥连接独立于选中 node·选中死⇒流仍活⇒
+  // 迁移事件经活锚桥即达（旧 :117 含 connected⇒选中死流停用＝:113 注释与门控矛盾之缺口本体）。
   useNodeReachabilityStream({
     nodeUrl: anchorUrl ?? '',
     token: nodeToken,
-    active: platformMode && connected && anchorUrl !== null,
+    active: platformMode && anchorUrl !== null,
     store: nodeReachabilityStore,
   });
 
@@ -143,10 +159,19 @@ export function useNodeReachabilityWiring(): void {
         rotateAnchor,
       );
     load();
+    snapshotLoad = load; // v5e ⑵：注册即时触发器（requestFleetSnapshot 兜底）
     const timer = window.setInterval(load, FLEET_POLL_MS);
     return () => {
       disposed = true;
+      snapshotLoad = null;
       window.clearInterval(timer);
     };
   }, [client, epoch, toast, rotateAnchor]);
+
+  // v5e ⑵（PM 裁兜底·architect coalesce 约束）：选中 node 连接 drop⇒即时快照（经活锚反映其 down）。
+  // 集中式触发（免散改 catch 点）·requestFleetSnapshot leading-edge 1s coalesce 防风暴·60s 轮询保留。
+  // 事件径⑴为主判据（eventFramesViaAnchor 非空·inline≤5s）·此兜底事件漏/重连。
+  useEffect(() => {
+    if (platformMode && connectionState !== 'open') requestFleetSnapshot();
+  }, [connectionState, platformMode]);
 }
