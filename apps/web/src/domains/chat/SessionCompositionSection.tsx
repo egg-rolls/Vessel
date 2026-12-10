@@ -1,4 +1,3 @@
-// biome-ignore-all lint/suspicious/noArrayIndexKey: 组成快照没有稳定 id（at 可缺省可重复），RPC 序即语义
 /**
  * 上下文组成区块（q-session-detail-card S5 · 设计稿 D7-D9；comp-panel S1 家族语义色）：
  * 读数 + 纯文字类别 chips（A3）+ 家族语义色窗口条（A2／S1 黄金角同源）+ 图例 +
@@ -19,6 +18,16 @@ import type { SessionCompositionSnapshot, SessionDetail } from '../../gateway/ty
 import { t } from '../../i18n';
 import { hueOfDepth, useDepthColor } from '../../state/depth-color';
 import type { SessionInfoData } from './useSessionInfo';
+
+/**
+ * R-29 渲染稳定契约：快照的**稳定业务身份**＝请求事件业务字段的确定性纯函数
+ * （`run_id`/`attempt`/`at` 定位是哪一次请求，见 serve `sessions.composition` 契约注释）。
+ * 同输入 ⇒ 同 key，跨 revalidate 稳定；无随机／生成时刻／数组位置分量。
+ * 选中态按此身份外置（`selKey`），新请求前置（数组头部增长）不再让选中漂移。
+ */
+export function compositionSnapKey(snap: SessionCompositionSnapshot): string {
+  return `${snap.run_id ?? 'na'}:${snap.attempt ?? 0}:${snap.at ?? 'na'}`;
+}
 
 /** core 固定键序（COMPOSITION_COMPONENT_KEYS 14 键，顺序即展示顺序，零值也写）。
  * 新快照隐藏 assistant 全量键（防双计：thinking+body=assistant）；旧快照滤三新键回 11 键序。 */
@@ -123,10 +132,15 @@ export function SessionCompositionSection({
         '--fam-h-overhead': String(hueOfDepth(FAMILY_DEPTH.overhead, params)),
       } as CSSProperties);
   // sel = RPC 序下标（0 = 最新，A1 新→旧）；请求序号从最旧数起（第 N 次 = 时间序）。
-  const [selRaw, setSel] = useState(0);
+  // R-29：选中态**按业务身份外置**（selKey=null = 跟随最新，默认态）；下标只在渲染时
+  // 由身份回投。revalidate 重建数组 / 新请求前置时下标会漂移，身份不会 ⇒ 选中不漂移。
+  // 选中的快照跌出 limit 窗口（findIndex=-1）⇒ 回落最新，不卡死。
+  const [selKey, setSelKey] = useState<string | null>(null);
   const [hi, setHi] = useState<string | null>(null);
   const [zeroOpen, setZeroOpen] = useState(false);
-  const sel = Math.max(0, Math.min(selRaw, snapshots.length - 1));
+  const selFound =
+    selKey === null ? -1 : snapshots.findIndex((s) => compositionSnapKey(s) === selKey);
+  const sel = selFound >= 0 ? selFound : 0;
   const snap = snapshots[sel];
   const requestNo = (index: number): number => snapshots.length - index;
   const toggleHi = (key: string) => setHi((value) => (value === key ? null : key));
@@ -196,7 +210,10 @@ export function SessionCompositionSection({
           mobile={mobile}
           hideClearedFootnote={hideClearedFootnote}
           onSelect={(index) => {
-            setSel(index);
+            // R-29：显式选择＝钉住该请求的身份（含「最新」——此后新请求前置
+            // 不再把选中悄悄带走）；默认未选（null）才跟随最新。
+            const target = snapshots[index];
+            setSelKey(target === undefined ? null : compositionSnapKey(target));
             setHi(null);
           }}
           onToggleHi={toggleHi}
@@ -398,6 +415,7 @@ function HistoryStrip({
         <div
           className="si-hist is-readonly"
           role="img"
+          data-testid="si-hist"
           aria-label={t('chat.sessionInfo.histTrendLabel', {
             dir: dirText,
             sel: requestNo(sel),
@@ -406,7 +424,8 @@ function HistoryStrip({
         >
           {snapshots.map((item, index) => (
             <span
-              key={`${item.at ?? 'na'}-${index}`}
+              key={compositionSnapKey(item)}
+              data-testid={`si-tick:${compositionSnapKey(item)}`}
               className={`si-tick${index === sel ? ' is-sel' : ''}`}
               aria-hidden="true"
             >
@@ -418,6 +437,7 @@ function HistoryStrip({
           <button
             type="button"
             className="si-hist-step"
+            data-testid="si-hist-prev"
             aria-label={t('chat.sessionInfo.prevRequest')}
             disabled={sel >= snapshots.length - 1}
             onClick={() => onSelect(sel + 1)}
@@ -434,6 +454,7 @@ function HistoryStrip({
           <button
             type="button"
             className="si-hist-step"
+            data-testid="si-hist-next"
             aria-label={t('chat.sessionInfo.nextRequest')}
             disabled={sel <= 0}
             onClick={() => onSelect(sel - 1)}
@@ -451,12 +472,14 @@ function HistoryStrip({
       <div
         className="si-hist"
         role="group"
+        data-testid="si-hist"
         aria-label={t('chat.sessionInfo.histLabel', { dir: dirText })}
       >
         {snapshots.map((item, index) => (
-          <Tooltip key={`${item.at ?? 'na'}-${index}`} label={tickTitle(item, index)}>
+          <Tooltip key={compositionSnapKey(item)} label={tickTitle(item, index)}>
             <button
               type="button"
+              data-testid={`si-tick:${compositionSnapKey(item)}`}
               className={`si-tick${index === sel ? ' is-sel' : ''}`}
               aria-label={t('chat.sessionInfo.requestN', { n: requestNo(index) })}
               aria-pressed={index === sel}
