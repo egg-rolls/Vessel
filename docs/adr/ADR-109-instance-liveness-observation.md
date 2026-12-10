@@ -71,8 +71,21 @@ fleet 状态。实现：`docs/dev/ops/scripts/instance-liveness-probe.py --recor
 ## 后果
 
 - 「死时可见性」分两档，且**档位由观察者模型决定**，不由实现心情决定：有观察者 ⇒ 数值
-  `died_at`（滞后 ≤5s）；无观察者 ⇒ 永远 `died_at: unknown`。
+  `died_at`（事件内自洽滞后 ≤5s·非端到端·见下「A 档时延口径」）；无观察者 ⇒ 永远 `died_at: unknown`。
 - UI 必须**显式渲染 unknown**：字段缺省渲染成空白会让读者以为「还没采到」，而事实是「永远采不到」。
 - 验收机检：`liveness-event-check.py`（A 档六项：存在性/四字段/observer 自述不得冒充代述/died_at
   存在性与语义/时延）＋ `instance-liveness-probe.py`（B 档：显式 unknown＋mtime 不写盘负控）。
   两者均为只读运维工具，**不构成验收依据**（验收须人核）。
+- **A 档时延口径澄清（architect-steward 裁 2026-12-10T06:59Z·(B)·R-36 判件·5s 端到端靶不放宽）**：
+  验收靶＝**端到端 kill T0→事件 ts ≤5s**（卡意图/runbook/PM 判词一致·非仅事件内自洽）。**事件码段**
+  （supervisor 检测退出→`gateway.lost` 持久化）实测 3ms≤5s（R-36 自有段达标）；**端到端**实测 ~7.2s
+  **＞5s 未达标**，超界大头＝**上游 child-exit 检测延迟**（`packages/serve/src/plugin-host/child.ts:367
+  proc.exited` 等 stdio 管道收尾·Windows ~6s·serve/R-33 域）——**系可修实现缺陷非物理下限**（裸 `Bun.spawn`
+  控制组 591ms 实证 5s 可达），由 `q-child-exit-detection-latency` 卡（backend-steward 域·并
+  `q-child-expected-exit-semantics` P2 批·因阻 R-36 提优先）修复后复测≤5s 再全靶判。**不放宽到 10s**
+  （「采不到不降判据」·测得超界后降阈＝先测再改·治理尺子不可二次弯）。`died_at`＝supervisor **检测时刻**
+  （对真死亡近似·误差＝上游检测延迟），**非真退出时刻**（负控「与 WRN 差 3ms」只证事件码段同步·不证检测＝真死亡）。
+  上文「滞后 ≤5s」指 `died_at↔observed_at` 事件内自洽（同一退出回调同源写入恒≈0·**不构成端到端证据**）；
+  端到端由机检 `--t0-ms`（E6b≤5s）检·当前真红。决定 1「探活节拍上界 5s」系探活检测假设下的理由；A 档实为
+  事件驱动，检测延迟是可修缺陷（非物理常数），修复在上游另卡。R-36 现状＝事件层 PASS·端到端未达标·B 档靶仍红·
+  生产面未验·未入 main；合入序 R-33→R-36。详见 `docs/dev/reports/q-r36-a-tier-latency-criteria-ruling-architect-2026-12-10.md` §8。
