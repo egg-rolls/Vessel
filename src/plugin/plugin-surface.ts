@@ -123,12 +123,18 @@ export function createPluginSurface(input: PluginSurfaceInput): PluginSurface {
     // 加载失败）显示关。child 行由 manager.statuses() 提供，不在此补。
     for (const descriptor of input.loader.list()) {
       if (loaded.has(descriptor.name) || descriptor.mode === 'child') continue;
-      listed.push({
-        name: descriptor.name,
-        enabled:
-          FACTORY_PLUGINS.has(descriptor.name) &&
-          factoryPluginDisplayEnabled(liveConfig, descriptor.name),
-      });
+      if (FACTORY_PLUGINS.has(descriptor.name)) {
+        const display = factoryPluginDisplayEnabled(liveConfig, descriptor.name);
+        // R-33 显示真实性：unknown（undefined）不伪造 false——跳过基础行，真实可用性
+        // 见 health.engine（supervisor/transport 三态）。
+        if (display === undefined) {
+          loaded.add(descriptor.name);
+          continue;
+        }
+        listed.push({ name: descriptor.name, enabled: display });
+      } else {
+        listed.push({ name: descriptor.name, enabled: false });
+      }
       loaded.add(descriptor.name);
     }
     return listed;

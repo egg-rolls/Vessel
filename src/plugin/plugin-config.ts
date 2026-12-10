@@ -147,10 +147,18 @@ export function pluginEntryEnabled(
 /**
  * 工厂式插件的启用**显示**口径（0.56.1，CLI 列表与面板基础行共用）：
  * 工厂式插件不进 PluginLoader 装载名单，但确有启用语义——按实际装配门控标注
- * （与 bootstrap wiring 同源），不按 plugins[] 条目猜。engine-client 等装配层
- * 基础设施无用户面启用语义，恒显示未启用（与 CLI 列表同一口径）。
+ * （与 bootstrap wiring 同源），不按 plugins[] 条目猜。
+ *
+ * R-33（ops e1e9434f 显示真实性）：原来 `default: return false` 是**伪显示反例锚**
+ * ——「无用户面启用语义」被显示成「未启用」，把 ops 带到「须改配置再重启」的错误结论。
+ * 现改为 **`undefined` = unknown**：无口径的工厂插件（如恒装配的 `engine-client`，
+ * 由 bootstrap 无条件构造，plugins[] 门控不生效）不再伪造 false；其真实可用性由
+ * supervisor/transport 三态投影到 `health.engine`，插件行显示 unknown。
  */
-export function factoryPluginDisplayEnabled(config: VesselConfig, name: string): boolean {
+export function factoryPluginDisplayEnabled(
+  config: VesselConfig,
+  name: string,
+): boolean | undefined {
   switch (name) {
     case 'mcp-client':
       return Object.values(config.mcpServers ?? {}).some((server) => server.enabled !== false);
@@ -159,7 +167,8 @@ export function factoryPluginDisplayEnabled(config: VesselConfig, name: string):
     case 'feishu':
       return config.feishu?.enabled === true;
     default:
-      return false;
+      // unknown（不是 false）：无从证明「已关」，且 engine-client 恒装配。
+      return undefined;
   }
 }
 

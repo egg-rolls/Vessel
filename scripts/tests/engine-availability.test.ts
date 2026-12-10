@@ -313,3 +313,19 @@ describe('health.get additive engine 块（R-33 可见性）', () => {
     expect(without.engine).toBeUndefined();
   });
 });
+
+describe('factoryPluginDisplayEnabled 显示真实性（ops e1e9434f）', () => {
+  it('无口径的工厂插件（engine-client 恒装配）显示 unknown 而非 false', async () => {
+    const { factoryPluginDisplayEnabled } = await import('../../src/plugin/plugin-config');
+    // 反例锚 default:return false —— 修后必须 undefined（unknown），绝不恒 false。
+    expect(factoryPluginDisplayEnabled({} as never, 'engine-client')).toBeUndefined();
+    expect(factoryPluginDisplayEnabled({} as never, 'some-factory-plugin')).toBeUndefined();
+    // 有真实门控的工厂插件仍读装配语义（不误伤）。
+    expect(
+      factoryPluginDisplayEnabled({ mcpServers: { a: { enabled: true } } } as never, 'mcp-client'),
+    ).toBe(true);
+    expect(
+      factoryPluginDisplayEnabled({ mcpServers: { a: { enabled: false } } } as never, 'mcp-client'),
+    ).toBe(false);
+  });
+});
