@@ -341,12 +341,16 @@ export async function evaluateRestartPreflight(
   } catch {
     platformCount = 0; // benign: 预检不因平台探针失败而崩；self_restart 判据如实为 false。
   }
-  const selfRestartOk = can && platformCount > 0;
+  // --self 的预约要过 node RPC 写 marker ⇒ 健康探测不可达时预约必然失败（不推荐 --self）。
+  const healthReachable = identity !== undefined;
+  const selfRestartOk = can && platformCount > 0 && healthReachable;
   const selfRestartReason = !can
     ? '预检不通过（见 reason）：先按 recommended_command 处理'
-    : platformCount === 0
-      ? '无平台实例：restart --self 需要平台拓扑（standalone node 不可用）'
-      : '可预约 restart --self（编排者等本 run 到断点后停/起舰队）';
+    : !healthReachable
+      ? '健康探测不可达：restart --self 的 node RPC 预约大概率失败，改用 top-all vessel restart'
+      : platformCount === 0
+        ? '无平台实例：restart --self 需要平台拓扑（standalone node 不可用）'
+        : '可预约 restart --self（编排者等本 run 到断点后停/起舰队）';
 
   // ── 一句话指到正确命令（含未消费预约）───────────────────────────────
   let recommended: string | null;
@@ -360,9 +364,12 @@ export async function evaluateRestartPreflight(
   } else if (!can) {
     recommended =
       '先用 vessel status 核对并拉起节点/平台（vessel server restart 或 vessel restart）；restart --self 当前不可用';
-  } else if (input.session_id !== undefined && input.session_id !== '') {
+  } else if (healthReachable && input.session_id !== undefined && input.session_id !== '') {
     recommended =
       'vessel restart --self（在 run 内预约；本 run 到 boundary 后执行，勿与 --keep-platform 组合）';
+  } else if (!healthReachable) {
+    recommended =
+      'vessel restart（top-all 冷重启；健康探测不可达时 restart --self 的 node RPC 预约会失败）或 vessel server restart（只换平台）';
   } else {
     recommended =
       'vessel restart --self（run 内预约）或 vessel restart（整舰队冷重启）；只换平台代码用 vessel server restart';

@@ -134,6 +134,17 @@ describe('restart preflight · pid 一致性（验收①②）', () => {
     expect(report.running.identity_source).toBe('health');
   });
 
+  it('记录活且命令行非本家但 health 不可达 ⇒ can=true 仅记录证据，--self 判不可用（预约会失败）', async () => {
+    const report = await evaluateRestartPreflight(
+      baseInput({ probeNodeIdentity: async () => undefined }),
+    );
+    expect(report.can).toBe(true);
+    expect(report.running.identity_source).toBe('record');
+    expect(report.self_restart.ok).toBe(false);
+    expect(report.self_restart.reason).toContain('健康探测不可达');
+    expect(report.recommended_command ?? '').toContain('top-all');
+  });
+
   it('记录缺失且探测无响应 ⇒ can=false「没有运行中节点」（此路仍保留，不吞真死）', async () => {
     const report = await evaluateRestartPreflight(
       baseInput({
