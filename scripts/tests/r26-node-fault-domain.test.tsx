@@ -354,7 +354,9 @@ describe('R-26 源码锁（防漂移）', () => {
     expect(wiring).toContain("import { GatewayClient } from '../gateway/client'");
     expect(wiring).not.toContain("from '../gateway/platform'"); // 旧错误面 import 不回潮
     expect(wiring).not.toContain('platformClient.rpc');
-    expect(wiring).toContain('new GatewayClient(nodeUrl)');
+    // v5c：源锁锁**正典形态**非现实现快照（canary 第二轮方法学注记②·旧锁钉死缺 proxy 缺陷形态）
+    // 正典＝ConnectionProvider:208 proxyMode?{proxy:true}:{}；此 client 仅平台模式构造⇒proxy 恒真
+    expect(wiring).toContain('new GatewayClient(nodeUrl, { proxy: true })');
     // fail-loud（PM 裁③）：isNodeFaultError 守卫＋loud toast·禁静默 catch
     expect(wiring).toContain('isNodeFaultError');
     expect(wiring).toContain('nodes.fleet.snapshotFailed');

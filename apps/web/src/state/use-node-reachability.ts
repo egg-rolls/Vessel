@@ -70,8 +70,11 @@ export function useNodeReachabilityWiring(): void {
   });
 
   // node canonical 面（/v1/rpc）——平台代理模式下 nodeUrl 即代理 base，转发 node 面。
+  // v5c 修（canary 第二轮 FAIL 根因）：缺 {proxy:true}⇒rpc.ts !token&&!proxyMode 本地抛
+  // unauthorized 先于网络⇒fleet.list 零网络调用。正典＝ConnectionProvider:208 proxyMode 径
+  // （代理模式鉴权＝平台会话 cookie 同源·浏览器不持 node token）。此 client 仅平台模式构造⇒proxy 恒真。
   const client = useMemo(
-    () => (platformMode ? new GatewayClient(nodeUrl) : null),
+    () => (platformMode ? new GatewayClient(nodeUrl, { proxy: true }) : null),
     [platformMode, nodeUrl],
   );
 
