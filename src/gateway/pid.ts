@@ -306,6 +306,23 @@ export type GatewayPlatformProbe = (target: {
   timeoutMs: number;
 }) => Promise<boolean>;
 
+/**
+ * q-registry-identity（R-25 ①）：node 监听身份探针——**无 token** 的 `/v1/health`。
+ *
+ * 由来：`gateway.pid` 是 node 族记录（端口 8644），但读侧在没有 node token 时只能
+ * 做平台角色回退（`isPlatform`）。node 监听对平台探针回 role≠platform ⇒ 状态机落到
+ * `degraded/no-token`，于是**活着的 node 被报「进程存活但身份未确认：no-token」**。
+ * node 的 `/v1/health` 在回环默认匿名开放（packages/serve/src/gateway.ts `path ===
+ * '/v1/health'` 的 allowRemote 才要 token），其 `node` 段自报 `pid/started_at/node_id`
+ * ——足以按既有身份判据（pid + started_at ±30s）确认「这是我那条记录指向的进程」。
+ * 平台监听 `/v1/health` 是节点独占路径（404）⇒ 本探针在平台端口自然返回 undefined，
+ * 不改平台判定（先走 `isPlatform` 回退）。
+ */
+export type GatewayNodeProbe = (target: {
+  baseUrl: string;
+  timeoutMs: number;
+}) => Promise<GatewayHealthIdentity | undefined>;
+
 export interface ClassifyGatewayRecordOptions {
   token?: string;
   timeoutMs?: number;
@@ -314,6 +331,8 @@ export interface ClassifyGatewayRecordOptions {
   probe?: GatewayHealthProbe;
   /** 0.49：node RPC 身份探针不可用时的平台角色回退；缺省内置实现。 */
   platformProbe?: GatewayPlatformProbe;
+  /** q-registry-identity：无 token 时的 node 身份回退（`/v1/health` 自报身份）；缺省内置实现。 */
+  nodeProbe?: GatewayNodeProbe;
   fetch?: typeof fetch;
 }
 function toEpochMs(value: string | number): number | undefined {
@@ -382,6 +401,44 @@ function createPlatformProbe(fetchImpl?: typeof fetch): GatewayPlatformProbe {
   };
 }
 
+/** node `/v1/health` 身份探针（GET，回环匿名；只取 `node` 段的自报身份）。 */
+function createNodeHealthProbe(fetchImpl?: typeof fetch): GatewayNodeProbe {
+  return async (target) => {
+    try {
+      const impl = fetchImpl ?? fetch;
+      const response = await withDeadline(target.timeoutMs, async (signal) =>
+        impl(`${target.baseUrl}/v1/health`, { signal }),
+      );
+      if (!response.ok) return undefined;
+      const body: unknown = await response.json();
+      if (!isRecord(body) || !isRecord(body.node)) return undefined;
+      // 平台监听也可能给出 `role:'platform'`（若 /v1/health 未被独占）：交给 isPlatform 判。
+      if (body.role === 'platform') return undefined;
+      const { pid, started_at, node_id } = body.node;
+      if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return undefined;
+      if (typeof started_at !== 'number' || !Number.isFinite(started_at)) return undefined;
+      return {
+        pid,
+        started_at,
+        ...(typeof node_id === 'string' && node_id !== '' ? { node_id } : {}),
+      };
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+/** 记录 ↔ 侦测身份核（pid 必等，node_id 存在则必等，started_at ±30s）——两条探针共用单源。 */
+function matchesHealthIdentity(record: GatewayPidRecord, identity: GatewayHealthIdentity): boolean {
+  const startedMs = toEpochMs(record.started_at);
+  return (
+    identity.pid === record.pid &&
+    (record.node_id === undefined || identity.node_id === record.node_id) &&
+    startedMs !== undefined &&
+    Math.abs(identity.started_at - startedMs) <= 30_000
+  );
+}
+
 export async function classifyGatewayRecord(
   record: GatewayPidRecord,
   options: ClassifyGatewayRecordOptions = {},
@@ -398,11 +455,20 @@ export async function classifyGatewayRecord(
   const timeoutMs = options.timeoutMs ?? 500;
   const platformProbe = options.platformProbe ?? createPlatformProbe(options.fetch);
   const isPlatform = (): Promise<boolean> => platformProbe({ baseUrl, timeoutMs });
+  // q-registry-identity（R-25 ①）：无 token 时的 node 身份回退（/v1/health 自报 pid/started_at/node_id）。
+  const probeNode = (): Promise<GatewayHealthIdentity | undefined> =>
+    (options.nodeProbe ?? createNodeHealthProbe(options.fetch))({ baseUrl, timeoutMs });
   const token = options.token;
   if (token === undefined || token === '') {
     // gateway 拆分模式没有 node RPC token 也能确认平台监听。
     if (await isPlatform()) return { state: 'running', record };
-    return { state: 'degraded', reason: 'no-token', record };
+    // 平台角色回退否掉时，用 node 监听自己的 /v1/health（回环匿名）确认身份：
+    // 活着的 node 不再被无 token 判成「身份未确认：no-token」（R-25 负控①）。
+    const nodeIdentity = await probeNode();
+    if (nodeIdentity === undefined) return { state: 'degraded', reason: 'no-token', record };
+    return matchesHealthIdentity(record, nodeIdentity)
+      ? { state: 'running', record }
+      : { state: 'degraded', reason: 'mismatch', record };
   }
   let identity: GatewayHealthIdentity | undefined;
   try {
@@ -419,13 +485,9 @@ export async function classifyGatewayRecord(
     if (await isPlatform()) return { state: 'running', record };
     return { state: 'degraded', reason: 'unreachable', record };
   }
-  const startedMs = toEpochMs(record.started_at);
-  const matches =
-    identity.pid === record.pid &&
-    (record.node_id === undefined || identity.node_id === record.node_id) &&
-    startedMs !== undefined &&
-    Math.abs(identity.started_at - startedMs) <= 30_000;
-  return matches ? { state: 'running', record } : { state: 'degraded', reason: 'mismatch', record };
+  return matchesHealthIdentity(record, identity)
+    ? { state: 'running', record }
+    : { state: 'degraded', reason: 'mismatch', record };
 }
 export interface GatewayRecordIdentity {
   pid: number;

@@ -17,7 +17,8 @@
  *
  * **status 读时派生、不落盘**（K6 防第二真相源）：索引只定位；pid 文件在案时
  * 以 pid 记录为权威（索引条目漂移 → 用活记录字段覆盖展示，state 取状态机判定）；
- * pid/lock 全缺 → `down`（索引残留，进程已正常退出清理）。
+ * pid/lock 全缺 → 先按索引定位字段走同一 classifyGatewayRecord 判活（q-registry-identity）：
+ * **进程还活着就不是 down**（running/degraded），只有确认不在（stale/dead/pre-boot）才 `down`。
  *
  * 冷启动悖论诚实声明（compose 设计 §2.3 同口径）：全舰队停 → 无 RPC 可打，
  * 本函数是纯本地文件读 + 本机 pid 探测，全停时照常工作（stale/down 可见）。
@@ -43,6 +44,7 @@ import {
 } from '../../../gateway/fleet-index';
 import { resolveNodeStopToken } from '../../../gateway/node-supervisor';
 import {
+  classifyGatewayRecord,
   collectGatewayState,
   type GatewayStateEntry,
   type GatewayStateKind,
@@ -153,16 +155,17 @@ export async function fleetInventory(options: FleetInventoryOptions = {}): Promi
   const fleets: FleetInventoryEntry[] = [];
   for (const item of entries) {
     const key = `${item.kind}:${item.data_dir}:${item.node_id ?? ''}`;
+    // node 身份核的派生 probe token（只读；缺失 = '' ⇒ 走干净回退，不装 running）。
+    const token = await nodeProbeToken(item, env);
     let snapshot = snapshots.get(key);
     if (snapshot === undefined) {
-      const token = await nodeProbeToken(item, env);
       snapshot = await collectState(item.data_dir, {
         kind: item.kind,
         ...(token !== '' ? { token } : {}),
       });
       snapshots.set(key, snapshot);
     }
-    fleets.push(deriveEntry(item, findEntry(snapshot, item.instance), now(), plane));
+    fleets.push(await deriveEntry(item, findEntry(snapshot, item.instance), now(), plane, token));
   }
   return {
     as_of: new Date(now()).toISOString(),
@@ -182,16 +185,57 @@ async function readFleetIndexPresent(indexPath: string): Promise<boolean> {
 }
 
 /** 单条目派生：活 pid 记录优先（权威），索引只供定位与 down 判定。 */
-function deriveEntry(
+async function deriveEntry(
   item: FleetIndexEntry,
   entry: GatewayStateEntry | undefined,
   nowMs: number,
   plane: LaunchablePlane | undefined,
-): FleetInventoryEntry {
+  token: string,
+): Promise<FleetInventoryEntry> {
   const instance = normalizeGatewayInstance(item.instance);
   if (entry === undefined || entry.state === 'absent') {
-    // pid/lock 全缺：进程已正常退出（exit 钩子清了 pid 文件）但索引残留，
-    // 或 dataDir 已不可达。诚实报 down，不猜 running。
+    // pid/lock 全缺。两种情况必须分开（q-registry-identity R-25 ③）：
+    //  (a) 进程确已退出（崩溃/优雅退出清了记录）⇒ 索引残留 ⇒ down（原行为）；
+    //  (b) **进程仍活着**、只是记录缺失（重启竞态/记录被清/盘上记录不可读）⇒ 旧实现
+    //      直接判 `down/no-pid-record`，把活进程说成死的（ops 2026-12-09 实证：
+    //      gateway.restart 自检据此报 no running node）。
+    // 判活不新造：用索引定位字段重建候选记录，交给**同一个** classifyGatewayRecord
+    // 状态机（pid 存活 + started_at/bootTime + 身份探针单源）。running/degraded = 进程
+    // 确实在（degraded 只是身份未确认），就不是 down；stale（死/pre-boot PID 复用）才 down。
+    // 只读派生、不修记录（K6 不落盘；自愈另议）。
+    const candidate = {
+      pid: item.pid,
+      started_at: item.started_at,
+      host: item.host,
+      port: item.port,
+      version: item.version,
+      ...(item.node_id !== undefined ? { node_id: item.node_id } : {}),
+    };
+    const probe = await classifyGatewayRecord(candidate, {
+      ...(token !== '' ? { token } : {}),
+    });
+    if (probe.state === 'running' || probe.state === 'degraded') {
+      const startedMs = Date.parse(item.started_at);
+      return {
+        data_dir: item.data_dir,
+        kind: item.kind,
+        instance,
+        host: item.host,
+        port: item.port,
+        pid: item.pid,
+        started_at: item.started_at,
+        version: item.version,
+        ...(item.node_id !== undefined ? { node_id: item.node_id } : {}),
+        ...(item.daemon !== undefined ? { daemon: item.daemon } : {}),
+        ...(item.last_heartbeat !== undefined ? { last_heartbeat: item.last_heartbeat } : {}),
+        state: probe.state,
+        ...(probe.reason !== undefined ? { reason: probe.reason } : {}),
+        ...(probe.state === 'running' && !Number.isNaN(startedMs)
+          ? { uptime_seconds: Math.max(0, Math.floor((nowMs - startedMs) / 1000)) }
+          : {}),
+      };
+    }
+    // 已确认不在（stale/dead/pre-boot）：索引残留，诚实报 down，不猜 running。
     // M4b：down 残留读侧分类（可拉起/历史废弃）——配置面可读才打标记，索引条目不删。
     return {
       data_dir: item.data_dir,
