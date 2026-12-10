@@ -161,6 +161,13 @@ export class ProxyWsBridge {
   private upstreamOpen = false;
   private since = 0;
   private sessionId: string | undefined;
+  /**
+   * R-26：本连接最近一次 `events.subscribe` 显式声明的 `types`（`undefined` = 未订阅 / 无 types）。
+   * 仅用于平台侧 live 事件（`node.reachability_changed`）的**按类型精准投递**——把事件只发
+   * 给「订阅了该类型」的那条连接，绝不串到 chat timeline 的会话订阅（那里推进 EventStore 的
+   * 单游标会判缺口）。
+   */
+  private subscribedEventTypes: string[] | undefined;
 
   /** 上游握手超时（浏览器已连、node 未 open）。 */
   private handshakeTimer?: ReturnType<typeof setTimeout>;
@@ -202,6 +209,25 @@ export class ProxyWsBridge {
 
   get isClosed(): boolean {
     return this.closed;
+  }
+
+  /**
+   * R-26：本连接是否显式订阅了 `type`（`events.subscribe` 的 `types` 过滤，
+   * `*` 后缀 = 前缀匹配，与 node 侧 `acceptsEvent` 同口径）。未订阅任何类型 ⇒ false。
+   */
+  acceptsLiveEvent(type: string): boolean {
+    return matchesEventTypeFilter(this.subscribedEventTypes, type);
+  }
+
+  /**
+   * R-26：把一帧**平台侧 live 事件**写给浏览器（调用方应先判 {@link acceptsLiveEvent}）。
+   *
+   * 走与 node 下行帧同一条 `sendDownstream`（同一背压 / 关闭收口），**不走** hub、**不占**
+   * seq、不落盘 ⇒ 真正 live-only。帧形状与 node 的 `event` 帧一致，前端 `onEvent` 原样收下。
+   */
+  offerLiveEvent(frame: string): void {
+    if (this.closed || this.client === undefined) return;
+    this.sendDownstream(frame, frame.length);
   }
 
   /** 浏览器连接已升级：开始鉴权 / 连上游。 */
@@ -266,6 +292,13 @@ export class ProxyWsBridge {
       if (denied !== null && denied !== undefined) {
         this.sendResultError(sniffed, denied);
         return;
+      }
+      // R-26：记住本连接显式订阅的事件类型（只为「平台侧 live 事件」做按类型的精准投递，
+      // 见 {@link offerLiveEvent}）。`events.subscribe` 的 `params.types` 是唯一来源；
+      // 没带 types 的订阅（会话 / 全局）不记录 ⇒ 平台 live 事件不投给它（防串到 chat
+      // timeline 的单游标 seq 域）。
+      if (sniffed.method === 'events.subscribe') {
+        this.subscribedEventTypes = readEventTypes(sniffed.params);
       }
     }
     this.sendUpstream(payload, size);
@@ -739,4 +772,32 @@ function readSessionId(frame: Record<string, unknown>): string | undefined {
   if (typeof params !== 'object' || params === null || Array.isArray(params)) return undefined;
   const sessionId = (params as Record<string, unknown>).session_id;
   return typeof sessionId === 'string' && sessionId !== '' ? sessionId : undefined;
+}
+
+/**
+ * R-26：从 `events.subscribe` 的 `params.types` 取出显式事件类型过滤。
+ * 缺省 / 非字符串数组 ⇒ `undefined`（= 本连接不接平台侧 live 事件）。
+ */
+function readEventTypes(params: unknown): string[] | undefined {
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) return undefined;
+  const raw = (params as Record<string, unknown>).types;
+  if (!Array.isArray(raw)) return undefined;
+  const types = raw.filter((item): item is string => typeof item === 'string' && item !== '');
+  return types.length > 0 ? types : undefined;
+}
+
+/**
+ * R-26：`types` 过滤匹配（`*` 后缀 = 前缀匹配、否则精确匹配；空/未定 ⇒ false）。
+ * 与 node 侧 `gateway.ts#matchesTypeFilter` 同口径。
+ */
+function matchesEventTypeFilter(types: readonly string[] | undefined, type: string): boolean {
+  if (types === undefined || types.length === 0) return false;
+  for (const pattern of types) {
+    if (pattern.endsWith('*')) {
+      if (type.startsWith(pattern.slice(0, -1))) return true;
+    } else if (type === pattern) {
+      return true;
+    }
+  }
+  return false;
 }

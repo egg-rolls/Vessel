@@ -31,10 +31,20 @@ import {
   type ProxyWsClient,
   type ProxyWsUpstream,
 } from './proxy-ws.js';
+import {
+  type NodeReachabilityEvent,
+  NodeReachabilityTracker,
+  type ReachabilityProbe,
+} from './reachability.js';
 import type { PlatformNodeDescriptor } from './types.js';
 
 export type { PlatformProxyLimits, ProxyRoute };
 export { PROXY_BASE_PATH, parseProxyRoute };
+
+/** R-26：可达性 live 事件的线上事件类型名（frontend 订阅 keys 同值·单源）。 */
+export const NODE_REACHABILITY_EVENT_TYPE = 'node.reachability_changed';
+/** R-26：线上 `RunEvent.run_id` 占位（live-only 事件不属于任何 run）。 */
+const REACHABILITY_RUN_ID = 'node-reachability';
 
 /** 失败类日志的节流窗口（毫秒）与条目上限。 */
 const LOG_THROTTLE_MS = 5_000;
@@ -137,6 +147,13 @@ export interface PlatformProxyDeps {
   /** 可注入 WS 客户端工厂（探针用）。 */
   connectWs?: ((url: string, headers: Record<string, string>) => ProxyWsUpstream) | undefined;
   now?: (() => number) | undefined;
+  /**
+   * R-26：可达性迁移事件的旁路出口（**观测/测试**用；不影响线上投递）。
+   * 每次探活状态翻转都回调一次（live-only、边沿触发）。线上投递给浏览器走本代理自己的
+   * WS 桥（见 {@link PlatformProxy#emitReachability}），这里只额外提供一份事件流给
+   * 装配层/测试断言，不改变线上行为。
+   */
+  onReachability?: ((event: NodeReachabilityEvent) => void) | undefined;
 }
 
 /** 代理运行期统计（只读快照；`/platform/health.get` 与排障用）。 */
@@ -245,6 +262,11 @@ export class PlatformProxy {
   private readonly bridges = new Set<ProxyWsBridge>();
   /** 失败日志节流状态：key → 上次输出时间与合并掉的次数。 */
   private readonly failureLog = new Map<string, { at: number; suppressed: number }>();
+  /**
+   * R-26：每 node 的可达性边沿触发状态机（探活径驱动）。
+   * 只在「可达态翻转」时产生 `node.reachability_changed`（非每请求）。
+   */
+  private readonly reachability: NodeReachabilityTracker;
   private heartbeat?: ReturnType<typeof setInterval>;
   private inflight = 0;
   /**
@@ -284,6 +306,7 @@ export class PlatformProxy {
         logEvent(level, event, fields);
       });
     this.fetchImpl = deps.fetchImpl ?? fetch;
+    this.reachability = new NodeReachabilityTracker(deps.now ?? Date.now);
   }
 
   get enabled(): boolean {
@@ -426,9 +449,12 @@ export class PlatformProxy {
       // 0.57：**健康探测单独一条短超时**。`/health` 借 30s 的 RPC 超时是错的——node 没起来
       // 时每个探活请求都白等 30s，用户看到的就是「页面卡住，然后 node_unreachable」。
       // 探活要快失败、快重试（1.5s 缺省），RPC 保持 30s（它本来就可能跑很久）。
-      const timeoutMs = isHealthProbePath(route.rest)
-        ? this.limits.probeTimeoutMs
-        : this.limits.requestTimeoutMs;
+      //
+      // R-26：`healthProbe` 同时是「本请求是否计入 node 可达性状态机」的判据——
+      // 只有 `/health*` 探活成功/失败才产生 `node.reachability_changed`（RPC 的 502/504
+      // 只记日志，不改可达性事件；那是「某次 RPC 失败」，不是「node 掉了」）。
+      const healthProbe = isHealthProbePath(route.rest);
+      const timeoutMs = healthProbe ? this.limits.probeTimeoutMs : this.limits.requestTimeoutMs;
       const controller = new AbortController();
       requestAbort = controller;
       this.inflightAborts.add(controller);
@@ -469,6 +495,11 @@ export class PlatformProxy {
           path: route.rest,
           timeout_ms: timeoutMs,
         });
+        // R-26：探活失败 → 可达性状态机（保留上面现 log；事件是追加的一条 live 迁移事实）。
+        if (healthProbe) {
+          const probe: ReachabilityProbe = aborted ? 'timeout' : 'unreachable';
+          this.recordProbe(node, probe, error instanceof Error ? error.message : String(error));
+        }
         return aborted
           ? jsonError(
               'node_timeout',
@@ -482,6 +513,10 @@ export class PlatformProxy {
             );
       }
       clearTimeout(timer);
+
+      // R-26：探活成功（拿到响应头即视为「可达」；status 是 node 自己的健康，不在这里判）→
+      // 可达性状态机。恢复（false→true）时这里会发 `reachable:true reason:'recovered'`。
+      if (healthProbe) this.recordProbe(node, 'ok');
 
       const responseHeaders = this.downstreamResponseHeaders(upstream);
 
@@ -803,6 +838,62 @@ export class PlatformProxy {
       }
     }, this.limits.wsHeartbeatIntervalMs);
     (this.heartbeat as { unref?: () => void }).unref?.();
+  }
+
+  /**
+   * R-26：记录一次**探活观测**（只有 `/health*` 路径会走到这里）。边沿触发——
+   * 无状态翻转时什么都不做；翻转时投递一条 `node.reachability_changed`。
+   */
+  private recordProbe(
+    node: PlatformNodeDescriptor,
+    probe: ReachabilityProbe,
+    lastError?: string,
+  ): void {
+    const event = this.reachability.observe({
+      node_id: node.nodeId,
+      ...(typeof node.name === 'string' && node.name !== '' ? { node_name: node.name } : {}),
+      probe,
+      ...(lastError !== undefined ? { last_error: lastError } : {}),
+    });
+    if (event !== undefined) this.emitReachability(event);
+  }
+
+  /**
+   * R-26：投递一条可达性事件。
+   *
+   * - (a) 旁路回调 `deps.onReachability`（观测 / 测试用；异常吞掉，不影响投递）；
+   * - (b) **线上**：发给本代理里**显式订阅了** `node.reachability_changed` 的浏览器 WS 桥
+   *   （按 `events.subscribe.types` 精准投递，绝不串到会话 / chat 订阅）。
+   *
+   * live-only：不入 hub、不占 seq、不落盘；事件由**平台**进程直接写给浏览器（node 掉线时
+   * node 进程本身发不出任何东西，所以发射点只能在这里）。帧形状与 node 的 `event` 帧一致
+   * （`{v,kind:'event',node_id,ts,seq,event}`），前端 `onEvent` 原样收下。
+   */
+  private emitReachability(event: NodeReachabilityEvent): void {
+    try {
+      this.deps.onReachability?.(event);
+    } catch {
+      // 旁路订阅者异常不影响线上投递（best-effort，与会话总线同纪律）。
+    }
+    const frame = JSON.stringify({
+      v: 1,
+      kind: 'event',
+      node_id: event.node_id,
+      ts: event.since,
+      seq: 0,
+      event: {
+        type: NODE_REACHABILITY_EVENT_TYPE,
+        run_id: REACHABILITY_RUN_ID,
+        data: event,
+        ts: event.since,
+        node_id: event.node_id,
+      },
+    });
+    for (const bridge of this.bridges) {
+      if (bridge.isClosed) continue;
+      if (!bridge.acceptsLiveEvent(NODE_REACHABILITY_EVENT_TYPE)) continue;
+      bridge.offerLiveEvent(frame);
+    }
   }
 
   /**
