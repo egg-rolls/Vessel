@@ -46,6 +46,8 @@ export interface RestartPreflightCommandOptions {
   config?: VesselConfig;
   at?: 'boundary' | 'run-end';
   waitTimeoutMs?: number;
+  /** 命令族意图：`--keep-platform` 时指引保平台那条命令。 */
+  intent?: 'keep-platform';
   print?: (line: string) => void;
   printErr?: (line: string) => void;
   now?: () => number;
@@ -201,6 +203,7 @@ export async function restartPreflightCommand(
     ...(sessionId !== undefined && sessionId !== '' ? { session_id: sessionId } : {}),
     at: options.at ?? 'boundary',
     ...(options.waitTimeoutMs !== undefined ? { wait_timeout_ms: options.waitTimeoutMs } : {}),
+    ...(options.intent !== undefined ? { intent: options.intent } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
   });
   report.data_dir = dataDir;

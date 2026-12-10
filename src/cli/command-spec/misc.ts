@@ -863,6 +863,7 @@ export const MISC_LIFECYCLE_SCHEMA: readonly CommandSpec[] = [
               ...(f['--data-dir'] !== undefined ? { dataDir: f['--data-dir'] } : {}),
               ...(f['--wait-timeout'] !== undefined ? { waitTimeoutMs: f['--wait-timeout'] } : {}),
               at: f['--wait-runs'] === true ? 'run-end' : 'boundary',
+              ...(f['--keep-platform'] === true ? { intent: 'keep-platform' } : {}),
             });
           }
           return restartFleetCommand({

@@ -170,6 +170,11 @@ export interface RestartPreflightInput {
   at?: 'boundary' | 'run-end';
   /** 调用方显式预算（毫秒；数字直收）。 */
   wait_timeout_ms?: number;
+  /**
+   * 调用方意图（命令族地形）：`keep-platform` ⇒ 指引 `restart --keep-platform`；
+   * 缺省（self/fleet）按 run 内 `--self`、其余整舰队。
+   */
+  intent?: 'keep-platform';
   now?: () => number;
 }
 
@@ -364,6 +369,9 @@ export async function evaluateRestartPreflight(
   } else if (!can) {
     recommended =
       '先用 vessel status 核对并拉起节点/平台（vessel server restart 或 vessel restart）；restart --self 当前不可用';
+  } else if (input.intent === 'keep-platform') {
+    recommended =
+      'vessel restart --keep-platform（重启 node+hub、保平台运行；validate 禁 --self 与 name）';
   } else if (healthReachable && input.session_id !== undefined && input.session_id !== '') {
     recommended =
       'vessel restart --self（在 run 内预约；本 run 到 boundary 后执行，勿与 --keep-platform 组合）';

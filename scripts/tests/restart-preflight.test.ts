@@ -306,6 +306,14 @@ describe('restart preflight · wait_timeout_ms 数字（验收③）', () => {
     ]);
   });
 
+  it('--keep-platform 意图 ⇒ 指引保平台那条命令（不放 --self）', async () => {
+    const report = await evaluateRestartPreflight(baseInput({ intent: 'keep-platform' }));
+    expect(report.can).toBe(true);
+    expect(report.recommended_command ?? '').toBe(
+      'vessel restart --keep-platform（重启 node+hub、保平台运行；validate 禁 --self 与 name）',
+    );
+  });
+
   it('渲染层：CAN/CANNOT＋recommended 一行可见（第5条命令指引）', async () => {
     const okReport = await evaluateRestartPreflight(baseInput({ session_id: 'sess-1' }));
     const okLines = renderRestartPreflight(okReport).join('\n');
