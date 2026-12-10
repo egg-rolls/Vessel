@@ -238,6 +238,40 @@
                   }
                 }
               }
+            },
+            "engine": {
+              "type": "object",
+              "required": ["state"],
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": ["running", "degraded", "suspended"]
+                },
+                "last_failure": {
+                  "type": "object",
+                  "required": ["at", "kind", "message"],
+                  "properties": {
+                    "at": {
+                      "type": "number"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "next_retry_at": {
+                  "type": "number"
+                },
+                "restarts": {
+                  "type": "integer"
+                },
+                "unavailable_rejections": {
+                  "type": "integer"
+                }
+              }
             }
           }
         }
@@ -9244,7 +9278,7 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:b1892f39c99ef3e399b87cb4cd00200e39e94503d0562f43479451124c660f47",
+  "x-schema-hash": "sha256:6bd18cbb49d73f97f1525b01d493c9f16da03b314239b7e428092c20b3455137",
   "x-config-schema-version": 1,
   "x-ghosts": [],
   "x-unregistered": [
