@@ -18,6 +18,8 @@ import {
   classifyChanges,
   collectFacts,
   type FactsCommandOptions,
+  RESIDUE_PROBE_COVERAGE,
+  renderFacts,
 } from '../../src/cli/commands/fleet/facts-command';
 import type { NodeIdentity } from '../../src/gateway/restart-preflight';
 
@@ -214,5 +216,76 @@ describe('fleet facts · 组装与 exit 语义', () => {
       }),
     );
     expect(report.residue).toEqual({ state: 'unknown', items: [] });
+  });
+});
+describe('fleet facts · PM 裁定补强', () => {
+  it('residue 覆盖面＝机读数组（未覆盖类型从数组缺席即可机检）', async () => {
+    const { report } = await collectFacts(base({ probeNodeIdentity: async () => IDENTITY }));
+    expect(report.residue_probe_coverage).toEqual([
+      'stale_pid_record',
+      'foreign_live_process',
+      'accepted_reservation_pending',
+      'build_content_mismatch',
+    ]);
+    expect(report.residue_probe_coverage).toEqual([...RESIDUE_PROBE_COVERAGE]);
+    expect(report.residue_probe_coverage).not.toContain('mixed_boot_commits');
+    expect(report.residue_probe_coverage).not.toContain('dirty_worktree_blocked_rollback');
+  });
+
+  it('unclassified>0 ⇒ basis 不得声称 structural（有猜的部分就降 observational）', async () => {
+    const { report } = await collectFacts(
+      base({
+        probeNodeIdentity: async () => IDENTITY,
+        diffNames: () => ['src/a.ts', 'weird/thing.bin'],
+      }),
+    );
+    expect(report.changes?.unclassified).toBe(1);
+    expect(report.basis).toBe('observational');
+  });
+
+  it('审计缺 schema_version ⇒ last_upgrade incomplete（唯一接口必须带版本）', async () => {
+    const { incomplete } = await collectFacts(
+      base({
+        probeNodeIdentity: async () => IDENTITY,
+        readAudit: () => ({
+          raw: JSON.stringify({ status: 'partial', steps: [] }),
+          mtimeMs: 1,
+          size: 30,
+        }),
+      }),
+    );
+    expect(incomplete).toContain('last_upgrade');
+  });
+
+  it('带 schema_version 的审计 ⇒ state=present 且字段直通', async () => {
+    const audit = {
+      schema_version: 1,
+      status: 'partial',
+      steps: [{ name: 'stop', status: 'fail' }],
+      failed_step: 'stop',
+    };
+    const { report, incomplete } = await collectFacts(
+      base({
+        probeNodeIdentity: async () => IDENTITY,
+        readAudit: () => ({ raw: JSON.stringify(audit), mtimeMs: 1, size: 60 }),
+      }),
+    );
+    expect(incomplete).toEqual([]);
+    expect(report.last_upgrade).toMatchObject({
+      state: 'present',
+      status: 'partial',
+      failed_step: 'stop',
+    });
+  });
+
+  it('人类可读输出含「未归类」与 incomplete（PM：不能只在 JSON）', async () => {
+    const { report } = await collectFacts(
+      base({ probeNodeIdentity: async () => IDENTITY, diffNames: () => ['weird/thing.bin'] }),
+    );
+    const lines = renderFacts(report);
+    const text = lines.join('\n');
+    expect(text).toContain('未归类=1');
+    expect(text).toContain('basis=observational');
+    expect(text).toContain('覆盖范围内');
   });
 });

@@ -11,7 +11,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 
 # CLI 命令目录（command-spec 单源自动生成）
 
-> source_head: `6e358d793a6f4445448fa534bd15bd3fcab28593` ｜ schema_hash: `d0378ebd70b2b74a9c6457f8be247edcfe383b7c5222a10729f832fb4a3483a5` ｜ 命令数: 161
+> source_head: `d009fa508e138a86568336cfdd93b5e9d0da1fa2` ｜ schema_hash: `841745804a9ef8685aeaacdc0aea040f7b39f50ea2395bb689e17a039d29685e` ｜ 命令数: 161
 > 单源＝`src/cli/command-spec/` 各域 `*_SCHEMA`（runtime import，零 codegen 依赖）；flag 语义复用 `src/cli/project.ts` 投射。
 > 本批＝C-a（纯读命令面）；lifecycle 标注（C-b）与幽灵检测（C-c）未含。陈旧检测：`bun run scripts/gen-cli-table.ts --check`。
 

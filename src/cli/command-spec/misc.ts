@@ -452,6 +452,7 @@ export const MISC_HEAD_SCHEMA: readonly CommandSpec[] = [
       return {
         run: async (parsed) =>
           factsCommand({
+            json: parsed.flags['--json'] === true,
             ...(parsed.flags['--data-dir'] !== undefined
               ? { dataDir: parsed.flags['--data-dir'] }
               : {}),

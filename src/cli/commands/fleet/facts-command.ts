@@ -47,6 +47,14 @@ export interface ChangeCounts {
   unclassified: number;
 }
 
+/** 本命令实际探测的残留类型（机读覆盖面：未覆盖类型从数组缺席即可被机器看出）。 */
+export const RESIDUE_PROBE_COVERAGE: readonly ResidueType[] = [
+  'stale_pid_record',
+  'foreign_live_process',
+  'accepted_reservation_pending',
+  'build_content_mismatch',
+] as const;
+
 export type ResidueType =
   | 'stale_pid_record'
   | 'foreign_live_process'
@@ -83,7 +91,13 @@ export interface FactsReport {
   main_commit?: string;
   changes?: { range: { from: string; to: string } } & ChangeCounts;
   last_upgrade?: ({ state: 'present' } & LastUpgradeRecord) | { state: 'none' };
+  /**
+   * `residue.state=none` 的语义写死：**在 `residue_probe_coverage` 范围内未检出**，
+   * 不是「不存在」断言。
+   */
   residue?: { state: 'none' | 'found' | 'unknown'; items: ResidueItem[] };
+  /** 机读覆盖面（PM 裁定：字符串无法 diff/断言 ⇒ 必须数组）。 */
+  residue_probe_coverage: ResidueType[];
   inputs_digest?: string;
   incomplete?: string[];
 }
@@ -191,6 +205,8 @@ function digestOf(value: unknown): string {
 }
 
 export interface FactsCommandOptions {
+  /** `--json`：单行 JSON；缺省人类可读（两者都含 unclassified 字段/行）。 */
+  json?: boolean;
   dataDir?: string;
   env?: Record<string, string | undefined>;
   config?: VesselConfig;
@@ -231,6 +247,7 @@ export async function collectFacts(
     facts: 1,
     as_of: now,
     basis: 'observational',
+    residue_probe_coverage: [...RESIDUE_PROBE_COVERAGE],
     sources: {
       running: 'health.get:node',
       pid_record: 'gateway.pid',
@@ -241,12 +258,15 @@ export async function collectFacts(
     },
   };
 
-  const identity = await (options.probeNodeIdentity?.(undefined) ??
-    createIdentityProbe({
-      config: options.config,
-      dataDir: options.dataDir,
-      env: options.env,
-    })(undefined));
+  // seam 语义：注入即权威——`undefined` 是「探针不可达」的**有意义返回值**，不得回落到真探针。
+  const identity =
+    options.probeNodeIdentity !== undefined
+      ? await options.probeNodeIdentity(undefined)
+      : await createIdentityProbe({
+          config: options.config,
+          dataDir: options.dataDir,
+          env: options.env,
+        })(undefined);
 
   const checkoutCommit = options.checkoutCommit ?? readGitCommit();
   const checkoutCommitAt = options.checkoutCommitAt ?? readCheckoutCommitAt();
@@ -278,6 +298,8 @@ export async function collectFacts(
     const files = (options.diffNames ?? readGitDiffNames)(boot, mainCommit);
     if (files !== undefined) {
       report.changes = { range: { from: boot, to: mainCommit }, ...classifyChanges(files) };
+      // PM 裁定：有「猜的部分」（未归类>0）就不能声称结构性。
+      if (report.changes.unclassified > 0) report.basis = 'observational';
     } else {
       incomplete.push('changes');
     }
@@ -288,12 +310,17 @@ export async function collectFacts(
 
   let auditStat: { mtimeMs: number; size: number; hash: string } | undefined;
   try {
-    const raw = options.readAudit?.() ?? readAuditFile(options.dataDir);
+    const raw =
+      options.readAudit !== undefined ? options.readAudit() : readAuditFile(options.dataDir);
     if (raw === undefined) {
       report.last_upgrade = { state: 'none' };
       auditStat = { mtimeMs: 0, size: 0, hash: 'absent' };
     } else {
       const parsed = JSON.parse(raw.raw) as LastUpgradeRecord;
+      // 唯一接口必须带版本（PM 裁定）：缺 schema_version ⇒ 不当作可读审计（fail-closed）。
+      if (parsed.schema_version === undefined || parsed.schema_version === null) {
+        throw new Error('audit missing schema_version');
+      }
       report.last_upgrade = { state: 'present', ...parsed };
       auditStat = {
         mtimeMs: raw.mtimeMs,
@@ -306,10 +333,18 @@ export async function collectFacts(
   }
 
   try {
-    const record = await (options.readNodeRecord?.() ?? readGatewayPidRecord(options.dataDir));
-    const reservation = await (options.readReservation?.() ??
-      readSelfRestartHandoff(options.dataDir));
-    const buildContent = options.readBuildContent?.() ?? readBuildContent();
+    // seam 语义：**注入即权威**——`null` 是「无记录/无 web 产物」的有意义返回值，
+    // 不得回落到真实读盘（否则测试非 hermetic：跑过构建、树里留着旧 dist 就会红）。
+    const record =
+      options.readNodeRecord !== undefined
+        ? await options.readNodeRecord()
+        : await readGatewayPidRecord(options.dataDir);
+    const reservation =
+      options.readReservation !== undefined
+        ? await options.readReservation()
+        : await readSelfRestartHandoff(options.dataDir);
+    const buildContent =
+      options.readBuildContent !== undefined ? options.readBuildContent() : readBuildContent();
     const residue = buildResidue({
       record,
       ...(identity !== undefined ? { identity } : {}),
@@ -398,6 +433,57 @@ export async function factsCommand(options: FactsCommandOptions = {}): Promise<n
   }
   const dataDir = options.dataDir ?? resolveDataDir(config, env);
   const { report, incomplete } = await collectFacts({ ...options, config, env, dataDir });
-  print(JSON.stringify(report));
+  if (options.json === true) {
+    print(JSON.stringify(report));
+  } else {
+    for (const line of renderFacts(report)) print(line);
+  }
   return incomplete.length > 0 ? 1 : 0;
+}
+
+/**
+ * 人类可读渲染（PM 裁定：`unclassified` 必须同时出现在 `--json` **与**人类可读输出）。
+ * 数值语义写死：未归类＝猜的部分；`residue.state=none`＝覆盖范围内未检出。
+ */
+export function renderFacts(report: FactsReport): string[] {
+  const lines: string[] = [];
+  if (report.running !== undefined) {
+    lines.push(
+      `运行版本 ${report.running.version} ｜ pid ${report.running.pid} ｜ started_at ${new Date(report.running.started_at).toISOString()}`,
+    );
+    lines.push(
+      `运行代码 boot_commit=${report.running.boot_commit} ｜ checkout=${report.running.checkout_commit} ｜ predates_checkout=${report.running.predates_checkout}（true 只证旧，不证新）`,
+    );
+  } else {
+    lines.push('运行身份：不可核（probe 不可达或 checkout 时刻不可知）——已列入 incomplete');
+  }
+  lines.push(`main_commit=${report.main_commit ?? 'unavailable'}（to 端）｜ basis=${report.basis}`);
+  if (report.changes !== undefined) {
+    lines.push(
+      `待生效改动 ${report.changes.range.from}..${report.changes.range.to}：需重启=${report.changes.needs_restart} ｜ 需构建部署=${report.changes.needs_build_deploy} ｜ 无需动作=${report.changes.no_action} ｜ 未归类=${report.changes.unclassified}`,
+    );
+  } else {
+    lines.push('待生效改动：不可算（boot_commit 未报或 main 不可读）——已列入 incomplete，未印 0');
+  }
+  if (report.last_upgrade !== undefined) {
+    lines.push(
+      report.last_upgrade.state === 'present'
+        ? `上次升级=${String(report.last_upgrade.status ?? 'unknown')}${report.last_upgrade.failed_step ? `（failed_step=${String(report.last_upgrade.failed_step)}）` : ''}`
+        : '上次升级=none（从未升级；不等于 failed）',
+    );
+  }
+  if (report.residue !== undefined) {
+    const stateText =
+      report.residue.state === 'none'
+        ? `未检出（覆盖范围内：${report.residue_probe_coverage.join(',')}；不是「不存在」断言）`
+        : report.residue.state === 'unknown'
+          ? '探针不可达（unknown·fail-closed）'
+          : `检出 ${report.residue.items.length} 项：${report.residue.items.map((item) => item.type).join(',')}`;
+    lines.push(`半生效残留=${stateText}`);
+  }
+  if (report.incomplete !== undefined && report.incomplete.length > 0) {
+    lines.push(`incomplete=[${report.incomplete.join(',')}]（exit 1·其余段已照常渲染）`);
+  }
+  lines.push(`as_of=${report.as_of} ｜ inputs_digest=${report.inputs_digest}`);
+  return lines;
 }
