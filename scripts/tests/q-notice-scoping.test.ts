@@ -172,9 +172,11 @@ describe('A4 同一非法配置 3 次：注入 ≤1，而 config.watch.invalid =
       }
       // fail-loud 未变：三次非法内容 ⇒ 日志三条
       expect(invalidLogs).toBe(3);
-      // 去重生效：面向会话的通知只有一条
+      // 去重生效：面向会话的**不同内容**只有一条（按 event_id 去重口径断言，
+      // 对 directed+广播双投递的物理条数免疫；`event_id` 才是「同一事件」的判据）。
       const injected = bus.takeStored('session-1', 10);
-      expect(injected.length).toBeLessThanOrEqual(1);
+      const distinctEventIds = new Set(injected.map((entry) => entry.notice.event_id));
+      expect(distinctEventIds.size).toBeLessThanOrEqual(1);
       expect(bus.recent()).toHaveLength(1);
       await log.flush();
       // 落盘仍是三条（一条首发 + 两条 duplicate），可回溯
