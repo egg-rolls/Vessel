@@ -49,6 +49,12 @@ export interface FleetRpcEntry {
   kind: 'platform' | 'node';
   instance: string;
   node_id?: string;
+  /**
+   * 节点展示名（additive 可选）：`<data_dir>/node.json` 的 `name`（bootstrap 写入，
+   * 只读派生）。三名一致源——registry entry.name ≡ roster address.node ≡ 本字段
+   * （同收敛 `resolveNodeIdentity`）。缺失 ⇒ 省略（消费侧回落 instance）。
+   */
+  node_name?: string;
   host: string;
   port: number;
   pid: number;
@@ -117,6 +123,8 @@ const fleetEntrySchema = {
     kind: { type: 'string', enum: ['platform', 'node'] },
     instance: { type: 'string' },
     node_id: { type: 'string' },
+    /** additive 可选（非 required）：缺失时消费侧回落 instance。 */
+    node_name: { type: 'string' },
     host: { type: 'string' },
     port: { type: 'integer', minimum: 0, maximum: 65535 },
     pid: { type: 'integer', minimum: 1 },

@@ -51,6 +51,7 @@ import {
   type GatewayStateSnapshot,
   normalizeGatewayInstance,
 } from '../../../gateway/pid';
+import { nodeJsonPath } from '../../../node/node-identity';
 
 /** 派生状态：既有状态机七态 + `down`（索引在案但 pid/lock 全缺）。 */
 export type FleetInventoryState = GatewayStateEntry['state'] | 'down';
@@ -60,6 +61,13 @@ export interface FleetInventoryEntry {
   kind: GatewayStateKind;
   instance: string;
   node_id?: string;
+  /**
+   * 节点展示名（additive 可选）：取自 `<data_dir>/node.json` 的 `name`（只读，与
+   * `fleet status` / `ps` 的 `readIdentity` 同口径）。三名一致源——bootstrap 写入
+   * 的 node.json `name` ≡ registry entry.name ≡ roster address.node（同收敛
+   * `resolveNodeIdentity`）。缺失/损坏/无名 ⇒ 省略本字段（前端回落 instance）。
+   */
+  node_name?: string;
   host: string;
   port: number;
   pid: number;
@@ -133,6 +141,27 @@ async function nodeProbeToken(
 }
 
 /**
+ * 只读 `<data_dir>/node.json` 的展示名（与 fleet status/ps `readIdentity` 同口径：
+ * 缺失/损坏/非对象/无名 ⇒ undefined；**不创建、不改写**）。
+ *
+ * node_name 三名一致源：bootstrap 写入的 node.json `name` ≡ registry entry.name ≡
+ * roster address.node（三者同收敛于 `resolveNodeIdentity`）。零配置/旧文件缺 `name`
+ * 时省略字段（前端回落 instance 保旧行为，不猜 hostname）。
+ */
+async function readNodeName(dataDir: string): Promise<string | undefined> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(nodeJsonPath(dataDir), 'utf8'));
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      const name = (parsed as Record<string, unknown>).name;
+      if (typeof name === 'string' && name !== '') return name;
+    }
+  } catch {
+    // 缺失 / 损坏：只读视图不修复、不重建（创建归 resolveNodeIdentity 的启动路径）。
+  }
+  return undefined;
+}
+
+/**
  * 跨舰队只读盘点：索引定位 + 逐舰队权威核态。
  * 同一 (data_dir, kind, node_id) 只 collect 一次（多实例共享快照）；
  * node 条目逐条目派生 probe token（node_id 进缓存键，防跨 node 串 token）。
@@ -152,6 +181,7 @@ export async function fleetInventory(options: FleetInventoryOptions = {}): Promi
   const plane = entries.length > 0 ? await loadLaunchablePlane({ env }) : undefined;
 
   const snapshots = new Map<string, GatewayStateSnapshot>();
+  const nodeNames = new Map<string, string | undefined>();
   const fleets: FleetInventoryEntry[] = [];
   for (const item of entries) {
     const key = `${item.kind}:${item.data_dir}:${item.node_id ?? ''}`;
@@ -165,7 +195,20 @@ export async function fleetInventory(options: FleetInventoryOptions = {}): Promi
       });
       snapshots.set(key, snapshot);
     }
-    fleets.push(await deriveEntry(item, findEntry(snapshot, item.instance), now(), plane, token));
+    // 展示名：按 data_dir 记忆化读一次 node.json（多实例共享目录不重复读）。
+    if (!nodeNames.has(item.data_dir)) {
+      nodeNames.set(item.data_dir, await readNodeName(item.data_dir));
+    }
+    fleets.push(
+      await deriveEntry(
+        item,
+        findEntry(snapshot, item.instance),
+        now(),
+        plane,
+        token,
+        nodeNames.get(item.data_dir),
+      ),
+    );
   }
   return {
     as_of: new Date(now()).toISOString(),
@@ -191,6 +234,7 @@ async function deriveEntry(
   nowMs: number,
   plane: LaunchablePlane | undefined,
   token: string,
+  nodeName?: string,
 ): Promise<FleetInventoryEntry> {
   const instance = normalizeGatewayInstance(item.instance);
   if (entry === undefined || entry.state === 'absent') {
@@ -226,6 +270,7 @@ async function deriveEntry(
         started_at: item.started_at,
         version: item.version,
         ...(item.node_id !== undefined ? { node_id: item.node_id } : {}),
+        ...(nodeName !== undefined ? { node_name: nodeName } : {}),
         ...(item.daemon !== undefined ? { daemon: item.daemon } : {}),
         ...(item.last_heartbeat !== undefined ? { last_heartbeat: item.last_heartbeat } : {}),
         state: probe.state,
@@ -247,6 +292,7 @@ async function deriveEntry(
       started_at: item.started_at,
       version: item.version,
       ...(item.node_id !== undefined ? { node_id: item.node_id } : {}),
+      ...(nodeName !== undefined ? { node_name: nodeName } : {}),
       ...(item.daemon !== undefined ? { daemon: item.daemon } : {}),
       ...(item.last_heartbeat !== undefined ? { last_heartbeat: item.last_heartbeat } : {}),
       state: 'down',
@@ -272,6 +318,7 @@ async function deriveEntry(
     started_at: source.started_at,
     version: source.version,
     ...(source.node_id !== undefined ? { node_id: source.node_id } : {}),
+    ...(nodeName !== undefined ? { node_name: nodeName } : {}),
     ...(source.daemon !== undefined ? { daemon: source.daemon } : {}),
     state: entry.state,
     ...(entry.reason !== undefined ? { reason: entry.reason } : {}),
