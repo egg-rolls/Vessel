@@ -61,6 +61,7 @@ while [ $# -gt 0 ]; do
     --pc-file) PC_FILE="${2:-}"; shift 2 ;;
     --pc-expect-first-error) PC_EXPECT="${2:-}"; shift 2 ;;
     --pc-biome) PC_BIOME=1; shift ;;
+    --keep-raw) KEEP_LOGS_REQUEST=1; shift ;;
     --no-pc) PC_ON=0; shift ;;
     --with-tests) TESTS_ON=1; shift ;;
     --label) LABEL="${2:-}"; shift 2 ;;
@@ -96,7 +97,11 @@ TS_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 LOGDIR=$(mktemp -d 2>/dev/null || true)
 if [ -z "$LOGDIR" ] || [ ! -d "$LOGDIR" ]; then echo "gate-check[3]: mktemp -d 失败" >&2; exit 3; fi
 LOG="$LOGDIR/gate-check.log"
-KEEP_LOGS=0
+# 保留策略（PM 2026-12-11 新规「两次跑的原文都要留」）：
+#   KEEP_LOGS=1（环境变量或 --keep-raw）⇒ **绿跑也保留** raw 目录并打印路径；
+#   默认：绿跑清目录、红跑保留（红跑取证优先）。
+KEEP_LOGS=${KEEP_LOGS:-0}
+[ "${KEEP_LOGS_REQUEST:-0}" -eq 1 ] && KEEP_LOGS=1
 PC_BACKUP=""
 cleanup() {
   # 任何路径退出（含 Ctrl-C）都必须把注入面还原干净。
@@ -308,5 +313,8 @@ echo "protected_paths_touched=0" | tee -a "$LOG"
 if [ "$RC" -ne 0 ]; then
   KEEP_LOGS=1
   echo "raw logs: $LOGDIR（每门 <gate>.log 完整原文；tail 只是显示，不作取证）"
+elif [ "${KEEP_LOGS:-0}" -eq 1 ]; then
+  # 绿跑但显式要求保留（KEEP_LOGS=1 / --keep-raw）：原文同样是证据，不能只在红的时候留。
+  echo "raw logs: $LOGDIR（绿跑·KEEP_LOGS/--keep-raw 要求保留：每门 <gate>.log 完整原文）"
 fi
 exit "$RC"
