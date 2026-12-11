@@ -2,8 +2,8 @@
 title: CLI 命令目录（自动生成）
 kind: current
 triggers: [cli, catalog, 命令表, command-spec, 自动生成, cli-catalog, flags, positionals, schema_hash]
-keywords: [cli-catalog, command-spec, K1c, C-a, schema_hash, 自动生成, 2026-12-10]
-date: 2026-12-10
+keywords: [cli-catalog, command-spec, K1c, C-a, schema_hash, 自动生成, 2026-12-11]
+date: 2026-12-11
 paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.ts]
 ---
 
@@ -11,7 +11,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 
 # CLI 命令目录（command-spec 单源自动生成）
 
-> source_head: `7a60ae3360e0e13d273f6375ec7f0bd95abea9c3` ｜ schema_hash: `b01df7962f8b050159bee518a9aa4acc92977283be4131fb35d8ccbf78376fe5` ｜ 命令数: 156
+> source_head: `6f0a15c3bcc60fc4102bde2e8e227cca3ca49c3e` ｜ schema_hash: `1462e42268fe9843e8c2e2b6f492b968c9719c2ef7e3d84da729cbad250e7d7c` ｜ 命令数: 158
 > 单源＝`src/cli/command-spec/` 各域 `*_SCHEMA`（runtime import，零 codegen 依赖）；flag 语义复用 `src/cli/project.ts` 投射。
 > 本批＝C-a（纯读命令面）；lifecycle 标注（C-b）与幽灵检测（C-c）未含。陈旧检测：`bun run scripts/gen-cli-table.ts --check`。
 
@@ -55,6 +55,8 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
   - `config show` — 查看脱敏配置与来源
   - `config set` — 写入用户配置（ui.language / ui.showReasoning / ui.statusBars / ui.verbosity / ui.showInternalEvents / ui.errorLevel / ui.askUser / observability.showProcessErrors / agent.cwd）
   - `config explain` — 解释单个配置键：逐层值与谁赢（配置溯源）
+  - `config approval` — 审阅/批准暂存的安全键变更（permission/auth/plugins.config）：未批准前不热应用
+  - `config audit` — 查看配置变更审计（谁/何时/哪些键/是否生效）——不记录配置值
   - `config restore` — 列出/恢复配置备份快照（密文信封 + git 全历史；--list 查看，--at 选版写回）
   - `config migrate-secrets` — 明文 api_key 链迁信封（注册形；--dry-run 只读盘点，TTY 确认或 --yes，值零回显）
 - `migrate` — 迁移（默认 dry-run）
@@ -216,6 +218,8 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | `config show` | 查看脱敏配置与来源 | — | --json, --sources, --force(hidden) | ✓ |
 | `config set` | 写入用户配置（ui.language / ui.showReasoning / ui.statusBars / ui.verbosity / ui.showInternalEvents / ui.errorLevel / ui.askUser / observability.showProcessErrors / agent.cwd） | <key> <value> | --json | ✓ |
 | `config explain` | 解释单个配置键：逐层值与谁赢（配置溯源） | <key> | --json | — |
+| `config approval` | 审阅/批准暂存的安全键变更（permission/auth/plugins.config）：未批准前不热应用 | <list\|show\|approve\|reject> [id] | --json, --all | ✓ |
+| `config audit` | 查看配置变更审计（谁/何时/哪些键/是否生效）——不记录配置值 | — | --json, --limit | — |
 | `config restore` | 列出/恢复配置备份快照（密文信封 + git 全历史；--list 查看，--at 选版写回） | — | --list, --at, --json | ✓ |
 | `config migrate-secrets` | 明文 api_key 链迁信封（注册形；--dry-run 只读盘点，TTY 确认或 --yes，值零回显） | — | --dry-run, --yes, --credential-id, --json | — |
 | `migrate` | 迁移（默认 dry-run） | — | --from*, --to*, --apply, --json, --source | — |

@@ -1,8 +1,8 @@
 {
-  "source_head": "7a60ae3360e0e13d273f6375ec7f0bd95abea9c3",
-  "generated_at": "2026-12-10T13:02:32.163Z",
-  "schema_hash": "b01df7962f8b050159bee518a9aa4acc92977283be4131fb35d8ccbf78376fe5",
-  "command_count": 156,
+  "source_head": "6f0a15c3bcc60fc4102bde2e8e227cca3ca49c3e",
+  "generated_at": "2026-12-11T04:39:42.012Z",
+  "schema_hash": "1462e42268fe9843e8c2e2b6f492b968c9719c2ef7e3d84da729cbad250e7d7c",
+  "command_count": 158,
   "commands": [
     {
       "path": ["demo"],
@@ -1297,6 +1297,66 @@
           "required": false,
           "placeholder": null,
           "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["config", "approval"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.configApproval",
+      "summary": {
+        "zh-CN": "审阅/批准暂存的安全键变更（permission/auth/plugins.config）：未批准前不热应用",
+        "en": "review/approve staged safety-key changes (permission/auth/plugins.config): not hot-applied until approved"
+      },
+      "positionals": "<list|show|approve|reject> [id]",
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--all",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.all"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["config", "audit"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.configAudit",
+      "summary": {
+        "zh-CN": "查看配置变更审计（谁/何时/哪些键/是否生效）——不记录配置值",
+        "en": "show the config change audit trail (actor, time, key paths, applied/not) — values are never recorded"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--limit",
+          "type": "number",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<n>",
+          "help_key": "flag.limit"
         }
       ],
       "has_validate": false,
