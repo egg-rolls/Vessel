@@ -78,7 +78,16 @@ export type ConfigBackupSource = 'writer' | 'watch' | 'init';
  * 字段名/分级词冻结，零第二套归属形状。
  */
 export interface ConfigBackupAttribution {
-  kind: 'rpc' | 'member-tool' | 'unknown-external' | 'init' | 'cli' | 'migration' | 'plugin';
+  kind:
+    | 'rpc'
+    | 'member-tool'
+    | 'unknown-external'
+    | 'init'
+    | 'cli'
+    | 'migration'
+    | 'plugin'
+    /** 配置暂存面自己写回文件（安全键回退/批准），非人类直写。 */
+    | 'staging';
   confidence: 'authoritative' | 'heuristic' | 'unknown';
   /** RPC caller / 疑似写者的 agent 持久身份 id。 */
   agent?: string;
