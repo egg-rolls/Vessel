@@ -2197,7 +2197,7 @@ async function readBlockPrefixUntilPageFull(
   const size = info.size;
   let offset = 0;
   let window = LAZY_BLOCK_FIRST_BYTES;
-  let buffer = Buffer.alloc(0);
+  let buffer: Buffer<ArrayBufferLike> = Buffer.alloc(0);
   for (;;) {
     const chunk = await readFileWindow(path, offset, Math.min(window, size - offset));
     if (chunk === undefined) return undefined;
