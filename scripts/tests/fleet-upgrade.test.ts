@@ -324,11 +324,17 @@ describe('upgrade · recovery 块（PM §10）', () => {
       backupPorcelain: 3,
       restoreExecuted: true,
     });
-    expect(recovery).not.toBeNull();
-    expect(recovery!.backup_path).toBe(backup);
-    expect(recovery!.backup_porcelain).toBe(3);
-    expect(recovery!.restore_hint).toContain(backup);
-    expect(recovery!.restore_hint).toBe(`git -C D:/Application/APP/Vessel/Vessel apply ${backup}`);
+    const block = recovery;
+    if (block === null) throw new Error('recovery_block_missing'); // 路径按宿主记法归一（win32 下 /mnt/d/… → D:/…；其余平台原样）——两字段同源
+
+    const expectBackup = toHostPath(backup);
+    expect(block.backup_path).toBe(expectBackup);
+    expect(block.backup_porcelain).toBe(3);
+    // 判件④：hint 里的路径与 backup_path **逐字一致**
+    expect(block.restore_hint).toContain(block.backup_path);
+    expect(block.restore_hint).toBe(
+      `git -C D:/Application/APP/Vessel/Vessel apply ${expectBackup}`,
+    );
   });
 
   it('未执行 restore ⇒ recovery=null（不虚构备份路径·§10.2）', () => {
@@ -389,7 +395,7 @@ function tmpDataDir(): string {
 
 async function runUpgrade(
   overrides: UpgradeCommandOptions = {},
-): Promise<{ code: number; receipt: UpgradeReceipt | null; written: UpgradeReceipt[] }> {
+): Promise<{ code: number; receipt: UpgradeReceipt; written: UpgradeReceipt[] }> {
   const written: UpgradeReceipt[] = [];
   const opts = baseOptions({
     ...overrides,
@@ -399,7 +405,10 @@ async function runUpgrade(
     },
   });
   const code = await upgradeCommand(opts);
-  return { code, receipt: written.at(-1) ?? null, written };
+  const receipt = written.at(-1);
+  // 任何结局都必须落审计（PM §8.2②）——没写就是 bug，测试直接炸，而不是让断言静默跳过
+  if (receipt === undefined) throw new Error('audit_not_written');
+  return { code, receipt, written };
 }
 
 describe('upgrade · 全链路 seam（成功路径）', () => {
@@ -407,25 +416,24 @@ describe('upgrade · 全链路 seam（成功路径）', () => {
     const report = facts();
     const { code, receipt } = await runUpgrade({ facts: async () => ({ report, incomplete: [] }) });
     expect(code).toBe(0);
-    expect(receipt).not.toBeNull();
-    expect(receipt!.status).toBe('success');
-    expect(receipt!.incomplete).toEqual([]);
-    expect(receipt!.steps.map((s) => `${s.name}:${s.status}`)).toEqual([
+    expect(receipt.status).toBe('success');
+    expect(receipt.incomplete).toEqual([]);
+    expect(receipt.steps.map((s) => `${s.name}:${s.status}`)).toEqual([
       'preflight:pass',
       'execute:pass',
       'verify:pass',
       'rollback:skipped',
     ]);
     // 同源同值：不是「抄一份」，是同一对象
-    expect(receipt!.verify.facts).toBe(report);
+    expect(receipt.verify.facts).toBe(report);
     // 树面四字段齐（PM 判件②）
-    expect(receipt!.repo_root).toBe('/repo');
-    expect(receipt!.before_head).toBe(PIN);
+    expect(receipt.repo_root).toBe('/repo');
+    expect(receipt.before_head).toBe(PIN);
     // 判件⑥「一处真相」：prev_head 与 before_head 同一变量（同一值，禁 reflog/HEAD@{1}）
-    expect(receipt!.prev_head).toBe(receipt!.before_head);
-    expect(receipt!.after_head).toBe(TARGET);
-    expect(receipt!.residue.state).toBe('none');
-    expect(receipt!.audit_path).toContain('last-upgrade.json');
+    expect(receipt.prev_head).toBe(receipt.before_head);
+    expect(receipt.after_head).toBe(TARGET);
+    expect(receipt.residue.state).toBe('none');
+    expect(receipt.audit_path).toContain('last-upgrade.json');
   });
 
   it('审计文件 shape：schema_version ＋ rollback_target{commit,kind,pinned_at}（任何结局都写）', async () => {
@@ -470,10 +478,10 @@ describe('upgrade · 失败面（PM 判件①③⑤）', () => {
     });
     expect(code).toBe(1);
     expect(advanced).toBe(0);
-    expect(receipt!.status).toBe('failed');
-    expect(receipt!.failed_step).toBe('preflight');
-    expect(receipt!.steps.find((s) => s.name === 'execute')?.status).toBe('skipped');
-    expect(receipt!.recovery).toBeNull();
+    expect(receipt.status).toBe('failed');
+    expect(receipt.failed_step).toBe('preflight');
+    expect(receipt.steps.find((s) => s.name === 'execute')?.status).toBe('skipped');
+    expect(receipt.recovery).toBeNull();
   });
 
   it('tree_advance_blocked（restore 前拒绝）⇒ recovery=null＋recovery_reason，reason 闭集内', async () => {
@@ -488,15 +496,15 @@ describe('upgrade · 失败面（PM 判件①③⑤）', () => {
       }),
     });
     expect(code).toBe(1);
-    expect(receipt!.status).toBe('failed');
-    expect(receipt!.failed_step).toBe('execute');
-    expect(receipt!.steps.find((s) => s.name === 'execute')?.reason_code).toBe(
+    expect(receipt.status).toBe('failed');
+    expect(receipt.failed_step).toBe('execute');
+    expect(receipt.steps.find((s) => s.name === 'execute')?.reason_code).toBe(
       'tree_advance_blocked',
     );
-    expect(receipt!.recovery).toBeNull();
-    expect(receipt!.recovery_reason).toBe('restore_not_executed');
+    expect(receipt.recovery).toBeNull();
+    expect(receipt.recovery_reason).toBe('restore_not_executed');
     expect(ALLOWED_REASON_CODES).toContain(
-      receipt!.steps.find((s) => s.name === 'execute')?.reason_code as string,
+      receipt.steps.find((s) => s.name === 'execute')?.reason_code as string,
     );
   });
 
@@ -515,11 +523,12 @@ describe('upgrade · 失败面（PM 判件①③⑤）', () => {
       }),
     });
     expect(code).toBe(1);
-    expect(receipt!.failed_step).toBe('execute');
-    expect(receipt!.recovery).not.toBeNull();
-    expect(receipt!.recovery!.backup_path).toBe(toHostPath(backup));
-    expect(receipt!.recovery!.backup_porcelain).toBe(2);
-    expect(receipt!.recovery!.restore_hint).toBe(`git -C /repo apply ${toHostPath(backup)}`);
+    expect(receipt.failed_step).toBe('execute');
+    const block = receipt.recovery;
+    if (block === null) throw new Error('recovery_block_missing');
+    expect(block.backup_path).toBe(toHostPath(backup));
+    expect(block.backup_porcelain).toBe(2);
+    expect(block.restore_hint).toBe(`git -C /repo apply ${toHostPath(backup)}`);
   });
 
   it('「restore 已执行后失败」格·restart 失败 ⇒ recovery 必带', async () => {
@@ -534,8 +543,8 @@ describe('upgrade · 失败面（PM 判件①③⑤）', () => {
       restart: async () => ({ ok: false, reason_code: null }),
     });
     expect(code).toBe(1);
-    expect(receipt!.failed_step).toBe('execute');
-    expect(receipt!.recovery?.backup_path).toBe(toHostPath(backup));
+    expect(receipt.failed_step).toBe('execute');
+    expect(receipt.recovery?.backup_path).toBe(toHostPath(backup));
   });
 
   it('verify 非 pass ∧ 回滚 proven ⇒ partial、exit 1、回滚带 facts 取证', async () => {
@@ -551,11 +560,11 @@ describe('upgrade · 失败面（PM 判件①③⑤）', () => {
       },
     });
     expect(code).toBe(1);
-    expect(receipt!.status).toBe('partial');
-    expect(receipt!.failed_step).toBe('verify');
-    expect(receipt!.rollback.performed).toBe(true);
-    expect(receipt!.rollback.effect).toBe('proven');
-    expect(receipt!.rollback.evidence).toEqual({
+    expect(receipt.status).toBe('partial');
+    expect(receipt.failed_step).toBe('verify');
+    expect(receipt.rollback.performed).toBe(true);
+    expect(receipt.rollback.effect).toBe('proven');
+    expect(receipt.rollback.evidence).toEqual({
       facts_boot_commit: PIN,
       pin_commit: PIN,
       equal: true,
@@ -576,14 +585,14 @@ describe('upgrade · 失败面（PM 判件①③⑤）', () => {
       facts: async () => ({ report: bootstrap, incomplete: ['changes'] }),
     });
     expect(code).toBe(1);
-    expect(receipt!.rollback_target).toEqual({ commit: null, kind: 'none', pinned_at: NOW });
-    expect(receipt!.rollback.performed).toBe(false);
-    expect(receipt!.rollback.effect).toBe('none');
-    expect(receipt!.rollback.reason_code).toBe('pin_unavailable');
-    expect(receipt!.status).toBe('failed');
-    expect(receipt!.incomplete).toContain('changes');
+    expect(receipt.rollback_target).toEqual({ commit: null, kind: 'none', pinned_at: NOW });
+    expect(receipt.rollback.performed).toBe(false);
+    expect(receipt.rollback.effect).toBe('none');
+    expect(receipt.rollback.reason_code).toBe('pin_unavailable');
+    expect(receipt.status).toBe('failed');
+    expect(receipt.incomplete).toContain('changes');
     // 不变量：verify 非 pass ⇒ 绝不 success
-    expect(receipt!.verify.result).not.toBe('pass');
+    expect(receipt.verify.result).not.toBe('pass');
   });
 
   it('verify inconclusive 也触发回滚（不可证不许默认成功）', async () => {
@@ -594,8 +603,8 @@ describe('upgrade · 失败面（PM 判件①③⑤）', () => {
     const { receipt } = await runUpgrade({
       facts: async () => ({ report: queue.shift() ?? afterRollback, incomplete: ['changes'] }),
     });
-    expect(receipt!.verify.result).toBe('inconclusive');
-    expect(receipt!.rollback.performed).toBe(true);
+    expect(receipt.verify.result).toBe('inconclusive');
+    expect(receipt.rollback.performed).toBe(true);
   });
 
   it('回滚树失败 ⇒ rollback_failed 且 status=failed（不是 partial）', async () => {
@@ -613,10 +622,10 @@ describe('upgrade · 失败面（PM 判件①③⑤）', () => {
         return TREE_OK;
       },
     });
-    expect(receipt!.rollback.performed).toBe(true);
-    expect(receipt!.rollback.effect).toBe('failed');
-    expect(receipt!.rollback.reason_code).toBe('rollback_failed');
-    expect(receipt!.status).toBe('failed');
+    expect(receipt.rollback.performed).toBe(true);
+    expect(receipt.rollback.effect).toBe('failed');
+    expect(receipt.rollback.reason_code).toBe('rollback_failed');
+    expect(receipt.status).toBe('failed');
   });
 });
 
@@ -655,7 +664,6 @@ describe('upgrade · 不变量与闭集（机器可查）', () => {
     ];
     for (const scenario of scenarios) {
       const { receipt } = await runUpgrade(scenario);
-      expect(receipt).not.toBeNull();
       for (const code of collectReasonCodes(receipt!)) {
         expect(ALLOWED_REASON_CODES).toContain(code);
       }
@@ -665,28 +673,28 @@ describe('upgrade · 不变量与闭集（机器可查）', () => {
   it('status=success ⇒ incomplete=[] ∧ verify=pass；status≠success ⇒ exit≠0', async () => {
     const okRun = await runUpgrade({});
     expect(okRun.code).toBe(0);
-    expect(okRun.receipt!.status).toBe('success');
-    expect(okRun.receipt!.incomplete).toEqual([]);
-    expect(okRun.receipt!.verify.result).toBe('pass');
+    expect(okRun.receipt.status).toBe('success');
+    expect(okRun.receipt.incomplete).toEqual([]);
+    expect(okRun.receipt.verify.result).toBe('pass');
     const badRun = await runUpgrade({
       restart: async () => ({ ok: false, reason_code: null }),
     });
     expect(badRun.code).not.toBe(0);
-    expect(badRun.receipt!.status).not.toBe('success');
+    expect(badRun.receipt.status).not.toBe('success');
   });
 
   it('inputs_digest 只哈希内容面：as_of 变同值、状态变则变', async () => {
     const a = await runUpgrade({});
     const b = await runUpgrade({ now: () => NOW + 99_000 });
-    expect(a.receipt!.inputs_digest).toBe(b.receipt!.inputs_digest);
+    expect(a.receipt.inputs_digest).toBe(b.receipt.inputs_digest);
     const c = await runUpgrade({
       facts: async () => ({
         report: facts({ main_commit: 'cccc3333cccc3333cccc3333cccc3333cccc3333' }),
         incomplete: [],
       }),
     });
-    expect(c.receipt!.inputs_digest).not.toBe(a.receipt!.inputs_digest);
-    expect(computeUpgradeInputsDigest(a.receipt!)).toBe(a.receipt!.inputs_digest as string);
+    expect(c.receipt.inputs_digest).not.toBe(a.receipt.inputs_digest);
+    expect(computeUpgradeInputsDigest(a.receipt!)).toBe(a.receipt.inputs_digest as string);
   });
 
   it('reason 闭合集常量写死（扩展语义须报 main）', () => {

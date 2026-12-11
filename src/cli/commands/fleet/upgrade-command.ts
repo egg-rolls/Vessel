@@ -690,10 +690,15 @@ export const advanceTreeDefault: TreeAdvanceSeam = async (input) => {
  * 探针一旦执行脚本就等于真的做了 backup+restore（把待取证的未提交改动提前吃掉，
  * A4 首跑就被这个 bug 咬到：`backup_path=null` 但 `restore_executed=true`）。
  */
-export function treeSyncSupportsPrevHead(repoRoot: string, readText?: (path: string) => string): string[] {
+export function treeSyncSupportsPrevHead(
+  repoRoot: string,
+  readText?: (path: string) => string,
+): string[] {
   const read = readText ?? ((path: string) => readFileSync(path, 'utf8'));
   try {
-    return read(join(repoRoot, 'scripts', 'tree-sync.sh')).includes('--prev-head') ? ['--prev-head'] : [];
+    return read(join(repoRoot, 'scripts', 'tree-sync.sh')).includes('--prev-head')
+      ? ['--prev-head']
+      : [];
   } catch {
     return [];
   }
