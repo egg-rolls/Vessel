@@ -15,6 +15,11 @@
 #
 # 用法：scripts/tree-guard.sh [--quiet]   退出 0=放行 1=拒跑 2=环境错
 set -uo pipefail
+# `--refresh` 显式 opt-in：先 `git update-index --refresh`（**会写索引**，属共享树写面动作，
+# 故不进默认路径——默认用只读的内容级判据 `git diff HEAD`）。
+case " $* " in
+  *" --refresh "*) git update-index -q --refresh 2>/dev/null || true ;;
+esac
 top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "tree-guard: not a git repo" >&2; exit 2; }
 cd "$top" || exit 2
 head_sha=$(git rev-parse HEAD 2>/dev/null) || { echo "tree-guard: cannot read HEAD" >&2; exit 2; }
@@ -30,6 +35,35 @@ else
 fi
 porc=0
 [ -z "$status_all" ] || porc=$(printf '%s\n' "$status_all" | wc -l | tr -d ' ')
+
+# 内容级判据（PM 2026-12-11）：`git status` 的 porcelain 会受「并发写索引/工作树」的半写状态
+# 影响（一次读到 8 项、再读为 0），**不能只取一次就下结论**。真脏判定只认内容：
+# `git diff HEAD --name-only` 为空 ⇒ clean；`git diff` 自身失败 ⇒ fail-closed 拒跑。
+content_list=$(git diff HEAD --name-only 2>/dev/null)
+content_rc=$?
+if [ "$content_rc" -ne 0 ]; then
+  echo "REFUSE(build/gate/evidence): 内容级判据不可读（git diff HEAD 失败·fail-closed）" >&2
+  echo "  HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc" >&2
+  exit 1
+fi
+content_n=0
+[ -z "$content_list" ] || content_n=$(printf '%s\n' "$content_list" | grep -c .)
+
+# 二次读取（PM 要求·窗口前就要）：porcelain≠0 而内容干净时，间隔 ≥300ms 再读一次；
+# 两次一致才把 porcelain 写进回执；不一致 ⇒ 标 `unstable_index_read` 并按内容级放行
+# （半写状态的读数不可信，但内容与 HEAD 一致是可信的）。
+unstable_index_read=0
+if [ "$porc" != "0" ] && [ "$content_n" = "0" ]; then
+  sleep 0.35
+  status_second=$(git status --porcelain=v1 2>/dev/null) || status_second="__ERR__"
+  status_second_count=0
+  [ -z "$status_second" ] || status_second_count=$(printf '%s\n' "$status_second" | wc -l | tr -d ' ')
+  if [ "$status_second" != "$status_all" ]; then
+    unstable_index_read=1
+    status_all="$status_second"
+    porc=$status_second_count
+  fi
+fi
 
 # 计数单一口径（scripts/tree-counts.sh·tracked=<n> untracked=<n>）：分类不出 ⇒ 非 0 且
 # 输出 counts=unavailable(...)，本脚本据此拒跑（fail-closed，绝不回落 0/0）。
@@ -62,14 +96,14 @@ if [ "$porc" != "0" ]; then
   counts=$(printf '%s\n' "$status_all" | counts_from_stdin)
   counts_rc=$?
 fi
-if [ "$counts_rc" -ne 0 ]; then
-  echo "REFUSE(build/gate/evidence): counts unavailable（fail-closed，不印 0）— $counts" >&2
-  echo "  HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc" >&2
-  echo "  → 无法把 porcelain 行分类成 tracked/untracked；先人工核 git status --porcelain=v1 原文。" >&2
-  exit 1
-fi
 tracked_n=$(printf '%s' "$counts" | sed -n 's/^tracked=\([0-9][0-9]*\) untracked=.*/\1/p')
 untracked_n=$(printf '%s' "$counts" | sed -n 's/^tracked=[0-9][0-9]* untracked=\([0-9][0-9]*\)$/\1/p')
+# stat 噪声＝porcelain 报「已跟踪变化」但内容级干净的条数（只在两者不一致时非零）。
+stat_noise=0
+if [ -n "${tracked_n:-}" ] && [ "$content_n" = "0" ] && [ "$tracked_n" -gt 0 ]; then
+  stat_noise=$tracked_n
+fi
+receipt_counts="porcelain=$porc (stat_noise=$stat_noise) content_dirty=$content_n ${counts}"
 
 print_untracked() {
   [ "${untracked_n:-0}" = "0" ] && return 0
@@ -79,28 +113,36 @@ print_untracked() {
 }
 
 reason=()
-if [ -z "$tracked_n" ]; then
-  reason+=("$counts（porcelain=$porc 但分类不出·fail-closed）")
-elif [ "$tracked_n" -gt 0 ]; then
-  reason+=("tracked=$tracked_n dirty (tracked 内容级脏)")
+# 真脏只认内容级（PM：porcelain 受半写状态影响，不可单独定生死）。
+if [ "$content_n" -gt 0 ]; then
+  reason+=("content_dirty=$content_n（内容与 HEAD 不一致）")
 fi
 if [ -z "$main_sha" ]; then
   reason+=("main ref unreadable")
 elif [ "$head_sha" != "$main_sha" ]; then
   reason+=("HEAD≠main (HEAD=${head_sha:0:9} main=${main_sha:0:9})")
 fi
+if [ "$counts_rc" -ne 0 ] && [ "$content_n" -gt 0 ]; then
+  reason+=("$counts（分类不出·fail-closed）")
+fi
 if [ "${#reason[@]}" -ne 0 ]; then
   echo "REFUSE(build/gate/evidence): tree NOT aligned — ${reason[*]}" >&2
-  echo "  HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $counts" >&2
-  printf '%s\n' "$status_all" | awk 'substr($0,1,2)!="??"{ print "  " $0 }' | head -40 >&2
+  echo "  HEAD=$head_sha main=$main_sha branch=$branch $receipt_counts" >&2
+  printf '%s\n' "$content_list" | grep . | awk '{ print "  content: " $0 }' | head -40 >&2
   print_untracked
   echo "  → run scripts/tree-sync.sh to back up + sync tracked changes to HEAD, then retry." >&2
   exit 1
 fi
 if [ "${1:-}" != "--quiet" ]; then
-  echo "OK: tree aligned — HEAD=$head_sha == main, branch=$branch, porcelain=$porc $counts"
+  echo "OK: tree aligned — HEAD=$head_sha == main, branch=$branch, $receipt_counts"
+  if [ "$unstable_index_read" = "1" ]; then
+    echo "  note: unstable_index_read —— 两次 porcelain 读数不一致（并发写索引/工作树的半写状态）；按内容级判据放行。"
+  fi
+  if [ "$stat_noise" -gt 0 ]; then
+    echo "  note: stat 噪声 $stat_noise 项（porcelain 报改动但内容与 HEAD 一致）⇒ 不拒跑；**不要为此加 --force**。"
+  fi
   if [ "${untracked_n:-0}" != "0" ]; then
-    echo "  note: tracked=0 是逐行分类结果（不是没检查）；untracked 保留、构建/取证可继续。"
+    echo "  note: content_dirty=0 是内容级判据结果（不是没检查）；untracked 保留、构建/取证可继续。"
     print_untracked
   fi
 fi
