@@ -34,6 +34,12 @@ export interface NodeInfo {
   status: 'idle' | 'busy' | 'draining';
   current_run_id?: string;
   current_session_id?: string;
+  /**
+   * ADR-110 决定3（q-upgrade-loop additive）：本进程 boot 时冻结的代码 checkout git HEAD。
+   * 无 git（发布 tarball / 未装 git）⇒ 字段缺失——**不知道≠不一致**，消费面据此保持
+   * 「不可读」而不是编一个 commit。`restart --preflight` 的 `deploy.running_commit` 同源。
+   */
+  boot_commit?: string;
   capabilities: {
     tools: string[];
     provider?: string;

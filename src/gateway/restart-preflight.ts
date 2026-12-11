@@ -24,10 +24,11 @@
  *   started_at」暴露这段真空窗（restart_vacuum），不假设 accepted 已生效。
  * - **pid 变化 ≠ engine 已就绪**：node 重启后 tools-engine child ready 可滞后 ≈6min
  *   （15:03:42Z → 15:09:41Z）。预检对刚重启的节点给出 engine_ready_unverified 提示。
- * - **running commit 今日不可读**：`health.get` node 面无 commit/build（R-19
- *   q-deploy-state-visibility 前置）⇒ `deploy.running_commit` 恒为 `'unavailable'`，
- *   只给「本地 checkout commit／运行 version／started_at 是否早于 checkout commit」
- *   这三项可核事实，**不臆造确实一致的 commit**。
+ * - **running commit 可读（ADR-110 决定3 / q-upgrade-loop）**：`health.get` node 带
+ *   `boot_commit`（进程 boot 时冻结的代码 git HEAD，无 git 时字段缺失）⇒
+ *   `deploy.running_commit` 由它填充；节点未报（旧节点 / 无 git）时仍为 `'unavailable'`，
+ *   **不臆造确实一致的 commit**。另给「本地 checkout commit／运行 version／started_at
+ *   是否早于 checkout commit」三项可核事实。
  * - **endpoint 无效必须 fail-loud**（owner 知会·R-25）：节点自报 `endpoint:0` 时
  *   预检不得据此静默放行（`endpoint_invalid` ⇒ can=false），记录面缺陷另由
  *   registry-identity 卡修。
@@ -56,6 +57,11 @@ export interface NodeIdentity {
   node_id?: string;
   endpoint?: string;
   status?: string;
+  /**
+   * 运行代码的 git HEAD（ADR-110 决定3：health.get node.boot_commit，进程 boot 时冻结）。
+   * 旧节点 / 无 git checkout ⇒ 缺失（不臆造）。
+   */
+  boot_commit?: string;
 }
 
 /** 未消费重启预约（read-only 观测；消费方＝编排者）。 */
@@ -114,7 +120,11 @@ export interface RestartPreflightReport {
     local_version: string;
     version_match?: boolean;
     checkout_commit?: string;
-    running_commit: 'unavailable';
+    /**
+     * 运行中进程的代码 commit（＝health.get node.boot_commit，boot 冻结）。
+     * 节点未报（旧节点 / 无 git）时保持哨兵值 `'unavailable'`——**不臆造**。
+     */
+    running_commit: string;
     /** 记录 started_at 早于 checkout commit 时刻 ⇒ 运行代码可证不是最新 checkout。 */
     predates_checkout?: boolean;
     note: string;
@@ -445,9 +455,16 @@ export async function evaluateRestartPreflight(
       local_version: input.local_version,
       ...(versionMatch !== undefined ? { version_match: versionMatch } : {}),
       ...(input.checkout_commit !== undefined ? { checkout_commit: input.checkout_commit } : {}),
-      running_commit: 'unavailable',
+      running_commit: identity?.boot_commit ?? 'unavailable',
       ...(predatesCheckout !== undefined ? { predates_checkout: predatesCheckout } : {}),
-      note: 'running commit 今日无读取面（health.get node 无 commit/build）⇒ 只能核 version／started_at；commit 面归 R-19 q-deploy-state-visibility。',
+      note:
+        identity?.boot_commit === undefined
+          ? '节点未自报 boot_commit（旧节点或无 git checkout）⇒ running commit 不可读；只能核 version／started_at（commit 面归 R-19 q-deploy-state-visibility）。'
+          : input.checkout_commit === undefined
+            ? 'running commit＝health.get node.boot_commit（boot 冻结）；本地无 checkout commit 可对照。'
+            : input.checkout_commit === identity.boot_commit
+              ? 'running commit＝health.get node.boot_commit；与 checkout_commit 相同（运行代码即当前 checkout）。'
+              : 'running commit＝health.get node.boot_commit；与 checkout_commit 不同 ⇒ 运行代码不是当前 checkout，重启才会拾新码。',
     },
     reservation,
     restart_vacuum: vacuum,

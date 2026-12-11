@@ -81,6 +81,41 @@ describe('restart preflight · pid 一致性（验收①②）', () => {
     expect(report.running.identity_source).toBe('record+health');
   });
 
+  it('health.get 自报 boot_commit ⇒ deploy.running_commit 同源填充（不再恒 unavailable）', async () => {
+    const report = await evaluateRestartPreflight(
+      baseInput({
+        checkout_commit: 'ee50dd45',
+        probeNodeIdentity: async () => ({
+          pid: 4242,
+          started_at: NOW - 60 * 60_000,
+          node_id: 'n1',
+          endpoint: 'http://127.0.0.1:8644',
+          status: 'idle',
+          boot_commit: '3ec224c3',
+        }),
+      }),
+    );
+    expect(report.deploy.running_commit).toBe('3ec224c3');
+    expect(report.deploy.checkout_commit).toBe('ee50dd45');
+    expect(report.deploy.note).toContain('boot');
+  });
+
+  it('health.get 未自报 boot_commit（旧节点/无 git）⇒ running_commit 保持 unavailable 不臆造', async () => {
+    const report = await evaluateRestartPreflight(
+      baseInput({
+        probeNodeIdentity: async () => ({
+          pid: 4242,
+          started_at: NOW - 60 * 60_000,
+          node_id: 'n1',
+          endpoint: 'http://127.0.0.1:8644',
+          status: 'idle',
+        }),
+      }),
+    );
+    expect(report.deploy.running_commit).toBe('unavailable');
+    expect(report.deploy.note).toContain('不可读');
+  });
+
   it('记录 pid 已死但节点活着（health pid 不同）⇒ can=false 且原因＝「pid 与进程不一致」', async () => {
     const report = await evaluateRestartPreflight(
       baseInput({

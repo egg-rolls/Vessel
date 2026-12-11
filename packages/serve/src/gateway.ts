@@ -27,6 +27,7 @@ import { guardListenerInheritance } from '@vessel-agent/core/socket-inherit-guar
 import { createAgentRegistry } from './agents-registry.js';
 import { MethodRateLimiter } from './auth/ratelimit.js';
 import { ClientBackpressure } from './backpressure.js';
+import { resolveBootCommit } from './boot-commit.js';
 import type { CapabilityAuditEntry } from './capability-audit.js';
 import {
   type DurableCheckpointLike,
@@ -1545,6 +1546,12 @@ export function startGateway(opts: GatewayOptions): Gateway {
   /** 0.9 事务代际：进程启动时生成一次，随 hello / peer 记录传播（重启即变化）。 */
   const incarnation = randomUUID().replace(/-/g, '').slice(0, 12);
   const startedAt = Date.now();
+  /**
+   * ADR-110 决定3：boot_commit＝本进程启动时运行的代码 checkout 的 git HEAD，
+   * **boot 时冻结一次**（checkout 后续前进不改本进程身份）；无 git ⇒ undefined 不臆造。
+   * 随 health.get node 暴露（additive），preflight deploy.running_commit 同源填充。
+   */
+  const bootCommit = resolveBootCommit();
   const maxBodyBytes = opts.maxBodyBytes ?? DEFAULT_MAX_BODY;
   // 0.12：可被 `reconfigure()` 热替换；后续请求在读取点看到新值。
   let allowedOrigins = normalizeAllowedOrigins(opts.allowedOrigins);
@@ -1848,6 +1855,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
       status: currentRunId === undefined ? 'idle' : 'busy',
       ...(currentRunId !== undefined ? { current_run_id: currentRunId } : {}),
       ...(currentSessionId !== undefined ? { current_session_id: currentSessionId } : {}),
+      // ADR-110 决定3：boot 冻结的代码 commit；无 git ⇒ 字段缺失（不臆造）。
+      ...(bootCommit !== undefined ? { boot_commit: bootCommit } : {}),
       capabilities: {
         tools,
         // 可选槽：当前 config 的 provider/model（未注入 config 时不填）。

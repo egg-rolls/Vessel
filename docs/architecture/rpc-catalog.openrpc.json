@@ -105,6 +105,9 @@
                 "current_session_id": {
                   "type": "string"
                 },
+                "boot_commit": {
+                  "type": "string"
+                },
                 "capabilities": {
                   "type": "object",
                   "required": ["tools", "max_concurrency", "protocol"],
@@ -9374,7 +9377,7 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:0aa1541e049876583743b0c9a0daaf83021c6ae9706438d2319ac9ddd394a6c2",
+  "x-schema-hash": "sha256:020e41fa379957d735d22bda46d214404001268bc96d49519eec7ddf3fceac63",
   "x-config-schema-version": 1,
   "x-ghosts": [],
   "x-unregistered": [

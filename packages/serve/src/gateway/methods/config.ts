@@ -674,6 +674,8 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
               status: { type: 'string', enum: ['idle', 'busy', 'draining'] },
               current_run_id: { type: 'string' },
               current_session_id: { type: 'string' },
+              /** ADR-110 决定3 additive：boot 冻结的代码 commit（无 git 时缺失·非 required）。 */
+              boot_commit: { type: 'string' },
               capabilities: {
                 type: 'object',
                 required: ['tools', 'max_concurrency', 'protocol'],

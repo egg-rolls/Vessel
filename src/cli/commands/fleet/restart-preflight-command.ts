@@ -122,6 +122,7 @@ function createIdentityProbe(options: {
           node_id?: unknown;
           endpoint?: unknown;
           status?: unknown;
+          boot_commit?: unknown;
         };
       };
       const node = result.node;
@@ -137,6 +138,10 @@ function createIdentityProbe(options: {
           : {}),
         ...(typeof node.endpoint === 'string' ? { endpoint: node.endpoint } : {}),
         ...(typeof node.status === 'string' ? { status: node.status } : {}),
+        // ADR-110 决定3：运行代码 commit（boot 冻结）；旧节点不报 ⇒ 省略（不臆造）。
+        ...(typeof node.boot_commit === 'string' && node.boot_commit !== ''
+          ? { boot_commit: node.boot_commit }
+          : {}),
       };
     } catch {
       return undefined; // benign: 预览探测失败＝身份不可核，由预检如实降级（不静默放行）。
