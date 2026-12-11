@@ -654,8 +654,9 @@ export const advanceTreeDefault: TreeAdvanceSeam = async (input) => {
   }
 
   // ④ sync 到新 HEAD（同一事务内对齐索引/工作树）。
-  const resyncHead = headOf(repoRoot) ?? targetCommit;
-  const resync = runScript('scripts/tree-sync.sh', prevHeadArgs(repoRoot, resyncHead), repoRoot);
+  // resync 的滞后基线**仍是 beforeHead**（ff 前那个提交）：ff 之后工作树若停在旧内容，
+  // 它等于的是 `beforeHead` 的 blob，不是新 HEAD 的 blob ⇒ 传新 HEAD 会把纯滞后误判成「有人在写」。
+  const resync = runScript('scripts/tree-sync.sh', prevHeadArgs(repoRoot, beforeHead), repoRoot);
   detail.push(`[resync] rc=${resync.code}`);
   if (!resync.ok) {
     return {
