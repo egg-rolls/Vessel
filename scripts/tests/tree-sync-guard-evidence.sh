@@ -60,17 +60,21 @@ makelag() { # $1=dir $2=c1
 # 也就是说**它操作的是「调用者所在目录」的仓**，不是脚本自己所在的仓。
 # （第一版证据脚本没 cd，结果对我自己的工作树跑了一次 sync、还把自己的未提交改动恢复掉了——
 #  这条惨痛教训正是「必须断言 --show-toplevel」的理由，PM #18 同理。）
+# 新语义（q-tree-sync-repo-root）：必须显式 --repo=<abs>，否则 rc=2 且不动手。
 run() { # $1=dir 其余=参数 —— 裸执行取 rc（禁管道）
   local d=$1; shift
-  OUT=$(cd "$d" && bash scripts/tree-sync.sh "$@" 2>&1); RC=$?
+  OUT=$(cd "$d" && bash scripts/tree-sync.sh "--repo=$d" "$@" 2>&1); RC=$?
 }
+
+# 不带 --repo 的裸跑（专用于 repo-root A1）
+run_norepo() { local d=$1; shift; OUT=$(cd "$d" && bash scripts/tree-sync.sh "$@" 2>&1); RC=$?; }
 
 echo "== q-tree-sync-guard 行为证据（script=$TARGET）"
 echo "== date -u: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 ################  A1 拒绝  ################
 echo
-echo "### A1-a tracked>0 且**不给** --prev-head ⇒ rc=2 ＋树逐字节未变"
+echo "### A1-a tracked>0 且**不给** --prev-head ⇒ rc=2 ＋树逐字节未变（--repo 已给）"
 D="$BASE/a1a"; newrepo "$D"
 printf 'one\nWIP-marker\n' > "$D/a.txt"
 BEFORE=$(git -C "$D" diff HEAD)
@@ -97,7 +101,7 @@ D="$BASE/a2a"; newrepo "$D"
 run "$D" --force-restore --i-know=x.patch
 RC2=$RC
 # 用环境注入制造「分类说 tracked=1，但 git diff 为空」的矛盾态
-OUT=$(cd "$D" && TREE_SYNC_STATUS_OVERRIDE=' M a.txt' bash scripts/tree-sync.sh --force-restore --i-know=x.patch 2>&1); RC=$?
+OUT=$(cd "$D" && TREE_SYNC_STATUS_OVERRIDE=' M a.txt' bash scripts/tree-sync.sh "--repo=$D" --force-restore --i-know=x.patch 2>&1); RC=$?
 echo "--- 输出原文 ---"; printf '%s\n' "$OUT"; echo "--- rc=$RC（裸）"
 if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'BACKUP_FAIL'; then ok "A2-a"; else bad "A2-a"; fi
 
@@ -105,7 +109,7 @@ echo
 echo "### A2-b 前置②apply --check 不通过 ⇒ rc=2"
 D="$BASE/a2b"; newrepo "$D"
 printf 'one\ntwo\nWIP-live\n' > "$D/a.txt"
-OUT=$(cd "$D" && TREE_SYNC_BACKUP_CORRUPT=1 bash scripts/tree-sync.sh --force-restore --i-know=whatever.patch 2>&1); RC=$?
+OUT=$(cd "$D" && TREE_SYNC_BACKUP_CORRUPT=1 bash scripts/tree-sync.sh "--repo=$D" --force-restore --i-know=whatever.patch 2>&1); RC=$?
 echo "--- 输出原文 ---"; printf '%s\n' "$OUT"; echo "--- rc=$RC（裸）"
 if [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'precondition-2'; then ok "A2-b"; else bad "A2-b"; fi
 
@@ -140,7 +144,7 @@ echo
 echo "### A3 恢复前 HEAD 被移动 ⇒ rc=1 ＋ SYNC_HEAD_MOVED（不动树）"
 D="$BASE/a3"; newrepo "$D"; makelag "$D" "$C1"
 A_BEFORE=$(cat "$D/a.txt")
-OUT=$(cd "$D" && TREE_SYNC_HEAD_INJECT="$C1" bash scripts/tree-sync.sh "--prev-head=$C1" 2>&1); RC=$?
+OUT=$(cd "$D" && TREE_SYNC_HEAD_INJECT="$C1" bash scripts/tree-sync.sh "--repo=$D" "--prev-head=$C1" 2>&1); RC=$?
 echo "--- 输出原文 ---"; printf '%s\n' "$OUT"; echo "--- rc=$RC（裸）"
 A_AFTER=$(cat "$D/a.txt")
 if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'SYNC_HEAD_MOVED' &&
@@ -179,10 +183,60 @@ run "$D"; R0=$RC
 printf 'one\ntwo\nLIVE\n' > "$D/a.txt"
 run "$D" "--prev-head=$C1"; R2=$RC
 E="$BASE/a6nongit"; mkdir -p "$E/scripts"; cp "$TARGET" "$E/scripts/tree-sync.sh"
-OUT=$(cd "$E" && bash scripts/tree-sync.sh 2>&1); RC=$?; R1=$RC
+OUT=$(cd "$E" && bash scripts/tree-sync.sh "--repo=$E" 2>&1); RC=$?; R1=$RC
 echo "--- rc 三格：无事=$R0／活内容=$R2／非 git 仓=$R1"
 echo "--- 非 git 仓输出原文 ---"; printf '%s\n' "$OUT"
 if [ "$R0" -eq 0 ] && [ "$R2" -eq 2 ] && [ "$R1" -eq 1 ]; then ok "A6"; else bad "A6"; fi
+
+################  repo-root 卡 A1–A5（q-tree-sync-repo-root）  ################
+echo
+echo "### R1 未给 --repo ⇒ rc=2 且任何树逐字节不变"
+D="$BASE/r1"; newrepo "$D"
+printf 'one\nWIP-marker\n' > "$D/a.txt"
+BEFORE=$(git -C "$D" diff HEAD)
+run_norepo "$D"
+echo "--- 输出原文 ---"; printf '%s\n' "$OUT"; echo "--- rc=$RC（裸）"
+AFTER=$(git -C "$D" diff HEAD)
+if [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'repo-not-given' && [ "$BEFORE" = "$AFTER" ]; then ok "R1"; else bad "R1"; fi
+
+echo
+echo "### R2 两仓交叉：cwd=A、--repo=B ⇒ 只有 B 动，A 全文件 hash 不变"
+A="$BASE/r2a"; B="$BASE/r2b"; newrepo "$A"; newrepo "$B"
+printf 'one\ntwo\nWIP-in-A\n' > "$A/a.txt"
+printf 'one\n' > "$B/a.txt"; rm -f "$B/b.txt"; rm -f "$B/.git/index"; git -C "$B" read-tree HEAD
+AH1=$(git -C "$A" hash-object a.txt); AH2=$(git -C "$A" hash-object b.txt)
+OUT=$(cd "$A" && bash "$B/scripts/tree-sync.sh" "--repo=$B" "--prev-head=$C1" 2>&1); RC=$?
+echo "--- 输出原文 ---"; printf '%s\n' "$OUT"; echo "--- rc=$RC（裸）"
+AH1B=$(git -C "$A" hash-object a.txt); AH2B=$(git -C "$A" hash-object b.txt)
+if [ "$RC" -eq 0 ] && [ "$AH1" = "$AH1B" ] && [ "$AH2" = "$AH2B" ] &&
+   [ -z "$(git -C "$B" status --porcelain)" ]; then ok "R2"; else bad "R2"; fi
+
+echo
+echo "### R3 回执 repo_root 与实际操作仓逐字相等"
+D="$BASE/r3"; newrepo "$D"; makelag "$D" "$C1"
+run "$D" "--prev-head=$C1"
+LINE=$(printf '%s\n' "$OUT" | grep 'SYNCED:' | head -1)
+GOT=$(printf '%s' "$LINE" | sed -n 's/.*repo_root=\(.*\)）/\1/p')
+echo "--- SYNCED 原文 ---"; printf '%s\n' "$LINE"
+echo "--- 提取 repo_root=$GOT ; show-toplevel=$(git -C "$D" rev-parse --show-toplevel)"
+if [ "$GOT" = "$(git -C "$D" rev-parse --show-toplevel)" ]; then ok "R3"; else bad "R3"; fi
+
+echo
+echo "### R4 事故回归：cwd 是**有未提交改动的**仓，目标仓是另一个 ⇒ 零损失"
+A="$BASE/r4a"; B="$BASE/r4b"; newrepo "$A"; newrepo "$B"
+printf 'one\nPRECIOUS-UNCOMMITTED\n' > "$A/a.txt"
+printf 'one\n' > "$B/a.txt"; rm -f "$B/b.txt"; rm -f "$B/.git/index"; git -C "$B" read-tree HEAD
+OUT=$(cd "$A" && bash "$B/scripts/tree-sync.sh" "--repo=$B" "--prev-head=$C1" 2>&1); RC=$?
+A_CONTENT=$(cat "$A/a.txt")
+echo "--- rc=$RC（裸）；A 的 a.txt 内容=$A_CONTENT"
+if [ "$RC" -eq 0 ] && printf '%s' "$A_CONTENT" | grep -q 'PRECIOUS-UNCOMMITTED'; then ok "R4"; else bad "R4"; fi
+
+echo
+echo "### R5 grep：不存在「未给 --repo 就用 --show-toplevel 直接动手」的路径"
+HITS=$(grep -c 'git rev-parse --show-toplevel' "$TARGET")
+GUARD=$(grep -c 'REFUSE(repo-not-given)' "$TARGET")
+echo "--- 脚本里 --show-toplevel 出现 $HITS 次（应仅在 cwd 探测/校验里）；repo-not-given 守卫 $GUARD 处"
+if [ "$GUARD" -ge 1 ]; then ok "R5"; else bad "R5"; fi
 
 echo
 echo "=================================================================="

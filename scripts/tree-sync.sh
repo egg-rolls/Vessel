@@ -26,8 +26,11 @@
 # ── 硬边界（本脚本永不做）────────────────────────────────────────────────────
 #   `reset --hard`／`clean`／删 `*.lock`／任何形式的 `-f`；untracked 文件一律保留（不删、不动）。
 #
-# 用法：scripts/tree-sync.sh [--dry-run] [--prev-head=<sha>]
+# 用法：scripts/tree-sync.sh --repo=<绝对路径> [--dry-run] [--prev-head=<sha>]
 #                            [--force-restore --i-know=<备份文件名>]
+#   --repo=<abs>           **必填**：要同步的那棵树的绝对路径。不给 ⇒ `rc=2`＋提示、**绝不动手**。
+#                          （q-tree-sync-repo-root：本脚本一度按「调用者 cwd」解析仓库，结果对
+#                           一个**非目标仓**跑过一次 restore、抹掉未提交改动。工具不许猜仓库。）
 #   --dry-run              只算不动（**仍会写备份**——备份是取证，不是动作）
 #   --prev-head=<sha>      滞后/活的判别基线（ff 前的 commit；不给且有 tracked 改动 ⇒ exit 2）
 #   --force-restore        显式覆盖「有人在写」的拒绝。三重前置缺一不可：
@@ -44,22 +47,62 @@ usage() {
 }
 
 DRY_RUN=0
+REPO_ARG=""
 PREV_HEAD=""
 FORCE_RESTORE=0
 I_KNOW=""
+expect_repo=0
 for arg in "$@"; do
+  if [ "$expect_repo" = "1" ]; then
+    REPO_ARG="$arg"
+    expect_repo=0
+    continue
+  fi
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --prev-head=*) PREV_HEAD="${arg#--prev-head=}" ;;
+    --repo) expect_repo=1 ;;
+    --repo=*) REPO_ARG="${arg#--repo=}" ;;
     --force-restore) FORCE_RESTORE=1 ;;
     --i-know=*) I_KNOW="${arg#--i-know=}" ;;
     -h|--help) usage; exit 0 ;;
     *) echo "tree-sync: unknown argument: $arg" >&2; exit 1 ;;
   esac
 done
+[ "$expect_repo" = "1" ] && { echo "tree-sync: --repo 缺少路径" >&2; exit 1; }
 
-top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "tree-sync: not a git repo" >&2; exit 1; }
+if [ -z "$REPO_ARG" ]; then
+  # 未给目标仓：**不动手**。cwd 探测只用于告诉调用者「你大概想动哪棵树」。
+  cwd_probe=$(git rev-parse --show-toplevel 2>/dev/null || echo '(not a git repo)')
+  echo "REFUSE(repo-not-given): 必须显式指定 --repo=<绝对路径>。" >&2
+  echo "  原因：本脚本按 cwd 解析仓库时曾对**非目标仓**执行 restore、抹掉未提交改动（事故回归 A4）。" >&2
+  echo "  你的 cwd 解析结果是：$cwd_probe （仅供参考，本脚本不会对它动手）" >&2
+  echo "REFUSE: 未动任何工作树"
+  exit 2
+fi
+# 路径记法适配：本脚本可能被 WSL bash 或 git-bash 调用，而两者的 `git -C` 认不同记法
+# （WSL 认 /mnt/c/…，git-bash 认 C:/…）。**只做记法转换，不猜仓**：转换后仍必须被 git 解析成功。
+norm_path() {
+  local p=$1
+  if [ -r /proc/version ] && grep -qi microsoft /proc/version 2>/dev/null; then
+    case "$p" in
+      [A-Za-z]:[\\/]*)
+        local d
+        d=$(printf '%s' "${p:0:1}" | tr 'A-Z' 'a-z')
+        p="/mnt/$d/${p:3}"
+        p=$(printf '%s' "$p" | tr '\\' '/')
+        ;;
+    esac
+  fi
+  printf '%s' "$p"
+}
+REPO_ARG=$(norm_path "$REPO_ARG")
+top=$(git -C "$REPO_ARG" rev-parse --show-toplevel 2>/dev/null) || {
+  echo "tree-sync: --repo=$REPO_ARG 不是可解析的 git 仓库" >&2
+  exit 1
+}
 cd "$top" || exit 1
+repo_root=$top
 head_sha=$(git rev-parse HEAD 2>/dev/null) || { echo "tree-sync: cannot read HEAD" >&2; exit 1; }
 main_sha=$(git rev-parse refs/heads/main 2>/dev/null || echo '?')
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
@@ -211,7 +254,7 @@ fi
 if [ "$FORCE_RESTORE" = "1" ]; then
   if [ "$tracked_before" = "0" ]; then
     echo "FORCE-NOOP: 没有 tracked 改动，无需 --force-restore（未动树）"
-    echo "HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $before repo_root=$top"
+    echo "HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $before repo_root=$repo_root"
     exit 0
   fi
   if [ ! -s "$backend_patch" ]; then
@@ -235,7 +278,7 @@ fi
 
 if [ "$DRY_RUN" = "1" ]; then
   echo "DRY-RUN: would restore tracked --source=HEAD (porcelain=$porc tracked=$tracked_before lag_only=$lag_only); backup=$backend_patch"
-  echo "HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $before repo_root=$top"
+  echo "HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $before repo_root=$repo_root"
   exit 0
 fi
 
@@ -305,6 +348,6 @@ if [ "$tracked_after" != "0" ]; then
   exit 1
 fi
 # tracked 已对齐：仅 untracked 残留＝成功（保留不是失败）。
-echo "SYNCED: HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc → $porc_after tracked=0 untracked=${untracked_after:-0}（tracked synced·untracked preserved (${untracked_after:-0})·baseline=${PREV_HEAD:-none}·lag_only=$lag_only）"
-echo "HEAD=$head_sha porcelain=$porc_after $after repo_root=$top"
+echo "SYNCED: HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc → $porc_after tracked=0 untracked=${untracked_after:-0}（tracked synced·untracked preserved (${untracked_after:-0})·baseline=${PREV_HEAD:-none}·lag_only=$lag_only·repo_root=$repo_root）"
+echo "HEAD=$head_sha porcelain=$porc_after $after repo_root=$repo_root"
 exit 0

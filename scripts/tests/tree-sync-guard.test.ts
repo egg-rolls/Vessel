@@ -60,7 +60,8 @@ function runSync(
   const assigns = Object.entries(env)
     .map(([k, v]) => `${k}='${v}'`) // 单引号：status 文本里有空格，裸赋值会被 shell 拆开
     .join(' ');
-  const quoted = ['scripts/tree-sync.sh', ...args].map((a) => `'${a}'`).join(' ');
+  // q-tree-sync-repo-root：必须显式 --repo=<abs>，脚本不再按 cwd 猜仓库
+  const quoted = ['scripts/tree-sync.sh', `--repo=${dir}`, ...args].map((a) => `'${a}'`).join(' ');
   const cmd = assigns === '' ? `bash ${quoted}` : `${assigns} bash ${quoted}`;
   const res = spawnSync('bash', ['-c', cmd], { cwd: dir, encoding: 'utf8' });
   return { rc: res.status ?? -1, out: `${res.stdout ?? ''}${res.stderr ?? ''}` };
@@ -275,7 +276,7 @@ describe('A6 退出码三分（裸执行取 rc）', () => {
     const notRepo = mkdtempSync(join(tmpdir(), 'tree-sync-nogit-'));
     mkdirSync(join(notRepo, 'scripts'), { recursive: true });
     copyFileSync(join(SRC, 'scripts', 'tree-sync.sh'), join(notRepo, 'scripts', 'tree-sync.sh'));
-    const res = spawnSync('bash', ['-c', "bash 'scripts/tree-sync.sh'"], {
+    const res = spawnSync('bash', ['-c', `bash 'scripts/tree-sync.sh' '--repo=${notRepo}'`], {
       cwd: notRepo,
       encoding: 'utf8',
     });

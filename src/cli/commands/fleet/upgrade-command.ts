@@ -578,7 +578,7 @@ export const advanceTreeDefault: TreeAdvanceSeam = async (input) => {
   // ① tree-sync：备份 tracked 未提交项 + restore 对齐 HEAD（写面；失败⇒备份路径仍要进回执）。
   // `prev_head`＝刚读到的 before_head（**同一变量**，判件⑥）：脚本加固后据此判「滞后 vs 活内容」；
   // 加固前脚本不认这个参数，故先探测支持再传（fail-closed 在脚本侧，不在命令侧猜）。
-  const sync = runScript('scripts/tree-sync.sh', prevHeadArgs(repoRoot, beforeHead), repoRoot);
+  const sync = runScript('scripts/tree-sync.sh', treeSyncArgs(repoRoot, beforeHead), repoRoot);
   detail.push(`[sync] rc=${sync.code}`);
   const rawBackupPath = parseBackupPath(sync.out);
   const backupPath = rawBackupPath !== null ? toHostPath(rawBackupPath) : null;
@@ -656,7 +656,7 @@ export const advanceTreeDefault: TreeAdvanceSeam = async (input) => {
   // ④ sync 到新 HEAD（同一事务内对齐索引/工作树）。
   // resync 的滞后基线**仍是 beforeHead**（ff 前那个提交）：ff 之后工作树若停在旧内容，
   // 它等于的是 `beforeHead` 的 blob，不是新 HEAD 的 blob ⇒ 传新 HEAD 会把纯滞后误判成「有人在写」。
-  const resync = runScript('scripts/tree-sync.sh', prevHeadArgs(repoRoot, beforeHead), repoRoot);
+  const resync = runScript('scripts/tree-sync.sh', treeSyncArgs(repoRoot, beforeHead), repoRoot);
   detail.push(`[resync] rc=${resync.code}`);
   if (!resync.ok) {
     return {
@@ -705,8 +705,14 @@ export function treeSyncSupportsPrevHead(
   }
 }
 
-function prevHeadArgs(repoRoot: string, head: string): string[] {
-  return treeSyncSupportsPrevHead(repoRoot).length > 0 ? [`--prev-head=${head}`] : [];
+/**
+ * 传给 `tree-sync` 的参数：**必带 `--repo=<绝对路径>`**（q-tree-sync-repo-root：
+ * 该脚本不许按调用者 cwd 猜仓库——曾因此对非目标仓执行 restore、抹掉未提交改动），
+ * 支持 `--prev-head` 时再带滞后判别基线。
+ */
+function treeSyncArgs(repoRoot: string, head: string): string[] {
+  const args = [`--repo=${repoRoot}`];
+  return treeSyncSupportsPrevHead(repoRoot).length > 0 ? [...args, `--prev-head=${head}`] : args;
 }
 
 function firstLines(output: string, max = 12): string[] {
