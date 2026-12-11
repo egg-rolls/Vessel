@@ -214,6 +214,12 @@ export const FLAG_DEFS = {
   '--search': { flag: '--search', value: { kind: 'string', placeholder: '<query>' } },
   '--force': { flag: '--force', value: { kind: 'boolean' }, help: 'flag.force' },
   '--yes': { flag: '--yes', aliases: ['-y'], value: { kind: 'boolean' }, help: 'flag.yes' },
+  // q-upgrade-loop upgrade：升级目标（sha 或 ref；缺省 refs/heads/main）
+  '--target': {
+    flag: '--target',
+    value: { kind: 'dynamic', placeholder: '<sha|ref>' },
+    help: 'flag.target',
+  },
   '--check': { flag: '--check', value: { kind: 'boolean' }, help: 'flag.check' },
   '--deep': { flag: '--deep', value: { kind: 'boolean' }, help: 'flag.deep' },
   // q-error-e3（rebase 吸收）：doctor --errors 近期错误 + 注册表漂移巡检

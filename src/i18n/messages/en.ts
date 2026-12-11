@@ -51,6 +51,8 @@ export const en: Record<MessageKey, string> = {
   'help.cmd.fleetStatus': 'this fleet at a glance: identity / peers / nodes / gateway (read-only)',
   'help.cmd.fleetFacts':
     'read-only upgrade facts: running code identity / pending changes / last upgrade / residue (single-line JSON)',
+  'help.cmd.fleetUpgrade':
+    'upgrade loop: restart preflight -> non-destructive ff to target -> verify against facts (same implementation) -> auto rollback; exit 0 iff status=success; audit at <dataDir>/upgrade/last-upgrade.json',
   'help.cmd.ps': 'list fleet processes (gateway/node/hub), docker ps style',
   'help.cmd.gatewayPs': 'list gateway (platform) processes, docker ps style',
   'help.cmd.nodePs': 'list node processes, docker ps style',
@@ -256,6 +258,7 @@ export const en: Record<MessageKey, string> = {
   'help.group.team': 'team messages, members and budgets',
   'help.group.trace': 'trace maintenance',
   'help.group.session': 'session maintenance (legacy migration)',
+  'flag.target': 'upgrade target: a commit sha or ref (default refs/heads/main)',
   'flag.json': 'emit JSON (data lines stay plain text)',
   'flag.daemon': 'detach to the background (log path via --log)',
   'flag.foreground': 'keep running in the foreground (debugging; default is detached)',

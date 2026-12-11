@@ -11,7 +11,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 
 # CLI 命令目录（command-spec 单源自动生成）
 
-> source_head: `4444be6a863fb2fa443889c22871cf559d91def0` ｜ schema_hash: `3261293a89260ade1a1c2f30649c2ff7e1d6dbb1d3e1f53117a876719ff102bb` ｜ 命令数: 161
+> source_head: `e7d184bdb8c6fd05485dc61c83b4a19b1174fb7b` ｜ schema_hash: `e60dba76d0ed264295dcd61d218293b9d83fc9a52c66ac1c0f8939d784953972` ｜ 命令数: 162
 > 单源＝`src/cli/command-spec/` 各域 `*_SCHEMA`（runtime import，零 codegen 依赖）；flag 语义复用 `src/cli/project.ts` 投射。
 > 本批＝C-a（纯读命令面）；lifecycle 标注（C-b）与幽灵检测（C-c）未含。陈旧检测：`bun run scripts/gen-cli-table.ts --check`。
 
@@ -37,6 +37,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 - `fleet`（分组） — 舰队总览（身份 / peers / nodes / gateway）
   - `fleet status` — 一屏显示本舰队身份 / peers / nodes / gateway（只读）
   - `fleet facts` — 只读升级事实：运行代码身份 / 待生效改动 / 上次升级 / 半生效残留（单行 JSON）
+  - `fleet upgrade` — 升级闭环：重启预检 → 非破坏 ff 前进到 target → 用 facts（同一实现）验收 → 失败自动回滚；exit 0 ⇔ status=success；审计落 <dataDir>/upgrade/last-upgrade.json
 - `ps` — 列出本舰队进程（gateway/node/hub），docker ps 式
 - `auth`〔hidden〕 — 部署者紧急登录凭据（master key）
   - `auth master-key`〔hidden〕 — 设定 / 轮换 / 撤销 / 恢复 master key
@@ -203,6 +204,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | `dev reset` | 开发期重置：清空数据目录内容（dev-only；需 --yes） | — | --yes, --dry-run, --json, --data-dir | — |
 | `fleet status` | 一屏显示本舰队身份 / peers / nodes / gateway（只读） | — | --json, --data-dir | — |
 | `fleet facts` | 只读升级事实：运行代码身份 / 待生效改动 / 上次升级 / 半生效残留（单行 JSON） | — | --json, --data-dir, --production-data-dir | — |
+| `fleet upgrade` | 升级闭环：重启预检 → 非破坏 ff 前进到 target → 用 facts（同一实现）验收 → 失败自动回滚；exit 0 ⇔ status=success；审计落 <dataDir>/upgrade/last-upgrade.json | — | --target, --json, --data-dir | — |
 | `ps` | 列出本舰队进程（gateway/node/hub），docker ps 式 | — | --json, --all, --data-dir | — |
 | `auth` | 部署者紧急登录凭据（master key） | <sub> | — | ✓ |
 | `auth master-key` | 设定 / 轮换 / 撤销 / 恢复 master key | <sub> | — | ✓ |
@@ -385,6 +387,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | --search | — | string | <query> | — | — | — | — |
 | --force | — | boolean | — | 覆盖已有文件 / 强制安装 | — | — | — |
 | --yes | -y | boolean | — | 跳过确认（-y 同义） | — | — | — |
+| --target | — | dynamic | <sha\|ref> | 升级目标：commit sha 或 ref（缺省 refs/heads/main） | — | — | — |
 | --check | — | boolean | — | 只检查是否有新版本，不自替换 | — | — | — |
 | --deep | — | boolean | — | 深度自检（会查询 gateway） | — | — | — |
 | --errors | — | boolean | — | 近期错误清单 + 注册表漂移巡检（q-error-e3） | — | — | — |

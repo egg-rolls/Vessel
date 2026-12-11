@@ -464,6 +464,27 @@ export const MISC_HEAD_SCHEMA: readonly CommandSpec[] = [
     },
   }),
   defineCommand({
+    // q-upgrade-loop upgrade（architect 框 + PM §9/§10）：预检→非破坏 ff→facts 验收→自动回滚。
+    // 树面 ff 唯一入口（ADR-110 决定4）：ff 共用 tree-guard＋备份＋after_head 回执；merge-runner 是 ref-only 面。
+    path: ['fleet', 'upgrade'],
+    surface: 'one-shot',
+    flags: ['--target', '--json', '--data-dir'],
+    positionalErrors: { extra: (token) => `Unknown argument for fleet upgrade: ${token}` },
+    load: async () => {
+      const { upgradeCommand } = await import('../commands/fleet/upgrade-command');
+      return {
+        run: async (parsed) =>
+          upgradeCommand({
+            json: parsed.flags['--json'] === true,
+            ...(parsed.flags['--target'] !== undefined ? { target: parsed.flags['--target'] } : {}),
+            ...(parsed.flags['--data-dir'] !== undefined
+              ? { dataDir: parsed.flags['--data-dir'] }
+              : {}),
+          }),
+      };
+    },
+  }),
+  defineCommand({
     path: ['ps'],
     surface: 'one-shot',
     flags: ['--json', '--all', '--data-dir'],

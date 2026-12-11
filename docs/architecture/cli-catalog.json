@@ -1,8 +1,8 @@
 {
-  "source_head": "4444be6a863fb2fa443889c22871cf559d91def0",
-  "generated_at": "2026-12-11T11:44:56.197Z",
-  "schema_hash": "3261293a89260ade1a1c2f30649c2ff7e1d6dbb1d3e1f53117a876719ff102bb",
-  "command_count": 161,
+  "source_head": "e7d184bdb8c6fd05485dc61c83b4a19b1174fb7b",
+  "generated_at": "2026-12-11T12:05:49.931Z",
+  "schema_hash": "e60dba76d0ed264295dcd61d218293b9d83fc9a52c66ac1c0f8939d784953972",
+  "command_count": 162,
   "commands": [
     {
       "path": ["demo"],
@@ -716,6 +716,45 @@
           "required": false,
           "placeholder": "<path>",
           "help_key": "flag.productionDataDir"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["fleet", "upgrade"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.fleetUpgrade",
+      "summary": {
+        "zh-CN": "升级闭环：重启预检 → 非破坏 ff 前进到 target → 用 facts（同一实现）验收 → 失败自动回滚；exit 0 ⇔ status=success；审计落 <dataDir>/upgrade/last-upgrade.json",
+        "en": "upgrade loop: restart preflight -> non-destructive ff to target -> verify against facts (same implementation) -> auto rollback; exit 0 iff status=success; audit at <dataDir>/upgrade/last-upgrade.json"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--target",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<sha|ref>",
+          "help_key": "flag.target"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        },
+        {
+          "name": "--data-dir",
+          "type": "dynamic",
+          "hidden": false,
+          "global": true,
+          "required": false,
+          "placeholder": "<path>",
+          "help_key": "flag.dataDir"
         }
       ],
       "has_validate": false,

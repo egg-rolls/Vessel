@@ -46,6 +46,8 @@ export const zhCN = {
   'help.cmd.fleetStatus': '一屏显示本舰队身份 / peers / nodes / gateway（只读）',
   'help.cmd.fleetFacts':
     '只读升级事实：运行代码身份 / 待生效改动 / 上次升级 / 半生效残留（单行 JSON）',
+  'help.cmd.fleetUpgrade':
+    '升级闭环：重启预检 → 非破坏 ff 前进到 target → 用 facts（同一实现）验收 → 失败自动回滚；exit 0 ⇔ status=success；审计落 <dataDir>/upgrade/last-upgrade.json',
   'help.cmd.ps': '列出本舰队进程（gateway/node/hub），docker ps 式',
   'help.cmd.gatewayPs': '列出 gateway（平台）进程，docker ps 式',
   'help.cmd.nodePs': '列出 node 进程，docker ps 式',
@@ -227,6 +229,7 @@ export const zhCN = {
   'help.group.team': 'Team 消息、成员与预算',
   'help.group.trace': 'trace 维护',
   'help.group.session': '会话维护（旧格式迁移）',
+  'flag.target': '升级目标：commit sha 或 ref（缺省 refs/heads/main）',
   'flag.json': '输出 JSON（数据行保持纯文本）',
   'flag.daemon': '分离到后台运行（日志见 --log）',
   'flag.foreground': '保留前台运行（调试用；缺省后台分离即退）',
