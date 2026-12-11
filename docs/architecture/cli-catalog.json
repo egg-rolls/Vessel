@@ -1,8 +1,8 @@
 {
-  "source_head": "33753d1495814d8ffebec07a552489cf0153db33",
-  "generated_at": "2026-12-11T05:15:34.320Z",
-  "schema_hash": "d683f046feea96d90cdecf7d039ea4a97b170fb720abb10be86eacc93926afdc",
-  "command_count": 158,
+  "source_head": "7d43a9c2275b8308f2433f9973b20d425a33b322",
+  "generated_at": "2026-12-11T06:34:16.508Z",
+  "schema_hash": "1e0c061ae08902600514ec61207b3634a344990d8fa783acd5b38470d9aca895",
+  "command_count": 160,
   "commands": [
     {
       "path": ["demo"],
@@ -1434,6 +1434,82 @@
           "required": false,
           "placeholder": "<id>",
           "help_key": "flag.credentialId"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": false,
+      "has_load": true
+    },
+    {
+      "path": ["bind"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.bind",
+      "summary": {
+        "zh-CN": "把本 operator 成员的 active_workspace 绑定到某目录（人类专用；v1 仅支持自绑定；--dry-run 预览）",
+        "en": "bind this operator member’s active_workspace to a directory (human-only; v1 self-binding only; use --dry-run to preview)"
+      },
+      "positionals": "<dir>",
+      "flags": [
+        {
+          "name": "--agent",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.agent"
+        },
+        {
+          "name": "--dry-run",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.dryRun"
+        },
+        {
+          "name": "--json",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.json"
+        }
+      ],
+      "has_validate": true,
+      "has_load": true
+    },
+    {
+      "path": ["unbind"],
+      "surface": "one-shot",
+      "summary_key": "help.cmd.unbind",
+      "summary": {
+        "zh-CN": "清除本 operator 成员的 active_workspace（人类专用；v1 仅支持自绑定；--dry-run 预览）",
+        "en": "clear this operator member’s active_workspace (human-only; v1 self-binding only; --dry-run to preview)"
+      },
+      "positionals": null,
+      "flags": [
+        {
+          "name": "--agent",
+          "type": "dynamic",
+          "hidden": false,
+          "required": false,
+          "placeholder": "<name>",
+          "help_key": "flag.agent"
+        },
+        {
+          "name": "--dry-run",
+          "type": "boolean",
+          "hidden": false,
+          "required": false,
+          "placeholder": null,
+          "help_key": "flag.dryRun"
         },
         {
           "name": "--json",

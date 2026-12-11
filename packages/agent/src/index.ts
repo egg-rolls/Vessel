@@ -122,7 +122,9 @@ export { AgentServiceImpl, createAgentService } from './service.js';
 export {
   AGENT_SNAPSHOT_VERSION,
   type AgentSnapshotFile,
+  type AgentSnapshotParseResult,
   AgentSnapshotStore,
+  parseAgentSnapshotText,
   snapshotPath,
 } from './snapshot.js';
 export {

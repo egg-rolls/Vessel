@@ -21,6 +21,7 @@
 import type { MessageKey } from '../i18n';
 import { AGENT_SCHEMA } from './command-spec/agent';
 import { AUTH_SCHEMA } from './command-spec/auth';
+import { BIND_SCHEMA } from './command-spec/bind';
 import { CONFIG_SCHEMA } from './command-spec/config';
 import { CREDENTIAL_SCHEMA } from './command-spec/credential';
 import { FEDERATION_SCHEMA } from './command-spec/federation';
@@ -283,6 +284,7 @@ export const COMMAND_SCHEMA: readonly CommandSpec[] = [
   ...AUTH_SCHEMA,
   ...CREDENTIAL_SCHEMA,
   ...CONFIG_SCHEMA,
+  ...BIND_SCHEMA,
   ...MISC_MIGRATE_EVAL_SCHEMA,
   ...TOKEN_SCHEMA,
   ...PLUGIN_SCHEMA,

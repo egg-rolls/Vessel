@@ -134,6 +134,10 @@ export const en: Record<MessageKey, string> = {
   'help.cmd.configPath': 'print user/project config paths',
   'help.cmd.configInit': 'generate a user config template',
   'help.cmd.configShow': 'show redacted config and sources',
+  'help.cmd.bind':
+    'bind this operator member’s active_workspace to a directory (human-only; v1 self-binding only; use --dry-run to preview)',
+  'help.cmd.unbind':
+    'clear this operator member’s active_workspace (human-only; v1 self-binding only; --dry-run to preview)',
   'help.cmd.configApproval':
     'review/approve staged safety-key changes (permission/auth/plugins.config): not hot-applied until approved',
   'help.cmd.configAudit':

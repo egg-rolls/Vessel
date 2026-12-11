@@ -116,6 +116,10 @@ export const zhCN = {
   'help.cmd.configPath': '打印用户/项目配置路径',
   'help.cmd.configInit': '生成用户配置模板',
   'help.cmd.configShow': '查看脱敏配置与来源',
+  'help.cmd.bind':
+    '把本 operator 成员的 active_workspace 绑定到某目录（人类专用；v1 仅支持自绑定；--dry-run 预览）',
+  'help.cmd.unbind':
+    '清除本 operator 成员的 active_workspace（人类专用；v1 仅支持自绑定；--dry-run 预览）',
   'help.cmd.configApproval':
     '审阅/批准暂存的安全键变更（permission/auth/plugins.config）：未批准前不热应用',
   'help.cmd.configAudit': '查看配置变更审计（谁/何时/哪些键/是否生效）——不记录配置值',

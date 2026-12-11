@@ -282,6 +282,13 @@ function parseMember(value: unknown, version: number): PersistedAgentRecord | un
   const systemPrompt = optionalString(value.system_prompt);
   if (systemPrompt !== undefined) record.system_prompt = systemPrompt;
   // 0.51：成员 cwd 快照（additive；旧快照没有这个键 = 没有成员 cwd）
+  // additive（q-active-workspace-binding-cli）：写侧 toPersistedRecord 一直带
+  // `active_workspace`，读侧此前丢弃（写读不对称 ⇒ 绑定重启后静默失效）。
+  // 用 typeof 判断而不是 optionalString：**空串 '（已解绑）必须保留**，
+  // 与「键不存在（从未绑定）」区分开。
+  if (typeof value.active_workspace === 'string') {
+    record.active_workspace = value.active_workspace;
+  }
   const cwd = optionalString(value.cwd);
   if (cwd !== undefined) record.cwd = cwd;
   // 0.53：释放时刻 / 原因（additive；旧快照没有 = 释放时刻未知，历史视图不补默认值）
@@ -326,6 +333,86 @@ function parseMember(value: unknown, version: number): PersistedAgentRecord | un
 }
 
 /** 快照读写；写失败只记录不抛出 */
+/**
+ * 快照文本 → 记录解析（**单一解析真源**）。
+ *
+ * `AgentSnapshotStore.load()` 与只读消费者（如 CLI 的 `active_workspace` 读面）共用本函数：
+ * 校验规则、版本兼容、逐条 `parseMember` 语义只在这里存在一份，避免「两份解析两套真相」。
+ *
+ * **纯函数、零 IO**：不读文件、不隔离损坏文件、不迁移、不备份——需要那些副作用的调用方
+ * （`load()`）自己负责，只读消费者因此天然满足「读面绝对只读」。
+ */
+export type AgentSnapshotParseResult =
+  | {
+      ok: true;
+      version: number;
+      members: PersistedAgentRecord[];
+      /** 被丢弃的非法条目数 */
+      skipped: number;
+      /** 旧版本带 model 的条目数（v5 跟随模型语义的迁移计数） */
+      modelFollowMigrated: number;
+    }
+  | {
+      ok: false;
+      /** unparsable=不是 JSON；unsupported_version=版本不认；invalid=结构不合法 */
+      code: 'unparsable' | 'unsupported_version' | 'invalid';
+      detail: string;
+    };
+
+export function parseAgentSnapshotText(raw: string): AgentSnapshotParseResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'unparsable',
+      detail: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  if (
+    !isRecord(parsed) ||
+    (parsed.version !== 1 &&
+      parsed.version !== 2 &&
+      parsed.version !== 3 &&
+      parsed.version !== 4 &&
+      parsed.version !== AGENT_SNAPSHOT_VERSION)
+  ) {
+    return {
+      ok: false,
+      code: 'unsupported_version',
+      detail: `unsupported snapshot version: ${String(isRecord(parsed) ? parsed.version : 'n/a')}`,
+    };
+  }
+
+  if (!Array.isArray(parsed.members)) {
+    return { ok: false, code: 'invalid', detail: 'members is not an array' };
+  }
+
+  const version = parsed.version;
+  const members: PersistedAgentRecord[] = [];
+  let skipped = 0;
+  let modelFollowMigrated = 0;
+  for (const entry of parsed.members) {
+    const member = parseMember(entry, version);
+    if (member === undefined) {
+      skipped += 1;
+      continue;
+    }
+    // v5 迁移计数：旧快照里带 model 的条目（parseMember 已按版本丢弃）。
+    if (
+      version < AGENT_SNAPSHOT_VERSION &&
+      isRecord(entry) &&
+      optionalString(entry.model) !== undefined
+    ) {
+      modelFollowMigrated += 1;
+    }
+    members.push(member);
+  }
+  return { ok: true, version, members, skipped, modelFollowMigrated };
+}
+
 export class AgentSnapshotStore {
   private readonly logger: Logger;
   private readonly throttleMs: number;
@@ -378,86 +465,39 @@ export class AgentSnapshotStore {
       return [];
     }
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
+    const parsedResult = parseAgentSnapshotText(raw);
+    if (!parsedResult.ok) {
       this.logger.error('agent.snapshot.load_failed', {
         path: this.filePath,
-        error: detail,
+        error: parsedResult.detail,
       });
-      await this.quarantine(detail);
-      return [];
-    }
-
-    if (
-      !isRecord(parsed) ||
-      (parsed.version !== 1 &&
-        parsed.version !== 2 &&
-        parsed.version !== 3 &&
-        parsed.version !== 4 &&
-        parsed.version !== AGENT_SNAPSHOT_VERSION)
-    ) {
-      const detail = `unsupported snapshot version: ${String(isRecord(parsed) ? parsed.version : 'n/a')}`;
-      this.logger.error('agent.snapshot.load_failed', {
-        path: this.filePath,
-        error: detail,
-      });
-      await this.quarantine(detail);
+      await this.quarantine(parsedResult.detail);
       return [];
     }
     this.backupChecked = true;
-
-    if (!Array.isArray(parsed.members)) {
-      this.logger.error('agent.snapshot.load_failed', {
-        path: this.filePath,
-        error: 'members is not an array',
-      });
-      await this.quarantine('members is not an array');
-      return [];
-    }
-
     // 旧二进制无法读 v5；首次写 v5 前先留一份对应版本的备份。
     if (
-      parsed.version === 1 ||
-      parsed.version === 2 ||
-      parsed.version === 3 ||
-      parsed.version === 4
+      parsedResult.version === 1 ||
+      parsedResult.version === 2 ||
+      parsedResult.version === 3 ||
+      parsedResult.version === 4
     ) {
-      this.backupPendingFor = parsed.version;
-      await this.ensureBackup(parsed.version);
+      this.backupPendingFor = parsedResult.version;
+      await this.ensureBackup(parsedResult.version);
     }
-
-    const members: PersistedAgentRecord[] = [];
-    let skipped = 0;
-    let modelFollowMigrated = 0;
-    for (const entry of parsed.members) {
-      const member = parseMember(entry, parsed.version);
-      if (member === undefined) {
-        skipped += 1;
-        continue;
-      }
-      // v5 迁移计数：旧快照里带 model 的条目（parseMember 已按版本丢弃）。
-      if (
-        parsed.version < AGENT_SNAPSHOT_VERSION &&
-        isRecord(entry) &&
-        optionalString(entry.model) !== undefined
-      ) {
-        modelFollowMigrated += 1;
-      }
-      members.push(member);
-    }
-    if (skipped > 0) {
-      this.logger.warn('agent.snapshot.members_skipped', { path: this.filePath, count: skipped });
-    }
-    if (modelFollowMigrated > 0) {
-      this.logger.warn('agent.snapshot.model_follow_migrated', {
+    if (parsedResult.skipped > 0) {
+      this.logger.warn('agent.snapshot.members_skipped', {
         path: this.filePath,
-        count: modelFollowMigrated,
+        count: parsedResult.skipped,
       });
     }
-    return members;
+    if (parsedResult.modelFollowMigrated > 0) {
+      this.logger.warn('agent.snapshot.model_follow_migrated', {
+        path: this.filePath,
+        count: parsedResult.modelFollowMigrated,
+      });
+    }
+    return parsedResult.members;
   }
 
   /**

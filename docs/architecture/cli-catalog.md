@@ -11,7 +11,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 
 # CLI 命令目录（command-spec 单源自动生成）
 
-> source_head: `33753d1495814d8ffebec07a552489cf0153db33` ｜ schema_hash: `d683f046feea96d90cdecf7d039ea4a97b170fb720abb10be86eacc93926afdc` ｜ 命令数: 158
+> source_head: `7d43a9c2275b8308f2433f9973b20d425a33b322` ｜ schema_hash: `1e0c061ae08902600514ec61207b3634a344990d8fa783acd5b38470d9aca895` ｜ 命令数: 160
 > 单源＝`src/cli/command-spec/` 各域 `*_SCHEMA`（runtime import，零 codegen 依赖）；flag 语义复用 `src/cli/project.ts` 投射。
 > 本批＝C-a（纯读命令面）；lifecycle 标注（C-b）与幽灵检测（C-c）未含。陈旧检测：`bun run scripts/gen-cli-table.ts --check`。
 
@@ -59,6 +59,8 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
   - `config audit` — 查看配置变更审计（谁/何时/哪些键/是否生效）——不记录配置值
   - `config restore` — 列出/恢复配置备份快照（密文信封 + git 全历史；--list 查看，--at 选版写回）
   - `config migrate-secrets` — 明文 api_key 链迁信封（注册形；--dry-run 只读盘点，TTY 确认或 --yes，值零回显）
+- `bind` — 把本 operator 成员的 active_workspace 绑定到某目录（人类专用；v1 仅支持自绑定；--dry-run 预览）
+- `unbind` — 清除本 operator 成员的 active_workspace（人类专用；v1 仅支持自绑定；--dry-run 预览）
 - `migrate` — 迁移（默认 dry-run）
 - `eval` — 离线评测
 - `token`〔hidden〕 — 列出 token 用途与指纹（永不打印值）
@@ -222,6 +224,8 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | `config audit` | 查看配置变更审计（谁/何时/哪些键/是否生效）——不记录配置值 | — | --json, --limit | — |
 | `config restore` | 列出/恢复配置备份快照（密文信封 + git 全历史；--list 查看，--at 选版写回） | — | --list, --at, --json | ✓ |
 | `config migrate-secrets` | 明文 api_key 链迁信封（注册形；--dry-run 只读盘点，TTY 确认或 --yes，值零回显） | — | --dry-run, --yes, --credential-id, --json | — |
+| `bind` | 把本 operator 成员的 active_workspace 绑定到某目录（人类专用；v1 仅支持自绑定；--dry-run 预览） | <dir> | --agent, --dry-run, --json | ✓ |
+| `unbind` | 清除本 operator 成员的 active_workspace（人类专用；v1 仅支持自绑定；--dry-run 预览） | — | --agent, --dry-run, --json | — |
 | `migrate` | 迁移（默认 dry-run） | — | --from*, --to*, --apply, --json, --source | — |
 | `eval` | 离线评测 | <suite> | --json, --out, --filter, --allow-network | — |
 | `token` | 列出 token 用途与指纹（永不打印值） | <sub> | — | ✓ |
