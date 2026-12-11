@@ -204,33 +204,43 @@ describe('④ ChildPluginProcess 端到端：onExit 恒带 exitedAt（显式 unk
     const entry = join(dir, 'entry.ts');
     await writeFile(entry, 'process.exit(7);\n', 'utf8');
     const infos: Array<{ code: number | null; exitedAt?: number | null }> = [];
-    const child = new ChildPluginProcess({
-      descriptor: {
-        id: 'm3-probe',
-        version: '0.0.1',
-        entry,
-        pluginDir: dir,
-      } as never,
-      settings: {},
-      dataDir: dir,
-      hooks: {
-        onExit: (info) => infos.push(info),
-      },
-    });
-    // 握手必失败（子进程直接退出）；onExit 仍须上报真实退出。
-    await child.start().catch(() => undefined);
-    await child.terminate().catch(() => undefined);
-    expect(infos.length).toBe(1);
-    const info = infos[0];
-    expect(info?.code).toBe(7);
-    // ★关键：字段恒在（真实退出）——win32 number / 非 win32 null。
-    expect(info !== undefined && 'exitedAt' in info).toBe(true);
-    if (IS_WIN) {
-      expect(typeof info?.exitedAt).toBe('number');
-    } else {
-      expect(info?.exitedAt).toBeNull();
+    try {
+      const child = new ChildPluginProcess({
+        descriptor: {
+          id: 'm3-probe',
+          version: '0.0.1',
+          entry,
+          pluginDir: dir,
+        } as never,
+        settings: {},
+        dataDir: dir,
+        hooks: {
+          onExit: (info) => infos.push(info),
+        },
+      });
+      // 握手必失败（子进程直接退出）；onExit 仍须上报真实退出。
+      await child.start().catch(() => undefined);
+      await child.terminate().catch(() => undefined);
+      expect(infos.length).toBe(1);
+      const info = infos[0];
+      expect(info?.code).toBe(7);
+      // ★关键：字段恒在（真实退出）——win32 number / 非 win32 null。
+      expect(info !== undefined && 'exitedAt' in info).toBe(true);
+      if (IS_WIN) {
+        expect(typeof info?.exitedAt).toBe('number');
+      } else {
+        expect(info?.exitedAt).toBeNull();
+      }
+    } finally {
+      // 清理容忍 EBUSY（q-gate-flake-child-exit-time·PM 2026-12-11 裁决）：
+      // 刚退出的子进程在 Windows 上会短暂占住自己读过的文件句柄 ⇒ `rm` 可能 EBUSY。
+      // 这里是**操作系统句柄释放窗口**，不是被测语义 ⇒ 用 Node 内建的
+      // `maxRetries`/`retryDelay`（只对 EBUSY/EPERM/ENOTEMPTY 生效、有界）等它释放；
+      // **不加固定 sleep、不放宽任何断言、不 skip**（断言在 try 里，清理失败也不掩盖判定）。
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 }).catch(
+        () => undefined,
+      );
     }
-    await rm(dir, { recursive: true, force: true });
   });
 });
 
