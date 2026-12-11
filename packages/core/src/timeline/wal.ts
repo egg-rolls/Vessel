@@ -1151,6 +1151,8 @@ const factWatermarkCounters = {
   degraded: 0,
   /** 累计跳过解析的 `wal.log` 行数（= 归档副本已经提供的那一批） */
   lines_skipped: 0,
+  /** R4：累计**跳过读取**的 `wal.log` 字节数（尾窗自证成立时整段不读） */
+  wal_bytes_skipped: 0,
 };
 
 /**
@@ -1163,6 +1165,7 @@ export function timelineFactWatermarkCounters(): Readonly<{
   trusted: number;
   degraded: number;
   lines_skipped: number;
+  wal_bytes_skipped: number;
 }> {
   return { ...factWatermarkCounters };
 }
@@ -1294,6 +1297,37 @@ export async function resolveFactWatermark(
  * {@link resolveFactWatermark} 上面那段长注释里 —— **输出必须与改动前逐条等价**，
  * 这个函数没有第二个变体。
  */
+/**
+ * R4：`wal.log` 是不是**整份都已归档**（⇒ 这一段字节可以不读）。
+ *
+ * 判据（全部成立才 `skip: true`，任何一条不成立都退回「照原样读」）：
+ * 1. 水位可信（`resolveFactWatermark`：归档尾部追上水位、归档无坏行）；
+ * 2. `wal.log` 存在且非空；
+ * 3. **尾窗自证**：`wal.log` 最后一条完整事实行的 `seq ≤` 水位 `head`。文件是 append-only
+ *    且事实行 seq 升序 ⇒ 尾行 ≤ head 就等于「每一行都 ≤ head 「都已归档」，与
+ *    `skipParsedUpToSeq` 用的是**同一份信任**，只是把它从「不解析」推进到「不读」。
+ *
+ * 为什么必须先自证：归档与 `wal.log` 的追加都是 best-effort，把「没归档」当成「已归档」
+ * 就是**静默少一条事实**。所以这条判据宁可不成立（代价是少省一次 IO）。
+ */
+async function walFullyArchived(
+  walPath: string,
+  watermark: { trusted: boolean; head: number },
+): Promise<{ skip: boolean; size: number }> {
+  if (!watermark.trusted || watermark.head <= 0) return { skip: false, size: 0 };
+  // benign: 存在性探针——读不出大小按「不跳过」处理。
+  const info = await stat(walPath).catch(() => undefined);
+  const size = info?.size ?? 0;
+  if (size <= 0) return { skip: false, size };
+  let lastSeq: number;
+  try {
+    lastSeq = await lastFactSeqOf(walPath, size);
+  } catch {
+    return { skip: false, size }; // 尾窗读不出来 ⇒ 不猜
+  }
+  return { skip: lastSeq <= watermark.head, size };
+}
+
 export async function readTimelineEvents(sessionDir: string): Promise<TimelineRecord[]> {
   const bySeq = new Map<number, TimelineRecord>();
 
@@ -1306,11 +1340,22 @@ export async function readTimelineEvents(sessionDir: string): Promise<TimelineRe
     archiveMaxSeq: factBoundaryOf(archived.records),
   });
   factWatermarkCounters[watermark.trusted ? 'trusted' : 'degraded'] += 1;
-  const wal = await readNdjsonFile(join(sessionDir, TIMELINE_LAYOUT.walLog), {
-    skipParsedUpToSeq: watermark.trusted ? watermark.head : 0,
-  });
-  if (wal.skipped !== undefined) factWatermarkCounters.lines_skipped += wal.skipped;
-  for (const record of wal.records) bySeq.set(record.seq, record);
+  // R4：归档是 `wal.log` 的**逐行副本**（复制不搬移），而读侧原先只省了解析、没省字节
+  // （`skipParsedUpToSeq` 仍把 7.6 MB 读进内存逐行扫行首）。这里在**同一份信任**上再省字节：
+  // 尾窗自证「`wal.log` 最后一条完整事实行 seq ≤ 水位 head」⇒ 每一行都已归档 ⇒ 整段不读。
+  // 判据任何一条不成立 / 读不出来 ⇒ 一字不差走原路（绝不因为「看起来像」就跳过）。
+  const walPath = join(sessionDir, TIMELINE_LAYOUT.walLog);
+  const walArchiveSkip = await walFullyArchived(walPath, watermark);
+  if (walArchiveSkip.skip) {
+    // 整段不读：`wal.log` 的每一条事实行都已经在归档里（上面的尾窗自证）。
+    factWatermarkCounters.wal_bytes_skipped += walArchiveSkip.size;
+  } else {
+    const wal = await readNdjsonFile(walPath, {
+      skipParsedUpToSeq: watermark.trusted ? watermark.head : 0,
+    });
+    if (wal.skipped !== undefined) factWatermarkCounters.lines_skipped += wal.skipped;
+    for (const record of wal.records) bySeq.set(record.seq, record);
+  }
   const factBoundary = factBoundaryOf(bySeq.values());
 
   // ② 块目录后列：此时「边界之内落盘的块」必然已经在目录里（见 selectBlocksForSnapshot）。
@@ -2104,6 +2149,107 @@ interface BlockScanState {
  * 块的**名字从哪来**由 `source` 决定（0.56 manifest 快路径 / readdir 兜底）：
  * 这里只按下标要名字，不认识 manifest —— 「枚举」与「开块」是两件事，别混。
  */
+
+/** R3：懒读块前缀的首读字节（一个块的帧头密度未知，64 KiB 起够覆盖几十条记录）。 */
+const LAZY_BLOCK_FIRST_BYTES = 64 * 1024;
+
+/** R3：单次追加的上界（再大就直接整块读了，追加上限只为了避免碎片化大读）。 */
+const LAZY_BLOCK_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * R3：小于这个字节数的块不值得走懒读。
+ *
+ * 旧口径的块 ≈ 2.6 KiB（`d813eaea` 13,177 块 / 69 MB），一页要开几十个这种块：
+ * 每块「stat + 开窗读 + 整块读」比原来的「整块读」多一次 open —— 实测老会话
+ * （61 块/页）会因此慢 5–15 ms。所以小块直接走原路，懒读只用在 MiB 级块上。
+ */
+const LAZY_BLOCK_MIN_BYTES = 256 * 1024;
+
+/**
+ * R3：只读到「本页够用」的那一段块字节（命中 ⇒ 调用方不再整块 `readFile`）。
+ *
+ * 背景：一页 512 条读一个 4 MiB 的块时，大部分字节是给**后面的页**准备的
+ * （实测首屏 `block_bytes` p50 2.09 MB / p90 4.19 MB）。这里按 64 KiB 起、×2 **单遍追加**
+ * （不重读）读块前缀，边读边只走 12 B 帧头，直到「窗口内帧数够本页」为止。
+ *
+ * 与整块路径的**等价性**（全成立才交出记录，任何一条不成立就走原路）：
+ * 1. 前缀里解出的窗口内记录数 ≥ `maxRecords`（页满 ⇒ 原路的循环尾
+ *    `if (yielded >= args.maxRecordsPerBlock) return;` 本来就会在同一批记录后返回）；
+ * 2. 这些帧的 seq **全部 ≤ `factBoundary`**（⇒ 原路无论「边界之内无条件纳入」还是
+ *    「跨边界只交连续尾链」，这些帧都是**无条件**要交的：链/边界判据还没生效）。
+ *    所以一旦在前缀里看见 `seq > factBoundary` 就立刻放弃 —— 那需要 `chunkBlockChainEnd`
+ *    的完整帧头走查，是另一套判据，不在这里重写；
+ * 3. 窗口内帧 seq 严格升序、且没有坏帧（坏帧/乱序一律回原路，让「洞」的口径只有一处）；
+ * 4. 已读字节 < 整块字节（否则没有收益）。
+ *
+ * 返回值：`TimelineRecord[]` = 命中（调用方 yield 完即 `return`）；`undefined` = 放弃
+ * （调用方照原样整块读，浪费 ≤ 已读前缀，且前缀 ≤ 64 KiB 起翻倍增长而被上界截断）。
+ */
+async function readBlockPrefixUntilPageFull(
+  path: string,
+  args: { afterSeq: number; throughSeq: number; maxRecords: number; factBoundary: number },
+): Promise<{ records: TimelineRecord[]; bytesRead: number } | undefined> {
+  if (args.maxRecords <= 0) return undefined;
+  // benign: 块读探针——读不出大小直接回原路（原路会把它记成 unverified）。
+  const info = await stat(path).catch(() => undefined);
+  if (info === undefined || info.size <= 0) return undefined;
+  if (info.size < LAZY_BLOCK_MIN_BYTES) return undefined; // 小块整块读更便宜
+  const size = info.size;
+  let offset = 0;
+  let window = LAZY_BLOCK_FIRST_BYTES;
+  let buffer = Buffer.alloc(0);
+  for (;;) {
+    const chunk = await readFileWindow(path, offset, Math.min(window, size - offset));
+    if (chunk === undefined) return undefined;
+    buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk]);
+    offset += chunk.length;
+
+    let inWindow = 0;
+    let previous = 0;
+    let cursor = 0;
+    while (cursor + CHUNK_FRAME_HEADER_BYTES <= buffer.length) {
+      const seq = Number(buffer.readBigUInt64LE(cursor));
+      const length = buffer.readUInt32LE(cursor + 8);
+      if (length === FACT_MARKER_LENGTH) {
+        if (!Number.isSafeInteger(seq) || seq < 1) return undefined; // 帧头不可信
+        if (seq > args.factBoundary) return undefined; // 越过事实边界 ⇒ 原路（尾链判据）
+        cursor += CHUNK_FRAME_HEADER_BYTES;
+        continue;
+      }
+      const payloadEnd = cursor + CHUNK_FRAME_HEADER_BYTES + length;
+      if (payloadEnd > buffer.length) break; // 撕裂尾帧：再读一段
+      if (!Number.isSafeInteger(seq) || seq < 1 || length === 0) return undefined;
+      if (seq > args.factBoundary) return undefined; // 同上：跨边界 ⇒ 原路
+      if (seq <= previous) return undefined; // 块内乱序 ⇒ 原路（它会抛 order_broken）
+      previous = seq;
+      if (seq > args.afterSeq && seq <= args.throughSeq) inWindow += 1;
+      cursor = payloadEnd;
+      if (inWindow >= args.maxRecords) break;
+    }
+
+    // 本块的帧全都过了窗口右端（`start > throughSeq`）⇒ 一条也交不出来，立刻回原路
+    // （它会按自己的判据抛 `window_too_wide` 或跳过这个块）。浪费上界 = 一个首读窗口。
+    if (inWindow === 0 && previous > args.throughSeq) return undefined;
+
+    if (inWindow >= args.maxRecords) {
+      const invalid: ChunkFrameInvalid[] = [];
+      const records: TimelineRecord[] = [];
+      for (const record of iterateChunkBlockRecords(
+        buffer,
+        { afterSeq: args.afterSeq, throughSeq: args.throughSeq, maxRecords: args.maxRecords },
+        invalid,
+      )) {
+        records.push(record);
+      }
+      // 坏帧 / 没解满 ⇒ 回原路（不在这里分叉「洞」的口径）。
+      if (invalid.length === 0 && records.length >= args.maxRecords && offset < size) {
+        return { records, bytesRead: offset };
+      }
+    }
+    if (offset >= size) return undefined; // 整块读完：没省字节，回原路
+    window = Math.min(window * 2, LAZY_BLOCK_MAX_BYTES);
+  }
+}
 async function* iterateBlocksFrom(args: {
   blocksDir: string;
   source: BlockNameSource;
@@ -2139,6 +2285,23 @@ async function* iterateBlocksFrom(args: {
       );
     }
     // benign: 块读探针——读不出记 unverified 留痕（与整份读同口径「块不在」）。
+    // R3：先试「只读本页够用的前缀」；命中就不再整块读（判据见 readBlockPrefixUntilPageFull）。
+    const lazyRecords = await readBlockPrefixUntilPageFull(join(blocksDir, name), {
+      afterSeq: Math.max(sinceSeq, 0),
+      throughSeq: maxSeq,
+      maxRecords: args.maxRecordsPerBlock - yielded,
+      factBoundary,
+    });
+    if (lazyRecords !== undefined) {
+      state.opened += 1;
+      // 按**实际读的字节**记账（不是整块大小）：这就是 R3 省下来的量。
+      state.bytes += lazyRecords.bytesRead;
+      for (const record of lazyRecords.records) {
+        yielded += 1;
+        yield record;
+      }
+      return;
+    }
     const buffer = await readFile(join(blocksDir, name)).catch(() => undefined);
     if (buffer === undefined) {
       // 文件读不出来（被删 / 权限）：与整份读同口径「这个块不在」，但记账上留痕。
