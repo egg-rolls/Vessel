@@ -1,0 +1,403 @@
+/**
+ * `vessel fleet facts --json` — q-upgrade-loop「事实」只读命令（architect 框 `aedbadef`）。
+ *
+ * 一次回答四个事实（单行 JSON）：
+ * - `running`：跑的是哪版（version/pid/started_at/boot_commit/checkout_commit/predates_checkout）；
+ * - `changes`：`boot_commit..main` 文件面三分类（needs_restart／needs_build_deploy／no_action）；
+ * - `last_upgrade`：上次升级审计记录（`state=present|none`，**none≠failed**）；
+ * - `residue`：半生效残留（typed·fail-closed：`none|found|unknown`，读不到 ⇒ unknown，绝不 none）。
+ *
+ * 三条硬约束（PM/ADR-110 写死）：
+ * 1. **三源各标来源层，禁跨源相减**（health.get 进程自钟／pid 记录／git 对象／审计文件）；
+ * 2. `boot_commit` 未报 ⇒ 沿用 `restart --preflight` 的 `'unavailable'` 哨兵（禁第二套真相）；
+ *    此时 `basis=observational`，`changes` **不可算**（不得印 0）。
+ * 3. `exit 0 ⇔ 四段全渲染`；任一不可算 ⇒ `exit 1 + incomplete:[段名]`，**其余能算的段照常渲染**。
+ *
+ * 只读：不写 pid/审计/config、不 spawn/stop、不新增 RPC 方法（复用既有读面）。
+ *
+ * @module vessel/fleet-facts-command
+ */
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadConfig, type VesselConfig } from '../../../../packages/config/src/index';
+import { resolveDataDir } from '../../../data/data-paths';
+import { type GatewayPidRecord, isProcessAlive, readGatewayPidRecord } from '../../../gateway/pid';
+import type { NodeIdentity } from '../../../gateway/restart-preflight';
+import { readSelfRestartHandoff, type SelfRestartHandoff } from '../../../gateway/self-restart';
+import {
+  readGitCommit,
+  readGitDiffNames,
+  readGitRef,
+  readPackageVersion,
+} from '../../../shared/version';
+import { createIdentityProbe, readCheckoutCommitAt } from './restart-preflight-command';
+
+/** 审计文件约定（升级命令在出口分叉落盘；facts 只读）。 */
+export const LAST_UPGRADE_AUDIT_RELATIVE = join('upgrade', 'last-upgrade.json');
+
+export type ChangeClass = 'needs_restart' | 'needs_build_deploy' | 'no_action';
+
+export interface ChangeCounts {
+  needs_restart: number;
+  needs_build_deploy: number;
+  no_action: number;
+  /** 无法归类、默认并入 needs_restart 的条数（ADR-110 A3b：默认按 ⓐ 报并标「未归类」）。 */
+  unclassified: number;
+}
+
+export type ResidueType =
+  | 'stale_pid_record'
+  | 'foreign_live_process'
+  | 'accepted_reservation_pending'
+  | 'mixed_boot_commits'
+  | 'dirty_worktree_blocked_rollback'
+  | 'build_content_mismatch';
+
+export interface ResidueItem {
+  type: ResidueType;
+  evidence: Record<string, unknown>;
+}
+
+export interface LastUpgradeRecord {
+  status?: string;
+  steps?: Array<{ name: string; status: string }>;
+  failed_step?: string | null;
+  [key: string]: unknown;
+}
+
+export interface FactsReport {
+  facts: 1;
+  as_of: number;
+  basis: 'structural' | 'observational';
+  sources: Record<string, string>;
+  running?: {
+    version: string;
+    pid: number;
+    started_at: number;
+    boot_commit: string;
+    checkout_commit: string;
+    predates_checkout: boolean;
+  };
+  main_commit?: string;
+  changes?: { range: { from: string; to: string } } & ChangeCounts;
+  last_upgrade?: ({ state: 'present' } & LastUpgradeRecord) | { state: 'none' };
+  residue?: { state: 'none' | 'found' | 'unknown'; items: ResidueItem[] };
+  inputs_digest?: string;
+  incomplete?: string[];
+}
+
+/** 路径 → 分类（ADR-110 A3b：文件面判据，不靠记忆）。 */
+export function classifyChangePath(path: string): ChangeClass | 'unclassified' {
+  if (path.startsWith('apps/web/')) return 'needs_build_deploy';
+  if (
+    path.startsWith('docs/') ||
+    path.startsWith('scripts/') ||
+    path.startsWith('examples/') ||
+    path.startsWith('apps/desktop/') ||
+    path.startsWith('.github/') ||
+    path.startsWith('.') ||
+    path === 'README.md'
+  ) {
+    return 'no_action';
+  }
+  if (
+    path.startsWith('src/') ||
+    path.startsWith('packages/') ||
+    path === 'package.json' ||
+    path === 'bun.lock' ||
+    path === 'tsconfig.json'
+  ) {
+    return 'needs_restart';
+  }
+  return 'unclassified';
+}
+
+/** 三分类互斥计数；无法归类 ⇒ 默认并入 needs_restart 并计入 unclassified。 */
+export function classifyChanges(paths: readonly string[]): ChangeCounts {
+  const counts: ChangeCounts = {
+    needs_restart: 0,
+    needs_build_deploy: 0,
+    no_action: 0,
+    unclassified: 0,
+  };
+  for (const path of paths) {
+    const cls = classifyChangePath(path);
+    if (cls === 'needs_build_deploy') counts.needs_build_deploy += 1;
+    else if (cls === 'no_action') counts.no_action += 1;
+    else {
+      counts.needs_restart += 1;
+      if (cls === 'unclassified') counts.unclassified += 1;
+    }
+  }
+  return counts;
+}
+
+/** 组装 residue（纯函数；探针结果由调用方给）。 */
+export function buildResidue(input: {
+  record: GatewayPidRecord | null;
+  identity?: NodeIdentity;
+  reservation: SelfRestartHandoff | null;
+  isAlive: (pid: number) => boolean;
+  buildContent?: { dist_digest?: string; inputs_digest?: string; inputs_mismatch?: boolean } | null;
+}): { state: 'none' | 'found'; items: ResidueItem[] } {
+  const items: ResidueItem[] = [];
+  const { record, identity, reservation, isAlive } = input;
+  if (record !== null && !isAlive(record.pid)) {
+    items.push({ type: 'stale_pid_record', evidence: { recorded_pid: record.pid } });
+  }
+  if (
+    record !== null &&
+    isAlive(record.pid) &&
+    identity !== undefined &&
+    identity.pid !== record.pid
+  ) {
+    items.push({
+      type: 'foreign_live_process',
+      evidence: { recorded_pid: record.pid, observed_pid: identity.pid },
+    });
+  }
+  if (reservation !== null) {
+    const runningSince = identity?.started_at;
+    if (runningSince === undefined || reservation.requested_at > runningSince) {
+      items.push({
+        type: 'accepted_reservation_pending',
+        evidence: {
+          requested_at: reservation.requested_at,
+          ...(runningSince !== undefined ? { running_started_at: runningSince } : {}),
+        },
+      });
+    }
+  }
+  const build = input.buildContent;
+  if (build !== null && build !== undefined) {
+    if (build.inputs_mismatch === true || build.dist_digest === undefined) {
+      items.push({
+        type: 'build_content_mismatch',
+        evidence: {
+          dist_digest: build.dist_digest ?? null,
+          inputs_digest: build.inputs_digest ?? null,
+          inputs_mismatch: build.inputs_mismatch ?? null,
+        },
+      });
+    }
+  }
+  return { state: items.length > 0 ? 'found' : 'none', items };
+}
+
+function digestOf(value: unknown): string {
+  return `sha256:${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`;
+}
+
+export interface FactsCommandOptions {
+  dataDir?: string;
+  env?: Record<string, string | undefined>;
+  config?: VesselConfig;
+  print?: (line: string) => void;
+  printErr?: (line: string) => void;
+  now?: () => number;
+  // 测试 seam（注入后零进程/零端口）。
+  probeNodeIdentity?: (candidate?: {
+    host: string;
+    port: number;
+  }) => Promise<NodeIdentity | undefined>;
+  readNodeRecord?: () => Promise<GatewayPidRecord | null>;
+  readReservation?: () => Promise<SelfRestartHandoff | null>;
+  isAlive?: (pid: number) => boolean;
+  checkoutCommit?: string;
+  checkoutCommitAt?: number;
+  mainCommit?: string;
+  diffNames?: (from: string, to: string) => string[] | undefined;
+  readAudit?: () => { raw: string; mtimeMs: number; size: number } | undefined;
+  readBuildContent?: () => {
+    dist_digest?: string;
+    inputs_digest?: string;
+    inputs_mismatch?: boolean;
+  } | null;
+}
+
+/** 只读采集 + 组装（导出供测试注入）。 */
+export async function collectFacts(
+  options: FactsCommandOptions & {
+    dataDir: string;
+    config: VesselConfig;
+    env: Record<string, string | undefined>;
+  },
+): Promise<{ report: FactsReport; incomplete: string[] }> {
+  const now = options.now?.() ?? Date.now();
+  const incomplete: string[] = [];
+  const report: FactsReport = {
+    facts: 1,
+    as_of: now,
+    basis: 'observational',
+    sources: {
+      running: 'health.get:node',
+      pid_record: 'gateway.pid',
+      checkout: 'git rev-parse HEAD',
+      main: 'git rev-parse refs/heads/main',
+      audit: join(options.dataDir, LAST_UPGRADE_AUDIT_RELATIVE),
+      residue: 'probe:pid+process+reservation+build_content',
+    },
+  };
+
+  const identity = await (options.probeNodeIdentity?.(undefined) ??
+    createIdentityProbe({
+      config: options.config,
+      dataDir: options.dataDir,
+      env: options.env,
+    })(undefined));
+
+  const checkoutCommit = options.checkoutCommit ?? readGitCommit();
+  const checkoutCommitAt = options.checkoutCommitAt ?? readCheckoutCommitAt();
+  const predates =
+    identity !== undefined && checkoutCommitAt !== undefined
+      ? identity.started_at < checkoutCommitAt
+      : undefined;
+
+  if (identity !== undefined && predates !== undefined) {
+    report.running = {
+      version: readPackageVersion(),
+      pid: identity.pid,
+      started_at: identity.started_at,
+      boot_commit: identity.boot_commit ?? 'unavailable',
+      checkout_commit: checkoutCommit ?? 'unavailable',
+      predates_checkout: predates,
+    };
+    report.basis = identity.boot_commit !== undefined ? 'structural' : 'observational';
+  } else {
+    // running 段不可渲染（身份探针不可达 / commit 时刻不可知）⇒ fail-closed，其余段照常。
+    incomplete.push('running');
+  }
+
+  const mainCommit = options.mainCommit ?? readGitRef('refs/heads/main');
+  if (mainCommit !== undefined) report.main_commit = mainCommit;
+
+  const boot = identity?.boot_commit;
+  if (boot !== undefined && mainCommit !== undefined) {
+    const files = (options.diffNames ?? readGitDiffNames)(boot, mainCommit);
+    if (files !== undefined) {
+      report.changes = { range: { from: boot, to: mainCommit }, ...classifyChanges(files) };
+    } else {
+      incomplete.push('changes');
+    }
+  } else {
+    // boot_commit 未报 / main 不可读 ⇒ changes 不可算（不得印 0）。
+    incomplete.push('changes');
+  }
+
+  let auditStat: { mtimeMs: number; size: number; hash: string } | undefined;
+  try {
+    const raw = options.readAudit?.() ?? readAuditFile(options.dataDir);
+    if (raw === undefined) {
+      report.last_upgrade = { state: 'none' };
+      auditStat = { mtimeMs: 0, size: 0, hash: 'absent' };
+    } else {
+      const parsed = JSON.parse(raw.raw) as LastUpgradeRecord;
+      report.last_upgrade = { state: 'present', ...parsed };
+      auditStat = {
+        mtimeMs: raw.mtimeMs,
+        size: raw.size,
+        hash: createHash('sha256').update(raw.raw).digest('hex'),
+      };
+    }
+  } catch {
+    incomplete.push('last_upgrade'); // 审计在读但解析失败 ⇒ 不可算（不当作 none）
+  }
+
+  try {
+    const record = await (options.readNodeRecord?.() ?? readGatewayPidRecord(options.dataDir));
+    const reservation = await (options.readReservation?.() ??
+      readSelfRestartHandoff(options.dataDir));
+    const buildContent = options.readBuildContent?.() ?? readBuildContent();
+    const residue = buildResidue({
+      record,
+      ...(identity !== undefined ? { identity } : {}),
+      reservation,
+      isAlive: options.isAlive ?? isProcessAlive,
+      buildContent,
+    });
+    report.residue = residue;
+  } catch {
+    // 探针不可达 ⇒ unknown（绝不 none）。
+    report.residue = { state: 'unknown', items: [] };
+  }
+
+  report.inputs_digest = digestOf({
+    as_of: now,
+    running: report.running ?? null,
+    main_commit: report.main_commit ?? null,
+    changes: report.changes ?? null,
+    last_upgrade: report.last_upgrade ?? null,
+    residue: report.residue ?? null,
+    audit: auditStat ?? null,
+  });
+
+  if (incomplete.length > 0) report.incomplete = incomplete;
+  return { report, incomplete };
+}
+
+function readAuditFile(
+  dataDir: string,
+): { raw: string; mtimeMs: number; size: number } | undefined {
+  const path = join(dataDir, LAST_UPGRADE_AUDIT_RELATIVE);
+  try {
+    const stat = statSync(path);
+    return { raw: readFileSync(path, 'utf8'), mtimeMs: stat.mtimeMs, size: stat.size };
+  } catch {
+    return undefined; // 未落审计 ⇒ state=none（不是 failed，也不是不可算）
+  }
+}
+
+function readBuildContent(): {
+  dist_digest?: string;
+  inputs_digest?: string;
+  inputs_mismatch?: boolean;
+} | null {
+  try {
+    const path = join(
+      fileURLToPath(new URL('../../../../', import.meta.url)),
+      'apps',
+      'web',
+      'dist',
+      'build.json',
+    );
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    return {
+      ...(typeof parsed.dist_digest === 'string' ? { dist_digest: parsed.dist_digest } : {}),
+      ...(typeof parsed.inputs_digest === 'string' ? { inputs_digest: parsed.inputs_digest } : {}),
+      ...(typeof parsed.inputs_mismatch === 'boolean'
+        ? { inputs_mismatch: parsed.inputs_mismatch }
+        : {}),
+    };
+  } catch {
+    return null; // 无 web 产物 ⇒ 无可比对（非「不符」）
+  }
+}
+
+/** `vessel fleet facts` 入口：单行 JSON；exit 0 ⇔ 四段全渲染。 */
+export async function factsCommand(options: FactsCommandOptions = {}): Promise<number> {
+  const env = options.env ?? process.env;
+  const print = options.print ?? console.log;
+  const printErr = options.printErr ?? console.error;
+  let config: VesselConfig;
+  if (options.config !== undefined) {
+    config = options.config;
+  } else {
+    try {
+      const loaded = await loadConfig({ env });
+      config = loaded.config;
+      if (loaded.validation.errors.length > 0) {
+        for (const error of loaded.validation.errors) printErr(error.message);
+        return 2;
+      }
+    } catch (error) {
+      printErr(`config_load_failed: ${error instanceof Error ? error.message : String(error)}`);
+      return 2;
+    }
+  }
+  const dataDir = options.dataDir ?? resolveDataDir(config, env);
+  const { report, incomplete } = await collectFacts({ ...options, config, env, dataDir });
+  print(JSON.stringify(report));
+  return incomplete.length > 0 ? 1 : 0;
+}

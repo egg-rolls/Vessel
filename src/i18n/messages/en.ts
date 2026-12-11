@@ -49,6 +49,8 @@ export const en: Record<MessageKey, string> = {
     'task board one-line-per-card summaries (kanban.list; --column/--owner/--status filters)',
   'help.cmd.kanbanView': 'single task full detail incl. full progress (kanban.view)',
   'help.cmd.fleetStatus': 'this fleet at a glance: identity / peers / nodes / gateway (read-only)',
+  'help.cmd.fleetFacts':
+    'read-only upgrade facts: running code identity / pending changes / last upgrade / residue (single-line JSON)',
   'help.cmd.ps': 'list fleet processes (gateway/node/hub), docker ps style',
   'help.cmd.gatewayPs': 'list gateway (platform) processes, docker ps style',
   'help.cmd.nodePs': 'list node processes, docker ps style',

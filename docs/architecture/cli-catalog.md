@@ -11,7 +11,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 
 # CLI 命令目录（command-spec 单源自动生成）
 
-> source_head: `7d43a9c2275b8308f2433f9973b20d425a33b322` ｜ schema_hash: `1e0c061ae08902600514ec61207b3634a344990d8fa783acd5b38470d9aca895` ｜ 命令数: 160
+> source_head: `6e358d793a6f4445448fa534bd15bd3fcab28593` ｜ schema_hash: `d0378ebd70b2b74a9c6457f8be247edcfe383b7c5222a10729f832fb4a3483a5` ｜ 命令数: 161
 > 单源＝`src/cli/command-spec/` 各域 `*_SCHEMA`（runtime import，零 codegen 依赖）；flag 语义复用 `src/cli/project.ts` 投射。
 > 本批＝C-a（纯读命令面）；lifecycle 标注（C-b）与幽灵检测（C-c）未含。陈旧检测：`bun run scripts/gen-cli-table.ts --check`。
 
@@ -36,6 +36,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
   - `dev reset` — 开发期重置：清空数据目录内容（dev-only；需 --yes）
 - `fleet`（分组） — 舰队总览（身份 / peers / nodes / gateway）
   - `fleet status` — 一屏显示本舰队身份 / peers / nodes / gateway（只读）
+  - `fleet facts` — 只读升级事实：运行代码身份 / 待生效改动 / 上次升级 / 半生效残留（单行 JSON）
 - `ps` — 列出本舰队进程（gateway/node/hub），docker ps 式
 - `auth`〔hidden〕 — 部署者紧急登录凭据（master key）
   - `auth master-key`〔hidden〕 — 设定 / 轮换 / 撤销 / 恢复 master key
@@ -201,6 +202,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | `dev` | 开发期维护命令（dev-only） | — | — | — |
 | `dev reset` | 开发期重置：清空数据目录内容（dev-only；需 --yes） | — | --yes, --dry-run, --json, --data-dir | — |
 | `fleet status` | 一屏显示本舰队身份 / peers / nodes / gateway（只读） | — | --json, --data-dir | — |
+| `fleet facts` | 只读升级事实：运行代码身份 / 待生效改动 / 上次升级 / 半生效残留（单行 JSON） | — | --json, --data-dir | — |
 | `ps` | 列出本舰队进程（gateway/node/hub），docker ps 式 | — | --json, --all, --data-dir | — |
 | `auth` | 部署者紧急登录凭据（master key） | <sub> | — | ✓ |
 | `auth master-key` | 设定 / 轮换 / 撤销 / 恢复 master key | <sub> | — | ✓ |

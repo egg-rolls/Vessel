@@ -44,6 +44,8 @@ export const zhCN = {
   'help.cmd.kanbanList': '任务看板每卡一行摘要（kanban.list；--column/--owner/--status 过滤）',
   'help.cmd.kanbanView': '单卡全字段详情（含全量 progress；kanban.view）',
   'help.cmd.fleetStatus': '一屏显示本舰队身份 / peers / nodes / gateway（只读）',
+  'help.cmd.fleetFacts':
+    '只读升级事实：运行代码身份 / 待生效改动 / 上次升级 / 半生效残留（单行 JSON）',
   'help.cmd.ps': '列出本舰队进程（gateway/node/hub），docker ps 式',
   'help.cmd.gatewayPs': '列出 gateway（平台）进程，docker ps 式',
   'help.cmd.nodePs': '列出 node 进程，docker ps 式',

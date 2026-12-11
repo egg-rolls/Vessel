@@ -72,7 +72,7 @@ export interface RestartPreflightCommandOptions {
  * started_at < commit 时刻 ⇒ 当前进程可证没拾到那笔提交（合入≠生效）。
  * 无 git／发布 tarball ⇒ undefined（不知道≠不一致）。
  */
-function readCheckoutCommitAt(): number | undefined {
+export function readCheckoutCommitAt(): number | undefined {
   try {
     const out = execFileSync('git', ['log', '-1', '--format=%ct'], {
       cwd: new URL('../../../..', import.meta.url),
@@ -88,7 +88,7 @@ function readCheckoutCommitAt(): number | undefined {
 }
 
 /** health.get 身份探针（只读；token 缺省派生与 restart --self 同口径）。 */
-function createIdentityProbe(options: {
+export function createIdentityProbe(options: {
   config: VesselConfig;
   dataDir: string;
   env: Record<string, string | undefined>;

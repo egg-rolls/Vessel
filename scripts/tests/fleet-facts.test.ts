@@ -1,0 +1,218 @@
+/**
+ * `vessel fleet facts` 回归（q-upgrade-loop·architect 框 `aedbadef`）。
+ *
+ * 判据（A3/A3b/A3c/A5）：
+ * - 三分类互斥且按文件面判据；无法归类默认并入 `needs_restart` 并计入 `unclassified`；
+ * - `boot_commit` 未报 ⇒ 沿用 `'unavailable'` 哨兵、`basis=observational`、`changes` **不可算**
+ *   ⇒ `incomplete` 含 `changes` 且**不印 0**；
+ * - `exit 0 ⇔ 四段全渲染`；incomplete 时**其余能算段照常渲染**；
+ * - `residue` fail-closed：探针不可达 ⇒ `unknown`（绝 `none`）；`none`＝未检出。
+ *
+ * 零进程/零端口：全部 seam 注入。
+ */
+import { describe, expect, it } from 'bun:test';
+import type { VesselConfig } from '../../packages/config/src/index';
+import {
+  buildResidue,
+  classifyChangePath,
+  classifyChanges,
+  collectFacts,
+  type FactsCommandOptions,
+} from '../../src/cli/commands/fleet/facts-command';
+import type { NodeIdentity } from '../../src/gateway/restart-preflight';
+
+const CONFIG = {
+  node: { token: 't', port: 0, hostname: '127.0.0.1' },
+} as unknown as VesselConfig;
+
+function base(overrides: FactsCommandOptions = {}): FactsCommandOptions & {
+  dataDir: string;
+  config: VesselConfig;
+  env: Record<string, string | undefined>;
+} {
+  return {
+    dataDir: '/tmp/vessel-facts-test',
+    config: CONFIG,
+    env: {},
+    now: () => 1_700_000_000_000,
+    checkoutCommit: 'aaaa1111',
+    checkoutCommitAt: 1_600_000_000_000,
+    mainCommit: 'bbbb2222',
+    readAudit: () => undefined,
+    readBuildContent: () => null,
+    readReservation: async () => null,
+    readNodeRecord: async () => null,
+    isAlive: () => false,
+    diffNames: () => ['src/a.ts', 'apps/web/src/b.tsx', 'docs/c.md'],
+    ...overrides,
+  };
+}
+
+const IDENTITY: NodeIdentity = {
+  pid: 4242,
+  started_at: 1_650_000_000_000,
+  boot_commit: 'aaaa1111',
+};
+
+describe('fleet facts · 分类（A3b）', () => {
+  it('文件面判据：src/packages⇒restart，apps/web⇒build，docs/scripts/tests/desktop⇒no_action', () => {
+    expect(classifyChangePath('src/a.ts')).toBe('needs_restart');
+    expect(classifyChangePath('packages/serve/src/a.ts')).toBe('needs_restart');
+    expect(classifyChangePath('package.json')).toBe('needs_restart');
+    expect(classifyChangePath('apps/web/src/b.tsx')).toBe('needs_build_deploy');
+    expect(classifyChangePath('docs/c.md')).toBe('no_action');
+    expect(classifyChangePath('scripts/tests/d.test.ts')).toBe('no_action');
+    expect(classifyChangePath('apps/desktop/src/main/ipc.ts')).toBe('no_action');
+  });
+
+  it('无法归类 ⇒ 默认并入 needs_restart 且计入 unclassified（ADR-110 A3b）', () => {
+    expect(classifyChangePath('weird/thing.bin')).toBe('unclassified');
+    const counts = classifyChanges(['src/a.ts', 'apps/web/x', 'weird/thing.bin']);
+    expect(counts).toEqual({
+      needs_restart: 2,
+      needs_build_deploy: 1,
+      no_action: 0,
+      unclassified: 1,
+    });
+  });
+
+  it('range 为空 ⇒ 三 0 是真 0（有 range 背书）', () => {
+    expect(classifyChanges([])).toEqual({
+      needs_restart: 0,
+      needs_build_deploy: 0,
+      no_action: 0,
+      unclassified: 0,
+    });
+  });
+});
+
+describe('fleet facts · residue（fail-closed）', () => {
+  const alive = (): boolean => true;
+  it('stale_pid_record：记录在、进程死', () => {
+    const residue = buildResidue({
+      record: { pid: 111 } as never,
+      reservation: null,
+      isAlive: () => false,
+      buildContent: null,
+    });
+    expect(residue.state).toBe('found');
+    expect(residue.items[0]?.type).toBe('stale_pid_record');
+  });
+
+  it('foreign_live_process：记录 pid 活但与 health 自报 pid 不同', () => {
+    const residue = buildResidue({
+      record: { pid: 111 } as never,
+      identity: { pid: 222, started_at: 1_650_000_000_000 } as NodeIdentity,
+      reservation: null,
+      isAlive: () => true,
+      buildContent: null,
+    });
+    expect(residue.items.map((item) => item.type)).toContain('foreign_live_process');
+  });
+
+  it('accepted_reservation_pending：预约时刻晚于运行起点', () => {
+    const residue = buildResidue({
+      record: null,
+      identity: { pid: 222, started_at: 1_650_000_000_000 } as NodeIdentity,
+      reservation: { requested_at: 1_660_000_000_000 } as never,
+      isAlive: alive,
+      buildContent: null,
+    });
+    expect(residue.items.map((item) => item.type)).toContain('accepted_reservation_pending');
+  });
+
+  it('build_content_mismatch：inputs_mismatch=true 或 dist_digest 缺失', () => {
+    const residue = buildResidue({
+      record: null,
+      reservation: null,
+      isAlive: alive,
+      buildContent: { inputs_mismatch: true, dist_digest: 'd', inputs_digest: 'i' },
+    });
+    expect(residue.items.map((item) => item.type)).toContain('build_content_mismatch');
+    expect(residue.items[0]?.evidence).toMatchObject({ inputs_mismatch: true });
+  });
+
+  it('全部干净 ⇒ state=none（未检出，不是「不存在」断言）', () => {
+    const residue = buildResidue({
+      record: { pid: 111 } as never,
+      identity: { pid: 111, started_at: 1_650_000_000_000 } as NodeIdentity,
+      reservation: null,
+      isAlive: alive,
+      buildContent: { dist_digest: 'd', inputs_mismatch: false },
+    });
+    expect(residue).toEqual({ state: 'none', items: [] });
+  });
+});
+
+describe('fleet facts · 组装与 exit 语义', () => {
+  it('四段齐全 ⇒ 无 incomplete；changes 计数来自 diff 文件面', async () => {
+    const { report, incomplete } = await collectFacts(
+      base({ probeNodeIdentity: async () => IDENTITY }),
+    );
+    expect(incomplete).toEqual([]);
+    expect(report.basis).toBe('structural');
+    expect(report.running).toMatchObject({
+      pid: 4242,
+      boot_commit: 'aaaa1111',
+      checkout_commit: 'aaaa1111',
+      predates_checkout: false,
+    });
+    expect(report.changes).toEqual({
+      range: { from: 'aaaa1111', to: 'bbbb2222' },
+      needs_restart: 1,
+      needs_build_deploy: 1,
+      no_action: 1,
+      unclassified: 0,
+    });
+    expect(report.last_upgrade).toEqual({ state: 'none' });
+    expect(report.residue?.state).toBe('none');
+    expect(report.inputs_digest?.startsWith('sha256:')).toBe(true);
+  });
+
+  it('boot_commit 未报 ⇒ unavailable 哨兵＋observational＋changes 不可算（不印 0）', async () => {
+    const { report, incomplete } = await collectFacts(
+      base({ probeNodeIdentity: async () => ({ pid: 4242, started_at: 1_650_000_000_000 }) }),
+    );
+    expect(report.running?.boot_commit).toBe('unavailable');
+    expect(report.basis).toBe('observational');
+    expect(report.changes).toBeUndefined();
+    expect(incomplete).toContain('changes');
+    // 能算的段仍渲染（PM 追加要求：只报错不报能报的＝作废零人工）。
+    expect(report.running?.pid).toBe(4242);
+    expect(report.last_upgrade).toEqual({ state: 'none' });
+    expect(report.residue).toBeDefined();
+  });
+
+  it('身份探针不可达 ⇒ running 不可算，但 main/last_upgrade/residue 照常', async () => {
+    const { report, incomplete } = await collectFacts(
+      base({ probeNodeIdentity: async () => undefined }),
+    );
+    expect(report.running).toBeUndefined();
+    expect(incomplete).toContain('running');
+    expect(incomplete).toContain('changes');
+    expect(report.main_commit).toBe('bbbb2222');
+    expect(report.last_upgrade).toBeDefined();
+  });
+
+  it('审计解析失败 ⇒ last_upgrade incomplete（不当作 none）', async () => {
+    const { incomplete } = await collectFacts(
+      base({
+        probeNodeIdentity: async () => IDENTITY,
+        readAudit: () => ({ raw: '{not-json', mtimeMs: 1, size: 9 }),
+      }),
+    );
+    expect(incomplete).toContain('last_upgrade');
+  });
+
+  it('residue 探针抛错 ⇒ unknown（绝不 none）', async () => {
+    const { report } = await collectFacts(
+      base({
+        probeNodeIdentity: async () => IDENTITY,
+        readNodeRecord: async () => {
+          throw new Error('probe down');
+        },
+      }),
+    );
+    expect(report.residue).toEqual({ state: 'unknown', items: [] });
+  });
+});

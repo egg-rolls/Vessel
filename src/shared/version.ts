@@ -36,3 +36,43 @@ export function readGitCommit(): string | undefined {
     return undefined;
   }
 }
+
+/** 读取指定 ref 的 short commit（`refs/heads/main` 等）；不可用 ⇒ undefined（不臆造）。 */
+export function readGitRef(ref: string): string | undefined {
+  try {
+    const out = execFileSync('git', ['rev-parse', '--short', ref], {
+      cwd: new URL('../..', import.meta.url),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    }).trim();
+    return out.length > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `git diff --name-only from..to`（git 对象面，不走工作树）；不可用 ⇒ undefined。
+ *
+ * q-upgrade-loop facts 的 `changes` 段只认文件面（禁人记忆）；undefined ⇒ 该段不可算
+ * （fail-closed，不得印 0）。
+ */
+export function readGitDiffNames(from: string, to: string): string[] | undefined {
+  try {
+    const out = execFileSync('git', ['diff', '--name-only', `${from}..${to}`], {
+      cwd: new URL('../..', import.meta.url),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    }).trim();
+    return out === ''
+      ? []
+      : out
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => line !== '');
+  } catch {
+    return undefined;
+  }
+}

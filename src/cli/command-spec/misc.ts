@@ -442,6 +442,24 @@ export const MISC_HEAD_SCHEMA: readonly CommandSpec[] = [
     },
   }),
   defineCommand({
+    // q-upgrade-loop facts（architect 框 aedbadef）：单行 JSON·只读·exit0⇔四段全渲染。
+    path: ['fleet', 'facts'],
+    surface: 'one-shot',
+    flags: ['--json', '--data-dir'],
+    positionalErrors: { extra: (token) => `Unknown argument for fleet facts: ${token}` },
+    load: async () => {
+      const { factsCommand } = await import('../commands/fleet/facts-command');
+      return {
+        run: async (parsed) =>
+          factsCommand({
+            ...(parsed.flags['--data-dir'] !== undefined
+              ? { dataDir: parsed.flags['--data-dir'] }
+              : {}),
+          }),
+      };
+    },
+  }),
+  defineCommand({
     path: ['ps'],
     surface: 'one-shot',
     flags: ['--json', '--all', '--data-dir'],
