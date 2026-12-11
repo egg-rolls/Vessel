@@ -1,40 +1,78 @@
 #!/usr/bin/env bash
-# q-tree-dev-drift A3/A4：合入 ref 前进后「树与索引同步」的单一入口（谁用都行·不允许多套）。
+# q-tree-sync-guard：合入 ref 前进后「树与索引同步」的**单一入口**（谁用都行·不允许多套）。
 #
-# A3 不丢活：检测到 **tracked** 改动 ⇒ 先 `git diff HEAD --binary` 备份到 patch 并打印路径，
-#   再 `git restore --source=HEAD --staged --worktree`（**禁止 reset --hard**、禁止丢弃改动）。
-#   未跟踪文件一律保留（不删、不动）。
-# A4 回执：同步后打印 HEAD + main + branch + porcelain 行数 + tracked=<n> untracked=<n>。
+# 一句话：同步动作**只做纯滞后追赶**——一旦有人在写，就**拒绝并上报**；
+# 任何强制手段都必须显式、可复原、并大声说明丢了什么。
 #
-# 退出码（PM 2026-12-11 修订口径）：
-# - 0 ＝ tracked 已对齐 HEAD；**仅有 untracked 残留也是成功**（保留是成功不是失败），
-#       注记 `tracked synced·untracked preserved (N)`。
-# - 1 ＝ tracked 恢复失败，或备份失败（此时可能丢活 ⇒ 必须非 0），或 tracked 仍有残留。
-# - 2 ＝ 环境错（不是 git 仓 / 读 HEAD 失败）。
+# ── 判别式（PM 2026-12-11 裁定·实现与判件都按此）──────────────────────────────
+# 基线＝**显式记录的 `prev_head`**（`--prev-head=<sha>`；ff 前由 upgrade receipt 记下并传进来）。
+# 基线**只认显式传入的绝对 commit**：禁用引用日志与 `@{N}` 相对式（rewrite/prune 后不可信）
+# ⇒ 基线不可得＝fail-closed 拒绝（宁可不动树，也不猜）。
+# 逐文件比「工作树 blob」与「`prev_head:<path>` blob」：
+#   * 全等      ⇒ **纯滞后**（ff 之后的工作树＝上一个提交的内容）⇒ 允许 sync（仍备份＋夹 HEAD＋打印清单）
+#   * 任一不等  ⇒ **有人在写** ⇒ `exit 2` ＋路径清单 ＋**不动树** ＋上报
 #
-# 用法：scripts/tree-sync.sh [--dry-run]
+# ── 顺序（不可交换）──────────────────────────────────────────────────────────
+#   ① 打印「将被丢弃的 tracked 清单」（WILL-DISCARD，**任何 restore 之前**）
+#   ② 备份（内容寻址命名，先落盘；拒绝时也留着，可重放）
+#   ③ 判滞后/活（基线＝显式 --prev-head）  ④ 再取 HEAD 并断言未变  ⑤ restore  ⑥ 打印被改文件集合
+#   注：备份提到判别之前是**有意**的——拒绝也要留可重放备份；「先打印后判」的顺序约束不变。
+#
+# ── 退出码三分（保护行为不该被当成失败）──────────────────────────────────────
+#   0 ＝ 无需动作／仅 untracked 残留／纯滞后已同步
+#   2 ＝ **主动拒绝**（有活内容，或基线不可得）——**未动工作树**，等人工拿主意
+#   1 ＝ 执行失败（环境不可用、备份失败、restore 失败、HEAD 移动、恢复后仍有残留）
+#
+# ── 硬边界（本脚本永不做）────────────────────────────────────────────────────
+#   `reset --hard`／`clean`／删 `*.lock`／任何形式的 `-f`；untracked 文件一律保留（不删、不动）。
+#
+# 用法：scripts/tree-sync.sh [--dry-run] [--prev-head=<sha>]
+#                            [--force-restore --i-know=<备份文件名>]
+#   --dry-run              只算不动（**仍会写备份**——备份是取证，不是动作）
+#   --prev-head=<sha>      滞后/活的判别基线（ff 前的 commit；不给且有 tracked 改动 ⇒ exit 2）
+#   --force-restore        显式覆盖「有人在写」的拒绝。三重前置缺一不可：
+#                          ①备份存在且非空 ②`git apply --check` 通过 ③`--i-know=<备份 basename>`
+#                          恢复后把被改写文件清单打到 **stdout**（WORKTREE_REVERTED_BY_RESTORE）
+#
+# 自测 seam（**仅自测**，生产不设）：TREE_SYNC_STATUS_OVERRIDE（伪造 status 文本）、
+# TREE_SYNC_HEAD_INJECT（在测量与 restore 之间移动 HEAD，验证 SYNC_HEAD_MOVED 分支）、
+# TREE_SYNC_BACKUP_CORRUPT（把备份弄坏，验证 --force-restore 的 apply --check 前置）。
 set -uo pipefail
-top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "tree-sync: not a git repo" >&2; exit 2; }
-cd "$top" || exit 2
-head_sha=$(git rev-parse HEAD 2>/dev/null) || { echo "tree-sync: cannot read HEAD" >&2; exit 2; }
+
+usage() {
+  sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+DRY_RUN=0
+PREV_HEAD=""
+FORCE_RESTORE=0
+I_KNOW=""
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --prev-head=*) PREV_HEAD="${arg#--prev-head=}" ;;
+    --force-restore) FORCE_RESTORE=1 ;;
+    --i-know=*) I_KNOW="${arg#--i-know=}" ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "tree-sync: unknown argument: $arg" >&2; exit 1 ;;
+  esac
+done
+
+top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "tree-sync: not a git repo" >&2; exit 1; }
+cd "$top" || exit 1
+head_sha=$(git rev-parse HEAD 2>/dev/null) || { echo "tree-sync: cannot read HEAD" >&2; exit 1; }
 main_sha=$(git rev-parse refs/heads/main 2>/dev/null || echo '?')
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
-# 故障注入 seam（**仅自测**）：同 tree-guard——验证「分类不出 ⇒ counts=unavailable ⇒ 不静默
-# 当 0 处理」这条 fail-closed 分支。
 if [ -n "${TREE_SYNC_STATUS_OVERRIDE:-}" ]; then
   status_all="$TREE_SYNC_STATUS_OVERRIDE"
 else
-  status_all=$(git status --porcelain=v1 2>/dev/null) || { echo "tree-sync: cannot read status" >&2; exit 2; }
+  status_all=$(git status --porcelain=v1 2>/dev/null) || { echo "tree-sync: cannot read status" >&2; exit 1; }
 fi
 porc=0
 [ -z "$status_all" ] || porc=$(printf '%s\n' "$status_all" | wc -l | tr -d ' ')
 
-# 计数单一口径（scripts/tree-counts.sh；分类不出 ⇒ 非 0 + counts=unavailable）。
-
-# 闸可用性（PM 判件结构性坑 2026-12-11）：守卫脚本**不能依赖工作树**——共享树常态滞后，
+# 计数单一口径（scripts/tree-counts.sh）。守卫脚本不能依赖工作树：共享树常态滞后，
 # 常见形态是「脚本已在 HEAD 树里、工作树却是 staged 删除」⇒ 最需要闸的时刻脚本不在盘上。
-# 因此：①计数只执行受版本控制的同一份 scripts/tree-counts.sh（盘上有就用盘上，没有就
-# git show HEAD: 取出跑）；②调用方式支持无盘形态：git show HEAD:scripts/tree-guard.sh | bash。
 counts_from_stdin() {
   if [ -f "$top/scripts/tree-counts.sh" ]; then
     bash "$top/scripts/tree-counts.sh"
@@ -53,6 +91,15 @@ counts_from_stdin() {
   return $rc
 }
 
+# 被改动的 **tracked** 路径清单（untracked=`??` 不算：它们一律保留）。
+tracked_paths() {
+  printf '%s\n' "${status_all:-}" | awk 'NF>=2 && substr($0,1,2) != "??" {
+    p = $0
+    sub(/^.../, "", p)
+    print p
+  }' | sed 's/^"//; s/"$//'
+}
+
 before="tracked=0 untracked=0"
 counts_rc=0
 if [ "$porc" != "0" ]; then
@@ -64,39 +111,150 @@ if [ "$counts_rc" -ne 0 ]; then
   exit 1
 fi
 tracked_before=$(printf '%s' "$before" | sed -n 's/^tracked=\([0-9][0-9]*\) untracked=.*/\1/p')
-
-backend_patch="(none)"
-if [ "${tracked_before:-0}" != "0" ] && [ -n "${tracked_before:-}" ]; then
-  ts=$(date -u +%Y%m%dT%H%M%SZ)
-  backend_patch="/mnt/d/tmp/shared-tree-uncommitted-${ts}.patch"
-  mkdir -p "$(dirname "$backend_patch")" 2>/dev/null || true
-  # 备份「staged + 工作区」的 tracked 全部改动为可重放 patch（含新增/删除/修改）。
-  if ! git diff HEAD --binary > "$backend_patch" 2>/dev/null; then
-    echo "BACKUP_FAIL: tracked changes could not be written to $backend_patch（不敢继续·可能丢活）" >&2
-    exit 1
-  fi
-  if [ -s "$backend_patch" ]; then
-    echo "BACKUP: tracked changes saved → $backend_patch ($(wc -l < "$backend_patch") lines, $(wc -c < "$backend_patch") bytes)"
-  else
-    echo "BACKUP_FAIL: tracked=$tracked_before 但 patch 为空（索引/工作树状态矛盾·停手上报）" >&2
-    backend_patch="(empty)"
-    exit 1
-  fi
-elif [ -z "${tracked_before:-}" ]; then
+untracked_before=$(printf '%s' "$before" | sed -n 's/^tracked=[0-9][0-9]* untracked=\([0-9][0-9]*\)$/\1/p')
+if [ -z "${tracked_before:-}" ]; then
   echo "tree-sync: $before（porcelain=$porc 但分类不出·fail-closed）" >&2
   exit 1
 fi
 
-if [ "${1:-}" = "--dry-run" ]; then
-  echo "DRY-RUN: would restore tracked --source=HEAD (porcelain=$porc); backup=$backend_patch"
+# ── ① 任何 restore 之前：先打印「将被丢弃的 tracked 清单」（A5·顺序不可换）──
+discard_list=""
+if [ "$tracked_before" != "0" ]; then
+  discard_list=$(tracked_paths)
+  echo "WILL-DISCARD(tracked=$tracked_before):"
+  printf '%s\n' "$discard_list" | sed 's/^/  - /'
+  echo "  备份先落盘后才会 restore；untracked 一律保留。"
+fi
+
+# ── ② 备份（先落盘：拒绝也要留可重放备份）（在任何 restore 之前；备份失败＝可能丢活 ⇒ exit 1）──
+# 名字**内容寻址**（`<git hash-object of patch>`）：同样内容的两次运行得到同名备份 ⇒
+# 操作者从第一次拒绝回执里拿到的 basename，第二次 `--i-know=` 就能匹配（否则确认串永远对不上）。
+backend_patch="(none)"
+if [ "$tracked_before" != "0" ]; then
+  bkdir="/mnt/d/tmp"
+  mkdir -p "$bkdir" 2>/dev/null || true
+  tmp_patch=$(mktemp) || { echo "BACKUP_FAIL: mktemp 失败（不敢继续·可能丢活）" >&2; exit 1; }
+  if ! git diff HEAD --binary > "$tmp_patch" 2>/dev/null; then
+    rm -f "$tmp_patch"
+    echo "BACKUP_FAIL: tracked changes could not be written（不敢继续·可能丢活）" >&2
+    exit 1
+  fi
+  if [ ! -s "$tmp_patch" ]; then
+    rm -f "$tmp_patch"
+    echo "BACKUP_FAIL: tracked=$tracked_before 但 patch 为空（索引/工作树状态矛盾·停手上报）" >&2
+    exit 1
+  fi
+  if [ -n "${TREE_SYNC_BACKUP_CORRUPT:-}" ]; then
+    # 仅自测：把备份弄坏，验证 --force-restore 的 apply --check 前置会拒
+    printf '\n@@ -999,1 +999,1 @@\n-bogus\n+bogus\n' >> "$tmp_patch"
+  fi
+  patch_hash=$(git hash-object "$tmp_patch" 2>/dev/null || echo "nohash$$")
+  backend_patch="${bkdir}/shared-tree-uncommitted-${patch_hash}.patch"
+  if ! mv -f "$tmp_patch" "$backend_patch" 2>/dev/null; then
+    rm -f "$tmp_patch"
+    echo "BACKUP_FAIL: 无法落盘到 $backend_patch（不敢继续·可能丢活）" >&2
+    exit 1
+  fi
+  echo "BACKUP: tracked changes saved → $backend_patch ($(wc -l < "$backend_patch") lines, $(wc -c < "$backend_patch") bytes)"
+fi
+
+# ── ③ 滞后 vs 活内容 ──
+lag_only=0
+if [ "$tracked_before" != "0" ]; then
+  live_list=""
+  if [ -z "$PREV_HEAD" ]; then
+    echo "REFUSE(baseline-missing): tracked=$tracked_before 有改动，但未给 --prev-head=<sha>。" >&2
+    echo "  基线必须显式传入（绝对 commit；**禁用引用日志、禁用 @{N} 相对式**）；基线不可得 ⇒ 不猜、不动树。" >&2
+    echo "  处置：ff 前把 prev_head 记进 receipt，再执行 tree-sync --prev-head=<prev_head>；确需覆盖 ⇒ --force-restore --i-know=<备份 basename>。" >&2
+    if [ "$FORCE_RESTORE" = "1" ]; then
+      echo "  （已给 --force-restore：按下面三重前置判定）"
+    else
+      echo "REFUSE: 未动工作树（porcelain=$porc tracked=$tracked_before）"
+      exit 2
+    fi
+  elif ! git cat-file -e "${PREV_HEAD}^{commit}" 2>/dev/null; then
+    echo "REFUSE(baseline-invalid): --prev-head=$PREV_HEAD 不是本仓可解析的 commit。" >&2
+    if [ "$FORCE_RESTORE" != "1" ]; then
+      echo "REFUSE: 未动工作树（porcelain=$porc tracked=$tracked_before）"
+      exit 2
+    fi
+  else
+    while IFS= read -r f; do
+      [ -z "$f" ] && continue
+      # 两侧都缺（基线里没有该文件、工作树也删了/没有）⇒ 视为一致：统一用 ABSENT 哨兵，
+      # 否则 'MISSING' 与 'ABSENT' 两个失败串会互不相等，把纯滞后误判成「有人在写」。
+      wt_blob=$(git hash-object -- "$f" 2>/dev/null) || wt_blob='ABSENT'
+      prev_blob=$(git rev-parse "$PREV_HEAD:$f" 2>/dev/null) || prev_blob='ABSENT'
+      if [ "$wt_blob" != "$prev_blob" ]; then
+        live_list="${live_list}${f}"$'\n'
+      fi
+    done <<EOF
+$discard_list
+EOF
+    if [ -z "$live_list" ]; then
+      lag_only=1
+      echo "LAG-CONFIRMED: $tracked_before 个 tracked 改动逐文件等于基线 $PREV_HEAD 的 blob ⇒ 纯滞后追赶（可安全 sync）"
+    elif [ "$FORCE_RESTORE" != "1" ]; then
+      live_count=$(printf '%s' "$live_list" | grep -c .)
+      echo "REFUSE(live-content): 下列 tracked 文件与基线 $PREV_HEAD **不一致**（有人在写）：" >&2
+      printf '%s' "$live_list" | sed 's/^/  - /' >&2
+      echo "  未动工作树；untracked 保留。确需覆盖 ⇒ --force-restore --i-know=<备份 basename>（三重前置）。" >&2
+      echo "REFUSE: 未动工作树（porcelain=$porc tracked=$tracked_before live=$live_count）"
+      exit 2
+    else
+      echo "FORCE-OVERRIDE: 有人在写（$(printf '%s' "$live_list" | grep -c .) 个文件），按 --force-restore 显式覆盖"
+    fi
+  fi
+fi
+
+# ── ③b --force-restore 三重前置 ──
+if [ "$FORCE_RESTORE" = "1" ]; then
+  if [ "$tracked_before" = "0" ]; then
+    echo "FORCE-NOOP: 没有 tracked 改动，无需 --force-restore（未动树）"
+    echo "HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $before"
+    exit 0
+  fi
+  if [ ! -s "$backend_patch" ]; then
+    echo "FORCE_REFUSE(precondition-1): 备份不存在或为空（$backend_patch）⇒ 不动树" >&2
+    exit 2
+  fi
+  # ② 备份可重放：备份是「工作树相对 HEAD」的差，此刻工作树**已含**这些改动，
+  #    所以正向 apply --check 会因「已应用」而失败；**正向或反向任一通过**即证明补丁与当前树
+  #    精确互逆（既可重放、也没多记东西）。两者都不过 ⇒ 备份不可信，拒绝。
+  if ! git apply --check "$backend_patch" 2>/dev/null &&
+     ! git apply --check -R "$backend_patch" 2>/dev/null; then
+    echo "FORCE_REFUSE(precondition-2): git apply --check（正/反向）均未通过（备份不可重放：$backend_patch）⇒ 不动树" >&2
+    exit 2
+  fi
+  if [ -z "$I_KNOW" ] || [ "$I_KNOW" != "$(basename "$backend_patch")" ]; then
+    echo "FORCE_REFUSE(precondition-3): 确认串不匹配。需 --i-know=$(basename "$backend_patch") ⇒ 不动树" >&2
+    exit 2
+  fi
+  echo "FORCE-PRECONDITIONS: ①备份可读 ②apply --check 通过 ③确认串匹配 ⇒ 允许强制恢复"
+fi
+
+if [ "$DRY_RUN" = "1" ]; then
+  echo "DRY-RUN: would restore tracked --source=HEAD (porcelain=$porc tracked=$tracked_before lag_only=$lag_only); backup=$backend_patch"
   echo "HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $before"
   exit 0
 fi
 
-# 不 reset --hard：只把 tracked 的 index/工作树对齐 HEAD；未跟踪文件一律保留。
-# stderr 必须可见（PM/merge-runner 口径：失败取证靠原文，不靠猜）。并发 git 进程持有
-# `.git/index.lock` 时 git 会报 `Unable to create '…/index.lock'`——此时**不是恢复失败**，
-# 是「有别的 git 在跑」：正确动作＝等它结束再重跑，**绝不手删 lock、绝不 reset**。
+# ── ④ 恢复前再取一次 HEAD 并断言未变（A3）──
+if [ -n "${TREE_SYNC_HEAD_INJECT:-}" ]; then
+  # 仅自测：模拟并发 ref 移动
+  git update-ref HEAD "$TREE_SYNC_HEAD_INJECT" 2>/dev/null || true
+fi
+head_now=$(git rev-parse HEAD 2>/dev/null || echo '?')
+if [ "$head_now" != "$head_sha" ]; then
+  echo "SYNC_HEAD_MOVED: 测量时 HEAD=$head_sha，恢复前 HEAD=$head_now ⇒ abort（未动工作树）" >&2
+  echo "  并发 git/ref 移动期间不做恢复；等稳定后重跑。备份在 $backend_patch" >&2
+  exit 1
+fi
+
+# ── ⑤ restore（不 reset --hard；untracked 保留）──
+# stderr 必须可见（失败取证靠原文，不靠猜）。并发 git 持有 `.git/index.lock` 时 git 会报
+# `Unable to create '…/index.lock'`——这不是恢复失败，是「有别的 git 在跑」：等它结束重跑，
+# **绝不手删 lock、绝不 reset**。
 restore_err=$(git restore --source=HEAD --staged --worktree -- . 2>&1)
 restore_rc=$?
 if [ "$restore_rc" -ne 0 ]; then
@@ -113,6 +271,8 @@ if [ "$restore_rc" -ne 0 ]; then
   esac
   exit 1
 fi
+
+# ── ⑥ 恢复后被改文件集合（A4：非空必打印；空集也要明说「空」）──
 status_after=$(git status --porcelain=v1 2>/dev/null) || status_after=""
 porc_after=0
 [ -z "$status_after" ] || porc_after=$(printf '%s\n' "$status_after" | wc -l | tr -d ' ')
@@ -122,6 +282,14 @@ if [ "$porc_after" != "0" ]; then
 fi
 tracked_after=$(printf '%s' "$after" | sed -n 's/^tracked=\([0-9][0-9]*\) untracked=.*/\1/p')
 untracked_after=$(printf '%s' "$after" | sed -n 's/^tracked=[0-9][0-9]* untracked=\([0-9][0-9]*\)$/\1/p')
+if [ "$tracked_before" != "0" ]; then
+  echo "RESTORED-PATHS(before=$tracked_before):"
+  printf '%s\n' "$discard_list" | sed 's/^/  - /'
+  if [ "$FORCE_RESTORE" = "1" ]; then
+    echo "WORKTREE_REVERTED_BY_RESTORE:"
+    printf '%s\n' "$discard_list" | sed 's/^/  - /'
+  fi
+fi
 
 if [ -z "$tracked_after" ]; then
   echo "SYNCED-partial: HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc → $porc_after" >&2
@@ -134,6 +302,6 @@ if [ "$tracked_after" != "0" ]; then
   exit 1
 fi
 # tracked 已对齐：仅 untracked 残留＝成功（保留不是失败）。
-echo "SYNCED: HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc → $porc_after tracked=0 untracked=${untracked_after:-0}（tracked synced·untracked preserved (${untracked_after:-0})）"
+echo "SYNCED: HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc → $porc_after tracked=0 untracked=${untracked_after:-0}（tracked synced·untracked preserved (${untracked_after:-0})·baseline=${PREV_HEAD:-none}·lag_only=$lag_only）"
 echo "HEAD=$head_sha porcelain=$porc_after $after"
 exit 0
