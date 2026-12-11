@@ -211,7 +211,7 @@ fi
 if [ "$FORCE_RESTORE" = "1" ]; then
   if [ "$tracked_before" = "0" ]; then
     echo "FORCE-NOOP: 没有 tracked 改动，无需 --force-restore（未动树）"
-    echo "HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $before"
+    echo "HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $before repo_root=$top"
     exit 0
   fi
   if [ ! -s "$backend_patch" ]; then
@@ -235,7 +235,7 @@ fi
 
 if [ "$DRY_RUN" = "1" ]; then
   echo "DRY-RUN: would restore tracked --source=HEAD (porcelain=$porc tracked=$tracked_before lag_only=$lag_only); backup=$backend_patch"
-  echo "HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $before"
+  echo "HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc $before repo_root=$top"
   exit 0
 fi
 
@@ -289,6 +289,9 @@ if [ "$tracked_before" != "0" ]; then
     echo "WORKTREE_REVERTED_BY_RESTORE:"
     printf '%s\n' "$discard_list" | sed 's/^/  - /'
   fi
+else
+  # A4 另一半：**空集也要显式说「空」**（沉默不是「没动过」，读者无法区分）。
+  echo "RESTORED-PATHS: 空（无 tracked 改动需要恢复；untracked 一律保留）"
 fi
 
 if [ -z "$tracked_after" ]; then
@@ -303,5 +306,5 @@ if [ "$tracked_after" != "0" ]; then
 fi
 # tracked 已对齐：仅 untracked 残留＝成功（保留不是失败）。
 echo "SYNCED: HEAD=$head_sha main=$main_sha branch=$branch porcelain=$porc → $porc_after tracked=0 untracked=${untracked_after:-0}（tracked synced·untracked preserved (${untracked_after:-0})·baseline=${PREV_HEAD:-none}·lag_only=$lag_only）"
-echo "HEAD=$head_sha porcelain=$porc_after $after"
+echo "HEAD=$head_sha porcelain=$porc_after $after repo_root=$top"
 exit 0
