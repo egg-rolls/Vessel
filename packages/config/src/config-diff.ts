@@ -34,8 +34,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** 是否「带 name 的对象数组」（空数组按规范形处理，便于空↔非空也能逐 name 对账）。 */
 function isNamedEntries(value: unknown): value is Array<Record<string, unknown>> {
   return (
-    Array.isArray(value) &&
-    value.every((item) => isRecord(item) && typeof item.name === 'string')
+    Array.isArray(value) && value.every((item) => isRecord(item) && typeof item.name === 'string')
   );
 }
 
@@ -160,7 +159,11 @@ function walkDiff(
     if (out.length > startIndex) return;
   }
   if (canonicalJson(before) === canonicalJson(after)) return;
-  out.push({ path: pathOf(segments), segments: [...segments], change: changeKindOf(before, after) });
+  out.push({
+    path: pathOf(segments),
+    segments: [...segments],
+    change: changeKindOf(before, after),
+  });
 }
 
 function descend(cursor: unknown, segment: string): unknown {

@@ -19,16 +19,27 @@ import { describe, expect, it } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { readConfigChangeAudit } from '../../packages/config/src/index';
-import { configAuditCommand, configApprovalCommand, configExplainCommand } from '../../src/cli/commands/config-command';
+import {
+  emptyPendingStore,
+  pendingStorePath,
+  readConfigChangeAudit,
+  readPendingStore,
+} from '../../packages/config/src/index';
+import {
+  configApprovalCommand,
+  configAuditCommand,
+  configExplainCommand,
+} from '../../src/cli/commands/config-command';
 import { planConfigStaging, runConfigStagingPass } from '../../src/config/config-staging';
-import { emptyPendingStore } from '../../packages/config/src/index';
-import { pendingStorePath, readPendingStore } from '../../packages/config/src/index';
 
 // 用真实当前时刻：CLI 侧（explain/approval）内部读 Date.now()，若这里用固定的过去时刻，
 // 暂存项会被判成「早已过期」而裁掉（第一版测试就踩了这个坑）。
 const NOW = Date.now();
-const actor = { kind: 'external-manual' as const, confidence: 'unknown' as const, evidence: ['no-fleet-tool-event'] };
+const actor = {
+  kind: 'external-manual' as const,
+  confidence: 'unknown' as const,
+  evidence: ['no-fleet-tool-event'],
+};
 
 const BASE_YAML = `permission:
   auto_approve: [read]
@@ -90,7 +101,10 @@ describe('planConfigStaging（纯判定）', () => {
     const store = emptyPendingStore('/tmp/config.yaml', NOW);
     const plan = planConfigStaging({
       before: { permission: { autoApprove: ['read'] }, plugins: [{ name: 'p', enabled: true }] },
-      after: { permission: { autoApprove: ['read', 'write'] }, plugins: [{ name: 'p', enabled: false }] },
+      after: {
+        permission: { autoApprove: ['read', 'write'] },
+        plugins: [{ name: 'p', enabled: false }],
+      },
       store,
       now: NOW,
     });
@@ -118,7 +132,9 @@ describe('runConfigStagingPass（B1/B2/B6/B7/B8）', () => {
         now: NOW,
       });
       // B1：遮蔽后的配置 = 普通键新值 + 暂存键旧值
-      expect((pass.masked as { permission: { autoApprove: string[] } }).permission.autoApprove).toEqual(['read']);
+      expect(
+        (pass.masked as { permission: { autoApprove: string[] } }).permission.autoApprove,
+      ).toEqual(['read']);
       expect((pass.masked as { ui: { language: string } }).ui.language).toBe('en');
       expect(pass.staged.map((change) => change.path)).toEqual(['permission.autoApprove']);
       expect(pass.ordinary.map((change) => change.path)).toEqual(['ui.language']);
@@ -149,7 +165,13 @@ describe('runConfigStagingPass（B1/B2/B6/B7/B8）', () => {
   it('B6 TTL 过期即丢弃（文件仍是旧值）', async () => {
     const f = fixture(`permission:\n  auto_approve: [read, write]\nui:\n  language: zh\n`);
     try {
-      await runConfigStagingPass({ configPath: f.configPath, before, next: edited, actor, now: NOW });
+      await runConfigStagingPass({
+        configPath: f.configPath,
+        before,
+        next: edited,
+        actor,
+        now: NOW,
+      });
       // 过期后：以「用户再次保存同样内容」跑一趟（store 里那条已过期）
       const later = NOW + 31 * 60_000;
       const pass = await runConfigStagingPass({
@@ -221,8 +243,12 @@ describe('runConfigStagingPass（B1/B2/B6/B7/B8）', () => {
     );
     // 用 plugins.<name>.config.apiKey：插件 config 是自由形状（不会被 validator 当未知键），
     // 而叶名 apiKey 命中 isSensitiveKey ⇒ 走「只落摘要」的零凭证分支。
-    const secretBefore = { plugins: [{ name: 'web-search', config: { apiKey: 'sk-old-000' } }] } as never;
-    const secretNext = { plugins: [{ name: 'web-search', config: { apiKey: 'sk-new-111' } }] } as never;
+    const secretBefore = {
+      plugins: [{ name: 'web-search', config: { apiKey: 'sk-old-000' } }],
+    } as never;
+    const secretNext = {
+      plugins: [{ name: 'web-search', config: { apiKey: 'sk-new-111' } }],
+    } as never;
     try {
       const pass = await runConfigStagingPass({
         configPath: f.configPath,
@@ -264,7 +290,10 @@ describe('runConfigStagingPass（B1/B2/B6/B7/B8）', () => {
         actor,
         now: NOW + 1000,
       });
-      const store = await readPendingStore(storePath, { configPath: f.configPath, now: NOW + 1000 });
+      const store = await readPendingStore(storePath, {
+        configPath: f.configPath,
+        now: NOW + 1000,
+      });
       expect(store.items).toHaveLength(0);
       expect(store.allows).toHaveLength(0); // 一次性放行权已被消费
     } finally {

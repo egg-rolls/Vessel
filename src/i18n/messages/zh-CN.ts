@@ -118,8 +118,7 @@ export const zhCN = {
   'help.cmd.configShow': '查看脱敏配置与来源',
   'help.cmd.configApproval':
     '审阅/批准暂存的安全键变更（permission/auth/plugins.config）：未批准前不热应用',
-  'help.cmd.configAudit':
-    '查看配置变更审计（谁/何时/哪些键/是否生效）——不记录配置值',
+  'help.cmd.configAudit': '查看配置变更审计（谁/何时/哪些键/是否生效）——不记录配置值',
   'help.cmd.configExplain': '解释单个配置键：逐层值与谁赢（配置溯源）',
   'help.cmd.configRestore':
     '列出/恢复配置备份快照（密文信封 + git 全历史；--list 查看，--at 选版写回）',

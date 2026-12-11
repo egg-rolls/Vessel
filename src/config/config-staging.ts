@@ -17,19 +17,20 @@
  * @module
  */
 
+import { readFile } from 'node:fs/promises';
 import {
+  addPendingAllow,
+  CONFIG_PENDING_TTL_MS,
   type ConfigKeyChange,
+  type ConfigPathMutation,
   type ConfigPendingActor,
   type ConfigPendingItem,
   type ConfigPendingStore,
   type ConfigPendingValueRef,
-  type ConfigPathMutation,
-  type VesselConfig,
-  addPendingAllow,
   consumePendingAllow,
   createPendingItem,
-  digestOfValue,
   diffConfigKeyPaths,
+  digestOfValue,
   getConfigValueAtPath,
   isStagedKeyPath,
   pendingStorePath,
@@ -37,11 +38,10 @@ import {
   readPendingStoreSafe,
   revertPathsInConfig,
   upsertPendingItem,
+  type VesselConfig,
   writeConfigPathBatch,
   writePendingStore,
-  CONFIG_PENDING_TTL_MS,
 } from '@vessel-agent/config';
-import { readFile } from 'node:fs/promises';
 
 /** 暂存面总开关（缺省开；`off` 即回到「先应用后提醒」）。 */
 export function configStagingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -110,7 +110,10 @@ export function planConfigStaging(input: {
 }
 
 /** 回退写指令：把 staged 路径在文件里写回 `before` 的生效值（before 无 ⇒ 删除）。 */
-function revertMutations(before: unknown, staged: readonly ConfigKeyChange[]): ConfigPathMutation[] {
+function revertMutations(
+  before: unknown,
+  staged: readonly ConfigKeyChange[],
+): ConfigPathMutation[] {
   const mutations: ConfigPathMutation[] = [];
   for (const change of staged) {
     const target = getConfigValueAtPath(before, change.segments);
@@ -122,7 +125,12 @@ function revertMutations(before: unknown, staged: readonly ConfigKeyChange[]): C
     const name = change.segments[change.segments.length - 1];
     const insertAt =
       Array.isArray(parent.value) && name !== undefined
-        ? parent.value.findIndex((item) => item !== null && typeof item === 'object' && (item as { name?: unknown }).name === name)
+        ? parent.value.findIndex(
+            (item) =>
+              item !== null &&
+              typeof item === 'object' &&
+              (item as { name?: unknown }).name === name,
+          )
         : -1;
     mutations.push({
       segments: change.segments,
@@ -239,4 +247,4 @@ export function approveMutationsForItem(item: ConfigPendingItem): ConfigPathMuta
     : [{ segments: item.segments, action: 'remove' }];
 }
 
-export { CONFIG_PENDING_TTL_MS, addPendingAllow as grantPendingAllow };
+export { addPendingAllow as grantPendingAllow, CONFIG_PENDING_TTL_MS };

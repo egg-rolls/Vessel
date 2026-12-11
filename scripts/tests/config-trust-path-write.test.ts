@@ -33,7 +33,9 @@ auth:
   enabled: true
 `;
 
-function withTempConfig(run: (dir: string, configPath: string) => Promise<void>): () => Promise<void> {
+function withTempConfig(
+  run: (dir: string, configPath: string) => Promise<void>,
+): () => Promise<void> {
   return async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'cfg-trust-write-'));
     const configPath = path.join(dir, 'config.yaml');
@@ -67,7 +69,10 @@ describe('writeConfigPathBatch', () => {
           { segments: ['permission', 'autoApprove'], action: 'set', value: ['bash', 'write'] },
           { segments: ['ui', 'language'], action: 'set', value: 'en' },
         ],
-        { attribution: { kind: 'staging', confidence: 'authoritative' }, note: 'config-trust test' },
+        {
+          attribution: { kind: 'staging', confidence: 'authoritative' },
+          note: 'config-trust test',
+        },
       );
       const body = readFileSync(configPath, 'utf8');
       // 标题注释（未变更节点）保留。

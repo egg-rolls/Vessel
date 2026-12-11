@@ -41,13 +41,18 @@ describe('diffConfigKeyPaths', () => {
   });
 
   it('原始值数组当叶子（permission.autoApprove 一条）', () => {
-    expect(paths({ permission: { autoApprove: ['bash'] } }, { permission: { autoApprove: ['bash', 'write'] } })).toEqual([
-      'modify:permission.autoApprove',
-    ]);
+    expect(
+      paths(
+        { permission: { autoApprove: ['bash'] } },
+        { permission: { autoApprove: ['bash', 'write'] } },
+      ),
+    ).toEqual(['modify:permission.autoApprove']);
   });
 
   it('plugins 按 name 寻址（entry 增删一条，config 内逐键）', () => {
-    expect(paths({ plugins: [] }, { plugins: [{ name: 'p', config: {} }] })).toEqual(['add:plugins.p']);
+    expect(paths({ plugins: [] }, { plugins: [{ name: 'p', config: {} }] })).toEqual([
+      'add:plugins.p',
+    ]);
     expect(paths({ plugins: [{ name: 'p', config: { a: 1 } }] }, { plugins: [] })).toEqual([
       'remove:plugins.p',
     ]);
@@ -83,7 +88,12 @@ describe('revertPathsInConfig', () => {
   });
 
   it('base 不存在 ⇒ 删除（entry 新增被遮蔽）', () => {
-    const next = { plugins: [{ name: 'p', config: { a: 1 } }, { name: 'q', config: {} }] };
+    const next = {
+      plugins: [
+        { name: 'p', config: { a: 1 } },
+        { name: 'q', config: {} },
+      ],
+    };
     const base = { plugins: [{ name: 'p', config: {} }] };
     const masked = revertPathsInConfig(next, base, [['plugins', 'q']]);
     expect(masked.plugins.map((entry) => entry.name)).toEqual(['p']);
@@ -97,7 +107,12 @@ describe('revertPathsInConfig', () => {
         { name: 'c', config: {} },
       ],
     };
-    const next = { plugins: [{ name: 'a', config: {} }, { name: 'c', config: {} }] };
+    const next = {
+      plugins: [
+        { name: 'a', config: {} },
+        { name: 'c', config: {} },
+      ],
+    };
     const masked = revertPathsInConfig(next, base, [['plugins', 'b']]);
     expect(masked.plugins.map((entry) => entry.name)).toEqual(['a', 'b', 'c']);
     expect(masked.plugins[1]?.config).toEqual({ x: 1 });
@@ -127,7 +142,10 @@ describe('getConfigValueAtPath / canonicalJson', () => {
       value: 7,
       existed: true,
     });
-    expect(getConfigValueAtPath(root, ['plugins', 'zzz'])).toEqual({ value: undefined, existed: false });
+    expect(getConfigValueAtPath(root, ['plugins', 'zzz'])).toEqual({
+      value: undefined,
+      existed: false,
+    });
   });
 
   it('规范化 JSON：键序无关、undefined 丢弃、摘要稳定', () => {

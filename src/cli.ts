@@ -24,10 +24,10 @@ import { stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
   buildConfigSnapshot,
+  CONFIG_PENDING_TTL_MS,
   type ConfigBackupAttribution,
   type ConfigChangeAudit,
   configChangeAuditPath,
-  CONFIG_PENDING_TTL_MS,
   createConfigChangeAudit,
   DATA_DIR_CLI_MARKER_ENV,
   diffConfigKeyPaths,
@@ -101,16 +101,16 @@ import { ui } from './cli/output';
 import { parseBySpec } from './cli/parse-engine';
 import { DISPATCH_ENTRIES } from './cli/project';
 import { buildCliConfigOverrides } from './config/cli-overrides';
+import { configActorOf, describeConfigActor, describeWhen } from './config/config-actor';
+import { createConfigApplyPass } from './config/config-apply-pass';
 import { correlateConfigWrite, describeAttribution } from './config/config-attribution';
 import {
   classifyDangerousChanges,
   type DangerousChange,
   dangerNoticeScope,
 } from './config/config-danger';
-import { configActorOf, describeConfigActor, describeWhen } from './config/config-actor';
-import { createConfigApplyPass } from './config/config-apply-pass';
 import { sanitizeConfigForSnapshot } from './config/config-snapshot';
-import { runConfigStagingPass, type ConfigStagingPass } from './config/config-staging';
+import { type ConfigStagingPass, runConfigStagingPass } from './config/config-staging';
 import {
   type ConfigWatchHandle,
   startConfigWatch,
@@ -2025,7 +2025,9 @@ async function runWithConfig(result: BootstrapResult) {
               'review: vessel config approval list  ｜ approve: vessel config approval approve <id|--all>',
               `pending items expire in ${Math.round(CONFIG_PENDING_TTL_MS / 60_000)}min and are then discarded`,
               ...(stagingPass.storeDegraded
-                ? ['pending store was unreadable (degraded): earlier approvals lost; staging is still enforced']
+                ? [
+                    'pending store was unreadable (degraded): earlier approvals lost; staging is still enforced',
+                  ]
                 : []),
             ],
             ok: false,
@@ -2151,7 +2153,9 @@ async function runWithConfig(result: BootstrapResult) {
                 `config: ${stagingPass.staged.length} safety key change(s) staged pending approval (not applied): ${stagingPass.staged
                   .map((change) => change.path)
                   .slice(0, 6)
-                  .join(', ')}${stagingPass.staged.length > 6 ? ` (+${stagingPass.staged.length - 6} more)` : ''}`,
+                  .join(
+                    ', ',
+                  )}${stagingPass.staged.length > 6 ? ` (+${stagingPass.staged.length - 6} more)` : ''}`,
               ]
             : [];
         const lines = [

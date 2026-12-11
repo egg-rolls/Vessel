@@ -16,9 +16,9 @@
 
 import type { ConfigBackupAttribution, ConfigBackupResult } from './config-backup.js';
 import { withConfigLock } from './config-lock.js';
+import type { VesselConfig } from './types.js';
 import { readUserConfigRoot, writeUserConfigRoot } from './user-config.js';
 import { validateConfig } from './validator.js';
-import type { VesselConfig } from './types.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -84,7 +84,9 @@ function navigateParent(
       cursor = next;
       continue;
     }
-    throw new Error(`config_path_write_invalid: ${segments.slice(0, i + 1).join('.')} must be an object`);
+    throw new Error(
+      `config_path_write_invalid: ${segments.slice(0, i + 1).join('.')} must be an object`,
+    );
   }
   if (Array.isArray(cursor)) return { container: cursor, name: last };
   if (isRecord(cursor)) return { container: cursor };
@@ -124,7 +126,9 @@ function applyMutation(root: Record<string, unknown>, mutation: ConfigPathMutati
 
 function errorKeys(config: unknown): Set<string> {
   return new Set(
-    validateConfig(config as VesselConfig).errors.map((error) => `${error.path}\u0000${error.message}`),
+    validateConfig(config as VesselConfig).errors.map(
+      (error) => `${error.path}\u0000${error.message}`,
+    ),
   );
 }
 

@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
-import { canonicalJson, type ConfigChangeKind } from './config-diff.js';
+import { type ConfigChangeKind, canonicalJson } from './config-diff.js';
 import { isSensitiveKey } from './secrets.js';
 
 /** 暂存库文件名（与 config.yaml 同级，CLI 只需 configPath 即可定位）。 */
@@ -245,8 +245,7 @@ export function addPendingAllow(
     expires_at: input.now + (input.ttlMs ?? CONFIG_PENDING_ALLOW_TTL_MS),
   };
   const allows = store.allows.filter(
-    (existing) =>
-      !(sameSegments(existing.segments, segments) && existing.digest === input.digest),
+    (existing) => !(sameSegments(existing.segments, segments) && existing.digest === input.digest),
   );
   allows.push(allow);
   return { ...store, allows };
@@ -332,7 +331,8 @@ export async function readPendingStore(
   const allows = Array.isArray(store.allows) ? store.allows : [];
   return {
     version: 1,
-    config_path: typeof store.config_path === 'string' ? store.config_path : path.resolve(options.configPath),
+    config_path:
+      typeof store.config_path === 'string' ? store.config_path : path.resolve(options.configPath),
     updated_at: typeof store.updated_at === 'number' ? store.updated_at : options.now,
     items: items.filter(isPendingItemLike),
     allows: allows.filter(isPendingAllowLike),
@@ -379,10 +379,7 @@ function isPendingAllowLike(value: unknown): value is ConfigPendingAllow {
 }
 
 /** 原子写暂存库（0600；零凭证守卫 fail-closed）。 */
-export async function writePendingStore(
-  file: string,
-  store: ConfigPendingStore,
-): Promise<void> {
+export async function writePendingStore(file: string, store: ConfigPendingStore): Promise<void> {
   const leak = findCredentialLeak(store);
   if (leak !== undefined) {
     throw new Error(`config_pending_credential_leak: ${leak}`);

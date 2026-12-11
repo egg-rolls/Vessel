@@ -61,7 +61,9 @@ export function configChangeAuditPath(dataDir: string): string {
 
 /** 审计写入器。 */
 export interface ConfigChangeAudit {
-  record(entry: Omit<ConfigChangeAuditRecord, 'ts' | 'iso'> & { ts?: number; iso?: string }): Promise<void>;
+  record(
+    entry: Omit<ConfigChangeAuditRecord, 'ts' | 'iso'> & { ts?: number; iso?: string },
+  ): Promise<void>;
   flush(): Promise<void>;
 }
 

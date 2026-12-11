@@ -192,12 +192,7 @@ export const CONFIG_SCHEMA: readonly CommandSpec[] = [
     unknownFlagError: unknownFor('config approval'),
     validate: (p) => {
       const action = p.positionals[0];
-      if (
-        action !== 'list' &&
-        action !== 'show' &&
-        action !== 'approve' &&
-        action !== 'reject'
-      ) {
+      if (action !== 'list' && action !== 'show' && action !== 'approve' && action !== 'reject') {
         return 'Usage: vessel config approval <list|show|approve|reject> [id] [--all] [--json]';
       }
       if (
@@ -248,8 +243,7 @@ export const CONFIG_SCHEMA: readonly CommandSpec[] = [
       return {
         run: async (parsed) => {
           const rawLimit = parsed.flags['--limit'];
-          const limit =
-            typeof rawLimit === 'number' && rawLimit > 0 ? Math.min(rawLimit, 200) : 20;
+          const limit = typeof rawLimit === 'number' && rawLimit > 0 ? Math.min(rawLimit, 200) : 20;
           return printCommandResult(
             await configAuditCommand({
               limit,

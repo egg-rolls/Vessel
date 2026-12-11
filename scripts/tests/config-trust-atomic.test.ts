@@ -21,9 +21,9 @@ import * as path from 'node:path';
 import { loadConfig, type VesselConfig } from '../../packages/config/src/index';
 import { createConfigApplyPass } from '../../src/config/config-apply-pass';
 import {
-  startConfigWatch,
   type ConfigReloadOutcome,
   type ConfigWatchOptions,
+  startConfigWatch,
 } from '../../src/config/config-watch';
 import { createGatewayReloadRunner, stableValue } from '../../src/gateway/gateway-reload-wiring';
 
@@ -43,7 +43,9 @@ interface WatchFixture {
 function makeWatch(input: {
   content: string;
   validate: (content: string) => ConfigReloadOutcome;
-  apply?: () => Promise<string[] | { summaries: string[]; consumedRaw?: string; fingerprint?: string }>;
+  apply?: () => Promise<
+    string[] | { summaries: string[]; consumedRaw?: string; fingerprint?: string }
+  >;
 }): WatchFixture {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'cfg-trust-atomic-'));
   const configPath = path.join(dir, 'config.yaml');
@@ -124,10 +126,21 @@ describe('A1 真实 loader：整份校验、错误全收集', () => {
       const configPath = path.join(dir, 'config.yaml');
       writeFileSync(
         configPath,
-        ['ui:', '  language: zh', 'bogus_key: 1', 'plugins:', '  - name: basic-tools', '    config: not-an-object', ''].join('\n'),
+        [
+          'ui:',
+          '  language: zh',
+          'bogus_key: 1',
+          'plugins:',
+          '  - name: basic-tools',
+          '    config: not-an-object',
+          '',
+        ].join('\n'),
         'utf8',
       );
-      const loaded = await loadConfig({ userConfigPath: configPath, configPath: path.join(dir, 'vessel.yaml') });
+      const loaded = await loadConfig({
+        userConfigPath: configPath,
+        configPath: path.join(dir, 'vessel.yaml'),
+      });
       expect(loaded.validation.valid).toBe(false);
       expect(loaded.validation.errors.length).toBeGreaterThanOrEqual(2);
       const paths = loaded.validation.errors.map((error) => error.path);
@@ -146,7 +159,10 @@ describe('A1 真实 loader：整份校验、错误全收集', () => {
     try {
       const configPath = path.join(dir, 'config.yaml');
       writeFileSync(configPath, ['ui:', '  language: zh', ' x: 1', ''].join('\n'), 'utf8');
-      const loaded = await loadConfig({ userConfigPath: configPath, configPath: path.join(dir, 'vessel.yaml') });
+      const loaded = await loadConfig({
+        userConfigPath: configPath,
+        configPath: path.join(dir, 'vessel.yaml'),
+      });
       expect(loaded.validation.valid).toBe(false);
       expect(loaded.config.ui?.language).toBeUndefined();
     } finally {
@@ -162,7 +178,11 @@ describe('A2/A3/A4 watch 闸：失败零应用，且不锁死', () => {
       content: 'v1',
       validate: (content) =>
         content.includes('BOGUS')
-          ? { valid: false, errors: ['bogus: Unknown configuration key "bogus"', 'other: second error'], fingerprint: `fp-${content}` }
+          ? {
+              valid: false,
+              errors: ['bogus: Unknown configuration key "bogus"', 'other: second error'],
+              fingerprint: `fp-${content}`,
+            }
           : { valid: true, errors: [], fingerprint: `fp-${content}` },
       apply: async () => {
         live = writeAndRead(fixture.configPath);
@@ -222,7 +242,11 @@ describe('A5 apply 可回传本趟消费的新基准（暂存面回退写用）'
         calls += 1;
         // 模拟：应用侧把暂存键回退成生效值后写回文件（内容变成 REVERTED）
         writeFileSync(fixture.configPath, 'REVERTED', 'utf8');
-        return { summaries: ['config: staged (pending approval): 1 change'], consumedRaw: 'REVERTED', fingerprint: 'fp-REVERTED' };
+        return {
+          summaries: ['config: staged (pending approval): 1 change'],
+          consumedRaw: 'REVERTED',
+          fingerprint: 'fp-REVERTED',
+        };
       },
     });
     try {

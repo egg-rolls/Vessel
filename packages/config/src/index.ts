@@ -92,6 +92,15 @@ export {
   setConfigValueByPath,
 } from './capability-approval.js';
 export {
+  type ConfigAuditEvent,
+  type ConfigAuditKey,
+  type ConfigChangeAudit,
+  type ConfigChangeAuditRecord,
+  configChangeAuditPath,
+  createConfigChangeAudit,
+  readConfigChangeAudit,
+} from './config-audit.js';
+export {
   backupConfigBytes,
   backupConfigFile,
   CONFIG_BACKUP_DIRNAME,
@@ -127,7 +136,53 @@ export {
   enqueueConfigBackupCommit,
   setConfigBackupGitDegradationSink,
 } from './config-backup-git.js';
+export {
+  type ConfigChangeKind,
+  type ConfigKeyChange,
+  canonicalJson,
+  diffConfigKeyPaths,
+  getConfigValueAtPath,
+  pathOf,
+  revertPathsInConfig,
+} from './config-diff.js';
 export { type ConfigLockOptions, isConfigLockHeld, withConfigLock } from './config-lock.js';
+export {
+  type ConfigPathBatchResult,
+  type ConfigPathMutation,
+  writeConfigPathBatch,
+} from './config-path-write.js';
+export {
+  addPendingAllow,
+  CONFIG_PENDING_ALLOW_TTL_MS,
+  CONFIG_PENDING_FILENAME,
+  CONFIG_PENDING_TTL_MS,
+  type ConfigPendingActor,
+  type ConfigPendingAllow,
+  type ConfigPendingItem,
+  type ConfigPendingStatus,
+  type ConfigPendingStore,
+  type ConfigPendingValueRef,
+  consumePendingAllow,
+  createPendingItem,
+  digestOfValue,
+  emptyPendingStore,
+  findCredentialLeak,
+  findPendingItem,
+  isSensitiveConfigPath,
+  makePendingValueRef,
+  pendingStorePath,
+  prunePendingStore,
+  readPendingStore,
+  readPendingStoreSafe,
+  removePendingItem,
+  upsertPendingItem,
+  writePendingStore,
+} from './config-pending.js';
+export {
+  CONFIG_STAGED_FAMILIES,
+  isStagedKeyPath,
+  stagedFamilyLabel,
+} from './config-staged-keys.js';
 export { recordConfigWrite, takeRecentConfigWrite } from './config-write-context.js';
 export {
   DEFAULT_CONFIG,
@@ -336,61 +391,6 @@ export {
   type TeamPolicyIssue,
   validateTeamPolicy,
 } from './team-policy.js';
-export {
-  canonicalJson,
-  type ConfigChangeKind,
-  type ConfigKeyChange,
-  diffConfigKeyPaths,
-  getConfigValueAtPath,
-  pathOf,
-  revertPathsInConfig,
-} from './config-diff.js';
-export {
-  CONFIG_STAGED_FAMILIES,
-  isStagedKeyPath,
-  stagedFamilyLabel,
-} from './config-staged-keys.js';
-export {
-  addPendingAllow,
-  CONFIG_PENDING_ALLOW_TTL_MS,
-  CONFIG_PENDING_FILENAME,
-  CONFIG_PENDING_TTL_MS,
-  type ConfigPendingActor,
-  type ConfigPendingAllow,
-  type ConfigPendingItem,
-  type ConfigPendingStatus,
-  type ConfigPendingStore,
-  type ConfigPendingValueRef,
-  consumePendingAllow,
-  createPendingItem,
-  digestOfValue,
-  emptyPendingStore,
-  findCredentialLeak,
-  findPendingItem,
-  isSensitiveConfigPath,
-  makePendingValueRef,
-  pendingStorePath,
-  prunePendingStore,
-  readPendingStore,
-  readPendingStoreSafe,
-  removePendingItem,
-  upsertPendingItem,
-  writePendingStore,
-} from './config-pending.js';
-export {
-  configChangeAuditPath,
-  type ConfigAuditEvent,
-  type ConfigAuditKey,
-  type ConfigChangeAudit,
-  type ConfigChangeAuditRecord,
-  createConfigChangeAudit,
-  readConfigChangeAudit,
-} from './config-audit.js';
-export {
-  type ConfigPathBatchResult,
-  type ConfigPathMutation,
-  writeConfigPathBatch,
-} from './config-path-write.js';
 export * from './types.js';
 export {
   readUserConfigRoot,

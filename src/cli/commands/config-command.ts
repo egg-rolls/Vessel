@@ -16,10 +16,10 @@ import {
   addPendingAllow,
   backupConfigFile,
   buildConfigSnapshot,
-  type ConfigKeyExplanation,
-  type ConfigPendingItem,
   CONFIG_PENDING_ALLOW_TTL_MS,
   CONFIG_PENDING_TTL_MS,
+  type ConfigKeyExplanation,
+  type ConfigPendingItem,
   configChangeAuditPath,
   createConfigChangeAudit,
   DATA_DIR_CLI_MARKER_ENV,
@@ -30,8 +30,8 @@ import {
   getUserConfigPath,
   listConfigBackups,
   loadConfig,
-  pendingStorePath,
   PINNED_REQUEST_SCOPES,
+  pendingStorePath,
   prunePendingStore,
   readConfigBackupBytes,
   readConfigChangeAudit,
@@ -50,8 +50,8 @@ import {
 } from '../../../packages/core/src/index';
 import { describeConfigActor } from '../../config/config-actor';
 import { describeAttribution } from '../../config/config-attribution';
-import { approveMutationsForItem } from '../../config/config-staging';
 import { formatConfigError, formatConfigErrors } from '../../config/config-error-format';
+import { approveMutationsForItem } from '../../config/config-staging';
 import {
   isSettableConfigKey,
   isUiErrorLevel,
@@ -1025,7 +1025,8 @@ export async function configApprovalCommand(
     }
     return {
       exitCode: 0,
-      stdout: options.json === true ? JSON.stringify(item, null, 2) : `${formatPendingItem(item)}\n`,
+      stdout:
+        options.json === true ? JSON.stringify(item, null, 2) : `${formatPendingItem(item)}\n`,
       stderr: '',
     };
   }

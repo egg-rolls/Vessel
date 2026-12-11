@@ -16,8 +16,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   addPendingAllow,
-  configChangeAuditPath,
   CONFIG_PENDING_FILENAME,
+  type ConfigPendingActor,
+  type ConfigPendingItem,
+  configChangeAuditPath,
   consumePendingAllow,
   createConfigChangeAudit,
   createPendingItem,
@@ -34,18 +36,24 @@ import {
   removePendingItem,
   upsertPendingItem,
   writePendingStore,
-  type ConfigPendingActor,
-  type ConfigPendingItem,
 } from '../../packages/config/src/index';
 
 const NOW = 1_700_000_000_000;
-const actor: ConfigPendingActor = { kind: 'external-manual', confidence: 'unknown', evidence: ['no-fleet-tool-event'] };
+const actor: ConfigPendingActor = {
+  kind: 'external-manual',
+  confidence: 'unknown',
+  evidence: ['no-fleet-tool-event'],
+};
 
 function tempDir(): string {
   return mkdtempSync(path.join(os.tmpdir(), 'cfg-trust-'));
 }
 
-function makeItem(segments: string[], proposed: unknown, base: unknown = undefined): ConfigPendingItem {
+function makeItem(
+  segments: string[],
+  proposed: unknown,
+  base: unknown = undefined,
+): ConfigPendingItem {
   return createPendingItem({
     segments,
     change: 'modify',
@@ -91,7 +99,10 @@ describe('暂存库：零凭证', () => {
 describe('暂存库：条目语义', () => {
   it('同路径同值不堆叠（只刷新到期），同路径不同值覆盖仍一条', () => {
     const store = emptyPendingStore('/tmp/config.yaml', NOW);
-    const first = upsertPendingItem(store, makeItem(['permission', 'autoApprove'], ['write'], ['bash']));
+    const first = upsertPendingItem(
+      store,
+      makeItem(['permission', 'autoApprove'], ['write'], ['bash']),
+    );
     expect(first.added).toBe(true);
     expect(first.store.items).toHaveLength(1);
 
@@ -110,7 +121,10 @@ describe('暂存库：条目语义', () => {
     expect(again.store.items).toHaveLength(1);
     expect(again.store.items[0]?.expires_at).toBe(NOW + 60_000 + 30 * 60_000);
 
-    const changed = upsertPendingItem(again.store, makeItem(['permission', 'autoApprove'], ['read'], ['bash']));
+    const changed = upsertPendingItem(
+      again.store,
+      makeItem(['permission', 'autoApprove'], ['read'], ['bash']),
+    );
     expect(changed.store.items).toHaveLength(1);
     expect(changed.store.items[0]?.proposed.value).toEqual(['read']);
   });
@@ -136,7 +150,11 @@ describe('暂存库：条目语义', () => {
   it('放行权一次性：路径 + 摘要匹配才消费；过期不消费', () => {
     const store = emptyPendingStore('/tmp/config.yaml', NOW);
     const digest = digestOfValue(['bash', 'write']);
-    const granted = addPendingAllow(store, { segments: ['permission', 'autoApprove'], digest, now: NOW });
+    const granted = addPendingAllow(store, {
+      segments: ['permission', 'autoApprove'],
+      digest,
+      now: NOW,
+    });
     expect(granted.allows).toHaveLength(1);
 
     const miss = consumePendingAllow(granted, {

@@ -14,11 +14,12 @@
  * @module
  */
 
-import type { ConfigBackupAttribution } from '@vessel-agent/config';
-import type { ConfigPendingActor } from '@vessel-agent/config';
+import type { ConfigBackupAttribution, ConfigPendingActor } from '@vessel-agent/config';
 
 /** attribution → actor。 */
-export function configActorOf(attribution: ConfigBackupAttribution | undefined): ConfigPendingActor {
+export function configActorOf(
+  attribution: ConfigBackupAttribution | undefined,
+): ConfigPendingActor {
   if (attribution === undefined) {
     return {
       kind: 'external-manual',
