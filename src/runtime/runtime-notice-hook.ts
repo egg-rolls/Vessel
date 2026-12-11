@@ -44,6 +44,7 @@ import {
   type RuntimeNoticeBus,
   type StoredNotice,
 } from './runtime-notice';
+import type { RuntimeNoticeLog } from './runtime-notice-log';
 
 /** 注册名（幂等注册用） */
 export const RUNTIME_NOTICE_HOOK = 'runtime-notice';
@@ -74,6 +75,31 @@ export const NOTICE_DETAIL_MARK = ENV_CARD_DETAIL_MARK;
  */
 export const NOTICE_LINES_MAX = 24;
 
+/**
+ * 需要订阅才投递的「环境/配置类」scope（q-runtime-notice-subscription-scoping）。
+ * 未订阅这些 scope 的会话不再收到通知（fail-closed）；`safety` 告警豁免本闸。
+ */
+export const NOTICE_SCOPED_SCOPES = ['config', 'permission', 'tools', 'mcp', 'update'] as const;
+
+/**
+ * 通知投递判定（单一真源，hook 与测试共用）。
+ *
+ * - 订阅闸只作用于**环境/配置类** scope（`NOTICE_SCOPED_SCOPES`）；
+ * - `safety` 告警豁免订阅闸（PM 裁决：安全告警的价值在全员可见）；
+ * - `scopingEnabled === false`（kill-switch `VESSEL_NOTICE_SCOPING=off`）⇒ 恢复全员广播。
+ */
+export function shouldDeliverScopedNotice(input: {
+  scope: string;
+  safety: boolean;
+  scopingEnabled: boolean;
+  subscribed: boolean;
+}): boolean {
+  if (input.safety) return true;
+  if (!input.scopingEnabled) return true;
+  if (!(NOTICE_SCOPED_SCOPES as readonly string[]).includes(input.scope)) return true;
+  return input.subscribed;
+}
+
 export interface RuntimeNoticeHookOptions {
   bus: RuntimeNoticeBus;
   /** 单轮注入上限；缺省 `NOTICE_INJECT_LIMIT` */
@@ -88,6 +114,19 @@ export interface RuntimeNoticeHookOptions {
    * 端口缺失（CLI 兜底装配 / 测试）时静默跳过，不阻断注入。
    */
   eventLog?: SessionEventLogPort;
+  /**
+   * 订阅正向查询（与 `RuntimeNoticeBusOptions.isMuted` **同源**，无双真相）。
+   * 返回 false ⇒ 该会话未订阅此 scope，环境/配置类通知**不注入**（事件与落盘照旧）。
+   * 缺省不注入 ⇒ 不设闸（旧行为，零回归；装配层按 kill-switch 决定是否给）。
+   */
+  isSubscribed?: (sessionId: string, scope: string) => boolean;
+  /**
+   * 订阅闸总开关（kill-switch）：`VESSEL_NOTICE_SCOPING=off` 时装配层传 `() => false`
+   * ⇒ 恢复「全员广播」旧行为。缺省 `() => true`（闸生效）。
+   */
+  scopingEnabled?: () => boolean;
+  /** 落盘口：被订阅闸挡下的通知也写一条（`suppressed:'unsubscribed'`）。 */
+  log?: RuntimeNoticeLog;
   /**
    * 检测节奏（注入粒度框架轴 A；缺省 'request' = 今天行为，零回归）。
    *
@@ -246,7 +285,39 @@ export function createRuntimeNoticeHook(options: RuntimeNoticeHookOptions): Hook
       }
       const kept: StoredNotice[] = [];
       const uiOnly: StoredNotice[] = [];
+      const scopingOn = options.scopingEnabled?.() ?? true;
       for (const entry of stored) {
+        // 订阅闸（q-runtime-notice-subscription-scoping）：环境/配置类 scope 只投递给
+        // **已订阅**该 scope 的会话；safety 告警豁免（PM 裁决：安全告警的价值在全员可见）。
+        // 被挡下的通知不注入，但事件流与 JSONL 落盘照旧（通知不是唯一记录）。
+        const scopeName = entry.notice.scope;
+        const subscribed =
+          options.isSubscribed === undefined ||
+          ctx.session_id === undefined ||
+          ctx.session_id === ''
+            ? false
+            : options.isSubscribed(ctx.session_id, scopeName);
+        if (
+          !shouldDeliverScopedNotice({
+            scope: scopeName,
+            safety: entry.safety === true,
+            scopingEnabled: scopingOn,
+            subscribed,
+          })
+        ) {
+          void options.log
+            ?.write({
+              ts: new Date(entry.ts).toISOString(),
+              event_id: entry.notice.event_id ?? '',
+              scope: scopeName,
+              ok: entry.notice.ok,
+              summary: entry.notice.summary,
+              ...(entry.notice.details !== undefined ? { details: entry.notice.details } : {}),
+              suppressed: 'unsubscribed',
+            })
+            .catch(() => {});
+          continue;
+        }
         // 正文就是身份：同一次 run 里同样的块只注入一次（多行 details 全等才算同一条）。
         const block = formatNoticeLine(entry.notice);
         if (seen !== undefined) {

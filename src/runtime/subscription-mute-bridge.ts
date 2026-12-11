@@ -28,6 +28,14 @@ import type { AgentService } from '../../packages/agent/src/index';
 
 /** session → muted 键集合（只记 muted=true 条目；无条目 = 默认开，D3） */
 const mirror = new Map<string, ReadonlySet<string>>();
+/**
+ * session → **已启用**键集合（q-runtime-notice-subscription-scoping）。
+ *
+ * 与 `mirror` 同一份 `state.subscriptions` 派生（`muted !== true` 即启用），
+ * 供通知投递闸做**正向**查询（「这个会话订阅了 bus:config 吗」）——
+ * 与 `isSubscriptionMuted` 同源，不产生第二份订阅真相。
+ */
+const enabledMirror = new Map<string, ReadonlySet<string>>();
 let attachedStore: SubscriptionStore | undefined;
 /** 控制面工具 deps（q-subscription-control）：与 store 同实例同批 attach；缺省 = 旧装配。 */
 let attachedControl: SubscribeToolDeps | undefined;
@@ -42,6 +50,12 @@ export const subscriptionMutePort: SubscriptionMutePort = {
     const keys = mutedKeysOf(state);
     if (keys.length === 0) mirror.delete(state.session_id);
     else mirror.set(state.session_id, new Set(keys));
+    // 正向面：同一份 state 派生「启用的键」（muted !== true），整段替换（幂等）。
+    const enabled = Object.entries(state.subscriptions)
+      .filter(([, entry]) => entry.muted !== true)
+      .map(([key]) => key);
+    if (enabled.length === 0) enabledMirror.delete(state.session_id);
+    else enabledMirror.set(state.session_id, new Set(enabled));
   },
   attach(store, control): void {
     attachedStore = store;
@@ -56,6 +70,17 @@ export const subscriptionMutePort: SubscriptionMutePort = {
  */
 export function isSubscriptionMuted(sessionId: string, key: string): boolean {
   return mirror.get(sessionId)?.has(key) === true;
+}
+
+/**
+ * 正向订阅查询（q-runtime-notice-subscription-scoping）：该会话是否**启用**了该键。
+ *
+ * fail-closed 语义与 `isSubscriptionMuted` 的 fail-open 相反且**刻意如此**：静音面
+ * 默认开（静音延迟一 run 不影响送达），投递面默认**不投递**（未订阅就不该收到环境/
+ * 配置类通知）。镜像为空（插件未装/尚未 warm）⇒ false。
+ */
+export function isSubscriptionEnabled(sessionId: string, key: string): boolean {
+  return enabledMirror.get(sessionId)?.has(key) === true;
 }
 
 /** 桥 attached 的 store 实例（RPC 控制面复用同一写者；undefined = 插件未装） */

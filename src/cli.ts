@@ -228,10 +228,12 @@ import { hasBootRegistryKey, legacyPresentFromSources } from './runtime/model-re
 import { installProcessErrorHandlers } from './runtime/process-handlers';
 import { createRuntimeNoticeBus } from './runtime/runtime-notice';
 import { RUNTIME_NOTICE_HOOK } from './runtime/runtime-notice-hook';
+import { createRuntimeNoticeLog } from './runtime/runtime-notice-log';
 import {
   markStartupRecoveryDone,
   markStartupRecoveryInFlight,
 } from './runtime/startup-recovery-gate';
+import { isSubscriptionEnabled } from './runtime/subscription-mute-bridge';
 import { normalizeBridgeDeny } from './runtime/vessel-meta';
 import { createContextCompositionSource } from './session/context-composition';
 import { createContextUsageSource } from './session/context-usage';
@@ -1361,13 +1363,25 @@ async function runWithConfig(result: BootstrapResult) {
     // 实例。自己再建一个会因为 hook 注册名相同被跳过，配置热应用的 notice 就再也进不了
     // 模型上下文。`result.notice` 缺省（无 agent 装配的入口）时才就地新建。
     hotApplyConfigPath = getUserConfigPath();
+    // q-runtime-notice-subscription-scoping：与 agent 装配同一套（有界落盘＋订阅闸）。
+    const cliNoticeLog = createRuntimeNoticeLog({
+      file: path.join(resolveDataDir(liveConfig), 'logs', 'runtime-notices.jsonl'),
+      onError: (error: unknown) => {
+        logger.warn('runtime.notice.log_failed', { error: String(error) });
+      },
+    });
     const noticeBus =
       result.notice ??
       createRuntimeNoticeBus({
         events: result.bundle?.runtimeEvents ?? ctx.events,
         tenantId: result.tenantId,
+        log: cliNoticeLog,
       });
-    registerRuntimeNoticeHook(ctx.pluginHost, noticeBus, undefined, () => liveConfig.envInjection);
+    registerRuntimeNoticeHook(ctx.pluginHost, noticeBus, undefined, () => liveConfig.envInjection, {
+      isSubscribed: (sessionId, scope) => isSubscriptionEnabled(sessionId, `bus:${scope}`),
+      scopingEnabled: () => process.env.VESSEL_NOTICE_SCOPING !== 'off',
+      log: cliNoticeLog,
+    });
     // ③-f ①-d：config 备份 git 版本层降级广播出口（增强层失败 E 形降级不拒写，
     // 保护降级被广播而非隐藏；S1/S2 同 bus 同口径）。一次性 CLI 进程不注册 ⇒
     // helper 缺省 stderr 响亮。首批机制（分类器/关联器/publishSafety）零触。

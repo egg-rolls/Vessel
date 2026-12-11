@@ -48,6 +48,7 @@ import { PluginLoader } from '../plugin/plugin-loader';
 import { resolvePluginSelection, warnExternalPluginsOnce } from '../plugin/plugin-selection';
 import type { RuntimeNoticeBus } from '../runtime/runtime-notice';
 import { createRuntimeNoticeHook, RUNTIME_NOTICE_HOOK } from '../runtime/runtime-notice-hook';
+import type { RuntimeNoticeLog } from '../runtime/runtime-notice-log';
 import { resolveRuntimePermission } from '../runtime/tenant-runtime-factory';
 
 /**
@@ -253,6 +254,12 @@ export function registerRuntimeNoticeHook(
   bus: RuntimeNoticeBus,
   eventLog?: SessionEventLogPort,
   envInjection?: () => EnvInjectionConfig | undefined,
+  /** q-runtime-notice-subscription-scoping additive：订阅闸三件套（缺省 = 不设闸，零回归）。 */
+  scoping?: {
+    isSubscribed?: (sessionId: string, scope: string) => boolean;
+    scopingEnabled?: () => boolean;
+    log?: RuntimeNoticeLog;
+  },
 ): void {
   const existing = host.getHooks().some((hook) => hook.name === RUNTIME_NOTICE_HOOK);
   if (existing) return;
@@ -269,6 +276,11 @@ export function registerRuntimeNoticeHook(
       cadence: () => finestCadence([...BUS_SUBSCRIPTION_SCOPES, 'agent'], envInjection?.()),
       // P2 轴 C：per-scope 通道 live resolver（ui-only ⇒ hook 只落 UI 卡事实，不注入）。
       channel: (scope) => resolveEnvChannel(scope, envInjection?.()),
+      // q-runtime-notice-subscription-scoping：环境/配置类 scope 只投递给已订阅会话
+      // （safety 豁免）；kill-switch 由装配层以 `scopingEnabled: () => false` 关闭。
+      ...(scoping?.isSubscribed !== undefined ? { isSubscribed: scoping.isSubscribed } : {}),
+      ...(scoping?.scopingEnabled !== undefined ? { scopingEnabled: scoping.scopingEnabled } : {}),
+      ...(scoping?.log !== undefined ? { log: scoping.log } : {}),
     }),
   );
 }

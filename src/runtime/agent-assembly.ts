@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 /**
  * AgentService / REPL owner 装配（P1 批 4，自 bootstrap.ts 迁出；ADR-107 strangler）。
  *
@@ -65,7 +66,12 @@ import { busSource } from './bus-source';
 import { bindDirectoryService } from './directory-bridge';
 import { createNodeHealthWatch, type NodeHealthWatch } from './node-health-watch';
 import { createRuntimeNoticeBus, type RuntimeNoticeBus } from './runtime-notice';
-import { isSubscriptionMuted, warmSubscriptionMuteMirror } from './subscription-mute-bridge';
+import { createRuntimeNoticeLog } from './runtime-notice-log';
+import {
+  isSubscriptionEnabled,
+  isSubscriptionMuted,
+  warmSubscriptionMuteMirror,
+} from './subscription-mute-bridge';
 import { bindTeamLogService } from './team-log-bridge';
 import type { TenantRuntimeBundle } from './tenant-runtime-factory';
 import { bindThinkingAgentService, thinkingLevelError } from './thinking-agent-bridge';
@@ -292,6 +298,14 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
   // 运行期通知总线（CONTRACT-hot-apply §3）：热应用 / 版本检查 / 成员停下共用同一条
   // 总线与同一个 BeforeLlm hook —— 两个总线会让两个 hook 争同一个注册名（后者被跳过）。
   // 建在这里而不是 serve 壳里：TUI 入口同样要看到成员停下通知，serve 复用这一个实例。
+  // q-runtime-notice-subscription-scoping：通知有界落盘（10 MiB 轮转／保留 2 份）。
+  // 落盘失败只 warn：通知投递语义不受影响（旁路语义）。
+  const noticeLog = createRuntimeNoticeLog({
+    file: path.join(dataDir, 'logs', 'runtime-notices.jsonl'),
+    onError: (error: unknown) => {
+      logger.warn('runtime.notice.log_failed', { error: String(error) });
+    },
+  });
   const noticeBus = createRuntimeNoticeBus({
     events: runtimeEvents,
     tenantId,
@@ -300,12 +314,20 @@ export async function assembleAgentWiring(ctx: AgentAssemblyContext): Promise<Ag
     logger,
     // q-sub-unify-p2 M3b（§4.3）：bus:<scope> 静音闸——游标照常推进内容丢弃。
     isMuted: (sessionId, scope) => isSubscriptionMuted(sessionId, `bus:${scope}`),
+    // q-runtime-notice-subscription-scoping：去重窗口内的重复只计数不投递 + 有界落盘。
+    log: noticeLog,
   });
   registerRuntimeNoticeHook(
     finalPluginHost,
     noticeBus,
     eventLog,
     () => liveConfigRef.current.envInjection,
+    {
+      // 正向订阅查询与 isMuted 同源（无双真相）；kill-switch 一键回到全员广播。
+      isSubscribed: (sessionId, scope) => isSubscriptionEnabled(sessionId, `bus:${scope}`),
+      scopingEnabled: () => process.env.VESSEL_NOTICE_SCOPING !== 'off',
+      log: noticeLog,
+    },
   );
   // 0.52：附件引用的环境信息行（模型据此知道有附件、该用 media 工具读）。
   // 0.56 P1：带上视觉面探针——有 `provider.vision` 且没被 kill switch 关时，尾注改说

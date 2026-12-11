@@ -17,8 +17,10 @@
  * @module vessel/runtime-notice
  */
 
+import { createHash } from 'node:crypto';
 import { type EnvInjectionConfig, resolveEnvCadence } from '../../packages/config/src/index';
 import type { EventStream, Logger } from '../../packages/core/src/index';
+import type { RuntimeNoticeLog } from './runtime-notice-log';
 
 /**
  * 通知作用域：与 `gateway.reload` 的 scope 同名（`update` 留给其它来源）。
@@ -40,12 +42,29 @@ export interface RuntimeNotice {
   details?: string[];
   /** false = 未生效（校验失败 / applier 报错） */
   ok: boolean;
+  /**
+   * q-runtime-notice-subscription-scoping **additive**（冻结键不动）：
+   * 产生时刻（ISO8601）与可判重的事件 id。有了这两项，同一份报错的重放才能被分辨
+   * （此前 03:18 那批错误在 06:19 以同样形态出现，用户无法区分「新错误 / 重放」）。
+   */
+  ts?: string;
+  /** `fingerprint-seq`：fingerprint = sha8(scope⧺ok⧺summary⧺details)，seq 同指纹内递增。 */
+  event_id?: string;
+  /** 同一内容指纹在去重窗口内的重复次数（首条不写）。 */
+  repeat?: number;
+  /** 窗口外同一内容再次出现 ⇒ 标记为重放（一眼分辨「新错误 vs 旧的重放」）。 */
+  replay?: boolean;
 }
 
 /** summary 的硬上限（契约 §3）。 */
 export const NOTICE_SUMMARY_MAX = 200;
 /** details 的硬上限（契约 §3）。 */
 export const NOTICE_DETAILS_MAX = 10;
+/** 去重窗口：同一内容指纹在此窗口内只投递一次（PM 裁决：窗口＋次数上限）。 */
+export const NOTICE_DEDUPE_WINDOW_MS = 10 * 60_000;
+/** 同指纹窗口内重复计数的上限（防洪水；超限只计数不投递）。 */
+export const NOTICE_DEDUPE_MAX_REPEAT = 20;
+
 /** 保留的通知条数上限（防止长时间运行的进程无界增长）。 */
 const MAX_RETAINED_NOTICES = 50;
 /** 记录游标的 session 上限（超出按最旧丢弃）。 */
@@ -56,6 +75,8 @@ export interface StoredNotice {
   id: number;
   notice: RuntimeNotice;
   ts: number;
+  /** 内容指纹（去重键，q-runtime-notice-subscription-scoping）。 */
+  fingerprint: string;
   /**
    * 安全告警标记（q-config-backup-3f-hardening ②-d，**内部字段不进契约 §3 payload**，
    * broadcast 只发 `{...notice}`）：publishSafety 入队的通知豁免三道用户侧闸——
@@ -108,6 +129,15 @@ export interface RuntimeNoticeBusOptions {
   envInjection?: () => EnvInjectionConfig | undefined;
   /** 诊断日志（off 丢弃时记一条 debug）；缺省静默。 */
   logger?: Logger;
+  /**
+   * 有界落盘口（q-runtime-notice-subscription-scoping）：每次 publish 都写一条
+   * （含被去重挡下的，带 `suppressed`）。缺省 = 不落盘（旧行为，零回归）。
+   */
+  log?: RuntimeNoticeLog;
+  /** 去重窗口（缺省 `NOTICE_DEDUPE_WINDOW_MS`；测试可注入）。 */
+  dedupeWindowMs?: number;
+  /** 窗口内重复计数上限（缺省 `NOTICE_DEDUPE_MAX_REPEAT`）。 */
+  maxRepeat?: number;
   /**
    * 订阅静音查询（q-sub-unify-p2 M3b，设计 §4.3，additive）：装配层注入静音镜像桥。
    * take/takeStored 选中后按 scope 过滤 muted 内容——**游标照常推进**（静音=不想看，
@@ -257,14 +287,64 @@ export function createRuntimeNoticeBus(options: RuntimeNoticeBusOptions = {}): R
     return selected;
   };
 
+  /** 内容指纹＝去重键：scope⧺ok⧺summary⧺details 的 sha256 前 8 位。 */
+  const fingerprintOf = (notice: RuntimeNotice): string =>
+    createHash('sha256')
+      .update(
+        [notice.scope, String(notice.ok), notice.summary, (notice.details ?? []).join('\n')].join(
+          '\u0000',
+        ),
+        'utf8',
+      )
+      .digest('hex')
+      .slice(0, 8);
+
+  /** fingerprint → { lastTs, seq }；去重窗口与重放标记都基于它。 */
+  const dedupe = new Map<string, { lastTs: number; seq: number; id: number }>();
+
+  const writeLog = (
+    notice: RuntimeNotice,
+    extra: { suppressed?: 'duplicate'; to?: string },
+  ): void => {
+    const log = options.log;
+    if (log === undefined) return;
+    void log
+      .write({
+        ts: notice.ts ?? new Date(now()).toISOString(),
+        event_id: notice.event_id ?? '',
+        scope: notice.scope,
+        ok: notice.ok,
+        summary: notice.summary,
+        ...(notice.details !== undefined ? { details: notice.details } : {}),
+        ...(notice.repeat !== undefined ? { repeat: notice.repeat } : {}),
+        ...(notice.replay === true ? { replay: true } : {}),
+        ...(extra.suppressed !== undefined ? { suppressed: extra.suppressed } : {}),
+        ...(extra.to !== undefined ? { to: extra.to } : {}),
+      })
+      .catch(() => {
+        // 落盘是旁路：失败已经过 log 内部 onError，这里不再打断发布
+      });
+  };
+
   /** publish / publishSafety 共享入队体（契约形状裁剪 + 环形保留 + 广播）。 */
   const enqueue = (
     input: RuntimeNotice,
     target: RuntimeNoticeTarget | undefined,
     safety: boolean,
   ): number => {
-    const notice = normalizeNotice(input);
+    const normalized = normalizeNotice(input);
     const ts = now();
+    const fingerprint = fingerprintOf(normalized);
+    const known = dedupe.get(fingerprint);
+    const seq = (known?.seq ?? 0) + 1;
+    const notice: RuntimeNotice = {
+      ...normalized,
+      ts: new Date(ts).toISOString(),
+      event_id: `${fingerprint}-${seq}`,
+      ...(known !== undefined ? { replay: true } : {}),
+    };
+    dedupe.set(fingerprint, { lastTs: ts, seq, id: nextId });
+    writeLog(notice, target?.to !== undefined ? { to: target.to } : {});
     const id = nextId;
     nextId += 1;
     const to = target?.to;
@@ -273,6 +353,7 @@ export function createRuntimeNoticeBus(options: RuntimeNoticeBusOptions = {}): R
       id,
       notice,
       ts,
+      fingerprint,
       ...(to !== undefined ? { to } : {}),
       ...(meta !== undefined ? { meta } : {}),
       // safety 是内部标记（不进契约 payload，broadcast 只发 {...notice}）。
@@ -297,6 +378,27 @@ export function createRuntimeNoticeBus(options: RuntimeNoticeBusOptions = {}): R
           scope: notice.scope,
           summary: notice.summary,
         });
+        return 0;
+      }
+      // 去重窗口（q-runtime-notice-subscription-scoping）：同一内容指纹在窗口内
+      // **只投递一次**；后续重复只累加该条目的 `repeat`（上限 maxRepeat）并落盘一条
+      // `suppressed:'duplicate'` 记录 —— 同一报错不再以无差别形态反复推给会话。
+      // safety 不走此闸（PM 裁决：安全告警保持全员可见、稀少为前提）。
+      const windowMs = options.dedupeWindowMs ?? NOTICE_DEDUPE_WINDOW_MS;
+      const maxRepeat = options.maxRepeat ?? NOTICE_DEDUPE_MAX_REPEAT;
+      const fingerprint = fingerprintOf(notice);
+      const known = dedupe.get(fingerprint);
+      if (known !== undefined && now() - known.lastTs < windowMs) {
+        const entry = retained.find((item) => item.id === known.id);
+        if (entry !== undefined) {
+          const repeat = Math.min((entry.notice.repeat ?? 1) + 1, maxRepeat);
+          entry.notice = { ...entry.notice, repeat };
+          known.lastTs = now();
+          writeLog(
+            { ...entry.notice, ts: new Date(known.lastTs).toISOString() },
+            { suppressed: 'duplicate', ...(target?.to !== undefined ? { to: target.to } : {}) },
+          );
+        }
         return 0;
       }
       return enqueue(input, target, false);
