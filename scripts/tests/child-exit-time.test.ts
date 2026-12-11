@@ -237,8 +237,13 @@ describe('④ ChildPluginProcess 端到端：onExit 恒带 exitedAt（显式 unk
       // 这里是**操作系统句柄释放窗口**，不是被测语义 ⇒ 用 Node 内建的
       // `maxRetries`/`retryDelay`（只对 EBUSY/EPERM/ENOTEMPTY 生效、有界）等它释放；
       // **不加固定 sleep、不放宽任何断言、不 skip**（断言在 try 里，清理失败也不掩盖判定）。
+      // 清理失败**不 fail 测试**（清理不是被测语义），但**不许静默**：
+      // 泄漏要可见，否则「测试绿了但临时目录堆到爆」永远没人知道。
       await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 }).catch(
-        () => undefined,
+        (error: unknown) => {
+          const code = (error as { code?: string }).code ?? 'unknown';
+          console.warn(`[cleanup] EBUSY 未释放（code=${code}）: ${dir}`);
+        },
       );
     }
   });
