@@ -382,15 +382,22 @@ export async function collectFacts(
     report.residue = { state: 'unknown', items: [] };
   }
 
+  // inputs_digest **只哈希内容面**（PM 判定：含 `as_of`/`mtimeMs`/`size` 会让它每次调用都变，
+  // 变成「含时间戳的自证戳」⇒ 与 build-provenance 的 inputs_digest 同名不同义＝两套真相）。
+  // 判据：同状态连续调用必须同值；状态变（如 main_commit 变）必须变。`as_of` 只放在报告里，
+  // 不参与指纹；审计只取**内容 hash**，不取 mtime/size；`sources.build` 只取 path/disgest，
+  // 不取 read_at。
   report.inputs_digest = digestOf({
-    as_of: now,
     running: report.running ?? null,
     main_commit: report.main_commit ?? null,
     changes: report.changes ?? null,
     last_upgrade: report.last_upgrade ?? null,
     residue: report.residue ?? null,
-    sources: report.sources,
-    audit: auditStat ?? null,
+    sources_build: {
+      path: report.sources.build.path,
+      dist_digest: report.sources.build.dist_digest,
+    },
+    audit: auditStat !== undefined ? { hash: auditStat.hash } : null,
   });
 
   if (incomplete.length > 0) report.incomplete = incomplete;

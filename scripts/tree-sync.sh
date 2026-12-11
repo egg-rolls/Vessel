@@ -94,10 +94,25 @@ if [ "${1:-}" = "--dry-run" ]; then
 fi
 
 # 不 reset --hard：只把 tracked 的 index/工作树对齐 HEAD；未跟踪文件一律保留。
-git restore --source=HEAD --staged --worktree -- . 2>/dev/null || {
-  echo "RESTORE_FAIL: git restore failed（备份在 $backend_patch·可用 git apply 重放）" >&2
+# stderr 必须可见（PM/merge-runner 口径：失败取证靠原文，不靠猜）。并发 git 进程持有
+# `.git/index.lock` 时 git 会报 `Unable to create '…/index.lock'`——此时**不是恢复失败**，
+# 是「有别的 git 在跑」：正确动作＝等它结束再重跑，**绝不手删 lock、绝不 reset**。
+restore_err=$(git restore --source=HEAD --staged --worktree -- . 2>&1)
+restore_rc=$?
+if [ "$restore_rc" -ne 0 ]; then
+  case "$restore_err" in
+    *index.lock*)
+      echo "RESTORE_FAIL(concurrent_git): 检测到 .git/index.lock 被占用（别的 git 进程在跑）" >&2
+      echo "  原文：$restore_err" >&2
+      echo "  处置：等该 git 进程结束→重跑本脚本；**勿删 lock、勿 reset --hard**；备份在 $backend_patch" >&2
+      ;;
+    *)
+      echo "RESTORE_FAIL: git restore failed（备份在 $backend_patch·可用 git apply 重放）" >&2
+      echo "  原文：$restore_err" >&2
+      ;;
+  esac
   exit 1
-}
+fi
 status_after=$(git status --porcelain=v1 2>/dev/null) || status_after=""
 porc_after=0
 [ -z "$status_after" ] || porc_after=$(printf '%s\n' "$status_after" | wc -l | tr -d ' ')

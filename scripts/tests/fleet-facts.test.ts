@@ -308,4 +308,17 @@ describe('fleet facts · PM 裁定补强', () => {
     expect(report.sources.build.dist_digest).toBe('abc123');
     expect(report.residue?.state).toBe('none');
   });
+
+  it('inputs_digest 只哈希内容面：同状态两次调用同值；状态变则变', async () => {
+    const first = await collectFacts(base({ probeNodeIdentity: async () => IDENTITY }));
+    const second = await collectFacts(
+      base({ probeNodeIdentity: async () => IDENTITY, now: () => 1_800_000_000_000 }),
+    );
+    expect(first.report.as_of).not.toBe(second.report.as_of);
+    expect(first.report.inputs_digest).toBe(second.report.inputs_digest);
+    const third = await collectFacts(
+      base({ probeNodeIdentity: async () => IDENTITY, mainCommit: 'cccc3333' }),
+    );
+    expect(third.report.inputs_digest).not.toBe(first.report.inputs_digest);
+  });
 });
