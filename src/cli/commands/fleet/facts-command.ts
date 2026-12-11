@@ -37,6 +37,25 @@ import { createIdentityProbe, readCheckoutCommitAt } from './restart-preflight-c
 /** 审计文件约定（升级命令在出口分叉落盘；facts 只读）。 */
 export const LAST_UPGRADE_AUDIT_RELATIVE = join('upgrade', 'last-upgrade.json');
 
+/** env 面卫生判据（PM 定稿·q-env-datadir-leak 判据②）：一条命令回答「这次跑的是不是生产语境」。 */
+export interface EnvHygiene {
+  /** 本次运行真正会用到的 dataDir（绝对路径）。 */
+  effective_data_dir: string;
+  /** 哪一层赢了：flag > env > config > default（不许只给结果不给来源）。 */
+  source: 'flag' | 'env' | 'config' | 'default';
+  /**
+   * 是否等于**运行中节点**的 dataDir：生产根从 pid record 解析（不硬编码机器路径）；
+   * 无法解析 ⇒ 'unknown'（fail-closed，绝不默认 false）。
+   */
+  is_production_data_dir: boolean | 'unknown';
+  /** 环境里出现的 VESSEL_* 变量名（**只名字，值永不输出**）。 */
+  vessel_vars_seen: string[];
+  /** 凭证类（TOKEN/SECRET/KEY/PASSWORD）变量名（只名字）。 */
+  credentials_visible: string[];
+  /** 测试/gate 场景必须 isolated；inherited ⇒ 判件 FAIL（隔离没生效）。 */
+  isolation: 'isolated' | 'inherited' | 'unknown';
+}
+
 export type ChangeClass = 'needs_restart' | 'needs_build_deploy' | 'no_action';
 
 export interface ChangeCounts {
@@ -110,18 +129,21 @@ export interface FactsReport {
   residue?: { state: 'none' | 'found' | 'unknown'; items: ResidueItem[] };
   /** 机读覆盖面（PM 裁定：字符串无法 diff/断言 ⇒ 必须数组）。 */
   residue_probe_coverage: ResidueType[];
+  /** env 面判据②（机读·与对外暴露判据同一个 precheck 面）。 */
+  env_hygiene: EnvHygiene;
   inputs_digest?: string;
   incomplete?: string[];
 }
 
 /** 路径 → 分类（ADR-110 A3b：文件面判据，不靠记忆）。 */
 export function classifyChangePath(path: string): ChangeClass | 'unclassified' {
-  if (path.startsWith('apps/web/')) return 'needs_build_deploy';
+  // apps/web/ 与 apps/desktop/ 都各自有构建产物、**不随 node 重启生效** ⇒ ⓑ。
+  // （PM 定的正控：桌面壳不得落「未归类」，否则每次注释改动都会虚报「必须重启」。）
+  if (path.startsWith('apps/web/') || path.startsWith('apps/desktop/')) return 'needs_build_deploy';
   if (
     path.startsWith('docs/') ||
     path.startsWith('scripts/') ||
     path.startsWith('examples/') ||
-    path.startsWith('apps/desktop/') ||
     path.startsWith('.github/') ||
     path.startsWith('.') ||
     path === 'README.md'
@@ -219,6 +241,10 @@ function digestOf(value: unknown): string {
 export interface FactsCommandOptions {
   /** `--json`：单行 JSON；缺省人类可读（两者都含 unclassified 字段/行）。 */
   json?: boolean;
+  /** `--data-dir` 是否显式给（决定 env_hygiene.source：flag > env > config > default）。 */
+  dataDirExplicit?: boolean;
+  /** 测试 seam：生产根解析（默认＝config/default dataDir 的 pid record＋进程存活）。 */
+  probeProductionRoot?: () => string | undefined;
   dataDir?: string;
   env?: Record<string, string | undefined>;
   config?: VesselConfig;
@@ -260,6 +286,14 @@ export async function collectFacts(
     as_of: now,
     basis: 'observational',
     residue_probe_coverage: [...RESIDUE_PROBE_COVERAGE],
+    env_hygiene: {
+      effective_data_dir: options.dataDir,
+      source: 'default',
+      is_production_data_dir: 'unknown',
+      vessel_vars_seen: [],
+      credentials_visible: [],
+      isolation: 'unknown',
+    },
     sources: {
       running: 'health.get:node',
       pid_record: 'gateway.pid',
@@ -319,6 +353,53 @@ export async function collectFacts(
   } else {
     // boot_commit 未报 / main 不可读 ⇒ changes 不可算（不得印 0）。
     incomplete.push('changes');
+  }
+
+  // env 面判据②（q-env-datadir-leak）：只输出名字/来源/是否生产，**值永不出现**。
+  {
+    const names = Object.keys(options.env)
+      .filter((key) => key.startsWith('VESSEL_'))
+      .sort();
+    const credentials = names.filter((key) => /TOKEN|SECRET|KEY|PASSWORD/i.test(key));
+    const source: EnvHygiene['source'] =
+      options.dataDirExplicit === true
+        ? 'flag'
+        : options.env.VESSEL_DATA_DIR !== undefined
+          ? 'env'
+          : options.config.dataDir !== undefined && options.config.dataDir.trim() !== ''
+            ? 'config'
+            : 'default';
+    let productionRoot: string | undefined;
+    try {
+      productionRoot =
+        options.probeProductionRoot !== undefined
+          ? options.probeProductionRoot()
+          : (() => {
+              // 生产根＝运行中节点的 dataDir：用 config/default 解析（忽略 env 覆盖），
+              // 再读该根的 pid record 并确认进程存活；读不到 ⇒ undefined（unknown）。
+              const candidate = resolveDataDir(options.config, {});
+              const record = readGatewayPidRecordSync(candidate);
+              return record !== undefined && isProcessAlive(record.pid) ? candidate : undefined;
+            })();
+    } catch {
+      productionRoot = undefined;
+    }
+    // 输出保留真实路径；比较时才做大小写/分隔符归一（Windows 路径大小写不敏感）。
+    const effective = options.dataDir;
+    const isProduction: EnvHygiene['is_production_data_dir'] =
+      productionRoot === undefined
+        ? 'unknown'
+        : resolveEffectivePath(effective) === resolveEffectivePath(productionRoot);
+    const isolation: EnvHygiene['isolation'] =
+      credentials.length > 0 || source === 'env' ? 'inherited' : 'isolated';
+    report.env_hygiene = {
+      effective_data_dir: effective,
+      source,
+      is_production_data_dir: isProduction,
+      vessel_vars_seen: names,
+      credentials_visible: credentials,
+      isolation,
+    };
   }
 
   // 第四源（PM 追加）：dist 产物读取面——path + dist_digest|unavailable + read_at。
@@ -413,6 +494,20 @@ function readAuditFile(
     return { raw: readFileSync(path, 'utf8'), mtimeMs: stat.mtimeMs, size: stat.size };
   } catch {
     return undefined; // 未落审计 ⇒ state=none（不是 failed，也不是不可算）
+  }
+}
+
+function resolveEffectivePath(path: string): string {
+  return path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+/** 同步读 pid record（env_hygiene 的生产根确认用；读不到⇒undefined）。 */
+function readGatewayPidRecordSync(dataDir: string): GatewayPidRecord | undefined {
+  try {
+    const path = join(dataDir, 'gateway.pid');
+    return JSON.parse(readFileSync(path, 'utf8')) as GatewayPidRecord;
+  } catch {
+    return undefined;
   }
 }
 
@@ -524,6 +619,10 @@ export function renderFacts(report: FactsReport): string[] {
           : `检出 ${report.residue.items.length} 项：${report.residue.items.map((item) => item.type).join(',')}`;
     lines.push(`半生效残留=${stateText}`);
   }
+  const hygiene = report.env_hygiene;
+  lines.push(
+    `env 卫生：dataDir=${hygiene.effective_data_dir}（来源 ${hygiene.source}）｜生产根=${String(hygiene.is_production_data_dir)}｜隔离=${hygiene.isolation}｜可见 VESSEL_*=${hygiene.vessel_vars_seen.length} 个（凭证类 ${hygiene.credentials_visible.length} 个，仅名字）`,
+  );
   lines.push(
     `dist 产物=${report.sources.build.path} ｜ dist_digest=${report.sources.build.dist_digest}（第四源：没对上看这里）`,
   );

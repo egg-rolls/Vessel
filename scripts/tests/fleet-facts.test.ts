@@ -64,7 +64,9 @@ describe('fleet facts · 分类（A3b）', () => {
     expect(classifyChangePath('apps/web/src/b.tsx')).toBe('needs_build_deploy');
     expect(classifyChangePath('docs/c.md')).toBe('no_action');
     expect(classifyChangePath('scripts/tests/d.test.ts')).toBe('no_action');
-    expect(classifyChangePath('apps/desktop/src/main/ipc.ts')).toBe('no_action');
+    // 正控（PM 判件要求）：桌面壳有独立产物、不随 node 重启 ⇒ ⓑ，**不得落未归类**。
+    expect(classifyChangePath('apps/desktop/src/main/ipc.ts')).toBe('needs_build_deploy');
+    expect(classifyChangePath('apps/desktop/package.json')).toBe('needs_build_deploy');
   });
 
   it('无法归类 ⇒ 默认并入 needs_restart 且计入 unclassified（ADR-110 A3b）', () => {
@@ -320,5 +322,101 @@ describe('fleet facts · PM 裁定补强', () => {
       base({ probeNodeIdentity: async () => IDENTITY, mainCommit: 'cccc3333' }),
     );
     expect(third.report.inputs_digest).not.toBe(first.report.inputs_digest);
+  });
+
+  describe('env_hygiene（q-env-datadir-leak 判据②）', () => {
+    const PROD = '/tmp/vessel-prod-root';
+    it('生产 env 在场且无覆盖 ⇒ source=env＋is_production=true＋credentials 非空＋inherited', async () => {
+      const { report } = await collectFacts(
+        base({
+          probeNodeIdentity: async () => IDENTITY,
+          dataDir: PROD,
+          env: {
+            VESSEL_DATA_DIR: PROD,
+            VESSEL_NODE_TOKEN: 'super-secret-value',
+            VESSEL_SESSION_ID: 's1',
+          },
+          config: { dataDir: PROD } as unknown as VesselConfig,
+          probeProductionRoot: () => PROD,
+        }),
+      );
+      expect(report.env_hygiene.source).toBe('env');
+      expect(report.env_hygiene.is_production_data_dir).toBe(true);
+      expect(report.env_hygiene.credentials_visible).toEqual(['VESSEL_NODE_TOKEN']);
+      expect(report.env_hygiene.vessel_vars_seen).toEqual([
+        'VESSEL_DATA_DIR',
+        'VESSEL_NODE_TOKEN',
+        'VESSEL_SESSION_ID',
+      ]);
+      expect(report.env_hygiene.isolation).toBe('inherited');
+      // 值永不出现（含 JSON 序列化全文）：只允许名字。
+      expect(JSON.stringify(report)).not.toContain('super-secret-value');
+    });
+
+    it('清空 env＋非生产目录 ⇒ isolated＋is_production=false（与已知生产根比对，非硬编码）', async () => {
+      const { report } = await collectFacts(
+        base({ probeNodeIdentity: async () => IDENTITY, env: {}, probeProductionRoot: () => PROD }),
+      );
+      expect(report.env_hygiene.source).toBe('default');
+      expect(report.env_hygiene.is_production_data_dir).toBe(false);
+      expect(report.env_hygiene.credentials_visible).toEqual([]);
+      expect(report.env_hygiene.isolation).toBe('isolated');
+    });
+
+    it('生产根不可解析 ⇒ unknown（fail-closed，绝不默认 false）', async () => {
+      const { report } = await collectFacts(
+        base({ probeNodeIdentity: async () => IDENTITY, probeProductionRoot: () => undefined }),
+      );
+      expect(report.env_hygiene.is_production_data_dir).toBe('unknown');
+    });
+
+    it('source 优先级：flag > env > config > default', async () => {
+      const flag = await collectFacts(
+        base({
+          probeNodeIdentity: async () => IDENTITY,
+          dataDirExplicit: true,
+          dataDir: '/tmp/dev-root',
+          env: { VESSEL_DATA_DIR: PROD },
+          config: { dataDir: PROD } as unknown as VesselConfig,
+          probeProductionRoot: () => PROD,
+        }),
+      );
+      expect(flag.report.env_hygiene.source).toBe('flag');
+      expect(flag.report.env_hygiene.is_production_data_dir).toBe(false);
+      const env = await collectFacts(
+        base({
+          probeNodeIdentity: async () => IDENTITY,
+          env: { VESSEL_DATA_DIR: PROD },
+          config: { dataDir: '/tmp/config-root' } as unknown as VesselConfig,
+          dataDir: PROD,
+          probeProductionRoot: () => PROD,
+        }),
+      );
+      expect(env.report.env_hygiene.source).toBe('env');
+      const cfg = await collectFacts(
+        base({
+          probeNodeIdentity: async () => IDENTITY,
+          env: {},
+          config: { dataDir: PROD } as unknown as VesselConfig,
+          dataDir: PROD,
+          probeProductionRoot: () => PROD,
+        }),
+      );
+      expect(cfg.report.env_hygiene.source).toBe('config');
+    });
+
+    it('人读输出带 env 卫生行（只名字，不含凭证值）', async () => {
+      const { report } = await collectFacts(
+        base({
+          probeNodeIdentity: async () => IDENTITY,
+          env: { VESSEL_NODE_TOKEN: 'v' },
+          probeProductionRoot: () => PROD,
+        }),
+      );
+      const text = renderFacts(report).join('\n');
+      expect(text).toContain('env 卫生：');
+      expect(text).toContain('凭证类 1 个');
+      expect(text).not.toContain('v=');
+    });
   });
 });
