@@ -21,7 +21,8 @@ export const CONFIG_SCHEMA: readonly CommandSpec[] = [
     summary: 'help.group.config',
     positional: '<sub>',
     positionalErrors: {
-      missing: 'Missing config subcommand (path|init|show|set|explain|restore|migrate-secrets)',
+      missing:
+        'Missing config subcommand (path|init|show|set|explain|restore|migrate-secrets|approval|audit)',
       extra: (token) => `Unknown config subcommand: ${token}`,
     },
     validate: (p) =>
@@ -173,6 +174,89 @@ export const CONFIG_SCHEMA: readonly CommandSpec[] = [
               json: parsed.flags['--json'],
             }),
           ),
+      };
+    },
+  }),
+  // config-trust C3：安全键暂存待批（approval）+ 变更审计（audit）。
+  // 用位置参数 `<action> [id]` 而非新 flag：action 词是子命令语义，也免去新增
+  // FLAG_DEFS 条目（--approve/--reject 需连 i18n help 一起加）。
+  defineCommand({
+    path: ['config', 'approval'],
+    surface: 'one-shot',
+    flags: ['--json', '--all'],
+    positional: '<list|show|approve|reject> [id]',
+    positionalErrors: {
+      missing: 'Usage: vessel config approval <list|show|approve|reject> [id] [--all] [--json]',
+      extra: (token) => `Unknown argument for config approval: ${token}`,
+    },
+    unknownFlagError: unknownFor('config approval'),
+    validate: (p) => {
+      const action = p.positionals[0];
+      if (
+        action !== 'list' &&
+        action !== 'show' &&
+        action !== 'approve' &&
+        action !== 'reject'
+      ) {
+        return 'Usage: vessel config approval <list|show|approve|reject> [id] [--all] [--json]';
+      }
+      if (
+        (action === 'show' || action === 'approve' || action === 'reject') &&
+        p.positionals[1] === undefined &&
+        p.flags['--all'] !== true
+      ) {
+        return `config approval ${action}: missing <id> (or pass --all for approve/reject)`;
+      }
+      if (action === 'list' && p.positionals[1] !== undefined) {
+        return 'config approval list takes no <id>';
+      }
+      if ((action === 'list' || action === 'show') && p.flags['--all'] === true) {
+        return `config approval ${action} does not accept --all`;
+      }
+      if (action === 'show' && p.flags['--all'] === true) {
+        return 'config approval show takes a single <id>';
+      }
+      return null;
+    },
+    load: async () => {
+      const { configApprovalCommand } = await import('../commands/config-command');
+      const { printCommandResult } = await import('../command-support');
+      return {
+        run: async (parsed) => {
+          const action = parsed.positionals[0] ?? 'list';
+          return printCommandResult(
+            await configApprovalCommand({
+              action: action as 'list' | 'show' | 'approve' | 'reject',
+              ...(parsed.positionals[1] !== undefined ? { id: parsed.positionals[1] } : {}),
+              all: parsed.flags['--all'] === true,
+              json: parsed.flags['--json'] === true,
+            }),
+          );
+        },
+      };
+    },
+  }),
+  defineCommand({
+    path: ['config', 'audit'],
+    surface: 'one-shot',
+    flags: ['--json', '--limit'],
+    positionalErrors: { extra: (token) => `Unknown argument for config audit: ${token}` },
+    unknownFlagError: unknownFor('config audit'),
+    load: async () => {
+      const { configAuditCommand } = await import('../commands/config-command');
+      const { printCommandResult } = await import('../command-support');
+      return {
+        run: async (parsed) => {
+          const rawLimit = parsed.flags['--limit'];
+          const limit =
+            typeof rawLimit === 'number' && rawLimit > 0 ? Math.min(rawLimit, 200) : 20;
+          return printCommandResult(
+            await configAuditCommand({
+              limit,
+              json: parsed.flags['--json'] === true,
+            }),
+          );
+        },
       };
     },
   }),

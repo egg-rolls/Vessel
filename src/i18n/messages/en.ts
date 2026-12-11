@@ -134,6 +134,10 @@ export const en: Record<MessageKey, string> = {
   'help.cmd.configPath': 'print user/project config paths',
   'help.cmd.configInit': 'generate a user config template',
   'help.cmd.configShow': 'show redacted config and sources',
+  'help.cmd.configApproval':
+    'review/approve staged safety-key changes (permission/auth/plugins.config): not hot-applied until approved',
+  'help.cmd.configAudit':
+    'show the config change audit trail (actor, time, key paths, applied/not) — values are never recorded',
   'help.cmd.configExplain': 'explain one key: per-layer values and which layer wins',
   'help.cmd.configRestore':
     'list/restore config backup snapshots (encrypted envelopes + full git history; --list to view, --at to write back)',

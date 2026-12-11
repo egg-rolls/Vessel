@@ -13,20 +13,34 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
+  addPendingAllow,
   backupConfigFile,
   buildConfigSnapshot,
   type ConfigKeyExplanation,
+  type ConfigPendingItem,
+  CONFIG_PENDING_ALLOW_TTL_MS,
+  CONFIG_PENDING_TTL_MS,
+  configChangeAuditPath,
+  createConfigChangeAudit,
   DATA_DIR_CLI_MARKER_ENV,
   DEFAULT_DATA_DIR,
   explainConfigKey,
+  findPendingItem,
   getUserConfigDir,
   getUserConfigPath,
   listConfigBackups,
   loadConfig,
+  pendingStorePath,
   PINNED_REQUEST_SCOPES,
+  prunePendingStore,
   readConfigBackupBytes,
+  readConfigChangeAudit,
+  readPendingStoreSafe,
   redactSourcePaths,
+  removePendingItem,
   withConfigLock,
+  writeConfigPathBatch,
+  writePendingStore,
   writeUserConfigRoot,
 } from '../../../packages/config/src/index';
 import {
@@ -34,7 +48,9 @@ import {
   ENV_CHANNEL_VALUES,
   loggingEnvOverrides,
 } from '../../../packages/core/src/index';
+import { describeConfigActor } from '../../config/config-actor';
 import { describeAttribution } from '../../config/config-attribution';
+import { approveMutationsForItem } from '../../config/config-staging';
 import { formatConfigError, formatConfigErrors } from '../../config/config-error-format';
 import {
   isSettableConfigKey,
@@ -547,6 +563,11 @@ function explainDisplayValue(value: unknown): string {
   return String(value);
 }
 
+/** 键匹配归一化（去下划线、小写）：`permission.auto_approve` ≡ `permission.autoApprove`。 */
+function normalizeKeyForMatch(key: string): string {
+  return key.replace(/_/g, '').toLowerCase();
+}
+
 /** 单个键的逐层溯源块（人类可读）。 */
 function formatKeyExplanation(explanation: ConfigKeyExplanation): string {
   const lines = [`key = ${explanation.key}`];
@@ -585,6 +606,20 @@ export async function configExplainCommand(
   });
   const explained = explainConfigKey(key, loaded, { env });
 
+  // config-trust C3：暂存项提示。`config explain` 是**文件口径**（见函数头注），暂存键在
+  // 文件里已被回退成生效值 ⇒ effective 天然是旧值；这里补一句「为什么你的改动没生效、
+  // 值在暂存区、怎么批」，否则读者会以为改动丢了。
+  const pendingRead = await readPendingStoreSafe(pendingStoreFor(options).storePath, {
+    configPath: path.resolve(options.userConfigPath ?? getUserConfigPath()),
+    now: Date.now(),
+  });
+  const pendingPruned = prunePendingStore(pendingRead.store, Date.now());
+  const normalizedQuery = normalizeKeyForMatch(explained.ok ? explained.requestedKey : key);
+  const pendingItems = pendingPruned.store.items.filter((item) => {
+    const normalizedItem = normalizeKeyForMatch(item.path);
+    return normalizedItem.startsWith(normalizedQuery) || normalizedQuery.startsWith(normalizedItem);
+  });
+
   if (!explained.ok) {
     const hint =
       explained.suggestions.length > 0 ? `\nDid you mean: ${explained.suggestions.join(', ')}` : '';
@@ -609,6 +644,7 @@ export async function configExplainCommand(
           ...(explained.configWarnings.length > 0
             ? { config_warnings: explained.configWarnings }
             : {}),
+          ...(pendingItems.length > 0 ? { pending_approval: pendingItems } : {}),
         },
         null,
         2,
@@ -626,6 +662,18 @@ export async function configExplainCommand(
   }
   if (lines.length > 0) lines.push('');
   lines.push(explained.keys.map(formatKeyExplanation).join('\n\n'));
+  if (pendingItems.length > 0) {
+    lines.push('');
+    lines.push(
+      `⚠ pending approval: ${pendingItems.length} item(s) — config.yaml holds the in-effect value; the change below will NOT apply until approved`,
+    );
+    for (const item of pendingItems) {
+      lines.push(
+        `  - ${item.id}  ${item.path} [${item.change}]  expires ${new Date(item.expires_at).toISOString()}`,
+      );
+    }
+    lines.push('  → vessel config approval list  ｜ vessel config approval approve <id|--all>');
+  }
   return { exitCode: 0, stdout: lines.join('\n'), stderr: '' };
 }
 /**
@@ -844,4 +892,301 @@ export async function configRestoreCommand(
     ),
     stderr: '',
   };
+}
+
+// ── config-trust C3：安全键暂存待批（approval）+ 变更审计（audit）─────────────
+
+/** `config approval` 选项。 */
+export interface ConfigApprovalOptions {
+  action: 'list' | 'show' | 'approve' | 'reject';
+  /** `show/approve/reject` 的目标 id（`--all` 时省略）。 */
+  id?: string;
+  /** `approve/reject` 全部待批项。 */
+  all?: boolean;
+  json?: boolean;
+  userConfigPath?: string;
+  configPath?: string;
+  env?: EnvMap;
+  /** 测试注入：当前时刻。 */
+  now?: number;
+}
+
+/** `config audit` 选项。 */
+export interface ConfigAuditOptions {
+  limit?: number;
+  json?: boolean;
+  userConfigPath?: string;
+  configPath?: string;
+  env?: EnvMap;
+}
+
+function pendingStoreFor(options: { userConfigPath?: string }): {
+  userPath: string;
+  storePath: string;
+} {
+  const userPath = path.resolve(options.userConfigPath ?? getUserConfigPath());
+  return { userPath, storePath: pendingStorePath(userPath) };
+}
+
+function formatPendingItem(item: ConfigPendingItem): string {
+  const expiry = new Date(item.expires_at).toISOString();
+  const actor = describeConfigActor(item.actor);
+  const change =
+    item.change === 'modify'
+      ? `${explainDisplayValue(item.base.present ? item.base.value : undefined)} -> ${explainDisplayValue(item.proposed.present ? item.proposed.value : undefined)}`
+      : item.change === 'add'
+        ? `+ ${explainDisplayValue(item.proposed.value)}`
+        : `- ${explainDisplayValue(item.base.value)}`;
+  const secret =
+    item.proposed.value === undefined && item.proposed.present
+      ? ' (value not stored: sensitive key — re-save after approval)'
+      : '';
+  return [
+    `${item.id}  ${item.path}  [${item.change}]`,
+    `  ${change}${secret}`,
+    `  actor: ${actor}`,
+    `  requested: ${new Date(item.requested_at).toISOString()}  expires: ${expiry}`,
+  ].join('\n');
+}
+
+/**
+ * `vessel config approval list|show|approve|reject`（config-trust C3）。
+ *
+ * 一次性本地命令（与 `config restore` 同族）：**不连 gateway、不重启**。
+ * - 未批准前运行面保持旧值（暂存键已从 config.yaml 回退）；
+ * - `approve` 走 S1 writer 写回（一次加锁 + 写前密文快照）并授予一次性放行权，
+ *   运行中的 watch 随文件变更热应用；敏感路径**不**写回（零凭证：值未留存），
+ *   批准只给放行权，人重新落值后 30min 内一次性放行。
+ * - `reject` 丢弃暂存项（文件早已是旧值，无需改动）。
+ * - 暂存项 30min 到期惰性丢弃（本命令顺手裁剪）。
+ */
+export async function configApprovalCommand(
+  options: ConfigApprovalOptions,
+): Promise<ConfigCommandResult> {
+  const env = options.env ?? process.env;
+  const now = options.now ?? Date.now();
+  const { userPath, storePath } = pendingStoreFor(options);
+  const read = await readPendingStoreSafe(storePath, { configPath: userPath, now });
+  const pruned = prunePendingStore(read.store, now);
+  let store = pruned.store;
+  if (pruned.expired.length > 0) await writePendingStore(storePath, store);
+
+  const loaded = await loadConfig({
+    configPath: options.configPath,
+    userConfigPath: options.userConfigPath,
+    env,
+  });
+  const audit = createConfigChangeAudit({
+    file: configChangeAuditPath(resolveDataDir(loaded.config, env)),
+  });
+
+  if (options.action === 'list') {
+    if (options.json === true) {
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify(
+          {
+            pending: store.items,
+            degraded: read.degraded,
+            ttl_ms: CONFIG_PENDING_TTL_MS,
+          },
+          null,
+          2,
+        ),
+        stderr: read.degraded ? 'pending store unreadable (degraded)\n' : '',
+      };
+    }
+    if (store.items.length === 0) {
+      return {
+        exitCode: 0,
+        stdout: 'no pending safety-key changes\n',
+        stderr: read.degraded ? 'pending store unreadable (degraded)\n' : '',
+      };
+    }
+    const lines = [
+      `${store.items.length} pending safety-key change(s) — not applied; approve or let them expire`,
+      '',
+      ...store.items.map(formatPendingItem),
+      '',
+      'approve: vessel config approval approve <id|--all>   ｜ reject: vessel config approval reject <id|--all>',
+    ];
+    return {
+      exitCode: 0,
+      stdout: `${lines.join('\n')}\n`,
+      stderr: read.degraded ? 'pending store unreadable (degraded)\n' : '',
+    };
+  }
+
+  const targetId = options.id ?? '';
+  if (options.action === 'show') {
+    const item = findPendingItem(store, targetId);
+    if (item === undefined) {
+      return { exitCode: 1, stdout: '', stderr: `pending item not found: ${targetId}\n` };
+    }
+    return {
+      exitCode: 0,
+      stdout: options.json === true ? JSON.stringify(item, null, 2) : `${formatPendingItem(item)}\n`,
+      stderr: '',
+    };
+  }
+
+  const targets =
+    options.all === true
+      ? store.items.filter((item) => item.status === 'pending')
+      : store.items.filter((item) => item.id === targetId);
+  if (targets.length === 0) {
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        options.all === true
+          ? 'no pending items to apply\n'
+          : `pending item not found: ${targetId}\n`,
+    };
+  }
+
+  if (options.action === 'reject') {
+    for (const item of targets) store = removePendingItem(store, item.id).store;
+    await writePendingStore(storePath, store);
+    for (const item of targets) {
+      await audit
+        .record({
+          config_path: userPath,
+          event: 'rejected',
+          actor: { kind: 'cli', confidence: 'authoritative' },
+          keys: [{ path: item.path, change: item.change }],
+          applied: false,
+          note: `rejected ${item.id}`,
+        })
+        .catch(() => {});
+    }
+    await audit.flush().catch(() => {});
+    return {
+      exitCode: 0,
+      stdout:
+        options.json === true
+          ? JSON.stringify({ rejected: targets.map((item) => item.id) })
+          : `rejected ${targets.map((item) => item.id).join(', ')}\n`,
+      stderr: '',
+    };
+  }
+
+  // approve：先授予放行权并落库（必须先于文件写：否则 watch 会把写回误判成新变更再暂存一次）
+  const approved: string[] = [];
+  const needsReSave: string[] = [];
+  let nextStore = store;
+  for (const item of targets) {
+    nextStore = addPendingAllow(nextStore, {
+      segments: item.segments,
+      digest: item.proposed.digest,
+      now,
+    });
+    nextStore = removePendingItem(nextStore, item.id).store;
+  }
+  await writePendingStore(storePath, nextStore);
+  store = nextStore;
+
+  for (const item of targets) {
+    const mutations = approveMutationsForItem(item);
+    if (mutations === undefined) {
+      needsReSave.push(item.path);
+      approved.push(item.id);
+      continue;
+    }
+    try {
+      await writeConfigPathBatch(userPath, mutations, {
+        attribution: { kind: 'cli', confidence: 'authoritative' },
+        note: `config-trust approve ${item.id} ${item.path}`,
+      });
+      approved.push(item.id);
+    } catch (error) {
+      // 写回失败：撤销本条的放行权（不能留一张已批但没生效的空头授权）。
+      store = {
+        ...store,
+        allows: store.allows.filter(
+          (allow) => !(allow.digest === item.proposed.digest && allow.path === item.path),
+        ),
+      };
+      await writePendingStore(storePath, store);
+      return {
+        exitCode: 1,
+        stdout: '',
+        stderr: `approve failed for ${item.path}: ${error instanceof Error ? error.message : String(error)}\n`,
+      };
+    }
+    await audit
+      .record({
+        config_path: userPath,
+        event: 'approved',
+        actor: { kind: 'cli', confidence: 'authoritative' },
+        keys: [{ path: item.path, change: item.change }],
+        applied: true,
+        note: `approved ${item.id}`,
+      })
+      .catch(() => {});
+  }
+  await audit.flush().catch(() => {});
+
+  if (options.json === true) {
+    return {
+      exitCode: 0,
+      stdout: JSON.stringify({ approved, re_save_required: needsReSave }),
+      stderr: '',
+    };
+  }
+  const lines = [`approved ${approved.join(', ')} (will hot-apply on the next config pass)`];
+  if (needsReSave.length > 0) {
+    lines.push(
+      `sensitive key(s) not stored (zero-credential): re-save these keys in config.yaml within ${Math.round(
+        CONFIG_PENDING_ALLOW_TTL_MS / 60_000,
+      )}min — the one-shot grant will apply them without staging again:`,
+      ...needsReSave.map((key) => `  - ${key}`),
+    );
+  }
+  return { exitCode: 0, stdout: `${lines.join('\n')}\n`, stderr: '' };
+}
+
+/**
+ * `vessel config audit [--limit N] [--json]`（config-trust C3）。
+ *
+ * 读 `<dataDir>/audit/config-changes.jsonl` 尾部：每次变更的
+ * 「谁（actor）/ 何时 / 改了哪些键 / 是否生效 / 内容指纹」。
+ * **零配置值**（审计面只记路径与摘要）。
+ */
+export async function configAuditCommand(
+  options: ConfigAuditOptions = {},
+): Promise<ConfigCommandResult> {
+  const env = options.env ?? process.env;
+  const limit = options.limit ?? 20;
+  const loaded = await loadConfig({
+    configPath: options.configPath,
+    userConfigPath: options.userConfigPath,
+    env,
+  });
+  const file = configChangeAuditPath(resolveDataDir(loaded.config, env));
+  const records = await readConfigChangeAudit(file, { limit });
+  if (options.json === true) {
+    return { exitCode: 0, stdout: JSON.stringify({ file, records }, null, 2), stderr: '' };
+  }
+  if (records.length === 0) {
+    return { exitCode: 0, stdout: `no config change records (${file})\n`, stderr: '' };
+  }
+  const lines = records.map((record) => {
+    const keys =
+      record.keys.length > 0
+        ? record.keys.map((key) => `${key.change} ${key.path}`).join(', ')
+        : '(none)';
+    const when = new Date(record.ts).toISOString();
+    return [
+      `${when}  ${record.event}  applied=${record.applied === true ? 'yes' : 'no'}`,
+      `  actor: ${describeConfigActor(record.actor)}`,
+      `  keys: ${keys}`,
+      ...(record.mtime_ms !== undefined
+        ? [`  file mtime: ${new Date(record.mtime_ms).toISOString()}`]
+        : []),
+      ...(record.fingerprint !== undefined ? [`  fingerprint: ${record.fingerprint}`] : []),
+      ...(record.note !== undefined ? [`  note: ${record.note}`] : []),
+    ].join('\n');
+  });
+  return { exitCode: 0, stdout: `${lines.join('\n\n')}\n`, stderr: '' };
 }

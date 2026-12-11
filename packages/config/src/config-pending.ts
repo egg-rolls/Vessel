@@ -34,7 +34,15 @@ export type ConfigPendingStatus = 'pending' | 'approved' | 'rejected' | 'expired
 
 /** 写归属（与 config-backup 的 attribution 同族措辞，含 heuristic 分级）。 */
 export interface ConfigPendingActor {
-  kind: 'external-manual' | 'agent-tool' | 'rpc' | 'cli' | 'init';
+  kind:
+    | 'external-manual'
+    | 'agent-tool'
+    | 'rpc'
+    | 'cli'
+    | 'init'
+    | 'migration'
+    | 'plugin'
+    | 'staging';
   confidence: 'authoritative' | 'heuristic' | 'unknown';
   agent?: string;
   session?: string;

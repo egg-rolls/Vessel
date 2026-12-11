@@ -59,7 +59,7 @@ function makeWatch(input: {
   const notices: Notice[] = [];
   const applied: string[] = [];
   let applyCalls = 0;
-  const watch = startConfigWatch({
+  const handle = startConfigWatch({
     configPath,
     debounceMs: 0,
     stabilizePollMs: 1,
@@ -87,6 +87,7 @@ function makeWatch(input: {
       error: () => {},
     } as unknown as ConfigWatchOptions['logger'],
   } satisfies ConfigWatchOptions);
+  if (handle === undefined) throw new Error('config watch unavailable in test');
   return {
     dir,
     restoreEnv,
@@ -96,8 +97,8 @@ function makeWatch(input: {
       return applyCalls;
     },
     applied,
-    trigger: () => watch.trigger(),
-    close: () => watch.close(),
+    trigger: () => handle.trigger(),
+    close: () => handle.close(),
   };
 }
 
@@ -284,12 +285,16 @@ describe('A6 交棒不变量：零次重新读盘 + 闸与 applier 同源', () =
 
     pass.hand(next);
     const gateConfig = pass.take(); // 保护闸比对的配置（cli.ts 同序）
-    expect(gateConfig).toBe(next);
+    expect(gateConfig).toBeDefined();
+    expect(gateConfig).toBe(next as VesselConfig);
+    const gateConfigRef = gateConfig as VesselConfig;
     await runner.reloadWithSummaries(['config', 'permission', 'tools', 'log', 'mcp']);
     expect(freshLoads).toBe(0);
     expect(seen.length).toBeGreaterThanOrEqual(4);
-    for (const config of seen) expect(config).toBe(gateConfig);
-    expect(stableValue(seen[0])).toBe(stableValue(next));
+    for (const config of seen) expect(config).toBe(gateConfigRef);
+    const firstSeen = seen[0];
+    expect(firstSeen).toBeDefined();
+    expect(stableValue(firstSeen as VesselConfig)).toBe(stableValue(next as VesselConfig));
 
     pass.release();
     await runner.reloadWithSummaries(['permission']);

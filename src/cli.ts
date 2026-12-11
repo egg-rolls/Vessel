@@ -25,7 +25,12 @@ import * as path from 'node:path';
 import {
   buildConfigSnapshot,
   type ConfigBackupAttribution,
+  type ConfigChangeAudit,
+  configChangeAuditPath,
+  CONFIG_PENDING_TTL_MS,
+  createConfigChangeAudit,
   DATA_DIR_CLI_MARKER_ENV,
+  diffConfigKeyPaths,
   drainConfigBackupGitQueue,
   getUserConfigPath,
   isLoopbackHostname,
@@ -102,8 +107,10 @@ import {
   type DangerousChange,
   dangerNoticeScope,
 } from './config/config-danger';
+import { configActorOf, describeConfigActor, describeWhen } from './config/config-actor';
 import { createConfigApplyPass } from './config/config-apply-pass';
 import { sanitizeConfigForSnapshot } from './config/config-snapshot';
+import { runConfigStagingPass, type ConfigStagingPass } from './config/config-staging';
 import {
   type ConfigWatchHandle,
   startConfigWatch,
@@ -1301,6 +1308,17 @@ async function runWithConfig(result: BootstrapResult) {
     // 旧的二次读盘（validate 读 X、reloadVesselConfig 读 Y）会让保护闸判错对象（R-33 真洞）。
     const configApplyPass = createConfigApplyPass();
     /**
+     * config-trust C3：配置变更审计面（`<dataDir>/audit/config-changes.jsonl`，0600 JSONL）。
+     * **零值落盘**：只记 actor/时间/键路径/是否生效/内容指纹——绝不记配置值。
+     * 审计写失败不得打断热加载（旁路语义）：降级为 warn。
+     */
+    const configChangeAudit: ConfigChangeAudit = createConfigChangeAudit({
+      file: configChangeAuditPath(resolveDataDir(liveConfig)),
+      onError: (error) => {
+        logger.warn('config.audit.write_failed', { error: String(error) });
+      },
+    });
+    /**
      * 重新读取配置；校验不通过就抛错（调用方据此**不应用**）。
      * 与 `gateway.reload` 的 `reloadConfig` 同源，避免两条读数口径。
      *
@@ -1909,10 +1927,131 @@ async function runWithConfig(result: BootstrapResult) {
             ],
           };
         }
+        // ── config-trust C3：写归属 + 安全键暂存待批 ──────────────────────
+        // 归属解析提前（暂存项要记 actor；危险 notice / 归属行复用同一次解析）。
+        let attribution: ConfigBackupAttribution | undefined;
+        try {
+          attribution = await resolveWatchAttribution({
+            configPath: watchTargetPath,
+            detectedAt: Date.now(),
+          });
+        } catch (error) {
+          logger.warn('config.watch.attribution_failed', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        passAttribution = { value: attribution, fresh: true };
+        const actor = configActorOf(attribution);
+        const detectedAtMs = Date.now();
+        let detectedMtimeMs: number | undefined;
+        try {
+          detectedMtimeMs = (await stat(watchTargetPath)).mtimeMs;
+        } catch {
+          // benign：mtime 读不到时 notice / 审计只留检测时刻。
+        }
+        const actorLine = `${describeConfigActor(actor)} ${describeWhen(new Date(detectedAtMs).toISOString(), detectedMtimeMs)}`;
+
+        // 暂存判定：意图（next）里命中暂存家族的键不热应用；命中一次性放行权的视为已批准。
+        let stagingPass: ConfigStagingPass;
+        try {
+          stagingPass = await runConfigStagingPass({
+            configPath: watchTargetPath,
+            before,
+            next,
+            actor,
+            now: detectedAtMs,
+          });
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          logger.error('config.watch.staging_failed', { path: watchTargetPath, error: detail });
+          await configChangeAudit
+            .record({
+              config_path: watchTargetPath,
+              event: 'revert_failed',
+              actor,
+              detected_at: detectedAtMs,
+              ...(detectedMtimeMs !== undefined ? { mtime_ms: detectedMtimeMs } : {}),
+              keys: [],
+              applied: false,
+              note: detail,
+            })
+            .catch(() => {});
+          // fail-closed：暂存回退失败 ⇒ 本趟**一个键都不应用**（不半暂存半应用）。
+          return {
+            rejected: true as const,
+            summary: `config not applied: safety-key staging failed — ${detail}`,
+            details: [
+              'no key was applied in this pass (fail-closed)',
+              'your saved values are untouched in the file; fix the cause and re-save',
+            ],
+          };
+        }
+        if (stagingPass.items.length > 0) {
+          const stagedLines = stagingPass.staged.map((change) => `${change.change} ${change.path}`);
+          const intentDangers = classifyDangerousChanges(before, next);
+          const relatedRules = intentDangers.filter((danger) =>
+            stagingPass.staged.some(
+              (change) =>
+                danger.keyPath.startsWith(change.segments[0] ?? '') &&
+                (change.segments[0] !== 'plugins' ||
+                  danger.keyPath.includes(change.segments[1] ?? '\u0000')),
+            ),
+          );
+          const firstChange = stagingPass.staged[0];
+          const firstRule = relatedRules[0];
+          const noticeScope =
+            firstRule !== undefined
+              ? dangerNoticeScope(firstRule)
+              : firstChange !== undefined &&
+                  (firstChange.segments[0] === 'permission' || firstChange.segments[0] === 'auth')
+                ? 'permission'
+                : 'config';
+          logger.warn('config.watch.staged', {
+            path: watchTargetPath,
+            count: stagingPass.staged.length,
+            keys: stagedLines.join(', '),
+          });
+          noticeBus.publish({
+            scope: noticeScope,
+            summary: `⚠ staged (not applied, pending approval): ${stagingPass.staged.length} safety key change(s)`,
+            details: [
+              `config: write attribution — ${actorLine}`,
+              ...stagedLines.slice(0, 8).map((line) => `staged: ${line}`),
+              ...(stagedLines.length > 8 ? [`staged: (+${stagedLines.length - 8} more)`] : []),
+              ...relatedRules
+                .slice(0, 4)
+                .map((danger) => `[${danger.rule} ${danger.severity}] ${danger.detail}`),
+              'your saved safety-key values were reverted to the in-effect values and will NOT apply until approved',
+              'review: vessel config approval list  ｜ approve: vessel config approval approve <id|--all>',
+              `pending items expire in ${Math.round(CONFIG_PENDING_TTL_MS / 60_000)}min and are then discarded`,
+              ...(stagingPass.storeDegraded
+                ? ['pending store was unreadable (degraded): earlier approvals lost; staging is still enforced']
+                : []),
+            ],
+            ok: false,
+          });
+          await configChangeAudit
+            .record({
+              config_path: watchTargetPath,
+              event: 'staged',
+              actor,
+              detected_at: detectedAtMs,
+              ...(detectedMtimeMs !== undefined ? { mtime_ms: detectedMtimeMs } : {}),
+              keys: stagingPass.staged.map((change) => ({
+                path: change.path,
+                change: change.change,
+              })),
+              applied: false,
+              note: `${Math.round(CONFIG_PENDING_TTL_MS / 60_000)}min TTL`,
+            })
+            .catch(() => {});
+        }
+
         // config-trust C2：交棒 —— 本趟内所有 applier（config/permission/tools/log/mcp）
         // 经 reloadVesselConfig 拿到的是**同一份已校验配置**，各自不再读盘。
         // finally 收棒：即便某 scope 抛错，也不让下一趟捡到这趟的旧配置。
-        configApplyPass.hand(next);
+        // C3：交给 appliers 的是**遮蔽后**的配置（暂存键仍是生效值）。
+        configApplyPass.hand(stagingPass.masked);
         let outcome: Awaited<ReturnType<typeof reloadRunner.reloadWithSummaries>>;
         try {
           outcome = await reloadRunner.reloadWithSummaries(scopes);
@@ -1962,29 +2101,62 @@ async function runWithConfig(result: BootstrapResult) {
             ];
           }
         }
-        // ③-e+②-d：归属解析 + 危险分类（纯只读检测告警，热应用语义不变——危险
-        // 变更仍被应用，分类器不拒阻）。解析失败 = 增强层缺口：warn + 无归属继续
-        // （失败语义分层，硬约束 b；快照保护核心不受影响）。
-        let attribution: ConfigBackupAttribution | undefined;
-        try {
-          attribution = await resolveWatchAttribution({
-            configPath: watchTargetPath,
-            detectedAt: Date.now(),
-          });
-        } catch (error) {
-          logger.warn('config.watch.attribution_failed', {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-        passAttribution = { value: attribution, fresh: true };
+        // ③-e+②-d：危险分类（纯只读检测告警，热应用语义不变——危险变更仍被应用，
+        // 分类器不拒阻）。归属已在暂存判定前解析（本趟同一份 actor，见上）。
         const dangers = classifyDangerousChanges(before, liveConfig);
         if (dangers.length > 0) publishDangerNotices(dangers, attribution);
         // 基线推进：本趟消费成功后才快照当前活配置（与 classify/changedConfigKeys 同趟
         // 消费同一 before）；O6 回声趟跳过 apply 不推进，失败趟 liveConfig 未变推进幂等。
         lastConsumedConfig = sanitizeConfigForSnapshot(liveConfig);
+        // config-trust C3：审计面 —— 本次变更「谁 / 何时 / 改了哪个键 / 是否生效」。
+        // 应用面 keys = 普通键 + 已放行键（暂存键单独一条 staged 记录，见上）。
+        const appliedKeys = [...stagingPass.ordinary, ...stagingPass.allowed].map((change) => ({
+          path: change.path,
+          change: change.change,
+        }));
+        await configChangeAudit
+          .record({
+            config_path: watchTargetPath,
+            event: 'changed',
+            actor,
+            detected_at: detectedAtMs,
+            ...(detectedMtimeMs !== undefined ? { mtime_ms: detectedMtimeMs } : {}),
+            keys: appliedKeys,
+            applied: appliedKeys.length > 0,
+            fingerprint: stableValue(liveConfig).slice(0, 12),
+            ...(stagingPass.items.length > 0
+              ? { note: `${stagingPass.items.length} safety key change(s) staged pending approval` }
+              : {}),
+          })
+          .catch(() => {});
         // 每个 scope 的差异行汇总为一条 notice 的 details（最多 10 行由总线裁剪）；
         // plugins.* 驱动摘要行并入（L1-06 B2，同 scope 隔离语义）。
+        // 卡面硬约束（PM 2026-12-11）：applier 级部分生效是已知限制（单 scope 隔离是
+        // 既有契约，本批不修）——一旦真的发生，notice **必须**写明，不许只留在报告里。
+        const failedScopes = Object.entries(outcome.summaries)
+          .filter(([, summary]) => summary.some((line) => /failed|not applied/i.test(line)))
+          .map(([scope]) => scope);
+        const okScopes = Object.entries(outcome.summaries)
+          .filter(([scope, summary]) => summary.length > 0 && !failedScopes.includes(scope))
+          .map(([scope]) => scope);
+        const partialLine =
+          failedScopes.length > 0 && okScopes.length > 0
+            ? [
+                `⚠ partial apply (per-scope isolation, by design): applied ${okScopes.join(', ')}; failed ${failedScopes.join(', ')} — known limitation (applier-level atomicity not implemented; see docs/dev/reports/config-trust-design.md §2.4)`,
+              ]
+            : [];
+        const stagedLine =
+          stagingPass.staged.length > 0
+            ? [
+                `config: ${stagingPass.staged.length} safety key change(s) staged pending approval (not applied): ${stagingPass.staged
+                  .map((change) => change.path)
+                  .slice(0, 6)
+                  .join(', ')}${stagingPass.staged.length > 6 ? ` (+${stagingPass.staged.length - 6} more)` : ''}`,
+              ]
+            : [];
         const lines = [
+          ...partialLine,
+          ...stagedLine,
           ...Object.entries(outcome.summaries)
             .filter(([, summary]) => summary.length > 0)
             .flatMap(([, summary]) => summary),
@@ -1992,9 +2164,15 @@ async function runWithConfig(result: BootstrapResult) {
         ];
         // ③-e notice 补强：非 RPC 自写（外部直写/疑似成员工具）附归属摘要行；
         // RPC 回声不附（caller 已在 S1 meta，notice 逐字节零回归）。
+        // config-trust C3：归属行升级为「谁 + 何时 + 改了哪些键」（问得清才叫归属）。
+        const changedPaths = diffConfigKeyPaths(before, liveConfig).map((change) => change.path);
+        const keysPart =
+          changedPaths.length > 0
+            ? `; keys: ${changedPaths.slice(0, 6).join(', ')}${changedPaths.length > 6 ? ` (+${changedPaths.length - 6} more)` : ''}`
+            : '';
         const attributionLine =
           attribution !== undefined && attribution.kind !== 'rpc'
-            ? [`config: write attribution — ${describeAttribution(attribution)}`]
+            ? [`config: write attribution — ${actorLine}${keysPart}`]
             : [];
         if (lines.length > 0) return [...lines, ...attributionLine];
         // 所有 applier 都报空差异，但配置内容其实变了（ui.* / envInjection 非 cadence
