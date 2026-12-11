@@ -4,7 +4,7 @@ title: 升级闭环语义：双轴分离、单一读数源、boot 代码身份�
 status: accepted
 date: 2026-12-11
 accepted_by: architect-steward（口径裁定 2026-12-11T08:40:00Z·落号 110·PM 判件权分离）
-related: [q-upgrade-loop, R-19 q-deploy-state-visibility, ADR-109, ADR-086]
+related: [q-upgrade-loop, R-19 q-deploy-state-visibility, ADR-109, ADR-086, q-build-provenance, q-tree-dev-drift]
 tags: [upgrade, deploy-state, single-source, evidence-tier, rollback, observability]
 ---
 
@@ -13,6 +13,7 @@ tags: [upgrade, deploy-state, single-source, evidence-tier, rollback, observabil
 > 背景：升上去→确认生效→出事回滚全程靠人盯，当天两次把旧状态当现状态。用户批为下一优先主线。
 > 口径由 architect-steward 裁定（PM 授权口径/ADR），判件权 PM；实施交 backend-steward。
 > 对象基线：inner `3ec224c3`（本 ADR 引用的 file:line 均在此 tip 亲核）。
+> 修订：2026-12-11 PM 判定通过＋补充——残留加 `build_content_mismatch`，需构建部署类 `proven` 须内容指纹（非 hash 变化/mtime）；引用 main 批 P1 卡 `q-build-provenance`／`q-tree-dev-drift`。
 
 ## 背景（为什么必须做决定）
 
@@ -42,6 +43,7 @@ tags: [upgrade, deploy-state, single-source, evidence-tier, rollback, observabil
 - boot 时一次捕获冻结（gateway 装配 `startedAt` 同点），值＝启动 worktree 的 git short commit；**调用时重读禁**；无 git（tarball）⇒ `undefined` 不臆造。
 - `deploy.running_commit` 改由 boot_commit 同源填充；缺失保持 'unavailable'（不是第二套读数，同一字段升级来源）。
 - 证据分级：`proven`＝boot_commit==target（success 必要条件）；`inferred`＝pid 换∧时序∧checkout 钉住（并发移动假设显式，不作成功）；`unverified`＝无 git/探针不可达；`disproven`＝predates_checkout=true。
+- **需构建部署类的 `proven` 判据＝内容指纹**（PM 追加·2026-12-11）：`dist_digest`/`inputs_digest` 须由**磁盘内容**算（禁从提交图推）；`hash 变化`/mtime/`build.json.commit`（ref 面）**不参与判定**。指纹相等只证「同一产物」，不证「含某改动」——后者须内容标识新旧对照（单一指标过＝未验）。见 `q-build-provenance` 卡。
 - 脏工作区：boot_commit 不标识未提交改动，preflight 必须报告干净/脏；proven 档前提＝boot 时干净。
 - 性质：additive 字段≠新 RPC 方法（先例 R-33/M3/node_name），域内定＋立卡＋落板＋知会（catalog 重生成＋backend 双签）。R-19 剩余（漂移位/错误可区分）留原卡。
 
@@ -54,7 +56,7 @@ tags: [upgrade, deploy-state, single-source, evidence-tier, rollback, observabil
 
 ## 决定 5（残留分类·fail-closed）
 
-typed 机读列表：`stale_pid_record`／`foreign_live_process`／`accepted_reservation_pending`／`mixed_boot_commits`／`dirty_worktree_blocked_rollback`。
+typed 机读列表：`stale_pid_record`／`foreign_live_process`／`accepted_reservation_pending`／`mixed_boot_commits`／`dirty_worktree_blocked_rollback`／`build_content_mismatch`（产物内容与 checkout 不符——dist_digest/inputs_digest 任一不符，或构建输入树≠HEAD；实证：新 `2abeaceb…`/旧 `051608a2…` 同 59 文件内容可区分，`inputs_digest a3fa2ae5…` files=582 由磁盘内容算；见 `q-build-provenance`／`q-tree-dev-drift` 卡）。
 
 - 空列表＝「未检出」非「不存在」断言，探针覆盖范围随输出声明；探针不可达⇒`residue=unknown`，禁空。
 - 0 类读数语义写死（0≠未测；未测以 unknown 表达）。
