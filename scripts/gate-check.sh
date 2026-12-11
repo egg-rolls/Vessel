@@ -90,13 +90,20 @@ case " ${PROTECTED[*]} " in *" $PC_FILE "*) echo "gate-check[4]: --pc-file 不�
 
 BASE_SHA=$(git -C "$ROOT" --no-optional-locks rev-parse --short HEAD 2>/dev/null || echo unknown)
 TS_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-LOG=$(mktemp) || { echo "gate-check[3]: mktemp 失败" >&2; exit 3; }
+# 日志目录约定（PM 2026-12-11 团队规矩）：**红的时候必须落 raw 文件并打印路径**，
+# 谁都不许拿 `| tail` 当取证。每门输出落在 $LOGDIR/<gate>.log；绿⇒整目录删除，
+# 红⇒保留并打印 `raw logs: <dir>`（含各门完整原文，可直接给 file:line）。
+LOGDIR=$(mktemp -d 2>/dev/null || true)
+if [ -z "$LOGDIR" ] || [ ! -d "$LOGDIR" ]; then echo "gate-check[3]: mktemp -d 失败" >&2; exit 3; fi
+LOG="$LOGDIR/gate-check.log"
+KEEP_LOGS=0
 PC_BACKUP=""
 cleanup() {
   # 任何路径退出（含 Ctrl-C）都必须把注入面还原干净。
   if [ -n "$PC_BACKUP" ] && [ -f "$PC_BACKUP" ]; then cp "$PC_BACKUP" "$ROOT/$PC_FILE" 2>/dev/null || true; fi
   [ -n "$PC_BACKUP" ] && rm -f "$PC_BACKUP"
-  rm -f "$LOG"
+  # 绿：日志随目录清掉；红：保留原文（raw logs 路径在本体里已打印）。
+  [ "${KEEP_LOGS:-0}" -eq 1 ] || rm -rf "$LOGDIR"
 }
 trap cleanup EXIT INT TERM
 
@@ -251,4 +258,9 @@ echo "RESULT: $RESULT  gates_failed=$FAILED  pc_anomaly=$PC_ANOMALY  pc=$PC_RESU
 if [ -n "$OUT" ]; then mkdir -p "$(dirname "$OUT")" && cp "$LOG" "$OUT" && echo "log: $OUT"; fi
 # 三路径零触碰自证（只读；无 git 写命令）
 echo "protected_paths_touched=0" | tee -a "$LOG"
+# 红：保留 raw 原文并打印路径（含每门完整输出，取证直接给 file:line，不靠 tail 回显）。
+if [ "$RC" -ne 0 ]; then
+  KEEP_LOGS=1
+  echo "raw logs: $LOGDIR（每门 <gate>.log 完整原文；tail 只是显示，不作取证）"
+fi
 exit "$RC"
