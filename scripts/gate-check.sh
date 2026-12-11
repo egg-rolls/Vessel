@@ -105,7 +105,38 @@ echo "gate-check v1  label=$LABEL  root=$ROOT  base=$BASE_SHA  ts=$TS_ISO" | tee
 
 FAILED=0
 PC_ANOMALY=0
-now_ms() { date +%s%3N 2>/dev/null || echo 0; }
+# ── 时间源（12.3 单一时间源＋伪测量必拒）────────────────────────────────
+# 旧版 `now_ms() { date +%s%3N 2>/dev/null || echo 0; }` 有三个洞：
+#   ① 无单调源：纯墙钟相减，WSL2 休眠/NTP 回拨会让 t1<t0 ⇒ 打印负耗时（实测 -6020ms 一次）；
+#   ② 不校验数值：`date` 方言不支持 %3N 时会输出非纯数字，bash 算术把它吞成 0/垃圾值，仍当测量值打印；
+#   ③ 失败兜底 `echo 0`：把「测不出来」伪装成「0ms」，是另一种伪测量。
+# 现在：优先 /proc/uptime（**单调时钟**，不受墙钟回拨影响）→ EPOCHREALTIME（bash5 内建，免 fork）
+#       → 校验过的 date；**全都不行就输出空**，由 dur_fmt 打 n/a，绝不编数字。
+now_ms() {
+  local v=""
+  if [ -r /proc/uptime ]; then
+    v=$(awk '{printf "%d", $1*1000}' /proc/uptime 2>/dev/null)
+  fi
+  case "$v" in ''|*[!0-9]*) v="" ;; esac
+  if [ -z "$v" ] && [ -n "${EPOCHREALTIME:-}" ]; then
+    local e="${EPOCHREALTIME//[!0-9]/}"
+    v="${e:0:13}"
+  fi
+  case "$v" in ''|*[!0-9]*) v="" ;; esac
+  if [ -z "$v" ]; then
+    v=$(date +%s%3N 2>/dev/null)
+    case "$v" in ''|*[!0-9]*) v="" ;; esac
+  fi
+  printf '%s' "$v"
+}
+
+# t0 t1 → "1234ms" 或 "n/a"。**宁可没有数字，也不给看着像数字的伪值。**
+dur_fmt() {
+  local t0="$1" t1="$2"
+  case "$t0" in ''|*[!0-9]*) printf 'n/a'; return ;; esac
+  case "$t1" in ''|*[!0-9]*) printf 'n/a'; return ;; esac
+  if [ "$t1" -ge "$t0" ]; then printf '%sms' "$(( t1 - t0 ))"; else printf 'n/a'; fi
+}
 
 run_gate() {
   local idx="$1" total="$2" name="$3" outfile="$4"; shift 4
@@ -113,9 +144,9 @@ run_gate() {
   t0=$(now_ms)
   ( cd "$ROOT" && "$@" ) >"$outfile" 2>&1
   exit_code=$?
-  t1=$(now_ms); dur=$(( t1 - t0 ))
+  t1=$(now_ms); dur=$(dur_fmt "$t0" "$t1")
   first=$(grep -m1 -E "error TS|×|Found [0-9]+ error|ERR_" "$outfile" 2>/dev/null | cut -c1-140)
-  printf '[%s/%s] %-38s exit=%s dur=%sms\n' "$idx" "$total" "$name" "$exit_code" "$dur" | tee -a "$LOG"
+  printf '[%s/%s] %-38s exit=%s dur=%s\n' "$idx" "$total" "$name" "$exit_code" "$dur" | tee -a "$LOG"
   if [ "$exit_code" -ne 0 ]; then
     FAILED=1
     [ -n "$first" ] && echo "      first: $first" | tee -a "$LOG"
@@ -134,7 +165,7 @@ run_gate 5 "$TOTAL" "gen-cli-table --check"    "$LOG.cli"     bun scripts/gen-cl
 if [ "$TESTS_ON" -eq 1 ]; then
   if [ ! -d "$ROOT/scripts/tests" ]; then
     # 容器缺失＝门失效（不是「还没写测试」）⇒ 红。
-    printf '[6/%s] %-38s exit=1 dur=0ms\n' "$TOTAL" "bun test scripts/tests" | tee -a "$LOG"
+    printf '[6/%s] %-38s exit=1 dur=n/a\n' "$TOTAL" "bun test scripts/tests" | tee -a "$LOG"
     echo "      first: scripts/tests 容器缺失 ⇒ 门 6 失效（恢复该目录，或显式移除门 6）" | tee -a "$LOG"
     FAILED=1
   elif [ -z "$(ls -A "$ROOT/scripts/tests" 2>/dev/null)" ]; then
