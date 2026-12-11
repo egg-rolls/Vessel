@@ -4,6 +4,11 @@ import { join, resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type ProxyOptions } from 'vite';
+import {
+  computeDistProvenance,
+  computeInputsProvenance,
+  evaluateInputsMismatch,
+} from './src/buildprov/build-provenance';
 
 /**
  * 构建指纹：构建结束时写 `<dist>/build.json`，供 gateway 读取比对。
@@ -63,7 +68,48 @@ function writeBuildStamp(): Plugin {
     closeBundle() {
       const outDir = join(__dirname, 'dist');
       mkdirSync(outDir, { recursive: true });
-      writeFileSync(join(outDir, 'build.json'), `${JSON.stringify(STAMP, null, 2)}\n`, 'utf8');
+      // q-build-provenance：内容指纹（不是 ref）。dist_digest 排除 build.json 自身（自指会让
+      // 第三方复算不可能）；inputs_digest 读**磁盘**输入，禁从提交图推（事故成因）。
+      const repoRoot = resolve(__dirname, '..', '..');
+      const dist = computeDistProvenance(outDir);
+      const inputs = computeInputsProvenance(repoRoot);
+      // 输入一致性（A3）：脏输入或 git 不可用 ⇒ inputs_mismatch=true（fail-safe）。
+      const mismatch = evaluateInputsMismatch(repoRoot, (command, cwd) =>
+        execSync(command, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
+      );
+      const mismatchSource = mismatch.source;
+      const mismatchPaths = mismatch.paths;
+      const inputsMismatch = mismatch.mismatch;
+      const manifest = {
+        ...STAMP,
+        // commit 只作 ref 记录，**不参与判定**（判据看 dist_digest/inputs_digest/inputs_mismatch）。
+        commit_is_ref: true,
+        commit_note:
+          'ref only：git rev-parse HEAD 不约束工作树内容；内容证据见 dist_digest/inputs_digest，禁用提交图值替代',
+        dist_digest: dist.digest,
+        dist_files: dist.files,
+        inputs_digest: inputs.digest,
+        inputs_files: inputs.files,
+        inputs_manifest: inputs.manifest,
+        inputs_mismatch: inputsMismatch,
+        inputs_mismatch_source: mismatchSource,
+        inputs_mismatch_paths: mismatchPaths,
+      };
+      writeFileSync(join(outDir, 'build.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+      // 判件面零人工：构建日志自带指纹与一致性结论（A1/A2/A3/A5 的读数就这一行）。
+      console.log(
+        `[build-provenance] dist_digest=${dist.digest.slice(0, 12)}… files=${dist.files} ` +
+          `inputs_digest=${inputs.digest.slice(0, 12)}… files=${inputs.files} ` +
+          `inputs_mismatch=${inputsMismatch} source=${mismatchSource}`,
+      );
+      if (inputsMismatch) {
+        console.warn(
+          '[build-provenance] inputs_mismatch=true —— 本次构建输入的工作树与 HEAD 不一致' +
+            `（source=${mismatchSource}${mismatchPaths.length > 0 ? `, ${mismatchPaths.length} 条脏路径` : ''}）；` +
+            'commit 只是 ref，产物内容只认 dist_digest/inputs_digest。',
+        );
+        for (const line of mismatchPaths.slice(0, 20)) console.warn(`  ${line}`);
+      }
     },
   };
 }
