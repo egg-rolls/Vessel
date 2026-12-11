@@ -108,6 +108,11 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "gate-check v1  label=$LABEL  root=$ROOT  base=$BASE_SHA  ts=$TS_ISO" | tee -a "$LOG"
+# 环境面读数（q-env-datadir-leak 判据②雏形）：bun 实际看到的 VESSEL_*（Windows 继承面）。
+# 只打印、不改变子进程环境；门 6 由 run_test_gate 清空（见下）。
+# 值面脱敏：TOKEN/SECRET/KEY/PASSWORD 只印 <set>（日志会被传阅，凭据不进取证面）。
+ENV_READOUT=$(bun -e 'const ks=Object.keys(process.env).filter((k)=>k.startsWith("VESSEL_")).sort(); console.log(ks.map((k)=>/TOKEN|SECRET|KEY|PASSWORD/i.test(k)?k+"=<set>":k+"="+String(process.env[k])).join(" "))' 2>/dev/null || true)
+[ -n "$ENV_READOUT" ] && echo "env(bun sees VESSEL_*): $ENV_READOUT" | tee -a "$LOG"
 [ "$QUIET" -eq 1 ] || echo "----------------------------------------------------------------" | tee -a "$LOG"
 
 FAILED=0
@@ -162,6 +167,21 @@ run_gate() {
   GATE_EXIT=$exit_code
 }
 
+# 门 6 的环境隔离（q-env-datadir-leak / q-test-flake 2026-12-11）：Windows bun.exe **继承
+# Windows 用户环境**——`env -u VESSEL_DATA_DIR` 在 WSL 侧无效（实测 bun 仍读到生产值），
+# 若不清，测试里的 backup/dataDir 解析会落到生产数据根，制造「负载相关的假红」
+# （q-notice-scoping A4 就是这么红的）。故：有 cmd.exe 时用 cmd 清空 VESSEL_* 再跑测试；
+# 纯 Linux 用 env -u。**不改测试语义，只隔离环境输入。**
+run_test_gate() {
+  local clears='set VESSEL_DATA_DIR=&& set VESSEL_USER_CONFIG=&& set VESSEL_TOOL_OUTPUT_DIR=&& set VESSEL_PLUGIN_CONFIG=&& set VESSEL_SESSION_ID=&& set VESSEL_RUN_ID=&&'
+  if command -v cmd.exe >/dev/null 2>&1; then
+    cmd.exe /d /c "${clears}bun test scripts/tests"
+  else
+    env -u VESSEL_DATA_DIR -u VESSEL_USER_CONFIG -u VESSEL_TOOL_OUTPUT_DIR \
+        -u VESSEL_PLUGIN_CONFIG -u VESSEL_SESSION_ID -u VESSEL_RUN_ID bun test scripts/tests
+  fi
+}
+
 TOTAL=5
 [ "$TESTS_ON" -eq 1 ] && TOTAL=6
 run_gate 1 "$TOTAL" "root tsc --noEmit"        "$LOG.tsc"     bun x tsc --noEmit
@@ -179,7 +199,7 @@ if [ "$TESTS_ON" -eq 1 ]; then
     # 容器在、内容空 ⇒ 真 SKIP（不算红）。
     printf '[6/%s] %-38s SKIP（容器存在但为空）\n' "$TOTAL" "bun test scripts/tests" | tee -a "$LOG"
   else
-    run_gate 6 "$TOTAL" "bun test scripts/tests" "$LOG.tests" bun test scripts/tests
+    run_gate 6 "$TOTAL" "bun test scripts/tests" "$LOG.tests" run_test_gate
     # 门 6 的失败可读性（architect 口径）：必须给**失败用例名 + 首错归属 file:line**，
     # 不能只给退出码。
     if [ "$GATE_EXIT" -ne 0 ]; then

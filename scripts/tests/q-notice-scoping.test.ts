@@ -9,7 +9,7 @@
  *    日志 **= 3**（错误一次没少 ⇒ fail-loud 未变）。
  */
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startConfigWatch } from '../../src/config/config-watch';
@@ -135,8 +135,18 @@ describe('A3 订阅闸矩阵（shouldDeliverScopedNotice 单源）', () => {
 
 describe('A4 同一非法配置 3 次：注入 ≤1，而 config.watch.invalid = 3', () => {
   it('去重生效、fail-loud 未变', async () => {
+    // 隔离（q-test-flake 定位 2026-12-11）：本机 Windows 用户环境里有 VESSEL_DATA_DIR（指向生产
+    // 数据根），而 Windows bun.exe 会继承它。若不清掉，startConfigWatch 的 startup-baseline
+    // 备份会在「config 落盘后」触发 config_backup_root_lineage_mismatch ⇒ 额外发一条
+    // `config backup failed` 广播（不同 fingerprint）⇒ 本断言看到 2 个 event_id（负载下更易
+    // 命中：baseline 的 readFile 与首个 writeFileSync 竞速）。故：①测试内删除该变量（save/
+    // restore 保互不污染）；②先写 config 再建 watch（消除 baseline 读竞速，行为确定）。
+    const previousDataDir = process.env.VESSEL_DATA_DIR;
+    delete process.env.VESSEL_DATA_DIR;
     const dir = mkdtempSync(join(tmpdir(), 'q-notice-scoping-'));
     const configPath = join(dir, 'config.yaml');
+    // c：先落初值，再 startConfigWatch ⇒ baseline 读到的内容固定（不依赖 readFile/write 竞速）。
+    writeFileSync(configPath, 'bogus-0\n', 'utf8');
     const log = memoryLog();
     const bus = createRuntimeNoticeBus({ now: () => 1_700_000_000_000, log });
     let invalidLogs = 0;
@@ -165,7 +175,6 @@ describe('A4 同一非法配置 3 次：注入 ≤1，而 config.watch.invalid =
     });
     try {
       if (watch === undefined) throw new Error('watch unavailable');
-      const { writeFileSync } = await import('node:fs');
       for (let index = 0; index < 3; index += 1) {
         writeFileSync(configPath, `bogus-${index}\n`, 'utf8');
         await watch.trigger();
@@ -184,6 +193,8 @@ describe('A4 同一非法配置 3 次：注入 ≤1，而 config.watch.invalid =
       expect(log.records.filter((record) => record.suppressed === 'duplicate')).toHaveLength(2);
     } finally {
       watch?.close();
+      if (previousDataDir === undefined) delete process.env.VESSEL_DATA_DIR;
+      else process.env.VESSEL_DATA_DIR = previousDataDir;
       try {
         rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
       } catch {
