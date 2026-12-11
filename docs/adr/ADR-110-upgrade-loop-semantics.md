@@ -53,6 +53,7 @@ tags: [upgrade, deploy-state, single-source, evidence-tier, rollback, observabil
 - 回滚目标在命令开始时从**升级前进程 boot_commit** 钉住，不用回滚时 `HEAD~1`（高频前进会回掉他人合入）。
 - 「已回滚」证明＝同一效果判据：pid 换 ∧ `boot_commit==钉住值` ∧ 残留空。
 - git 机制非破坏：ff-only 前进；回滚遇未提交/未跟踪将被覆盖⇒拒并报 `dirty_worktree_blocked_rollback`；禁 `reset --hard`/`clean` 他人文件；git 对象保全。回滚不可行⇒`outcome=failed`＋显式残留，禁静默。
+- **树面 ff 唯一入口＝升级命令**（tree-guard＋备份＋after_head 回执，校验同源、回执同形）；**merge-runner 是 ref-only 面、不落树**；禁止在别处另开第二套树面 ff 入口（2026-12-11 PM 采纳）。
 
 ## 决定 5（残留分类·fail-closed）
 
