@@ -122,6 +122,9 @@
 | 105 | 会话 timeline 单一真相（append-only / 全局单调 timeline_seq / 块级 chunk / 单游标握手） | accepted | 2026-11-15 | session, timeline, replay, wal, seq, storage, index, handshake, idempotency, migration | [ADR-105-session-timeline-single-source.md](ADR-105-session-timeline-single-source.md) |
 | 106 | engine 池执行平面（gateway 控制面 + node 客户端 LB） | accepted | 2026-11-19 | tools, engine, pool, gateway, control-plane, load-balance, affinity, crash-recovery, write-lock | [ADR-106-engine-pool.md](ADR-106-engine-pool.md) |
 | 107 | 装配层声明式 feature 收集器（AssemblyFeature）与 plugin 机制边界 | accepted | 2026-11-28 | assembly, bootstrap, declarative, deps, harness, boundary | [ADR-107-assembly-feature-collector.md](ADR-107-assembly-feature-collector.md) |
+| 108 | 会话级 placeholder 压缩开关（请求视图投影·非压缩真删） | accepted | 2026-12-05 | session, placeholder, compression, projection, compaction, reasoning | [ADR-108-session-placeholder-compression-toggle.md](ADR-108-session-placeholder-compression-toggle.md) |
+| 109 | 常驻实例存活可见性：A 档复用 R-33 钩子、B 档不写盘 | accepted | 2026-12-10 | liveness, observability, event, constitution, read-only, fault-domain | [ADR-109-instance-liveness-observation.md](ADR-109-instance-liveness-observation.md) |
+| 110 | 升级闭环语义：双轴分离、单一读数源、boot 代码身份与 commit 级回滚 | accepted | 2026-12-11 | upgrade, deploy-state, single-source, evidence-tier, rollback, observability | [ADR-110-upgrade-loop-semantics.md](ADR-110-upgrade-loop-semantics.md) |
 
 ## 编写约定
 
