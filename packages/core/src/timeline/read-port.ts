@@ -53,6 +53,7 @@ import { assertSessionFormatSupported } from './legacy-format.js';
 import { isTimelineBlobRef, TIMELINE_LAYOUT, type TimelineRecord } from './types.js';
 import {
   hydrateRecordData,
+  listBlockFiles,
   parseRecordLine,
   readFileWindow,
   readTimelineEvents,
@@ -506,11 +507,31 @@ export class TimelineEventLog {
         return undefined;
       }
       rangeReadCounters.degraded += 1;
+      // 降级留痕（2026-12-11 补）：光有 `reason` 看不出「为什么不可判」——把探针字节、
+      // 最长行、`wal.log` 尺寸、块数一起打出来（A4 断言）。后两项在降级路径上补一次只读探针：
+      // degraded 是低频路径（生产日志里三个月 55 次），正常读一分钱不花。
+      // `0` 的语义 = 那一步没走到（例如块侧先失败，事实二分没开始），不是「量到了 0」。
+      const diag = error instanceof TimelineRangeUndecidable ? error.diagnostics : undefined;
+      const blockCount =
+        diag?.block_count ??
+        (await listBlockFiles(join(dir, TIMELINE_LAYOUT.walBlocks))
+          .then((names) => names.length)
+          .catch(() => 0));
+      const walBytes =
+        diag?.wal_bytes ??
+        // benign: 大小探针——stat 失败按 0（只是日志字段）。
+        (await stat(join(dir, TIMELINE_LAYOUT.walLog)).catch(() => undefined))?.size ??
+        0;
       this.logger.warn('timeline range read degraded', {
         session_id: sessionId,
         since_seq: since,
         limit,
         reason,
+        probe_bytes: diag?.probe_bytes ?? 0,
+        line_bytes_max: diag?.line_bytes_max ?? 0,
+        wal_bytes: walBytes,
+        block_count: blockCount,
+        names_empty: diag?.names_empty ?? blockCount === 0,
         error: error instanceof Error ? error.message : String(error),
       });
       return undefined;

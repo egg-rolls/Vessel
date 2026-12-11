@@ -1044,6 +1044,13 @@ export async function locateRangeAnchor(
       };
     }
   }
+  // 「一个块都没有」是**合法形态**（chunk 才落块；纯事实会话只有事实行），不是「定位不到起点」。
+  // 这时窗口里没有任何块要开：事实全在 `wal.log` 里，块枚举源一开始就 exhausted。
+  // 返回 `undefined` 会让上层抛 `anchor_unavailable` 并**每页**降级整份读（实测 14 个生产会话）；
+  // `ArrayNameSource` 的 `tailProven` 恒 `true` ⇒ 空名单的第一次 `at()` 就置 `exhausted`。
+  if (names.length === 0) {
+    return { index: 0, block: '', source: 'first_frame' };
+  }
   const fallback = await lastBlockAtOrBefore(blocksDir, names, sinceSeq);
   if (fallback === undefined) return undefined;
   // 所有块都比 `sinceSeq` 靠后 ⇒ 起点就是第一个块（`lastBlockAtOrBefore` 给 -1）。

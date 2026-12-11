@@ -1552,11 +1552,20 @@ const FACT_LINE_MAX_BYTES = MAX_INLINE_BYTES + 16 * 1024;
 /**
  * 二分探针次数上限与总字节上限（两次都说「不知道」就降级，不在这上面耗）。
  *
- * 次数：`log2(64 MiB / 1 B) ≈ 26`，给 64 已是两倍余量；字节：每次探针读 8–16 KiB 的窗口
- * （长行会扩窗），实测一次定位读不到 300 KiB。
+ * 次数：`log2(64 MiB / 1 B) ≈ 26`，给 64 已是两倍余量。
+ *
+ * 字节（2026-12-11 修正）：旧注释写「一次定位读不到 300 KiB」，那只在**短行**会话成立。
+ * `MAX_INLINE_BYTES` 允许单条内联记录到 1 MiB（生产 `wal.log` 实测有 1,012,572 B 的行），
+ * 而探针窗口是 2 KiB 起 **×4 扩窗重读**：一条 1 MiB 的行要付 2K+8K+32K+128K+512K+1M
+ * ≈ 1.7 MB，`findLineStartBefore` 再付一遍 ⇒ 单次探针 ≈ 2.4 MB。8 MiB 只够**三次**这种
+ * 探针，于是长行会话里「3 次探针就说不知道」，每页都降级整份读（实测 6dea9bd0：
+ * probe_bytes 8,450,048 > 8,388,608，3 次探针放弃）。
+ * ⇒ 上限提到 32 MiB（≈13 次长行探针，够覆盖 64 MiB 会话的完整二分）；
+ *    同时扩窗重读按「**一次物理行长**」记账（见 `readNdjsonLineAt` / `findLineStartBefore`），
+ *    不再把「行长」当成「探针成本」翻倍累加。
  */
 const FACT_PROBE_LIMIT = 64;
-const FACT_PROBE_TOTAL_MAX_BYTES = 8 * 1024 * 1024;
+const FACT_PROBE_TOTAL_MAX_BYTES = 32 * 1024 * 1024;
 
 /** `wal.log` 头部检查窗口（首行 seq 是不是 1）。 */
 const WAL_HEAD_BYTES = 64 * 1024;
@@ -1589,11 +1598,37 @@ export type TimelineRangeUndecidableReason =
 export class TimelineRangeUndecidable extends Error {
   readonly reason: TimelineRangeUndecidableReason;
 
-  constructor(reason: TimelineRangeUndecidableReason, detail: string) {
+  /** 降级留痕用的诊断数字（`read-port` 写日志时取用；缺省 = 该路径没走到那一步）。 */
+  readonly diagnostics: RangeReadDiagnostics | undefined;
+
+  constructor(
+    reason: TimelineRangeUndecidableReason,
+    detail: string,
+    diagnostics?: RangeReadDiagnostics,
+  ) {
     super(`timeline_range_undecidable: ${reason}: ${detail}`);
     this.name = 'TimelineRangeUndecidable';
     this.reason = reason;
+    this.diagnostics = diagnostics;
   }
+}
+
+/**
+ * 降级诊断（2026-12-11 补：`degraded` 日志原来只有 `reason`，看不出「为什么不可判」）。
+ *
+ * 语义：`0` = 那一步根本没走（例如块侧先失败，事实二分没开始），不是「量到了 0」。
+ */
+export interface RangeReadDiagnostics {
+  /** 二分探针累计读的字节（含扩窗重读；按物理覆盖记账） */
+  probe_bytes?: number;
+  /** 探针见过的最长物理行（字节）——长行是探针预算的主要消耗者 */
+  line_bytes_max?: number;
+  /** `wal.log` 字节数 */
+  wal_bytes?: number;
+  /** `wal.blocks` 里的块文件数 */
+  block_count?: number;
+  /** `wal.blocks` 是空名单（纯事实会话） */
+  names_empty?: boolean;
 }
 
 /** 范围读的一次调用统计（review 三问的答案；`deb` 日志与自证脚本都看它）。 */
@@ -1781,6 +1816,8 @@ interface FactScanState {
   ascending: boolean;
   /** 上一条已收的 seq（升序校验用） */
   lastSeq: number;
+  /** 探针见过的最长物理行（字节；降级留痕用，读路径不依赖它） */
+  lineBytesMax?: number;
 }
 
 /** 一条被定位到的行（偏移 + 文本）。 */
@@ -1810,8 +1847,11 @@ const LINE_FIRST_BYTES = 2 * 1024;
  * 中点是随机字节，几乎不可能正好落在行首）。
  *
  * 行长超过 `maxLineBytes`（缺省 {@link FACT_LINE_MAX_BYTES} = 单条内联 `data` 上限 + 元数据；
- * `wal.manifest` 的行用 64 KiB）⇒ `undefined`：那不是这个文件该有的形状，不猜。每次真正读
- * 的字节记进 `budget`。
+ * `wal.manifest` 的行用 64 KiB）⇒ `undefined`：那不是这个文件该有的形状，不猜。
+ *
+ * 预算记账（2026-12-11）：扩窗是**重读**同一段前缀，只按「已覆盖到的最大物理长度」记一次 ——
+ * 一条 1 MiB 的行记 1 MiB，而不是 2K+8K+…+1M ≈ 1.7 MB。否则「行长」会被当成「探针次数」，
+ * 长行会话三次探针就把预算烧光（见 `FACT_PROBE_TOTAL_MAX_BYTES` 的注释）。
  */
 export async function readNdjsonLineAt(
   path: string,
@@ -1822,12 +1862,17 @@ export async function readNdjsonLineAt(
   maxLineBytes: number = FACT_LINE_MAX_BYTES,
 ): Promise<NdjsonLineAt | undefined> {
   let window = Math.min(LINE_FIRST_BYTES, maxLineBytes);
+  /** 同一段前缀已经记过账的字节数（扩窗重读不重复计费）。 */
+  let charged = 0;
   for (;;) {
     const length = Math.min(window, size - offset);
     if (length <= 0) return undefined;
     const chunk = await readFileWindow(path, offset, length);
     if (chunk === undefined) return undefined;
-    budget.bytes += length;
+    if (length > charged) {
+      budget.bytes += length - charged;
+      charged = length;
+    }
     if (budget.bytes > budget.maxBytes) return undefined;
     let from = 0;
     if (skipPartial) {
@@ -1855,8 +1900,9 @@ export async function readNdjsonLineAt(
  * 找一个字节偏移**所在的那一行的行首**（二分探针用：中点几乎不可能正好落在行首）。
  *
  * `floor` 必须是一个已知的行首；退到它还找不到换行 ⇒ 返回 `floor`（不变式：行首之前的
- * 那一行的换行就在 `floor - 1`）。窗口从 8 KiB 起、×4 扩到 `maxLineBytes` 上限，
- * 超过 ⇒ `undefined`（不猜）。
+ * 那一行的换行就在 `floor - 1`）。窗口从 2 KiB 起、×4 扩到 `maxLineBytes` 上限，
+ * 超过 ⇒ `undefined`（不猜）。扩窗重读同样只按「最大物理长度」记一次账（见
+ * `readNdjsonLineAt` 的同名说明）。
  */
 export async function findLineStartBefore(
   path: string,
@@ -1867,13 +1913,17 @@ export async function findLineStartBefore(
 ): Promise<number | undefined> {
   if (mid <= floor) return floor;
   let window = Math.min(LINE_FIRST_BYTES, maxLineBytes);
+  let charged = 0;
   for (;;) {
     const from = Math.max(floor, mid - window);
     const length = mid - from;
     if (length <= 0) return floor;
     const chunk = await readFileWindow(path, from, length);
     if (chunk === undefined) return undefined;
-    budget.bytes += length;
+    if (length > charged) {
+      budget.bytes += length - charged;
+      charged = length;
+    }
     if (budget.bytes > budget.maxBytes) return undefined;
     const newline = chunk.lastIndexOf(0x0a);
     if (newline !== -1) return from + newline + 1;
@@ -1936,6 +1986,11 @@ async function locateFactStart(
     if (line === undefined) {
       state.bytes = budget.bytes;
       return undefined;
+    }
+    // 留痕：探针见过的最长物理行（长行是预算的主要消耗者，见 FACT_PROBE_TOTAL_MAX_BYTES）。
+    const lineBytes = line.next - line.start;
+    if (state.lineBytesMax === undefined || lineBytes > state.lineBytesMax) {
+      state.lineBytesMax = lineBytes;
     }
     const record = parseRecordLine(line.text);
     if (record === undefined || record.seq <= afterSeq) {
@@ -2253,6 +2308,17 @@ async function locateRangeBlocks(
   if (anchor === undefined) {
     throw new TimelineRangeUndecidable('anchor_unavailable', 'manifest 与文件名二分都定位不到起点');
   }
+  // 空名单 = 纯事实会话（`locateRangeAnchor` 给合法空锚点）：没有块要开，也就没有首帧 /
+  // 尾链要验 —— 直接给一个一开始就 exhausted 的枚举源，记录全部来自 `wal.log`。
+  // （少了这一支，`anchor.block === ''` 会在下面的 `blockFirstFrameSeq` 立刻二次失败。）
+  if (names.length === 0) {
+    return {
+      source: new ArrayNameSource(names, 0),
+      reader: undefined,
+      anchorSource: anchor.source,
+      fallback: fast.reason,
+    };
+  }
   // 起点若落在「事实边界之后」的**尾链中段**，链必须从边界那一端重新验：
   // 否则会把「链早就断了」的块当成可读（那是多给，与整份读不等价）。
   let startIndex = anchor.index;
@@ -2358,7 +2424,11 @@ async function readTimelineRangeAttempt(
   const factState: FactScanState = { bytes: 0, eof: walSize <= 0, ascending: true, lastSeq: since };
   const factOffset = walSize <= 0 ? 0 : await locateFactStart(walPath, walSize, since, factState);
   if (factOffset === undefined) {
-    throw new TimelineRangeUndecidable('anchor_unavailable', 'wal.log 行二分定位不到安全起点');
+    throw new TimelineRangeUndecidable('anchor_unavailable', 'wal.log 行二分定位不到安全起点', {
+      probe_bytes: factState.bytes,
+      line_bytes_max: factState.lineBytesMax ?? 0,
+      wal_bytes: walSize,
+    });
   }
 
   const blockState: BlockScanState = { opened: 0, bytes: 0, unverified: [], exhausted: false };
@@ -2426,11 +2496,20 @@ async function readTimelineRangeAttempt(
       throw new TimelineRangeUndecidable(
         'window_incomplete',
         `只收到 ${String(collected.size)} 条：事实行=${factState.eof ? '已到尾' : '未到尾'}、块=${blockState.exhausted ? '已枚举完' : '未枚举完'}`,
+        {
+          probe_bytes: factState.bytes,
+          line_bytes_max: factState.lineBytesMax ?? 0,
+          wal_bytes: walSize,
+        },
       );
     }
   }
   if (!factState.ascending) {
-    throw new TimelineRangeUndecidable('order_broken', 'wal.log 事实行 seq 不升序');
+    throw new TimelineRangeUndecidable('order_broken', 'wal.log 事实行 seq 不升序', {
+      probe_bytes: factState.bytes,
+      line_bytes_max: factState.lineBytesMax ?? 0,
+      wal_bytes: walSize,
+    });
   }
 
   const holes = await readLiveHoles(sessionDir);
@@ -2452,6 +2531,11 @@ async function readTimelineRangeAttempt(
       throw new TimelineRangeUndecidable(
         'coverage_gap',
         `seq ${String(seq)} 在窗口 (${String(since)}, ${String(high)}] 内既无记录也未声明为洞`,
+        {
+          probe_bytes: factState.bytes,
+          line_bytes_max: factState.lineBytesMax ?? 0,
+          wal_bytes: walSize,
+        },
       );
     }
   }
