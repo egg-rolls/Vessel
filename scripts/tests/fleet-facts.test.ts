@@ -169,6 +169,10 @@ describe('fleet facts · 组装与 exit 语义', () => {
     expect(report.last_upgrade).toEqual({ state: 'none' });
     expect(report.residue?.state).toBe('none');
     expect(report.inputs_digest?.startsWith('sha256:')).toBe(true);
+    // 第四源：必须声明读的是哪一个 dist（否则「没有 mismatch」可能与「读错产物」无法区分）。
+    expect(report.sources.build.path).toMatch(/[\\/]apps[\\/]web[\\/]dist[\\/]build\.json$/);
+    expect(report.sources.build.dist_digest).toBe('unavailable');
+    expect(report.sources.build.read_at).toBe(1_700_000_000_000);
   });
 
   it('boot_commit 未报 ⇒ unavailable 哨兵＋observational＋changes 不可算（不印 0）', async () => {
@@ -285,7 +289,23 @@ describe('fleet facts · PM 裁定补强', () => {
     const lines = renderFacts(report);
     const text = lines.join('\n');
     expect(text).toContain('未归类=1');
+    expect(text).toContain('dist 产物=');
     expect(text).toContain('basis=observational');
     expect(text).toContain('覆盖范围内');
+  });
+
+  it('sources.build 反映注入的 dist_digest（第四源可对表）', async () => {
+    const { report } = await collectFacts(
+      base({
+        probeNodeIdentity: async () => IDENTITY,
+        readBuildContent: () => ({
+          dist_digest: 'abc123',
+          inputs_digest: 'i',
+          inputs_mismatch: false,
+        }),
+      }),
+    );
+    expect(report.sources.build.dist_digest).toBe('abc123');
+    expect(report.residue?.state).toBe('none');
   });
 });

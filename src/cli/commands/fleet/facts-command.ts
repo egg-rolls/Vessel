@@ -79,7 +79,19 @@ export interface FactsReport {
   facts: 1;
   as_of: number;
   basis: 'structural' | 'observational';
-  sources: Record<string, string>;
+  /**
+   * 三源＋审计＋**第四源 build**：每源标来源层。`build` 必须声明「读的是哪一个 dist」——
+   * 否则「没有 mismatch」可能只是读到了另一份产物（读者无法区分一致与没看对地方）。
+   */
+  sources: {
+    running: string;
+    pid_record: string;
+    checkout: string;
+    main: string;
+    audit: string;
+    residue: string;
+    build: { path: string; dist_digest: string; read_at: number };
+  };
   running?: {
     version: string;
     pid: number;
@@ -255,6 +267,7 @@ export async function collectFacts(
       main: 'git rev-parse refs/heads/main',
       audit: join(options.dataDir, LAST_UPGRADE_AUDIT_RELATIVE),
       residue: 'probe:pid+process+reservation+build_content',
+      build: { path: buildManifestPath(), dist_digest: 'unavailable', read_at: now },
     },
   };
 
@@ -308,6 +321,19 @@ export async function collectFacts(
     incomplete.push('changes');
   }
 
+  // 第四源（PM 追加）：dist 产物读取面——path + dist_digest|unavailable + read_at。
+  const buildReadAt = now;
+  const buildContent =
+    options.readBuildContent !== undefined ? options.readBuildContent() : readBuildContent();
+  report.sources.build = {
+    path: buildManifestPath(),
+    dist_digest:
+      buildContent !== null && buildContent.dist_digest !== undefined
+        ? buildContent.dist_digest
+        : 'unavailable',
+    read_at: buildReadAt,
+  };
+
   let auditStat: { mtimeMs: number; size: number; hash: string } | undefined;
   try {
     const raw =
@@ -343,8 +369,6 @@ export async function collectFacts(
       options.readReservation !== undefined
         ? await options.readReservation()
         : await readSelfRestartHandoff(options.dataDir);
-    const buildContent =
-      options.readBuildContent !== undefined ? options.readBuildContent() : readBuildContent();
     const residue = buildResidue({
       record,
       ...(identity !== undefined ? { identity } : {}),
@@ -365,6 +389,7 @@ export async function collectFacts(
     changes: report.changes ?? null,
     last_upgrade: report.last_upgrade ?? null,
     residue: report.residue ?? null,
+    sources: report.sources,
     audit: auditStat ?? null,
   });
 
@@ -382,6 +407,17 @@ function readAuditFile(
   } catch {
     return undefined; // 未落审计 ⇒ state=none（不是 failed，也不是不可算）
   }
+}
+
+/** `<repo>/apps/web/dist/build.json` 绝对路径（输出里必须带，供读者核对读的是哪份 dist）。 */
+function buildManifestPath(): string {
+  return join(
+    fileURLToPath(new URL('../../../../', import.meta.url)),
+    'apps',
+    'web',
+    'dist',
+    'build.json',
+  );
 }
 
 function readBuildContent(): {
@@ -481,6 +517,9 @@ export function renderFacts(report: FactsReport): string[] {
           : `检出 ${report.residue.items.length} 项：${report.residue.items.map((item) => item.type).join(',')}`;
     lines.push(`半生效残留=${stateText}`);
   }
+  lines.push(
+    `dist 产物=${report.sources.build.path} ｜ dist_digest=${report.sources.build.dist_digest}（第四源：没对上看这里）`,
+  );
   if (report.incomplete !== undefined && report.incomplete.length > 0) {
     lines.push(`incomplete=[${report.incomplete.join(',')}]（exit 1·其余段已照常渲染）`);
   }
