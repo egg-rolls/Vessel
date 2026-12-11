@@ -26,6 +26,7 @@
  */
 
 import { timelineRangeReadCounters } from '../timeline/read-port.js';
+import { timelineFactWatermarkCounters } from '../timeline/wal.js';
 import type { Logger } from '../types/logging.js';
 import type { MetricsSnapshot } from './metrics.js';
 import type { QuantileSummary } from './quantiles.js';
@@ -91,6 +92,24 @@ export interface LiveMetricsSources {
   nodeHealth?: () => NodeHealthFacts | undefined;
   /** 缺省 = core 的 `timelineRangeReadCounters()`（已导出，O3 只派生率不新建计数）。 */
   timeline?: () => TimelineRangeReadFacts;
+  /** 缺省 = core 的 `timelineFactWatermarkCounters()`（R4 的水位去重计数；进程内、重启归零）。 */
+  factWatermark?: () => TimelineFactWatermarkFacts;
+}
+
+/**
+ * R4 水位去重计数（`timelineFactWatermarkCounters()` 的形状）。
+ *
+ * - `trusted` / `degraded`：整份读时水位「可信 / 不可信」的命中次数；
+ * - `lines_skipped`：累计**跳过解析**的 `wal.log` 行数（归档副本已提供那批）；
+ * - `wal_bytes_skipped`：累计**跳过读取**的 `wal.log` 字节数（尾窗自证成立时整段不读）。
+ *
+ * **全部是进程内计数、重启归零。**
+ */
+export interface TimelineFactWatermarkFacts {
+  trusted: number;
+  degraded: number;
+  lines_skipped: number;
+  wal_bytes_skipped: number;
 }
 
 /** 池成员导出行（标签 = 槽位序号，基数为池大小）。 */
@@ -133,6 +152,13 @@ export interface LiveMetricsExtras {
   /** 降级率（派生量，不新建计数）。 */
   degradation?: {
     timeline_range_read: { hits: number; degraded: number; rate: number };
+    /**
+     * R4 水位去重的可读面（additive，缺省 = 不导出）。
+     *
+     * **口径：进程内计数、进程重启归零** —— 不是累计值，别拿两次重启/两次 scrape 相减当
+     * 「总共跳过了多少」；要算区间量只能用同一次进程生命周期内的两次读数相减。
+     */
+    fact_watermark?: TimelineFactWatermarkFacts;
   };
 }
 
@@ -261,6 +287,8 @@ export function composeLiveMetrics(
     const hits = toCount(timeline.hits);
     const degraded = toCount(timeline.degraded);
     const attempts = hits + degraded;
+    // R4 的水位去重计数（**进程内、重启归零**）：additive，读失败即整块省略，不谎报 0。
+    const factWatermark = readSource(sources.factWatermark ?? timelineFactWatermarkCounters);
     out.degradation = {
       timeline_range_read: {
         hits,
@@ -268,6 +296,16 @@ export function composeLiveMetrics(
         // 尝试总数为 0 ⇒ 率 0（没有发生范围读就没有降级；分子分母同为空）。
         rate: attempts > 0 ? degraded / attempts : 0,
       },
+      ...(factWatermark === undefined
+        ? {}
+        : {
+            fact_watermark: {
+              trusted: toCount(factWatermark.trusted),
+              degraded: toCount(factWatermark.degraded),
+              lines_skipped: toCount(factWatermark.lines_skipped),
+              wal_bytes_skipped: toCount(factWatermark.wal_bytes_skipped),
+            },
+          }),
     };
   }
 

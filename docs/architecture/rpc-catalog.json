@@ -1,6 +1,6 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:f29092d74e07f928d1ee00fa2132b9fff23b9056cd91b24c39808e635ca05fc6",
+  "schema_hash": "sha256:14c4f21f4dfd3eb3215d48b52ffebdc904438da6db86eca85508b9c406b56859",
   "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
@@ -2995,6 +2995,28 @@
                       },
                       "rate": {
                         "type": "number",
+                        "minimum": 0
+                      }
+                    }
+                  },
+                  "fact_watermark": {
+                    "type": "object",
+                    "required": ["trusted", "degraded", "lines_skipped", "wal_bytes_skipped"],
+                    "properties": {
+                      "trusted": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "degraded": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "lines_skipped": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "wal_bytes_skipped": {
+                        "type": "integer",
                         "minimum": 0
                       }
                     }

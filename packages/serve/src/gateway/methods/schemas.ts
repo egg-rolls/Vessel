@@ -885,6 +885,17 @@ export const metricsSnapshotSchema = {
             rate: { type: 'number', minimum: 0 },
           },
         },
+        // R4 水位去重计数（additive，**不进 required**；进程内计数、重启归零，不是累计值）。
+        fact_watermark: {
+          type: 'object',
+          required: ['trusted', 'degraded', 'lines_skipped', 'wal_bytes_skipped'],
+          properties: {
+            trusted: { type: 'integer', minimum: 0 },
+            degraded: { type: 'integer', minimum: 0 },
+            lines_skipped: { type: 'integer', minimum: 0 },
+            wal_bytes_skipped: { type: 'integer', minimum: 0 },
+          },
+        },
       },
     },
     // q-error-e3（§3.10）：additive，**不进 required**；缺省 = 无错误/降级事件。

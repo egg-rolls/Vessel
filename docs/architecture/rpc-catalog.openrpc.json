@@ -3085,6 +3085,28 @@
                           "minimum": 0
                         }
                       }
+                    },
+                    "fact_watermark": {
+                      "type": "object",
+                      "required": ["trusted", "degraded", "lines_skipped", "wal_bytes_skipped"],
+                      "properties": {
+                        "trusted": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "degraded": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "lines_skipped": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "wal_bytes_skipped": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
                     }
                   }
                 },
@@ -9349,7 +9371,7 @@
     }
   ],
   "x-generator": "scripts/gen-rpc-catalog.ts",
-  "x-schema-hash": "sha256:f29092d74e07f928d1ee00fa2132b9fff23b9056cd91b24c39808e635ca05fc6",
+  "x-schema-hash": "sha256:14c4f21f4dfd3eb3215d48b52ffebdc904438da6db86eca85508b9c406b56859",
   "x-config-schema-version": 1,
   "x-ghosts": [],
   "x-unregistered": [

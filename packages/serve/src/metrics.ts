@@ -70,6 +70,13 @@ export interface MetricsSnapshot {
   };
   degradation?: {
     timeline_range_read: { hits: number; degraded: number; rate: number };
+    /** R4 水位去重计数（**进程内、重启归零**；additive，缺省 = 不导出）。 */
+    fact_watermark?: {
+      trusted: number;
+      degraded: number;
+      lines_skipped: number;
+      wal_bytes_skipped: number;
+    };
   };
 }
 
@@ -244,12 +251,23 @@ function toDegradation(value: unknown): MetricsSnapshot['degradation'] {
   if (!isRecord(value)) return undefined;
   const range = isRecord(value.timeline_range_read) ? value.timeline_range_read : undefined;
   if (range === undefined) return undefined;
+  const factWatermark = isRecord(value.fact_watermark) ? value.fact_watermark : undefined;
   return {
     timeline_range_read: {
       hits: toCount(range.hits),
       degraded: toCount(range.degraded),
       rate: toNumber(range.rate),
     },
+    ...(factWatermark === undefined
+      ? {}
+      : {
+          fact_watermark: {
+            trusted: toCount(factWatermark.trusted),
+            degraded: toCount(factWatermark.degraded),
+            lines_skipped: toCount(factWatermark.lines_skipped),
+            wal_bytes_skipped: toCount(factWatermark.wal_bytes_skipped),
+          },
+        }),
   };
 }
 
