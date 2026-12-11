@@ -26,9 +26,12 @@
 # ── 硬边界（本脚本永不做）────────────────────────────────────────────────────
 #   `reset --hard`／`clean`／删 `*.lock`／任何形式的 `-f`；untracked 文件一律保留（不删、不动）。
 #
-# 用法：scripts/tree-sync.sh --repo=<绝对路径> [--dry-run] [--prev-head=<sha>]
+# 用法：scripts/tree-sync.sh --repo=<绝对路径> [--dry-run] [--prev-head=<sha>] [--backup-dir=<abs>]
 #                            [--force-restore --i-know=<备份文件名>]
 #   --repo=<abs>           **必填**：要同步的那棵树的绝对路径。不给 ⇒ `rc=2`＋提示、**绝不动手**。
+#   --backup-dir=<abs>     备份落点（默认 `<repo 同级>/TEMP/evidence/backups/<ts>-<sha>/`；也可用
+#                          `TREE_SYNC_BACKUP_DIR`）。**给 `/tmp` 或 `/mnt/d/tmp` 一律拒绝**（`rc≠0`）：
+#                          那是「重启后就没了」的位置，判据要看的文件不能放在那儿。
 #                          （q-tree-sync-repo-root：本脚本一度按「调用者 cwd」解析仓库，结果对
 #                           一个**非目标仓**跑过一次 restore、抹掉未提交改动。工具不许猜仓库。）
 #   --dry-run              只算不动（**仍会写备份**——备份是取证，不是动作）
@@ -48,20 +51,29 @@ usage() {
 
 DRY_RUN=0
 REPO_ARG=""
+BK_DIR_ARG=""
 PREV_HEAD=""
 FORCE_RESTORE=0
 I_KNOW=""
 expect_repo=0
+expect_bkdir=0
 for arg in "$@"; do
   if [ "$expect_repo" = "1" ]; then
     REPO_ARG="$arg"
     expect_repo=0
     continue
   fi
+  if [ "$expect_bkdir" = "1" ]; then
+    BK_DIR_ARG="$arg"
+    expect_bkdir=0
+    continue
+  fi
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --prev-head=*) PREV_HEAD="${arg#--prev-head=}" ;;
     --repo) expect_repo=1 ;;
+    --backup-dir) expect_bkdir=1 ;;
+    --backup-dir=*) BK_DIR_ARG="${arg#--backup-dir=}" ;;
     --repo=*) REPO_ARG="${arg#--repo=}" ;;
     --force-restore) FORCE_RESTORE=1 ;;
     --i-know=*) I_KNOW="${arg#--i-know=}" ;;
@@ -70,6 +82,7 @@ for arg in "$@"; do
   esac
 done
 [ "$expect_repo" = "1" ] && { echo "tree-sync: --repo 缺少路径" >&2; exit 1; }
+[ "$expect_bkdir" = "1" ] && { echo "tree-sync: --backup-dir 缺少路径" >&2; exit 1; }
 
 if [ -z "$REPO_ARG" ]; then
   # 未给目标仓：**不动手**。cwd 探测只用于告诉调用者「你大概想动哪棵树」。
@@ -174,8 +187,28 @@ fi
 # 操作者从第一次拒绝回执里拿到的 basename，第二次 `--i-know=` 就能匹配（否则确认串永远对不上）。
 backend_patch="(none)"
 if [ "$tracked_before" != "0" ]; then
-  bkdir="/mnt/d/tmp"
-  mkdir -p "$bkdir" 2>/dev/null || true
+  # 落点解析（q-evidence-landing）：显式参数 > 环境变量 > 默认 TEMP/evidence/backups/<ts>-<sha>。
+  # **/tmp 与 /mnt/d/tmp 一律拒绝**：重启后就不在的位置不许当证据（PM 裁·无例外）。
+  raw_bkdir="${BK_DIR_ARG:-${TREE_SYNC_BACKUP_DIR:-}}"
+  if [ -z "$raw_bkdir" ]; then
+    ts_dir=$(date -u +%Y%m%dT%H%M%SZ)
+    bkdir="${top}/../TEMP/evidence/backups/${ts_dir}-$(printf '%s' "$head_sha" | cut -c1-8)"
+  else
+    bkdir="$raw_bkdir"
+  fi
+  case "$bkdir" in
+    /tmp|/tmp/*|/mnt/d/tmp|/mnt/d/tmp/*)
+      echo "REFUSE(backup-dir-ephemeral): 备份落点 '$bkdir' 位于 /tmp 或 /mnt/d/tmp —— 重启即失，不能当证据。" >&2
+      echo "  请改用 --backup-dir=<TEMP 下的绝对路径> 或 TREE_SYNC_BACKUP_DIR；默认落点＝<repo 同级>/TEMP/evidence/backups/<ts>-<sha>/" >&2
+      exit 2
+      ;;
+  esac
+  if ! mkdir -p "$bkdir"; then
+    echo "BACKUP_FAIL: 无法创建备份目录 $bkdir（不敢继续·可能丢活）" >&2
+    exit 1
+  fi
+  # 规范化（去掉 `..` 段）：回执里的路径要能**逐字**被读者 `ls`，不许留 `a/../TEMP` 这种形状。
+  bkdir=$(cd "$bkdir" 2>/dev/null && pwd -P) || bkdir=$(cd "$bkdir" && pwd)
   tmp_patch=$(mktemp) || { echo "BACKUP_FAIL: mktemp 失败（不敢继续·可能丢活）" >&2; exit 1; }
   if ! git diff HEAD --binary > "$tmp_patch" 2>/dev/null; then
     rm -f "$tmp_patch"
@@ -199,6 +232,7 @@ if [ "$tracked_before" != "0" ]; then
     exit 1
   fi
   echo "BACKUP: tracked changes saved → $backend_patch ($(wc -l < "$backend_patch") lines, $(wc -c < "$backend_patch") bytes)"
+  echo "BACKUP_DIR=$bkdir"
 fi
 
 # ── ③ 滞后 vs 活内容 ──
