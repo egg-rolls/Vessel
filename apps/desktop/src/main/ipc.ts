@@ -42,7 +42,7 @@ function isShellConnectionPage(event: IpcMainInvokeEvent): boolean {
 /**
  * 引擎变更类 IPC 的来源闸（B1）：只认壳自有 file:// 页（引擎状态页/连接设置页）。
  * 远程 gateway 页被攻破也不能操纵引擎生死（probe §3.3 第 1 条，纵深防御第二道闸）；
- * 生死操作不经网络 RPC（DENIED_RPC_METHODS 不变量自洽）。
+ * 生死操作不经网络 RPC（本地 IPC 不经网络 RPC，node 侧 permission/归属闸独立）。
  */
 function isShellOwnPage(event: IpcMainInvokeEvent): boolean {
   const url = event.senderFrame?.url ?? '';

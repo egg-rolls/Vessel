@@ -56,7 +56,7 @@ const RPC_TIMEOUT_OVERRIDES: ReadonlyMap<string, number | 'param'> = new Map<
  * `seed`／`from_session_id`／`startup_prompt` ⇒ 不可传，`createAgent` 只透传该形状）、
  * `teams.spawnFrozen`（冻结/解冻语义，handler 仅参数校验）、`sessions.activate`
  * （handler 仅一行委托 service）、durable `resume`（gateway 侧薄适配器，202 queued，
- * adapter 若阻塞才需放宽）、批 C 四方法（`DENIED_RPC_METHODS` 客户端不可达）。
+ * adapter 若阻塞才需放宽）、批 C 四方法（可达性由代理命名空间级放行决定，写面仍受 node 侧 permission 闸）。
  */
 const LONG_TIMEOUT_METHODS: ReadonlySet<string> = new Set([
   'sessions.compact',
