@@ -12,10 +12,13 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {
+  configChangeAuditPath,
+  createConfigChangeAudit,
   getUserConfigPath,
   loadConfig,
   type PluginConfig,
 } from '../../../../packages/config/src/index';
+import { resolveDataDir } from '../../../data/data-paths';
 import {
   declarativePluginEntries,
   factoryPluginDisplayEnabled,
@@ -355,11 +358,31 @@ export async function runPluginCommand(
     }
     const configPath = options.userConfigPath ?? getUserConfigPath();
     try {
+      // R-34 D5（q-r34-missing-faces）：写面三元组落 config-audit 单源
+      // （applied:false＋note registry_face_only——登记位写成功 ≠ 已生效）。
+      // 审计接缝 best-effort：解析失败不阻断写盘（审计缺失不得打断配置生效）。
+      let audit: ReturnType<typeof createConfigChangeAudit> | undefined;
+      try {
+        const env = options.env ?? process.env;
+        const { config } = await loadConfig({
+          ...(options.configPath !== undefined ? { configPath: options.configPath } : {}),
+          ...(options.userConfigPath !== undefined
+            ? { userConfigPath: options.userConfigPath }
+            : {}),
+          env,
+        });
+        audit = createConfigChangeAudit({
+          file: configChangeAuditPath(resolveDataDir(config, env)),
+        });
+      } catch {
+        audit = undefined;
+      }
       // 0.56.1 覆盖层语义：只写目标单条，不再物化全量默认集
       // （物化会漂移且静默排除此后新装的插件，见 setPluginEnabled 注释）。
       await setPluginEnabled(command.name, command.kind === 'enable', {
         configPath,
         attribution: { kind: 'cli', confidence: 'authoritative' },
+        ...(audit !== undefined ? { audit } : {}),
       });
       const reloaded = await requestGatewayPluginReload(options);
       return {

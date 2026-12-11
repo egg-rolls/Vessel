@@ -22,7 +22,7 @@ import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { startDeadline } from '@vessel-agent/core';
+import { isolationSeamEnv, startDeadline } from '@vessel-agent/core';
 import {
   type ConfigRemoveResult,
   type ConfigUpdateResult,
@@ -925,6 +925,21 @@ export function defaultUserPluginsDir(): string {
   return join(homedir(), '.vessel', 'plugins');
 }
 
+/**
+ * The user config path this plugin writes to.
+ *
+ * R-34 D5 (write-path split root): the historical hard-coded
+ * `<homedir>/.vessel/config.yaml` ignored the host's isolation seam, so a node
+ * started with `--user-config` / `VESSEL_USER_CONFIG` watched a *different*
+ * file — the marketplace wrote the registry entry into a file the runtime
+ * never reads (registry written, effective face untouched). The isolated host
+ * forwards `VESSEL_USER_CONFIG` into the child env
+ * (`packages/core/src/isolation-seam.ts` `ISOLATION_SEAM_ENV_KEYS`), so the
+ * single-source resolution is: env seam first, then the default layout. No
+ * value is invented when the seam is unset (same semantics as the host).
+ */
 export function defaultConfigPath(): string {
+  const seam = isolationSeamEnv(process.env).VESSEL_USER_CONFIG;
+  if (typeof seam === 'string' && seam.trim() !== '') return seam;
   return join(homedir(), '.vessel', 'config.yaml');
 }

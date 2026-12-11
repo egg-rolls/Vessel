@@ -231,10 +231,18 @@ export interface SetPluginEnabledOptions {
  *   enabled) and set the target, so no implicitly-enabled plugin disappears.
  * - Absent list + no discovery: refuse (`config_write_failed`), like
  *   {@link setPluginConfigValue}; a partial list would disable defaults.
+ *
+ * R-34 D5 (write-path consolidation, option b — semantic alignment with the host
+ * `setPluginEnabled`): the result **does not echo the requested value**. A child
+ * plugin cannot read the host's effective face, so an `enabled` field here was a
+ * request-value echo that receipts mistook for "effective". The result carries
+ * only registry-write facts (`status` + post-write entry names); the caller
+ * declares `face: 'config-entry'` and MUST NOT claim the plugin is effective
+ * (effectiveness is `plugins.reload` delta / child-ready territory, R-33).
  */
 export async function setPluginEnabled(
   options: SetPluginEnabledOptions,
-): Promise<{ status: 'updated' | 'created'; enabled: boolean; entries: string[] }> {
+): Promise<{ status: 'updated' | 'created'; entries: string[] }> {
   return withConfigLock(options.configPath, async () => {
     const root = await readConfigRoot(options.configPath);
     const raw = root.plugins;
@@ -255,7 +263,7 @@ export async function setPluginEnabled(
       }
       root.plugins = entries;
       await writeConfigRoot(options.configPath, root);
-      return { status: 'updated', enabled: options.enabled, entries: namesOf(entries) };
+      return { status: 'updated', entries: namesOf(entries) };
     }
 
     if (options.defaultNames === undefined || options.defaultNames === null) {
@@ -272,7 +280,7 @@ export async function setPluginEnabled(
       .map((name) => ({ name, enabled: name === options.name ? options.enabled : true }));
     root.plugins = entries;
     await writeConfigRoot(options.configPath, root);
-    return { status: 'created', enabled: options.enabled, entries: namesOf(entries) };
+    return { status: 'created', entries: namesOf(entries) };
   });
 }
 

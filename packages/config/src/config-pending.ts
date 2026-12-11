@@ -42,7 +42,13 @@ export interface ConfigPendingActor {
     | 'init'
     | 'migration'
     | 'plugin'
-    | 'staging';
+    | 'staging'
+    /**
+     * R-34（q-r34-missing-faces·additive）：进程启动装配趟的写主体——
+     * 启动也发一次 config.loaded 三元组（actor/changed/applied），不回落
+     * main/human 默认主体。既有 kind 语义逐字不变（既有 actor 断言不放宽）。
+     */
+    | 'process-start';
   confidence: 'authoritative' | 'heuristic' | 'unknown';
   agent?: string;
   session?: string;

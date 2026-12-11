@@ -14,6 +14,7 @@ import { ENV_SCOPES as BASIC_TOOLS_ENV_SCOPES } from '@vessel-agent/basic-tools'
 import { ENV_SCOPES as DOC_SUBSCRIPTION_ENV_SCOPES } from '@vessel-agent/doc-subscription';
 import {
   type ConfigBackupAttribution,
+  type ConfigChangeAudit,
   type EnvInjectionConfig,
   type GuardrailConfig,
   getUserConfigPath,
@@ -33,6 +34,7 @@ import type {
   PluginHost,
   PluginInitContext,
 } from '../../packages/core/src/index';
+import { configActorOf } from '../config/config-actor';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { agentEventsPort } from '../runtime/agent-events-bridge';
@@ -89,6 +91,31 @@ export interface SetPluginEnabledOptions {
   configPath?: string;
   /** 写归属（③-e additive）：CLI 传 kind:'cli'；RPC 面缺省 = writer kind 级确证。 */
   attribution?: ConfigBackupAttribution;
+  /**
+   * R-34 D5（q-r34-missing-faces·additive）：审计写入器接缝（config-audit 单源
+   * `ConfigChangeAudit.record()`）。提供时落一条写面三元组：event:'changed'·
+   * actor（configActorOf 单源）·keys·**applied:false＋note:'registry_face_only'**
+   * ——登记位写成功 ≠ 插件已生效（生效面另有回读，约束③与 E1 同口径：受理未生效
+   * 绝不 applied:true）。审计失败不阻断写盘（config-audit 契约）。
+   */
+  audit?: ConfigChangeAudit;
+}
+
+/**
+ * 登记位写结果（R-34 D5 写面归并：**不回显请求值**）。
+ *
+ * 这是**登记位（config-entry）事实**，不是「插件已生效」：回执消费方（R-35）
+ * 必须声明 `face:'config-entry'`，生效面（child ready / 装配门控）另有读数。
+ * 字段刻意只给「写状态 + 写前值 + 写面路径」——请求值回声（旧 marketplace 的
+ * `enabled: options.enabled`）被移除，消费方无从把回声当生效证据。
+ */
+export interface SetPluginEnabledResult {
+  /** 写盘状态（登记位事实）。 */
+  status: 'updated' | 'created';
+  /** 实际写入的用户配置文件（路径解析单源）。 */
+  configPath: string;
+  /** 写前登记位（undefined = 该插件条目此前不存在 → 本次是 created/追加）。 */
+  previous: boolean | undefined;
 }
 
 /**
@@ -104,9 +131,11 @@ export async function setPluginEnabled(
   name: string,
   enabled: boolean,
   options: SetPluginEnabledOptions = {},
-): Promise<void> {
+): Promise<SetPluginEnabledResult> {
   if (name.trim() === '') throw new Error('plugin name must be non-empty');
   const configPath = options.configPath ?? getUserConfigPath();
+  let status: 'updated' | 'created' = 'updated';
+  let previous: boolean | undefined;
   await withConfigLock(configPath, async () => {
     const root = await readUserConfigRoot(configPath);
     const raw = root.plugins;
@@ -118,16 +147,37 @@ export async function setPluginEnabled(
 
     const index = entries.findIndex((entry) => isRecord(entry) && entry.name === name);
     if (index >= 0) {
-      entries[index] = { ...(entries[index] as Record<string, unknown>), enabled };
+      const existing = entries[index] as Record<string, unknown>;
+      previous = typeof existing.enabled === 'boolean' ? existing.enabled : undefined;
+      entries[index] = { ...existing, enabled };
+      status = 'updated';
     } else {
       entries.push({ name, enabled });
+      status = 'created';
     }
 
     root.plugins = entries;
     await writeUserConfigRoot(configPath, root, {
       ...(options.attribution !== undefined ? { attribution: options.attribution } : {}),
     });
+    // R-34 D5：写面三元组落 config-audit 单源（applied:false＋note registry_face_only
+    // ——受理未生效绝不 applied:true；词表单源 CONFIG_CHANGE_REASONS，禁散落副本）。
+    if (options.audit !== undefined) {
+      await options.audit
+        .record({
+          config_path: configPath,
+          event: 'changed',
+          actor: configActorOf(options.attribution),
+          keys: [
+            { path: `plugins[${name}].enabled`, change: status === 'created' ? 'add' : 'modify' },
+          ],
+          applied: false,
+          note: 'registry_face_only',
+        })
+        .catch(() => {});
+    }
   });
+  return { status, configPath, previous };
 }
 
 /**

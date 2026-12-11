@@ -92,12 +92,28 @@ export {
   setConfigValueByPath,
 } from './capability-approval.js';
 export {
+  buildConfigChangeEntries,
+  CONFIG_CHANGE_REASONS,
+  CONFIG_CHANGE_VALUE_MAX_CHARS,
+  CONFIG_CHANGED_MAX,
   type ConfigAuditEvent,
   type ConfigAuditKey,
   type ConfigChangeAudit,
   type ConfigChangeAuditRecord,
+  type ConfigChangeDecision,
+  type ConfigChangeEntry,
+  type ConfigChangeOutcome,
+  type ConfigChangeReason,
+  type ConfigDangerLike,
+  type ConfigEventSink,
+  type ConfigLoadedPayload,
   configChangeAuditPath,
   createConfigChangeAudit,
+  decideConfigChange,
+  highDangerChanges,
+  normalizeConfigKeyPathForCompare,
+  previewDetails,
+  publishConfigLoaded,
   readConfigChangeAudit,
 } from './config-audit.js';
 export {

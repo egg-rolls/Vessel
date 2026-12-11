@@ -16,6 +16,14 @@
 
 import type { ConfigBackupAttribution, ConfigPendingActor } from '@vessel-agent/config';
 
+/**
+ * 启动装配趟的 actor（R-34 D1 硬约束 1：启动也发一次三元组）。
+ * process-start = 本进程装配写主体，kind 级确证（不猜人类身份，不回落 main/human）。
+ */
+export function startupConfigActor(): ConfigPendingActor {
+  return { kind: 'process-start', confidence: 'authoritative' };
+}
+
 /** attribution → actor。 */
 export function configActorOf(
   attribution: ConfigBackupAttribution | undefined,

@@ -18,11 +18,19 @@
  * q-config-edit-bypass 纯只读比较先例）。typed config 零 parse，装配层消费
  * （cli.ts watch apply 闭包，before=liveConfig 捕获已在）。
  *
+ * **R-34 追加消费方（additive）**：装配层把 `severity:'high'` 的结论当作 **R7-high
+ * 应用门**的输入（fail-closed：actor 非确证 ⇒ 不热应用）。本模块仍是纯分类器——
+ * 门在装配层（config-audit 单源 `decideConfigChange`），分类器自身不拒阻、不写盘、
+ * 不发事件，语义与既有消费方（notice）逐字不变。同时补「收缩方向」第二轴：
+ * 插件启停／mcp enabled **双向**都是 high（安全轴之外的可用性轴，见
+ * classifyPlugins / classifyMcp 注释）。
+ *
  * @module vessel/config-danger
  */
 
 import { isSensitiveKey, type VesselConfig } from '../../packages/config/src/index';
 import { stableValue } from '../gateway/gateway-reload-wiring';
+import { CORE_RUNTIME_PLUGINS, FACTORY_PLUGINS } from '../plugin/plugin-loader';
 import { DEFAULT_NEVER_AUTO_APPROVE } from './permission-defaults';
 
 /** 危险规则编号（R1-R8，probe §3.5 内置单源；射程 ③-a 全批）。 */
@@ -275,13 +283,22 @@ function classifyMcp(before: VesselConfig, after: VesselConfig, changes: Dangero
         detail: `mcp server ${field} changed (spawn surface; direct write bypasses RPC permission)`,
       });
     }
-    // enabled false→true = spawn 面激活（放宽方向；true→false 是收缩，不报）。
+    // enabled 双向（R-34 第二轴）：false→true = spawn 面激活（放宽方向，安全轴）；
+    // true→false = spawn 面收缩（可用性轴，同样 high——mcp server 被静默关停是能力面
+    // 收缩，旧实现的「不报」只对安全轴成立）。两侧都报，方向写进 detail。
     if (old.enabled === false && next.enabled !== false) {
       changes.push({
         rule: 'R6',
         keyPath: `mcp_servers.${name}.enabled`,
         severity: 'high',
         detail: 'mcp server re-enabled (spawn surface activated)',
+      });
+    } else if (old.enabled !== false && next.enabled === false) {
+      changes.push({
+        rule: 'R6',
+        keyPath: `mcp_servers.${name}.enabled`,
+        severity: 'high',
+        detail: 'mcp server disabled (availability surface shrunk)',
       });
     }
   }
@@ -313,6 +330,27 @@ function classifyPlugins(
         keyPath: `plugins[${name}].enabled`,
         severity: 'high',
         detail: 'plugin re-enabled (code execution surface activated)',
+      });
+    }
+    // R-34 第二轴（可用性/收缩方向，**与上面的放宽轴并存**）：显式置关同样是 high。
+    // 旧注释「true→false 是收缩，不报」只在**安全轴**成立（关掉不扩大攻击面），在
+    // **可用性轴**不成立——今日事故的形状恰是「关掉 core 能力面且零告警」（ADR §1.4）。
+    // 工厂/核心面额外标注「意图生效面不可达」：这些插件的启用面不由 plugins[].enabled
+    // 门控（bootstrap 无条件构造 / selection 恒排除 FACTORY_PLUGINS），登记位写成功与
+    // 效果面变化是两件事（R-35 回执须照实为 config-entry 面）。
+    if (old.enabled !== false && entry.enabled === false) {
+      const factory = FACTORY_PLUGINS.has(name);
+      const core = CORE_RUNTIME_PLUGINS.has(name);
+      changes.push({
+        rule: 'R7',
+        keyPath: `plugins[${name}].enabled`,
+        severity: 'high',
+        detail:
+          `plugin disabled (availability surface shrunk)` +
+          (factory
+            ? '; factory plugin — plugins[].enabled does not gate its assembly face (intent face unreachable; dedicated config block / restart only)'
+            : '') +
+          (core ? '; core runtime plugin — hot-apply refusal applies (R-33 core protection)' : ''),
       });
     }
     if (stableValue(old.config) !== stableValue(entry.config)) {

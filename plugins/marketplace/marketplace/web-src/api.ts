@@ -91,8 +91,24 @@ export class MarketplaceApi {
     return this.call('remove', { id }, MUTATION_TIMEOUT_MS);
   }
 
-  /** Write `plugins[].enabled` in config.yaml; the host watcher applies it. */
-  setEnabled(id: string, enabled: boolean): Promise<{ ok: true; id: string; enabled: boolean }> {
+  /**
+   * Write `plugins[].enabled` in config.yaml; the host watcher applies it.
+   *
+   * R-34: the result declares `face:'config-entry'` / `applied:false` /
+   * `reason:'registry_face_only'` — the registry write is real, but the
+   * effective face is only readable in the host (see R-35 receipt contract).
+   */
+  setEnabled(
+    id: string,
+    enabled: boolean,
+  ): Promise<{
+    ok: false;
+    id: string;
+    status: 'updated' | 'created';
+    face: 'config-entry';
+    applied: false;
+    reason: 'registry_face_only';
+  }> {
     return this.call('set-enabled', { id, enabled }, MUTATION_TIMEOUT_MS);
   }
 

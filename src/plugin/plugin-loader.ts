@@ -24,6 +24,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Plugin } from '../../packages/core/src/index';
+import { CORE_PLUGINS } from './core-plugins';
 import {
   type PluginManifest,
   PluginManifestValidationError,
@@ -54,6 +55,20 @@ export const FACTORY_PLUGINS: ReadonlySet<string> = new Set([
   'feishu',
   'engine-client',
 ]);
+
+/**
+ * R-34/R-33 共用「运行面核心子集」：**派生量，不是第二份名单**。
+ *
+ * `CORE_PLUGINS` 是 R-33（q-engine-availability-invariant）落地的核心插件单源
+ * （`src/plugin/core-plugins.ts`，谁先落谁定名——R-33 先）。本常量只在**其旁**给出
+ * 「core ∩ factory」的交集：这些插件既不受 `plugins[].enabled` 门控（`FACTORY_PLUGINS`
+ * 在 `plugin-selection` 恒被排除、bootstrap 无条件构造），又没有 R-33 交付前的
+ * 装配/传输态读数 ⇒ R-34 D3 只能 `applied:false` + `apply_verify_failed`（禁读登记位/
+ * 显示位）。加成员必须回 `CORE_PLUGINS` / `FACTORY_PLUGINS` 单源，**禁在此另立名单**。
+ */
+export const CORE_RUNTIME_PLUGINS: ReadonlySet<string> = new Set(
+  [...FACTORY_PLUGINS].filter((name) => CORE_PLUGINS.includes(name)),
+);
 
 /**
  * 只能显式启用的插件（opt-in）：默认集**不含**它们。现为**空集**——机制保留

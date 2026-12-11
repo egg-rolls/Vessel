@@ -234,6 +234,17 @@ async function handleRpc(params: unknown): Promise<unknown> {
     case 'set-enabled': {
       // DECISION-045: the switch lives in config.yaml; the host watcher
       // reloads plugins. No runtime toggle and no host RPC.
+      //
+      // R-34 D5 (option b · semantic alignment with the host write path): the
+      // receipt is **face-declared and echo-free** (R-35 consumer contract):
+      // - `face:'config-entry'` — this write only proves the registry entry;
+      // - `applied:false` + `reason:'registry_face_only'` — a child plugin has
+      //   no host readback (child ready / assembly gates live in the host), so
+      //   it must never claim the switch is effective;
+      // - `ok:false` — R-35: result-level `ok:true` is reserved for a verified
+      //   intent face; the registry write itself did happen (`status`).
+      // reason 词表单源 = config-audit CONFIG_CHANGE_REASONS（宿主侧）；child
+      // 不引 packages/config（依赖面），wire 词须与单源逐字一致。
       const id = requireString(args.id, 'id');
       assertPluginId(id);
       if (typeof args.enabled !== 'boolean') throw invalid('enabled must be a boolean');
@@ -243,7 +254,14 @@ async function handleRpc(params: unknown): Promise<unknown> {
         enabled: args.enabled,
         defaultNames: await defaultNamesFor(ctx),
       });
-      return { ok: true, id, enabled: result.enabled };
+      return {
+        ok: false,
+        id,
+        status: result.status,
+        face: 'config-entry',
+        applied: false,
+        reason: 'registry_face_only',
+      };
     }
     case 'configure': {
       // E10: persist the marketplace's own registry_url; https only, with

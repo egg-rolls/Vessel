@@ -27,6 +27,7 @@ import {
   type DefaultModelIdentity,
   type EnvInjectionConfig,
   isSensitiveKey,
+  publishConfigLoaded,
   resolveEnvCadence,
   resolveEnvChannel,
   type VesselConfig,
@@ -83,6 +84,7 @@ import {
 } from '../../packages/serve/src/index';
 import { ownerSelfCard } from '../agent/self-card';
 import type { FeishuChannelLike, MetricsControlLike } from '../cli/control-plane-types';
+import { startupConfigActor } from '../config/config-actor';
 import { emptyResponsePolicyOf } from '../config/empty-response-settings';
 import { normalizeLegacyToolName } from '../config/legacy-tool-names';
 import { DEFAULT_NEVER_AUTO_APPROVE, mergeNeverAutoApprove } from '../config/permission-defaults';
@@ -1579,15 +1581,22 @@ export async function buildTenantRuntime(
   // asm 事件：不含值、不含密钥。
   try {
     const nowTs = options.clock ?? Date.now;
-    events.publish({
-      type: 'config.loaded',
-      run_id: 'config',
-      data: {
+    // R-34（q-r34-missing-faces）：启动装配趟也发一次三元组（actor/changed/applied/
+    // outcome）——**同一条 config.loaded 加字段，不是再发第二条**（唯一 publish 点·
+    // publishConfigLoaded 单出口·投递失败不阻断启动）。process-start = 本进程装配
+    // 写主体（kind 级确证，不回落 main/human）；装配即生效面 ⇒ applied:true。
+    publishConfigLoaded(
+      events,
+      {
         sources: [...new Set(Object.values(options.configSources ?? {}))],
         keys: Object.keys(config),
+        actor: startupConfigActor(),
+        changed: [],
+        applied: true,
+        outcome: 'applied',
       },
-      ts: nowTs(),
-    });
+      nowTs(),
+    );
     for (const event of pluginLoadEvents) {
       events.publish({ type: event.type, run_id: 'plugins', data: event.data, ts: nowTs() });
     }
