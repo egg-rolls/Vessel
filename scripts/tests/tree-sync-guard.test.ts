@@ -5,7 +5,7 @@
  * 不认「单测全绿当行为证据」「dry-run 过了当恢复证据」「porcelain=0 当没动树」「`| tail` 取到的 rc」。
  * ⇒ 本文件所有子进程一律 `spawnSync('bash', …)` 取 `status`（**裸 rc**，不经管道）。
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -18,6 +18,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+/**
+ * 这一整个文件都在**起子进程干真事**（`git init` / `commit` / `update-ref` / tree-sync 本体）。
+ * bun 默认单测超时 5s，全量并发跑时会被别的文件挤爆 —— 实测 `A6 退出码三分` 在
+ * 6 轮全量里失败过 1 次（`timed out after 5000ms`，断言本身没错）。
+ * ⇒ 放宽的是**时间预算**，不是断言：断言一条未改、不禁用、不 skip。
+ */
+setDefaultTimeout(20_000);
 
 const SRC = process.cwd();
 
