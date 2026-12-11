@@ -23,6 +23,7 @@ import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
+  buildConfigChangeEntries,
   buildConfigSnapshot,
   CONFIG_PENDING_TTL_MS,
   type ConfigBackupAttribution,
@@ -30,11 +31,15 @@ import {
   configChangeAuditPath,
   createConfigChangeAudit,
   DATA_DIR_CLI_MARKER_ENV,
+  decideConfigChange,
   diffConfigKeyPaths,
   drainConfigBackupGitQueue,
   getUserConfigPath,
+  highDangerChanges,
   isLoopbackHostname,
   loadConfig,
+  previewDetails,
+  publishConfigLoaded,
   resolveEffectiveApiKey,
   resolveGatewayNodePorts,
   resolveServeProxySecret,
@@ -104,6 +109,11 @@ import { buildCliConfigOverrides } from './config/cli-overrides';
 import { configActorOf, describeConfigActor, describeWhen } from './config/config-actor';
 import { createConfigApplyPass } from './config/config-apply-pass';
 import { correlateConfigWrite, describeAttribution } from './config/config-attribution';
+import {
+  configContentFingerprint,
+  type PluginReloadOutcomeLike,
+  verifyConfigApplied,
+} from './config/config-change-verify';
 import {
   classifyDangerousChanges,
   type DangerousChange,
@@ -1841,6 +1851,7 @@ async function runWithConfig(result: BootstrapResult) {
     const publishDangerNotices = (
       dangers: DangerousChange[],
       attribution: ConfigBackupAttribution | undefined,
+      verify?: { applied: boolean; reason?: string },
     ): void => {
       const groups = new Map<string, DangerousChange[]>();
       for (const change of dangers) {
@@ -1855,13 +1866,22 @@ async function runWithConfig(result: BootstrapResult) {
           // 契约 additive（硬约束 c）：ok:true 语义不变——危险变更**已应用**，
           // 检测告警非拒阻（硬约束 d）；严重度经 summary 前缀 + details 表达，
           // 不加 severity 字段（③-d 裁）。措辞「已应用，请核」非「已拦截」（D6 诚实）。
-          summary: `⚠ dangerous: ${items.length} change(s) applied — review required (not blocked)`,
+          // R-34：生效位回读未通过时不得声称 applied（措辞随 verify 变，D3 诚实）。
+          summary:
+            verify?.applied === false
+              ? `⚠ dangerous: ${items.length} change(s) loaded but NOT verified on the effective face — review required`
+              : `⚠ dangerous: ${items.length} change(s) applied — review required (not blocked)`,
           details: [
             // 归属摘要合流（外部直写 + 危险变更 + 疑似归属 = 一条高信息 notice）。
             ...(attribution !== undefined
               ? [`attribution: ${describeAttribution(attribution)}`]
               : []),
             ...items.map((d) => `[${d.rule} ${d.severity}] ${d.keyPath}: ${d.detail}`),
+            ...(verify?.applied === false
+              ? [
+                  `verification: applied=false${verify.reason !== undefined ? ` (reason: ${verify.reason})` : ''} — effective face readback did not confirm this change`,
+                ]
+              : []),
           ],
           ok: true,
         });
@@ -1950,6 +1970,76 @@ async function runWithConfig(result: BootstrapResult) {
           // benign：mtime 读不到时 notice / 审计只留检测时刻。
         }
         const actorLine = `${describeConfigActor(actor)} ${describeWhen(new Date(detectedAtMs).toISOString(), detectedMtimeMs)}`;
+
+        // ── R-34（q-r34-missing-faces B 批）：三元组字段生成**前移 apply 之前**
+        // （ADR D1 硬约束 2；消灭「先应用、后归因」顺序事实）：危险分类 / changed[] /
+        // 应用判定全部在应用动作前算好；应用后再用**生效位回读**决定 applied（D3）。
+        // 分类用意图配置 next（不是应用后的 liveConfig）；staging 遮蔽不影响意图分类。
+        const dangers = classifyDangerousChanges(before, next);
+        const changeRecord = buildConfigChangeEntries(before, next, dangers);
+        // 二步确认的绑定物 = 内容指纹（sha256(stableValue(next))，configContentFingerprint
+        // 单源·哈希形式不回显配置值；preview 与确认趟共用同一值，禁新造 token 存储）。
+        const pendingFingerprint = configContentFingerprint(next);
+        const decision = decideConfigChange({ actor, dangers });
+        // 退路（PM B 批约束③）：VESSEL_CONFIG_R7_GATE='off' 一键回旧判定（危险变更
+        // 仍被应用＋notice，分类器不拒阻）；缺省门开。回滚亦＝revert 本批 commit。
+        const r7GateOff = process.env.VESSEL_CONFIG_R7_GATE === 'off';
+        if (!r7GateOff && decision.outcome === 'rejected') {
+          // 未归因写者的 R7-high 变更 ⇒ **不热应用**（生效面保旧值），落 rejected
+          // 事件＋安全通告 = preview（changed[] 脱敏 diff＋指纹＋确认口径）。确认径 =
+          // 已归因写径（CLI / 已批准 RPC 写，S1 写时事实）重放同一内容 ⇒ 下一趟 actor
+          // 确证 ⇒ 照常应用；confirm 未通过/超时 ⇒ 保持 rejected（二步不是放松拒绝
+          // 核心）。重启自救径保：restart 走磁盘装载，不经本闸。
+          const high = highDangerChanges(dangers);
+          logger.warn('config.watch.r7high_rejected', {
+            path: watchTargetPath,
+            actor: actor.kind,
+            high: high.length,
+          });
+          const details = previewDetails(dangers, pendingFingerprint);
+          noticeBus.publishSafety({
+            scope: 'config',
+            summary: `⚠ config not applied: ${high.length} high-risk change(s) from an unattributed writer — confirmation required`,
+            details: details.slice(0, 10),
+            ok: false,
+          });
+          await configChangeAudit
+            .record({
+              config_path: watchTargetPath,
+              event: 'rejected',
+              actor,
+              detected_at: detectedAtMs,
+              ...(detectedMtimeMs !== undefined ? { mtime_ms: detectedMtimeMs } : {}),
+              keys: diffConfigKeyPaths(before, next).map((change) => ({
+                path: change.path,
+                change: change.change,
+              })),
+              applied: false,
+              fingerprint: pendingFingerprint.slice(0, 12),
+              note: decision.reason ?? 'actor_unknown_r7high',
+            })
+            .catch(() => {});
+          publishConfigLoaded(watchEvents, {
+            sources: [watchTargetPath],
+            keys: Object.keys(next),
+            actor,
+            changed: changeRecord.changed,
+            applied: false,
+            outcome: 'rejected',
+            ...(decision.reason !== undefined ? { reason: decision.reason } : {}),
+            fingerprint: pendingFingerprint,
+            ...(changeRecord.truncated ? { truncated: true } : {}),
+          });
+          return {
+            rejected: true as const,
+            // 同一内容可被「已归因写径」的下一次消费确认 ⇒ O6 指纹不推进（O7 原始
+            // 内容基准照常推进防风暴）；安全通告已由 publishSafety 投递（豁免静音）。
+            keepFingerprintBaseline: true as const,
+            suppressNotice: true as const,
+            summary: `config not applied: ${high.length} high-risk change(s) require confirmation (actor not attributed)`,
+            details: details.slice(0, 10),
+          };
+        }
 
         // 暂存判定：意图（next）里命中暂存家族的键不热应用；命中一次性放行权的视为已批准。
         let stagingPass: ConfigStagingPass;
@@ -2066,6 +2156,8 @@ async function runWithConfig(result: BootstrapResult) {
         // 不在 RESTART_FIELDS，全热应用合法。失败折摘要行不阻断（同 scope 隔离语义）。
         // config 推进只归 config-watch / 显式 RPC（plugin-watch 只感知插件发现根）。
         let pluginReloadLines: string[] = [];
+        // R-34 D3：child 插件生效位读数（manager.reload 真差量）；无 reloader = 无读数。
+        let pluginOutcome: PluginReloadOutcomeLike | undefined;
         // usage 价格表（models.entries.*.pricing / legacy pricing.models）变化也要让
         // 已激活的 usage 子进程重拿 settings：派生价格进 descriptor 指纹，但 plugins.*
         // 本身没变，不触发 reload 的话活跃子进程会一直用旧价格表（改价后 usage 页不刷新）。
@@ -2074,22 +2166,23 @@ async function runWithConfig(result: BootstrapResult) {
           stableValue(usagePluginPrices(liveConfig.pricing, liveConfig.models?.entries));
         if (stableValue(before.plugins) !== stableValue(liveConfig.plugins) || usagePricesChanged) {
           try {
-            const pluginOutcome = await pluginReloader?.reloadAfterApply();
-            if (pluginOutcome !== undefined) {
+            const reloadResult = await pluginReloader?.reloadAfterApply();
+            pluginOutcome = reloadResult;
+            if (reloadResult !== undefined) {
               pluginReloadLines = [
-                ...(pluginOutcome.added.length > 0
-                  ? [`plugins: added ${pluginOutcome.added.join(', ')}`]
+                ...(reloadResult.added.length > 0
+                  ? [`plugins: added ${reloadResult.added.join(', ')}`]
                   : []),
-                ...(pluginOutcome.removed.length > 0
-                  ? [`plugins: removed ${pluginOutcome.removed.join(', ')}`]
+                ...(reloadResult.removed.length > 0
+                  ? [`plugins: removed ${reloadResult.removed.join(', ')}`]
                   : []),
-                ...(pluginOutcome.changed.length > 0
-                  ? [`plugins: changed ${pluginOutcome.changed.join(', ')}`]
+                ...(reloadResult.changed.length > 0
+                  ? [`plugins: changed ${reloadResult.changed.join(', ')}`]
                   : []),
-                ...pluginOutcome.errors.map(
+                ...reloadResult.errors.map(
                   (error) => `plugins: ${error.id} ${error.code} — ${error.message}`,
                 ),
-                ...(pluginOutcome.restart_required === true
+                ...(reloadResult.restart_required === true
                   ? ['plugins: restart required (in-process code changed)']
                   : []),
               ];
@@ -2103,10 +2196,34 @@ async function runWithConfig(result: BootstrapResult) {
             ];
           }
         }
-        // ③-e+②-d：危险分类（纯只读检测告警，热应用语义不变——危险变更仍被应用，
-        // 分类器不拒阻）。归属已在暂存判定前解析（本趟同一份 actor，见上）。
-        const dangers = classifyDangerousChanges(before, liveConfig);
-        if (dangers.length > 0) publishDangerNotices(dangers, attribution);
+        // R-34 D3：生效位回读决定 applied（**禁**请求值回声 / 登记位 / 显示位）。
+        // 普通键 = 活配置快照逐键相等；child = manager.reload 真差量；in-process 与
+        // factory/core（engine-client 等，R-33 读数未交付）⇒ false + apply_verify_failed。
+        // next = stagingPass.masked（本趟实际交棒 appliers 的配置；暂存键保生效值）。
+        const verify = verifyConfigApplied({
+          before,
+          next: stagingPass.masked,
+          live: sanitizeConfigForSnapshot(liveConfig),
+          ...(pluginOutcome !== undefined ? { pluginReload: pluginOutcome } : {}),
+          inProcessPlugins: inProcessPluginRows.map((row) => row.name),
+          summaries: [...Object.values(outcome.summaries).flat(), ...pluginReloadLines],
+        });
+        // 热应用趟必须发一条 config.loaded（修前 0 条）：三字段（actor/changed[]/applied）
+        // ＋ outcome 自证语义（additive，零新事件名；publishConfigLoaded 唯一出口）。
+        publishConfigLoaded(watchEvents, {
+          sources: [watchTargetPath],
+          keys: Object.keys(liveConfig),
+          actor,
+          changed: changeRecord.changed,
+          applied: verify.applied,
+          outcome: verify.applied ? 'applied' : 'not_applied',
+          ...(verify.reason !== undefined ? { reason: verify.reason } : {}),
+          fingerprint: pendingFingerprint,
+          ...(changeRecord.truncated ? { truncated: true } : {}),
+        });
+        // 危险变更通告（纯只读检测；分类已前移 apply 前＝意图配置；措辞随生效位回读
+        // 结果——不得把未验证说成 applied）。
+        if (dangers.length > 0) publishDangerNotices(dangers, attribution, verify);
         // 基线推进：本趟消费成功后才快照当前活配置（与 classify/changedConfigKeys 同趟
         // 消费同一 before）；O6 回声趟跳过 apply 不推进，失败趟 liveConfig 未变推进幂等。
         lastConsumedConfig = sanitizeConfigForSnapshot(liveConfig);
@@ -2119,15 +2236,26 @@ async function runWithConfig(result: BootstrapResult) {
         await configChangeAudit
           .record({
             config_path: watchTargetPath,
-            event: 'changed',
+            // R-34 D3：applied 只由生效位回读判（不再以 appliedKeys 非空声称生效）；
+            // 回读未通过 ⇒ apply_failed（与 unreachable≠成功同类诚实口径）。
+            event: verify.applied ? 'changed' : 'apply_failed',
             actor,
             detected_at: detectedAtMs,
             ...(detectedMtimeMs !== undefined ? { mtime_ms: detectedMtimeMs } : {}),
             keys: appliedKeys,
-            applied: appliedKeys.length > 0,
+            applied: verify.applied,
             fingerprint: stableValue(liveConfig).slice(0, 12),
-            ...(stagingPass.items.length > 0
-              ? { note: `${stagingPass.items.length} safety key change(s) staged pending approval` }
+            ...(stagingPass.items.length > 0 || !verify.applied
+              ? {
+                  note: [
+                    ...(stagingPass.items.length > 0
+                      ? [`${stagingPass.items.length} safety key change(s) staged pending approval`]
+                      : []),
+                    ...(!verify.applied
+                      ? [`effective-face readback: ${verify.reason ?? 'apply_verify_failed'}`]
+                      : []),
+                  ].join('; '),
+                }
               : {}),
           })
           .catch(() => {});
@@ -2158,7 +2286,14 @@ async function runWithConfig(result: BootstrapResult) {
                   )}${stagingPass.staged.length > 6 ? ` (+${stagingPass.staged.length - 6} more)` : ''}`,
               ]
             : [];
+        // R-34 D3：回读未通过必须写明（不得只留在报告里；与 partial apply 同口径）。
+        const verifyLine = verify.applied
+          ? []
+          : [
+              `config: effective-face readback did NOT confirm this change (applied=false${verify.reason !== undefined ? `; reason: ${verify.reason}` : ''})`,
+            ];
         const lines = [
+          ...verifyLine,
           ...partialLine,
           ...stagedLine,
           ...Object.entries(outcome.summaries)

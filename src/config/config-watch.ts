@@ -86,6 +86,17 @@ export interface ConfigApplyRejection {
   rejected: true;
   summary: string;
   details?: string[];
+  /**
+   * R-34 additive（缺省 = R-33 旧行为逐字不变）：拒阻趟**不推进** O6 指纹基准——
+   * 用于「同一内容可被二步确认（显式确证写径）再次消费」（R7-high 未归因变更）。
+   * 原始内容基准（lastRaw）仍推进（防写后验证对同一内容反复重试/风暴）。
+   */
+  keepFingerprintBaseline?: boolean;
+  /**
+   * R-34 additive：装配层已用 publishSafety 自行投递安全通告（豁免静音/不可被
+   * 同批 config 变更静默）时，声明层不再重复投递普通 notice。
+   */
+  suppressNotice?: boolean;
 }
 
 /**
@@ -460,14 +471,21 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
       if (isConfigApplyRejection(applied)) {
         // R-33：校验通过但治理规则拒阻（如 core-disable 第一闸）——不应用，显式 loud。
         options.logger?.warn('config.watch.rejected', { path: target, summary: applied.summary });
-        options.notify({
-          scope,
-          summary: applied.summary,
-          ...(applied.details !== undefined ? { details: applied.details } : {}),
-          ok: false,
-        });
+        if (applied.suppressNotice !== true) {
+          options.notify({
+            scope,
+            summary: applied.summary,
+            ...(applied.details !== undefined ? { details: applied.details } : {}),
+            ok: false,
+          });
+        }
         // 消费本趟内容基准：拒的是「这次内容」，写后验证不得对同一内容反复重试。
-        if (outcome.fingerprint !== undefined) lastAppliedFingerprint = outcome.fingerprint;
+        // R-34：keepFingerprintBaseline=true 的拒阻（R7-high 候确认）不推进 O6 指纹，
+        // 让「显式确证写径」对同一内容的下一次消费仍能进 apply（确认径）；原始内容
+        // 基准照常推进，写后验证不会对同一内容空转（防拒绝风暴）。
+        if (applied.keepFingerprintBaseline !== true && outcome.fingerprint !== undefined) {
+          lastAppliedFingerprint = outcome.fingerprint;
+        }
         lastRaw = raw;
         return;
       }

@@ -56,6 +56,7 @@ import {
   verifyConfigApplied,
 } from '../../src/config/config-change-verify';
 import { classifyDangerousChanges } from '../../src/config/config-danger';
+import { startConfigWatch } from '../../src/config/config-watch';
 import { resolveSingleTenantPaths } from '../../src/data/data-paths';
 import { CORE_PLUGINS } from '../../src/plugin/core-plugins';
 import { setPluginEnabled as hostSetPluginEnabled } from '../../src/plugin/plugin-config';
@@ -552,5 +553,126 @@ describe('⑪ process-start 发射：一次装配一条 config.loaded（约束�
     } finally {
       await bundle.close();
     }
+  });
+});
+
+// ── B 批（cli.ts 决策链适配）追加：⑦ config-watch 拒阻语义 / ⑩ 装配顺序契约锁 /
+// ⑫ 合法变更正控（PM B 批约束②：普通键改动仍 applied）。──
+
+describe('⑦ config-watch 拒阻语义：R7-high 候确认 vs R-33 core 拒阻', () => {
+  interface Harness {
+    trigger: () => Promise<void>;
+    applyCalls: () => number;
+    notices: () => unknown[];
+    close: () => void;
+    write: (body: string) => void;
+  }
+
+  function harness(rejection: { keepFingerprintBaseline?: boolean }): Harness {
+    const dir = scratch();
+    const configPath = join(dir, 'config.yaml');
+    writeFileSync(configPath, 'ui:\n  theme: light\n');
+    let applyCalls = 0;
+    const notices: unknown[] = [];
+    const handle = startConfigWatch({
+      configPath,
+      validate: async () => ({ valid: true, errors: [], fingerprint: 'fp-content' }),
+      apply: async () => {
+        applyCalls += 1;
+        return { rejected: true as const, summary: 'rejected by gate', ...rejection };
+      },
+      notify: (notice) => notices.push(notice),
+      debounceMs: 0,
+      stabilizePollMs: 1,
+      stabilizeMaxWaitMs: 5,
+      verifyDelayMs: 100000,
+      watchFactory: () => ({ close() {} }),
+      schedule: () => 1,
+      cancelSchedule: () => {},
+    });
+    if (handle === undefined) throw new Error('watch did not start');
+    return {
+      trigger: () => handle.trigger(),
+      applyCalls: () => applyCalls,
+      notices: () => notices,
+      close: () => handle.close(),
+      write: (body) => {
+        writeFileSync(configPath, body);
+      },
+    };
+  }
+
+  it('keepFingerprintBaseline：拒阻不推进 O6 指纹 ⇒ 同一内容可被确证写径二次消费', async () => {
+    const arm = harness({ keepFingerprintBaseline: true });
+    try {
+      await arm.trigger();
+      expect(arm.applyCalls()).toBe(1);
+      // 内容未变（确认写径重放同一内容）：O6 指纹没被拒阻趟消费 ⇒ 再进 apply。
+      arm.write('ui:\n  theme: light\n');
+      await arm.trigger();
+      expect(arm.applyCalls()).toBe(2);
+    } finally {
+      arm.close();
+    }
+  });
+
+  it('默认拒阻（R-33 core）：消费 O6 指纹 ⇒ 同一内容不再重试（防风暴）', async () => {
+    const arm = harness({});
+    try {
+      await arm.trigger();
+      expect(arm.applyCalls()).toBe(1);
+      arm.write('ui:\n  theme: light\n');
+      await arm.trigger();
+      expect(arm.applyCalls()).toBe(1);
+      expect(arm.notices().length).toBeGreaterThan(0);
+    } finally {
+      arm.close();
+    }
+  });
+});
+
+describe('⑩ 装配顺序契约锁（负控：不是「拒了但已应用」）', () => {
+  const cliSource = readFileSync(join(import.meta.dir, '..', '..', 'src', 'cli.ts'), 'utf8');
+  const start = cliSource.indexOf('startConfigWatch({');
+  // main cli.ts 含 C3 staging 段较旧支长；region 取 24000 字符覆盖到 audit/notice
+  // （harness  plumbing，非断言弱化；断言逐条与旧支同）。
+  const region = cliSource.slice(start, start + 24000);
+
+  it('归因/分类/判定在 apply 动作之前（消灭「先应用后归因」）；旧 post-apply 分类消失', () => {
+    const decisionIdx = region.indexOf('decideConfigChange({ actor, dangers })');
+    const reloadIdx = region.indexOf('reloadWithSummaries(scopes)');
+    expect(decisionIdx).toBeGreaterThan(0);
+    expect(reloadIdx).toBeGreaterThan(0);
+    expect(decisionIdx).toBeLessThan(reloadIdx);
+    expect(region).not.toContain('classifyDangerousChanges(before, liveConfig)');
+  });
+
+  it('拒阻分支在应用动作之前 return（生效面保旧值 = 负控成立），且两条路径都发 config.loaded', () => {
+    const rejected = region.indexOf("outcome: 'rejected'");
+    const reloadIdx = region.indexOf('reloadWithSummaries(scopes)');
+    expect(rejected).toBeGreaterThan(0);
+    expect(rejected).toBeLessThan(reloadIdx);
+    const rejectBlock = region.slice(rejected, reloadIdx);
+    expect(rejectBlock).toContain('return {');
+    expect(rejectBlock).toContain('keepFingerprintBaseline: true as const');
+    const publishes = region.match(/publishConfigLoaded\(/g) ?? [];
+    expect(publishes.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('生效位回读门存在（applied 不再是无条件 true）', () => {
+    expect(region).toContain('verifyConfigApplied({');
+    expect(region).toContain('applied: verify.applied');
+  });
+});
+
+describe('⑫ 合法变更正控（PM B 批约束②：普通键改动仍热应用，门不误拒）', () => {
+  it('普通键（ui.theme）改动：无 high 危险 ⇒ 即使 actor 未归因也 applied', () => {
+    const before = cfg({ ui: { theme: 'light' } });
+    const after = cfg({ ui: { theme: 'dark' } });
+    const dangers = classifyDangerousChanges(before, after);
+    expect(dangers.filter((d) => d.severity === 'high')).toHaveLength(0);
+    expect(decideConfigChange({ actor: configActorOf(undefined), dangers }).outcome).toBe(
+      'applied',
+    );
   });
 });
