@@ -88,6 +88,42 @@ export interface ConfigApplyRejection {
   details?: string[];
 }
 
+/**
+ * 应用结果（config-trust C2 additive；与 `string[]` 等价，但可附带**本趟消费的新基准**）。
+ *
+ * 用途：安全键暂存面在 apply 趟里会改写被监听文件（把暂存键回退成生效值）。此时
+ * 「本趟消费的内容」不再是校验时读到的 `raw`，而是应用侧写回后的字节；若不告知 watch，
+ * 写后验证会因 `raw ≠ lastRaw` 立刻再跑一趟同一内容（notice 噪声 + 二次回退写）。
+ *
+ * 缺省（不提供 `consumedRaw`）⇒ 行为与旧的 `string[]` 完全一致。
+ */
+export interface ConfigApplyResult {
+  /** 差异行（线格式 `scope: <detail>`），语义同 `string[]` 返回值。 */
+  summaries: string[];
+  /** 应用侧改写后的文件内容（本趟**新**基准）；不提供 ⇒ 沿用本趟 `raw`。 */
+  consumedRaw?: string;
+  /** 与 `consumedRaw` 配套的内容指纹；不提供 ⇒ 沿用本趟 validate 的指纹。 */
+  fingerprint?: string;
+}
+
+/** 应用结果是否是「拒阻」。 */
+function isConfigApplyRejection(value: unknown): value is ConfigApplyRejection {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { rejected?: unknown }).rejected === true
+  );
+}
+
+/** 应用结果是否是「结果对象」（区别于拒阻与旧式 `string[]`）。 */
+function isConfigApplyResult(value: unknown): value is ConfigApplyResult {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Array.isArray((value as { summaries?: unknown }).summaries)
+  );
+}
+
 export interface ConfigWatchOptions {
   /** 被监听的文件路径（`getUserConfigPath()`） */
   configPath: string;
@@ -102,8 +138,10 @@ export interface ConfigWatchOptions {
    * 抛错时视为应用失败（发失败 notice，不吞掉日志）。
    * R-33 additive：返回 `ConfigApplyRejection` 表示「校验通过但拒阻不应用」——
    * 消费本趟基准 + 发 ok:false notice（防写后验证重试风暴）。
+   * config-trust C2 additive：返回 `ConfigApplyResult` 可附带应用侧改写后的新基准
+   * （缺省行为与 `string[]` 完全一致）。
    */
-  apply: () => Promise<string[] | ConfigApplyRejection>;
+  apply: () => Promise<string[] | ConfigApplyResult | ConfigApplyRejection>;
   /** 失败 / 成功的通知出口（形状见契约 §3）；成功时按 scope 组逐条调用 */
   notify: (notice: RuntimeNotice) => void;
   logger?: Logger;
@@ -410,7 +448,7 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
         return;
       }
 
-      let applied: string[] | ConfigApplyRejection;
+      let applied: string[] | ConfigApplyResult | ConfigApplyRejection;
       try {
         applied = await options.apply();
       } catch (error) {
@@ -419,7 +457,7 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
         options.notify({ scope, summary: `config apply failed: ${detail}`, ok: false });
         return;
       }
-      if (!Array.isArray(applied)) {
+      if (isConfigApplyRejection(applied)) {
         // R-33：校验通过但治理规则拒阻（如 core-disable 第一闸）——不应用，显式 loud。
         options.logger?.warn('config.watch.rejected', { path: target, summary: applied.summary });
         options.notify({
@@ -433,14 +471,25 @@ export function startConfigWatch(options: ConfigWatchOptions): ConfigWatchHandle
         lastRaw = raw;
         return;
       }
-      const summaries: string[] = applied;
+      if (!Array.isArray(applied) && !isConfigApplyResult(applied)) {
+        // 契约外的返回值（装配层 bug）：显式报失败，不静默当成「无差异」。
+        options.logger?.error('config.watch.apply_invalid_result', { path: target });
+        options.notify({ scope, summary: 'config apply failed: invalid apply result', ok: false });
+        return;
+      }
+      const result: ConfigApplyResult = Array.isArray(applied) ? { summaries: applied } : applied;
+      const summaries: string[] = result.summaries;
       if (closed) return;
+      // config-trust C2：应用侧若改写了被监听文件（安全键回退），本趟消费的新基准是它
+      // 写回的字节，而不是校验时读到的 raw —— 否则写后验证会把同一内容再跑一趟。
+      const consumedRaw = result.consumedRaw ?? raw;
+      const consumedFingerprint = result.fingerprint ?? outcome.fingerprint;
       // S2 前版快照：apply 成功后、推进 lastRaw 前落内存前版（护重启后第一笔
       // 外部写之外的每趟消费；首趟 lastRaw=undefined 由启动基线快照覆盖）。
-      if (lastRaw !== undefined && lastRaw !== raw) await backupRaw(lastRaw, 'pre-apply');
+      if (lastRaw !== undefined && lastRaw !== consumedRaw) await backupRaw(lastRaw, 'pre-apply');
       // 双基准同步推进（只在真正应用成功时）。
-      if (outcome.fingerprint !== undefined) lastAppliedFingerprint = outcome.fingerprint;
-      lastRaw = raw;
+      if (consumedFingerprint !== undefined) lastAppliedFingerprint = consumedFingerprint;
+      lastRaw = consumedRaw;
       options.logger?.info('config.watch.applied', {
         path: target,
         scopes: summaries.length,

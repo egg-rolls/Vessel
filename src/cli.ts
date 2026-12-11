@@ -102,6 +102,7 @@ import {
   type DangerousChange,
   dangerNoticeScope,
 } from './config/config-danger';
+import { createConfigApplyPass } from './config/config-apply-pass';
 import { sanitizeConfigForSnapshot } from './config/config-snapshot';
 import {
   type ConfigWatchHandle,
@@ -1295,11 +1296,24 @@ async function runWithConfig(result: BootstrapResult) {
       },
     };
     // ── 热应用（CONTRACT-hot-apply）────────────────
+    // config-trust C2：一趟热加载的配置交棒（validate 交 → appliers 读 → apply 收）。
+    // 目的：**一次读盘** —— 校验的配置 == core 保护闸比对的配置 == 各 applier 生效的配置。
+    // 旧的二次读盘（validate 读 X、reloadVesselConfig 读 Y）会让保护闸判错对象（R-33 真洞）。
+    const configApplyPass = createConfigApplyPass();
     /**
      * 重新读取配置；校验不通过就抛错（调用方据此**不应用**）。
      * 与 `gateway.reload` 的 `reloadConfig` 同源，避免两条读数口径。
+     *
+     * config-trust C2：本趟若有交棒配置（validate 已校验通过），各 applier 一律读它，
+     * 不再各自读盘（否则「校验的 X ≠ 生效的 Y」）。无交棒（如 RPC `gateway.reload`）回落读盘。
      */
     const reloadVesselConfig = async (): Promise<VesselConfig> => {
+      const handed = configApplyPass.take();
+      if (handed !== undefined) {
+        liveConfig = handed;
+        result.liveConfigRef.current = handed;
+        return handed;
+      }
       const loaded = await loadConfig(
         nodeConfigPath !== undefined ? { configPath: nodeConfigPath } : {},
       );
@@ -1801,6 +1815,8 @@ async function runWithConfig(result: BootstrapResult) {
     let lastConsumedConfig: VesselConfig = sanitizeConfigForSnapshot(liveConfig);
     // R-33 第一闸：validate 趟加载到的新配置（hot-apply 拒绝 core-disable 的比较基准）。
     // 不用 liveConfig 作 after：RPC 写路径会在 apply 前同步重赋值 liveConfig（见上注）。
+    // config-trust C2：这份配置同时是**本趟 appliers 生效的配置**（交棒单源），
+    // 保护闸比对的与生效的是同一对象（不再有二次读盘）。
     let pendingNextConfig: VesselConfig | undefined;
     // 危险 notice 按域分组（单 scope 不变量：每域一条；域映射 = 分类器单源
     // dangerNoticeScope，与 R8 自静默检测共用同一映射，零词表副本）。
@@ -1844,7 +1860,8 @@ async function runWithConfig(result: BootstrapResult) {
         const loaded = await loadConfig(
           nodeConfigPath !== undefined ? { configPath: nodeConfigPath } : {},
         );
-        // R-33 第一闸：记下本趟待应用配置（apply 前对 core-disable transition 做判断）。
+        // R-33 第一闸 + config-trust C2：记下本趟**校验通过**的配置；它既是 core-disable
+        // 保护闸的比较基准，也是本趟 appliers 生效的唯一来源（apply 内交棒，不再二次读盘）。
         pendingNextConfig = loaded.config;
         // O6：内容指纹供 config-watch 同内容去重 —— 写后 trigger 已应用的那笔写入，
         // 其迟到 fs.watch 回声不再跑第二遍管线 / 发空 diff notice 盖掉 hot-applied 摘要。
@@ -1863,10 +1880,21 @@ async function runWithConfig(result: BootstrapResult) {
         // core 插件置关」的 transition，整趟 apply 不应用。落点只此（非通用校验器），
         // 保「启动/运维显式关」语义；第二层效果面不变量（三态机）兜名单漏判。
         // 返回 rejection 而非抛错：消费本趟基准，防写后验证对同一内容反复重试。
-        const coreAttempt =
-          pendingNextConfig !== undefined
-            ? findCoreDisableAttempt(before.plugins, pendingNextConfig.plugins)
-            : undefined;
+        // config-trust C2（R-33 真洞修复）：本趟待生效配置 = validate 交棒的那一份，
+        // 且它就是随后 appliers 生效的配置（交棒单源）。旧实现闸比对上趟 validate 的
+        // 配置、生效的却是 reloadVesselConfig 的二次读盘结果，两道读不一致时闸判错对象。
+        const next = pendingNextConfig;
+        // 取走即清：apply 与 validate 一一配对，任何后续 apply 不得捡到上一趟的配置。
+        pendingNextConfig = undefined;
+        if (next === undefined) {
+          // 不可达（watch 的 apply 恒在 validate 之后）：显式失败，绝不猜一份配置去生效。
+          logger.error('config.watch.apply_without_validation', { path: watchTargetPath });
+          return {
+            rejected: true as const,
+            summary: 'config not applied: apply pass without a validated config',
+          };
+        }
+        const coreAttempt = findCoreDisableAttempt(before.plugins, next.plugins);
         if (coreAttempt !== undefined) {
           logger.error('config.watch.core_disable_rejected', {
             path: watchTargetPath,
@@ -1881,7 +1909,16 @@ async function runWithConfig(result: BootstrapResult) {
             ],
           };
         }
-        const outcome = await reloadRunner.reloadWithSummaries(scopes);
+        // config-trust C2：交棒 —— 本趟内所有 applier（config/permission/tools/log/mcp）
+        // 经 reloadVesselConfig 拿到的是**同一份已校验配置**，各自不再读盘。
+        // finally 收棒：即便某 scope 抛错，也不让下一趟捡到这趟的旧配置。
+        configApplyPass.hand(next);
+        let outcome: Awaited<ReturnType<typeof reloadRunner.reloadWithSummaries>>;
+        try {
+          outcome = await reloadRunner.reloadWithSummaries(scopes);
+        } finally {
+          configApplyPass.release();
+        }
         // L1-06 B2：plugins.* diff → 共享 reloader（单飞 + trailing 保序，设计稿 §4）。
         // 序不变量：plugin reload 恒晚于 permission/tools apply（reloadWithSummaries
         // 已完成）；reloadAfterApply 不并入早于 apply 启动的 in-flight 趟。plugins.*
