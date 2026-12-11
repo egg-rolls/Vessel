@@ -53,12 +53,16 @@ afterAll(() => {
 });
 
 // ---- 素材 ----
-function fleetRow(state: string, opts?: { node_id?: string; instance?: string; reason?: string }) {
+function fleetRow(
+  state: string,
+  opts?: { node_id?: string; instance?: string; reason?: string; node_name?: string },
+) {
   return {
     data_dir: '/tmp/x',
     kind: 'node' as const,
     instance: opts?.instance ?? 'nodeB',
     ...(opts?.node_id !== undefined ? { node_id: opts.node_id } : {}),
+    ...(opts?.node_name !== undefined ? { node_name: opts.node_name } : {}),
     port: 8080,
     pid: 1,
     version: '0.0.0',
@@ -337,6 +341,57 @@ describe('R-26 v5d 拓扑锚定（PM 裁 a·canary 第三轮 G1 根因·纯函�
   });
 });
 
+describe('R-26 v5f ② 三名一致（PM 裁 b3b96f12·canary 第五轮第三处根因·name 映射）', () => {
+  test('node_name 在⇒entry.name=node_name（非 instance）⇒attribution 按 roster name 命中（G1 修）', () => {
+    const store = new storeMod.NodeReachabilityStore();
+    // 第三处根因复现：instance='default' 但 roster address.node='nodeB'·node_name='nodeB' 三名一致
+    store.applyFleetSnapshot([
+      fleetRow('down', {
+        node_id: NODE_ID,
+        instance: 'default',
+        node_name: 'nodeB',
+        reason: 'dead',
+      }),
+    ]);
+    const f = store.faultFor({ name: 'nodeB' });
+    expect(f).not.toBeNull();
+    expect(f?.reason).toBe('dead');
+  });
+  test('node_name 缺⇒回退 instance（①未落地保旧行为·前向兼容）', () => {
+    const store = new storeMod.NodeReachabilityStore();
+    store.applyFleetSnapshot([
+      fleetRow('down', { node_id: NODE_ID, instance: 'nodeB', reason: 'dead' }),
+    ]);
+    expect(store.faultFor({ name: 'nodeB' })).not.toBeNull();
+  });
+  test('node_name 优先于 instance（两者俱在取 node_name）', () => {
+    const store = new storeMod.NodeReachabilityStore();
+    store.applyFleetSnapshot([
+      fleetRow('down', { node_id: NODE_ID, instance: 'default', node_name: 'nodeB' }),
+    ]);
+    expect(store.faultFor({ name: 'nodeB' })).not.toBeNull();
+    expect(store.faultFor({ name: 'default' })).toBeNull();
+  });
+  test('三名一致：事件 node_name＝快照 node_name＝attribution name（事件覆盖后快照重置仍一致）', () => {
+    const store = new storeMod.NodeReachabilityStore();
+    store.applyFleetSnapshot([
+      fleetRow('running', { node_id: NODE_ID, instance: 'default', node_name: 'nodeB' }),
+    ]);
+    store.applyEvent(reachEvent(NODE_ID, false, 'unreachable'));
+    expect(store.faultFor({ name: 'nodeB' })?.reason).toBe('unreachable');
+    // 快照对账重置事件覆盖·name 仍 node_name（三名一致不因覆盖切断）
+    store.applyFleetSnapshot([
+      fleetRow('down', {
+        node_id: NODE_ID,
+        instance: 'default',
+        node_name: 'nodeB',
+        reason: 'dead',
+      }),
+    ]);
+    expect(store.faultFor({ name: 'nodeB' })?.reason).toBe('dead');
+  });
+});
+
 describe('R-26 源码锁（防漂移）', () => {
   const read = async (rel: string) => {
     const { readFile } = await import('node:fs/promises');
@@ -389,6 +444,9 @@ describe('R-26 源码锁（防漂移）', () => {
     const store = await read('state/node-reachability.ts');
     expect(store).toContain("from '@vessel-agent/serve/platform/reachability'");
     expect(store).not.toContain("state === 'down' ?"); // 不手写映射副本
+    // v5f ② name 映射正典（PM 裁 b3b96f12·第三处根因）：node_name 优先·instance 兜底
+    expect(store).toContain('str(row.node_name)');
+    expect(store).toContain('{ name: str(row.node_name) }');
   });
 
   test('v5 快照传输面源锁：wiring 走 node canonical 面（GatewayClient）·禁 PlatformClient·失败 fail-loud', async () => {

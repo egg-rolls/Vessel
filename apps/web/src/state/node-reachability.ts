@@ -107,7 +107,14 @@ export class NodeReachabilityStore {
         ...(prev ?? { key }),
         key,
         ...(str(row.node_id) !== undefined ? { nodeId: str(row.node_id) } : {}),
-        ...(str(row.instance) !== undefined ? { name: str(row.instance) } : {}),
+        // v5f ②（PM 裁 b3b96f12·第三处根因修）：name 取 node_name（registry 显示名·与事件/roster
+        // 三名一致）·缺省回退 instance（①未落地保旧行为）。旧径 name=instance('default')⇒attribution
+        // 按 roster name('nodeB') 查失配⇒inline 0（canary 第五轮根因）。
+        ...(str(row.node_name) !== undefined
+          ? { name: str(row.node_name) }
+          : str(row.instance) !== undefined
+            ? { name: str(row.instance) }
+            : {}),
         fleetState: row.state,
         ...(str(row.reason) !== undefined ? { fleetReason: str(row.reason) } : {}),
         // 快照权威：事件覆盖重置为快照派生值（undefined = 四非故障态 ⇒ 无覆盖）。

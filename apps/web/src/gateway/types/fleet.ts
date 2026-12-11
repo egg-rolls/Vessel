@@ -26,6 +26,9 @@ export interface FleetEntry {
   kind: 'platform' | 'node';
   instance: string;
   node_id?: string;
+  /** v5f ②（PM 裁 b3b96f12 ①+② 成对·steward ① serve additive 填充）：节点显示名（registry name 面·
+   *  与事件 node_name／roster address.node 三名一致）·缺省回退 instance（①未落地时保旧行为）。 */
+  node_name?: string;
   host?: string;
   port: number;
   pid: number;
