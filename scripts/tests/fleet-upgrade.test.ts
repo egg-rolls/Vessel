@@ -365,6 +365,8 @@ describe('upgrade · tree-sync 输出解析', () => {
   it('备份路径按平台归一（restore_hint 必须可直接执行）', () => {
     expect(toHostPath('/mnt/d/tmp/x.patch', 'win32')).toBe('D:/tmp/x.patch');
     expect(toHostPath('/mnt/d/tmp/x.patch', 'linux')).toBe('/mnt/d/tmp/x.patch');
+    // 反斜杠归一：restore_hint 的 -C 参数要 cmd 和 bash 都能执行
+    expect(toHostPath('C:\\Users\\x\\Vessel', 'win32')).toBe('C:/Users/x/Vessel');
     expect(toHostPath('D:/tmp/x.patch', 'win32')).toBe('D:/tmp/x.patch');
   });
 
@@ -419,6 +421,8 @@ describe('upgrade · 全链路 seam（成功路径）', () => {
     // 树面四字段齐（PM 判件②）
     expect(receipt!.repo_root).toBe('/repo');
     expect(receipt!.before_head).toBe(PIN);
+    // 判件⑥「一处真相」：prev_head 与 before_head 同一变量（同一值，禁 reflog/HEAD@{1}）
+    expect(receipt!.prev_head).toBe(receipt!.before_head);
     expect(receipt!.after_head).toBe(TARGET);
     expect(receipt!.residue.state).toBe('none');
     expect(receipt!.audit_path).toContain('last-upgrade.json');
@@ -513,9 +517,9 @@ describe('upgrade · 失败面（PM 判件①③⑤）', () => {
     expect(code).toBe(1);
     expect(receipt!.failed_step).toBe('execute');
     expect(receipt!.recovery).not.toBeNull();
-    expect(receipt!.recovery!.backup_path).toBe(backup);
+    expect(receipt!.recovery!.backup_path).toBe(toHostPath(backup));
     expect(receipt!.recovery!.backup_porcelain).toBe(2);
-    expect(receipt!.recovery!.restore_hint).toBe(`git -C /repo apply ${backup}`);
+    expect(receipt!.recovery!.restore_hint).toBe(`git -C /repo apply ${toHostPath(backup)}`);
   });
 
   it('「restore 已执行后失败」格·restart 失败 ⇒ recovery 必带', async () => {
@@ -531,7 +535,7 @@ describe('upgrade · 失败面（PM 判件①③⑤）', () => {
     });
     expect(code).toBe(1);
     expect(receipt!.failed_step).toBe('execute');
-    expect(receipt!.recovery?.backup_path).toBe(backup);
+    expect(receipt!.recovery?.backup_path).toBe(toHostPath(backup));
   });
 
   it('verify 非 pass ∧ 回滚 proven ⇒ partial、exit 1、回滚带 facts 取证', async () => {

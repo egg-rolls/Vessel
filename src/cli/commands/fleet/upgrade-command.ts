@@ -32,7 +32,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadConfig, type VesselConfig } from '../../../../packages/config/src/index';
 import { resolveDataDir } from '../../../data/data-paths';
@@ -165,7 +165,13 @@ export interface UpgradeReceipt {
   residue: { state: 'none' | 'found' | 'unknown'; items: ResidueItem[] };
   /** 树面四字段（PM 判件②）：多 worktree 下「树」不唯一，读者据此判断动的是不是生产在用的那棵。 */
   repo_root: string | null;
+  /**
+   * 判件⑥「一处真相」：`prev_head` 与 `before_head` **是同一个变量**——它同时进 receipt 与
+   * 传给 `tree-sync --prev-head`（滞后/活内容的判别基线）。**禁 `HEAD@{1}`／禁 reflog**
+   * （会被 rewrite/prune）；基线不可得 ⇒ fail-closed 拒绝，不许猜。
+   */
   before_head: string | null;
+  prev_head: string | null;
   after_head: string | null;
   backup_path: string | null;
   backup_porcelain: number | null;
@@ -173,6 +179,8 @@ export interface UpgradeReceipt {
   recovery: RecoveryBlock | null;
   recovery_reason: string | null;
   audit_path: string;
+  /** 树面取证行（脚本原文摘录：BACKUP/SYNCED/guard 回执），失败时靠它，不靠猜。 */
+  tree_detail: string[];
   inputs_digest?: string;
 }
 
@@ -313,11 +321,14 @@ export function buildRecovery(input: {
     // 没有任何 tracked 改动 ⇒ 无可丢内容；**不虚构备份路径**（与 §10.2 同一精神）。
     return { recovery: null, recoveryReason: 'no_tracked_changes' };
   }
+  // 路径统一成宿主记法（正斜杠）：restore_hint 必须能**直接粘贴执行**，cmd/bash 都要认。
+  const repoRoot = toHostPath(input.repoRoot);
+  const backupPath = toHostPath(input.backupPath);
   return {
     recovery: {
-      backup_path: input.backupPath,
+      backup_path: backupPath,
       backup_porcelain: input.backupPorcelain ?? 0,
-      restore_hint: `git -C ${input.repoRoot} apply ${input.backupPath}`,
+      restore_hint: `git -C ${repoRoot} apply ${backupPath}`,
     },
     recoveryReason: null,
   };
@@ -364,10 +375,12 @@ export function computeUpgradeInputsDigest(receipt: UpgradeReceipt): string {
     residue: receipt.residue,
     repo_root: receipt.repo_root,
     before_head: receipt.before_head,
+    prev_head: receipt.prev_head,
     after_head: receipt.after_head,
     backup_path: receipt.backup_path,
     backup_porcelain: receipt.backup_porcelain,
     recovery: receipt.recovery,
+    tree_detail: receipt.tree_detail,
   };
   return `sha256:${createHash('sha256').update(JSON.stringify(payload)).digest('hex')}`;
 }
@@ -430,7 +443,7 @@ function runScript(
 /** 仓库根（PM §9.1：`git rev-parse --show-toplevel` 的**绝对路径**，进 receipt）。 */
 export function readRepoRoot(): string | null {
   const res = gitCwd(['rev-parse', '--show-toplevel'], undefined);
-  return res.ok && res.out !== '' ? res.out : null;
+  return res.ok && res.out !== '' ? toHostPath(res.out) : null;
 }
 
 function headOf(repoRoot: string): string | null {
@@ -456,9 +469,12 @@ function porcelainCount(repoRoot: string): number | null {
 export function toHostPath(path: string, platform: NodeJS.Platform = process.platform): string {
   if (platform !== 'win32') return path;
   const match = /^\/mnt\/([a-z])\/(.*)$/i.exec(path);
-  return match?.[1] !== undefined && match[2] !== undefined
-    ? `${match[1].toUpperCase()}:/${match[2]}`
-    : path;
+  const drive =
+    match?.[1] !== undefined && match[2] !== undefined
+      ? `${match[1].toUpperCase()}:/${match[2]}`
+      : path;
+  // 反斜杠统一成正斜杠：`C:/Users/…` 在 cmd **和** bash 里都能执行（`C:\Users\…` 在 bash 里会被当转义）
+  return drive.replace(/\\/g, '/');
 }
 
 /** tree-sync 输出里备份路径（`BACKUP: tracked changes saved → <path>`）。 */
@@ -560,7 +576,9 @@ export const advanceTreeDefault: TreeAdvanceSeam = async (input) => {
   }
 
   // ① tree-sync：备份 tracked 未提交项 + restore 对齐 HEAD（写面；失败⇒备份路径仍要进回执）。
-  const sync = runScript('scripts/tree-sync.sh', [], repoRoot);
+  // `prev_head`＝刚读到的 before_head（**同一变量**，判件⑥）：脚本加固后据此判「滞后 vs 活内容」；
+  // 加固前脚本不认这个参数，故先探测支持再传（fail-closed 在脚本侧，不在命令侧猜）。
+  const sync = runScript('scripts/tree-sync.sh', prevHeadArgs(repoRoot, beforeHead), repoRoot);
   detail.push(`[sync] rc=${sync.code}`);
   const rawBackupPath = parseBackupPath(sync.out);
   const backupPath = rawBackupPath !== null ? toHostPath(rawBackupPath) : null;
@@ -617,6 +635,7 @@ export const advanceTreeDefault: TreeAdvanceSeam = async (input) => {
       stage: 'ff',
     };
   }
+  detail.push(`[sync] ${backupPath !== null ? `backup=${backupPath}` : 'no-tracked-backup'}`);
   const ff = gitCwd(['merge', '--ff-only', targetCommit], repoRoot);
   detail.push(`[ff] ${ff.ok ? 'ok' : 'fail'}`);
   if (!ff.ok) {
@@ -635,7 +654,8 @@ export const advanceTreeDefault: TreeAdvanceSeam = async (input) => {
   }
 
   // ④ sync 到新 HEAD（同一事务内对齐索引/工作树）。
-  const resync = runScript('scripts/tree-sync.sh', [], repoRoot);
+  const resyncHead = headOf(repoRoot) ?? targetCommit;
+  const resync = runScript('scripts/tree-sync.sh', prevHeadArgs(repoRoot, resyncHead), repoRoot);
   detail.push(`[resync] rc=${resync.code}`);
   if (!resync.ok) {
     return {
@@ -664,6 +684,24 @@ export const advanceTreeDefault: TreeAdvanceSeam = async (input) => {
     stage: 'none',
   };
 };
+
+/**
+ * `tree-sync.sh` 是否已支持 `--prev-head`：**读脚本文本**，绝不「跑一下看反应」——
+ * 探针一旦执行脚本就等于真的做了 backup+restore（把待取证的未提交改动提前吃掉，
+ * A4 首跑就被这个 bug 咬到：`backup_path=null` 但 `restore_executed=true`）。
+ */
+export function treeSyncSupportsPrevHead(repoRoot: string, readText?: (path: string) => string): string[] {
+  const read = readText ?? ((path: string) => readFileSync(path, 'utf8'));
+  try {
+    return read(join(repoRoot, 'scripts', 'tree-sync.sh')).includes('--prev-head') ? ['--prev-head'] : [];
+  } catch {
+    return [];
+  }
+}
+
+function prevHeadArgs(repoRoot: string, head: string): string[] {
+  return treeSyncSupportsPrevHead(repoRoot).length > 0 ? [`--prev-head=${head}`] : [];
+}
 
 function firstLines(output: string, max = 12): string[] {
   return output
@@ -1185,12 +1223,14 @@ function buildReceipt(input: BuildReceiptInput): UpgradeReceipt {
     residue: input.residue,
     repo_root: input.tree?.repo_root ?? readRepoRoot(),
     before_head: input.tree?.before_head ?? null,
+    prev_head: input.tree?.before_head ?? null,
     after_head: input.tree?.after_head ?? null,
     backup_path: input.tree?.backup_path ?? null,
     backup_porcelain: input.tree?.backup_porcelain ?? null,
     recovery: input.recovery ?? null,
     recovery_reason: input.recoveryReason ?? null,
     audit_path: input.auditPath,
+    tree_detail: input.tree?.detail ?? [],
   };
   receipt.inputs_digest = computeUpgradeInputsDigest(receipt);
   return receipt;
