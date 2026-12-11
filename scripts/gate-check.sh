@@ -172,13 +172,39 @@ run_gate() {
 # 若不清，测试里的 backup/dataDir 解析会落到生产数据根，制造「负载相关的假红」
 # （q-notice-scoping A4 就是这么红的）。故：有 cmd.exe 时用 cmd 清空 VESSEL_* 再跑测试；
 # 纯 Linux 用 env -u。**不改测试语义，只隔离环境输入。**
+# 清空策略＝**默认清空全部 `VESSEL_*`，只保留显式白名单**（白名单当前为空：测试不该依赖任何
+# 宿主 VESSEL_*；含凭证类 VESSEL_NODE_TOKEN/VESSEL_FED_TOKEN/VESSEL_API_KEY——跑测试的代码
+# 能读到生产钥匙比读错 dataDir 更严重）。名字从**真实子进程**探出，新增变量自动被覆盖，
+# 不做「逐个列举」，杜绝「今天清两个、明天新增一个又漏」。
+VESSEL_ENV_ALLOWLIST=()   # 若将来必须保留某变量，逐条加并写理由（例如无害 marker）
+vessel_env_names() {
+  bun -e 'console.log(Object.keys(process.env).filter((k)=>k.startsWith("VESSEL_")).sort().join("\n"))' 2>/dev/null || true
+}
 run_test_gate() {
-  local clears='set VESSEL_DATA_DIR=&& set VESSEL_USER_CONFIG=&& set VESSEL_TOOL_OUTPUT_DIR=&& set VESSEL_PLUGIN_CONFIG=&& set VESSEL_SESSION_ID=&& set VESSEL_RUN_ID=&&'
+  local names name clears="" envargs=()
+  names=$(vessel_env_names)
+  while IFS= read -r name; do
+    [ -z "$name" ] && continue
+    local allowed=0
+    for keep in "${VESSEL_ENV_ALLOWLIST[@]:-}"; do [ "$name" = "$keep" ] && allowed=1; done
+    [ "$allowed" -eq 1 ] && continue
+    clears="${clears}set ${name}=&& "
+    envargs+=("-u" "$name")
+  done <<< "$names"
+  local cleared
+  cleared=$(printf '%s' "$names" | grep -c . || true)
   if command -v cmd.exe >/dev/null 2>&1; then
+    # 机检断言（不靠「本地恰好没有」）：清完后子进程里 VESSEL_* 名字列表必须为空。
+    # 用 cmd 原生 `set VESSEL_`（`bun -e` 经 cmd 引号层会被吞，实测不可用）；只取名字，值不落日志。
+    local child
+    child=$(cmd.exe /d /c "${clears}set VESSEL_" 2>/dev/null | grep -o '^VESSEL_[A-Z0-9_]*' | sort -u | tr '\n' ',' || true)
+    echo "[6-env] 子进程 VESSEL_* = '${child}'（应为空 · 清空 ${cleared} 个）"
     cmd.exe /d /c "${clears}bun test scripts/tests"
   else
-    env -u VESSEL_DATA_DIR -u VESSEL_USER_CONFIG -u VESSEL_TOOL_OUTPUT_DIR \
-        -u VESSEL_PLUGIN_CONFIG -u VESSEL_SESSION_ID -u VESSEL_RUN_ID bun test scripts/tests
+    local child
+    child=$(env "${envargs[@]}" bun -e "console.log(Object.keys(process.env).filter((k)=>k.startsWith('VESSEL_')).join(','))" 2>/dev/null || true)
+    echo "[6-env] 子进程 VESSEL_* = '${child}'（应为空 · 清空 ${cleared} 个）"
+    env "${envargs[@]}" bun test scripts/tests
   fi
 }
 
