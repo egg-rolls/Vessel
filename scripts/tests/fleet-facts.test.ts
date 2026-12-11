@@ -326,7 +326,9 @@ describe('fleet facts · PM 裁定补强', () => {
 
   describe('env_hygiene（q-env-datadir-leak 判据②）', () => {
     const PROD = '/tmp/vessel-prod-root';
-    it('生产 env 在场且无覆盖 ⇒ source=env＋is_production=true＋credentials 非空＋inherited', async () => {
+    const trusted = (): boolean => true;
+
+    it('生产锚可信且等于 effective ⇒ source=env＋is_production=true＋锚来源 flag＋无 reason', async () => {
       const { report } = await collectFacts(
         base({
           probeNodeIdentity: async () => IDENTITY,
@@ -337,37 +339,72 @@ describe('fleet facts · PM 裁定补强', () => {
             VESSEL_SESSION_ID: 's1',
           },
           config: { dataDir: PROD } as unknown as VesselConfig,
-          probeProductionRoot: () => PROD,
+          productionDataDir: PROD,
+          anchorTrusted: trusted,
         }),
       );
-      expect(report.env_hygiene.source).toBe('env');
-      expect(report.env_hygiene.is_production_data_dir).toBe(true);
-      expect(report.env_hygiene.credentials_visible).toEqual(['VESSEL_NODE_TOKEN']);
-      expect(report.env_hygiene.vessel_vars_seen).toEqual([
+      const hygiene = report.env_hygiene;
+      expect(hygiene.source).toBe('env');
+      expect(hygiene.is_production_data_dir).toBe(true);
+      expect(hygiene.production_anchor_source).toBe('flag');
+      expect(hygiene.production_anchor_path).toBe(PROD);
+      expect(hygiene.production_anchor_reason).toBeNull();
+      expect(hygiene.credentials_visible).toEqual(['VESSEL_NODE_TOKEN']);
+      expect(hygiene.vessel_vars_seen).toEqual([
         'VESSEL_DATA_DIR',
         'VESSEL_NODE_TOKEN',
         'VESSEL_SESSION_ID',
       ]);
-      expect(report.env_hygiene.isolation).toBe('inherited');
-      // 值永不出现（含 JSON 序列化全文）：只允许名字。
+      expect(hygiene.isolation).toBe('inherited');
+      // 只允许名字：值不得出现在序列化输出里。
       expect(JSON.stringify(report)).not.toContain('super-secret-value');
     });
 
-    it('清空 env＋非生产目录 ⇒ isolated＋is_production=false（与已知生产根比对，非硬编码）', async () => {
+    it('清空 env＋锚可信但不同 ⇒ isolated＋is_production=false（与显式锚比对）', async () => {
       const { report } = await collectFacts(
-        base({ probeNodeIdentity: async () => IDENTITY, env: {}, probeProductionRoot: () => PROD }),
+        base({
+          probeNodeIdentity: async () => IDENTITY,
+          env: {},
+          productionDataDir: PROD,
+          anchorTrusted: trusted,
+        }),
       );
       expect(report.env_hygiene.source).toBe('default');
       expect(report.env_hygiene.is_production_data_dir).toBe(false);
+      expect(report.env_hygiene.production_anchor_source).toBe('flag');
+      expect(report.env_hygiene.production_anchor_reason).toBeNull();
       expect(report.env_hygiene.credentials_visible).toEqual([]);
       expect(report.env_hygiene.isolation).toBe('isolated');
     });
 
-    it('生产根不可解析 ⇒ unknown（fail-closed，绝不默认 false）', async () => {
+    it('锚缺失 ⇒ unknown＋anchor_missing（fail-closed，绝不 false）', async () => {
       const { report } = await collectFacts(
-        base({ probeNodeIdentity: async () => IDENTITY, probeProductionRoot: () => undefined }),
+        base({ probeNodeIdentity: async () => IDENTITY, env: {} }),
       );
       expect(report.env_hygiene.is_production_data_dir).toBe('unknown');
+      expect(report.env_hygiene.production_anchor_source).toBe('none');
+      expect(report.env_hygiene.production_anchor_reason).toBe('anchor_missing');
+    });
+
+    it('锚不可信（路径不存在/不像 data 根）⇒ unknown＋reason，不许宣布隔离', async () => {
+      const missing = await collectFacts(
+        base({
+          probeNodeIdentity: async () => IDENTITY,
+          productionDataDir: '/definitely/not/here',
+          anchorTrusted: () => false,
+        }),
+      );
+      expect(missing.report.env_hygiene.is_production_data_dir).toBe('unknown');
+      expect(missing.report.env_hygiene.production_anchor_reason).toBe('anchor_path_not_found');
+
+      const notRoot = await collectFacts(
+        base({
+          probeNodeIdentity: async () => IDENTITY,
+          productionDataDir: '/tmp',
+          anchorTrusted: () => false,
+        }),
+      );
+      expect(notRoot.report.env_hygiene.is_production_data_dir).toBe('unknown');
     });
 
     it('source 优先级：flag > env > config > default', async () => {
@@ -378,43 +415,50 @@ describe('fleet facts · PM 裁定补强', () => {
           dataDir: '/tmp/dev-root',
           env: { VESSEL_DATA_DIR: PROD },
           config: { dataDir: PROD } as unknown as VesselConfig,
-          probeProductionRoot: () => PROD,
+          productionDataDir: PROD,
+          anchorTrusted: trusted,
         }),
       );
       expect(flag.report.env_hygiene.source).toBe('flag');
       expect(flag.report.env_hygiene.is_production_data_dir).toBe(false);
+
       const env = await collectFacts(
         base({
           probeNodeIdentity: async () => IDENTITY,
           env: { VESSEL_DATA_DIR: PROD },
           config: { dataDir: '/tmp/config-root' } as unknown as VesselConfig,
           dataDir: PROD,
-          probeProductionRoot: () => PROD,
+          productionDataDir: PROD,
+          anchorTrusted: trusted,
         }),
       );
       expect(env.report.env_hygiene.source).toBe('env');
+
       const cfg = await collectFacts(
         base({
           probeNodeIdentity: async () => IDENTITY,
           env: {},
           config: { dataDir: PROD } as unknown as VesselConfig,
           dataDir: PROD,
-          probeProductionRoot: () => PROD,
+          productionDataDir: PROD,
+          anchorTrusted: trusted,
         }),
       );
       expect(cfg.report.env_hygiene.source).toBe('config');
     });
 
-    it('人读输出带 env 卫生行（只名字，不含凭证值）', async () => {
+    it('人读输出带 env 卫生行（锚来源/不可信原因/只名字）', async () => {
       const { report } = await collectFacts(
         base({
           probeNodeIdentity: async () => IDENTITY,
           env: { VESSEL_NODE_TOKEN: 'v' },
-          probeProductionRoot: () => PROD,
+          productionDataDir: PROD,
+          anchorTrusted: trusted,
         }),
       );
       const text = renderFacts(report).join('\n');
       expect(text).toContain('env 卫生：');
+      expect(text).toContain('生产锚=');
       expect(text).toContain('凭证类 1 个');
       expect(text).not.toContain('v=');
     });

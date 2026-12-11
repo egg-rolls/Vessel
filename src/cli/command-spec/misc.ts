@@ -445,7 +445,7 @@ export const MISC_HEAD_SCHEMA: readonly CommandSpec[] = [
     // q-upgrade-loop facts（architect 框 aedbadef）：单行 JSON·只读·exit0⇔四段全渲染。
     path: ['fleet', 'facts'],
     surface: 'one-shot',
-    flags: ['--json', '--data-dir'],
+    flags: ['--json', '--data-dir', '--production-data-dir'],
     positionalErrors: { extra: (token) => `Unknown argument for fleet facts: ${token}` },
     load: async () => {
       const { factsCommand } = await import('../commands/fleet/facts-command');
@@ -454,7 +454,10 @@ export const MISC_HEAD_SCHEMA: readonly CommandSpec[] = [
           factsCommand({
             json: parsed.flags['--json'] === true,
             ...(parsed.flags['--data-dir'] !== undefined
-              ? { dataDir: parsed.flags['--data-dir'] }
+              ? { dataDir: parsed.flags['--data-dir'], dataDirExplicit: true }
+              : {}),
+            ...(parsed.flags['--production-data-dir'] !== undefined
+              ? { productionDataDir: parsed.flags['--production-data-dir'] }
               : {}),
           }),
       };

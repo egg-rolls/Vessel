@@ -301,6 +301,7 @@ export const zhCN = {
   'flag.connect': '连接远端 gateway',
   'flag.connectToken': '控制面 token（不回显；也可用 VESSEL_CONNECT_TOKEN）',
   'flag.dataDir': '覆盖数据目录',
+  'flag.productionDataDir': 'env_hygiene 比对用的生产数据根锚（不从进程猜）',
   'flag.instance': 'gateway 实例名',
   'flag.port': '端口',
   'flag.host': '监听地址',

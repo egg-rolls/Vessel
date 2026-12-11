@@ -11,7 +11,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 
 # CLI 命令目录（command-spec 单源自动生成）
 
-> source_head: `d009fa508e138a86568336cfdd93b5e9d0da1fa2` ｜ schema_hash: `841745804a9ef8685aeaacdc0aea040f7b39f50ea2395bb689e17a039d29685e` ｜ 命令数: 161
+> source_head: `4444be6a863fb2fa443889c22871cf559d91def0` ｜ schema_hash: `3261293a89260ade1a1c2f30649c2ff7e1d6dbb1d3e1f53117a876719ff102bb` ｜ 命令数: 161
 > 单源＝`src/cli/command-spec/` 各域 `*_SCHEMA`（runtime import，零 codegen 依赖）；flag 语义复用 `src/cli/project.ts` 投射。
 > 本批＝C-a（纯读命令面）；lifecycle 标注（C-b）与幽灵检测（C-c）未含。陈旧检测：`bun run scripts/gen-cli-table.ts --check`。
 
@@ -202,7 +202,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | `dev` | 开发期维护命令（dev-only） | — | — | — |
 | `dev reset` | 开发期重置：清空数据目录内容（dev-only；需 --yes） | — | --yes, --dry-run, --json, --data-dir | — |
 | `fleet status` | 一屏显示本舰队身份 / peers / nodes / gateway（只读） | — | --json, --data-dir | — |
-| `fleet facts` | 只读升级事实：运行代码身份 / 待生效改动 / 上次升级 / 半生效残留（单行 JSON） | — | --json, --data-dir | — |
+| `fleet facts` | 只读升级事实：运行代码身份 / 待生效改动 / 上次升级 / 半生效残留（单行 JSON） | — | --json, --data-dir, --production-data-dir | — |
 | `ps` | 列出本舰队进程（gateway/node/hub），docker ps 式 | — | --json, --all, --data-dir | — |
 | `auth` | 部署者紧急登录凭据（master key） | <sub> | — | ✓ |
 | `auth master-key` | 设定 / 轮换 / 撤销 / 恢复 master key | <sub> | — | ✓ |
@@ -367,6 +367,7 @@ paths: [src/cli/command-spec.ts, src/cli/command-spec/**, scripts/gen-cli-table.
 | --tls-cert | — | dynamic | <path> | TLS 证书 PEM | ✓ | — | — |
 | --tls-key | — | dynamic | <path> | TLS 私钥 PEM | ✓ | — | — |
 | --data-dir | — | dynamic | <path> | 覆盖数据目录 | ✓ | — | — |
+| --production-data-dir | — | dynamic | <path> | env_hygiene 比对用的生产数据根锚（不从进程猜） | — | — | — |
 | --connect | — | dynamic | <url> | 连接远端 gateway | ✓ | — | — |
 | --connect-token | — | dynamic | <token> | 控制面 token（不回显；也可用 VESSEL_CONNECT_TOKEN） | ✓ | — | — |
 | --ca | --connect-ca | dynamic | <path> | CA PEM 路径（--connect-ca 同义） | ✓ | — | — |

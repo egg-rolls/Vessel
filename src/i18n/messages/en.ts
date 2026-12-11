@@ -332,6 +332,8 @@ export const en: Record<MessageKey, string> = {
   'flag.connect': 'connect to a remote gateway',
   'flag.connectToken': 'control-plane token (never echoed; VESSEL_CONNECT_TOKEN works too)',
   'flag.dataDir': 'override the data directory',
+  'flag.productionDataDir':
+    'production data root anchor for env_hygiene comparison (never guessed from process)',
   'flag.instance': 'gateway instance name',
   'flag.port': 'port',
   'flag.host': 'listen address',

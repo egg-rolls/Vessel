@@ -18,7 +18,7 @@
  * @module vessel/fleet-facts-command
  */
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, type VesselConfig } from '../../../../packages/config/src/index';
@@ -48,6 +48,18 @@ export interface EnvHygiene {
    * 无法解析 ⇒ 'unknown'（fail-closed，绝不默认 false）。
    */
   is_production_data_dir: boolean | 'unknown';
+  /**
+   * 生产锚来源（PM 硬要求：只给 true/false 读者判断不了结论可不可信）：
+   * flag＝`--production-data-dir`；config＝生产配置路径；none＝未提供。
+   */
+  production_anchor_source: 'flag' | 'config' | 'none';
+  /** 生产锚路径（none 时 null）。 */
+  production_anchor_path: string | null;
+  /**
+   * 锚不可信的原因（trusted 时 null）：`anchor_missing`／`anchor_path_not_found`／
+   * `anchor_not_data_root`。**不可信 ⇒ is_production_data_dir=unknown，绝不 false**。
+   */
+  production_anchor_reason: string | null;
   /** 环境里出现的 VESSEL_* 变量名（**只名字，值永不输出**）。 */
   vessel_vars_seen: string[];
   /** 凭证类（TOKEN/SECRET/KEY/PASSWORD）变量名（只名字）。 */
@@ -243,8 +255,14 @@ export interface FactsCommandOptions {
   json?: boolean;
   /** `--data-dir` 是否显式给（决定 env_hygiene.source：flag > env > config > default）。 */
   dataDirExplicit?: boolean;
-  /** 测试 seam：生产根解析（默认＝config/default dataDir 的 pid record＋进程存活）。 */
-  probeProductionRoot?: () => string | undefined;
+  /**
+   * 显式部署锚（architect 亲核：GatewayPidRecord 与 health.get node 都不携带运行中节点
+   * 的 dataDir ⇒ 生产根只能作为**显式锚**传入，不能从进程猜）。
+   */
+  productionDataDir?: string;
+  productionAnchorSource?: 'flag' | 'config';
+  /** 测试 seam：锚可信判定（默认看路径存在且像 data 根：含 gateway.pid/node.json）。 */
+  anchorTrusted?: (path: string) => boolean;
   dataDir?: string;
   env?: Record<string, string | undefined>;
   config?: VesselConfig;
@@ -290,6 +308,9 @@ export async function collectFacts(
       effective_data_dir: options.dataDir,
       source: 'default',
       is_production_data_dir: 'unknown',
+      production_anchor_source: 'none',
+      production_anchor_path: null,
+      production_anchor_reason: 'anchor_missing',
       vessel_vars_seen: [],
       credentials_visible: [],
       isolation: 'unknown',
@@ -369,33 +390,44 @@ export async function collectFacts(
           : options.config.dataDir !== undefined && options.config.dataDir.trim() !== ''
             ? 'config'
             : 'default';
-    let productionRoot: string | undefined;
-    try {
-      productionRoot =
-        options.probeProductionRoot !== undefined
-          ? options.probeProductionRoot()
-          : (() => {
-              // 生产根＝运行中节点的 dataDir：用 config/default 解析（忽略 env 覆盖），
-              // 再读该根的 pid record 并确认进程存活；读不到 ⇒ undefined（unknown）。
-              const candidate = resolveDataDir(options.config, {});
-              const record = readGatewayPidRecordSync(candidate);
-              return record !== undefined && isProcessAlive(record.pid) ? candidate : undefined;
-            })();
-    } catch {
-      productionRoot = undefined;
+    // 生产锚（PM/architect）：**只能显式传**——pid record 与 health.get node 都不带 dataDir。
+    // 锚不可信（缺失/路径不存在/不像 data 根）⇒ unknown＋reason，**绝不 false**（陈旧锚会
+    // 造出「假隔离」结论，比没有结论更危险）。
+    const anchor = options.productionDataDir;
+    const anchorSource: EnvHygiene['production_anchor_source'] =
+      anchor === undefined ? 'none' : (options.productionAnchorSource ?? 'flag');
+    let anchorTrusted = false;
+    let anchorReason: string | null = null;
+    if (anchor === undefined) {
+      anchorReason = 'anchor_missing';
+    } else {
+      try {
+        const looksLikeDataRoot =
+          options.anchorTrusted !== undefined ? options.anchorTrusted(anchor) : isDataRoot(anchor);
+        if (looksLikeDataRoot) {
+          anchorTrusted = true;
+        } else {
+          anchorReason = pathExists(anchor) ? 'anchor_not_data_root' : 'anchor_path_not_found';
+        }
+      } catch {
+        anchorReason = 'anchor_not_data_root';
+      }
     }
     // 输出保留真实路径；比较时才做大小写/分隔符归一（Windows 路径大小写不敏感）。
     const effective = options.dataDir;
     const isProduction: EnvHygiene['is_production_data_dir'] =
-      productionRoot === undefined
+      !anchorTrusted || anchor === undefined
         ? 'unknown'
-        : resolveEffectivePath(effective) === resolveEffectivePath(productionRoot);
+        : resolveEffectivePath(effective) === resolveEffectivePath(anchor);
     const isolation: EnvHygiene['isolation'] =
       credentials.length > 0 || source === 'env' ? 'inherited' : 'isolated';
     report.env_hygiene = {
       effective_data_dir: effective,
       source,
       is_production_data_dir: isProduction,
+      production_anchor_source: anchorSource,
+      production_anchor_path: anchor ?? null,
+      production_anchor_reason: anchorReason,
       vessel_vars_seen: names,
       credentials_visible: credentials,
       isolation,
@@ -501,13 +533,22 @@ function resolveEffectivePath(path: string): string {
   return path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 }
 
-/** 同步读 pid record（env_hygiene 的生产根确认用；读不到⇒undefined）。 */
-function readGatewayPidRecordSync(dataDir: string): GatewayPidRecord | undefined {
+/** 锚是否像一个 data 根：目录存在且含 `gateway.pid`／`node.json` 一类标识。 */
+function isDataRoot(dir: string): boolean {
+  if (!pathExists(dir)) return false;
+  return (
+    existsSync(join(dir, 'gateway.pid')) ||
+    existsSync(join(dir, 'node.json')) ||
+    existsSync(join(dir, 'node.pid'))
+  );
+}
+
+function pathExists(path: string): boolean {
   try {
-    const path = join(dataDir, 'gateway.pid');
-    return JSON.parse(readFileSync(path, 'utf8')) as GatewayPidRecord;
+    statSync(path);
+    return true;
   } catch {
-    return undefined;
+    return false;
   }
 }
 
@@ -621,7 +662,7 @@ export function renderFacts(report: FactsReport): string[] {
   }
   const hygiene = report.env_hygiene;
   lines.push(
-    `env 卫生：dataDir=${hygiene.effective_data_dir}（来源 ${hygiene.source}）｜生产根=${String(hygiene.is_production_data_dir)}｜隔离=${hygiene.isolation}｜可见 VESSEL_*=${hygiene.vessel_vars_seen.length} 个（凭证类 ${hygiene.credentials_visible.length} 个，仅名字）`,
+    `env 卫生：dataDir=${hygiene.effective_data_dir}（来源 ${hygiene.source}）｜生产锚=${hygiene.production_anchor_path ?? 'none'}（来源 ${hygiene.production_anchor_source}${hygiene.production_anchor_reason ? `·不可信:${hygiene.production_anchor_reason}` : ''}）｜是否生产=${String(hygiene.is_production_data_dir)}｜隔离=${hygiene.isolation}｜可见 VESSEL_*=${hygiene.vessel_vars_seen.length} 个（凭证类 ${hygiene.credentials_visible.length} 个，仅名字）`,
   );
   lines.push(
     `dist 产物=${report.sources.build.path} ｜ dist_digest=${report.sources.build.dist_digest}（第四源：没对上看这里）`,

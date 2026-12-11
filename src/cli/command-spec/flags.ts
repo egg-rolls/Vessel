@@ -155,6 +155,13 @@ export const FLAG_DEFS = {
     help: 'flag.dataDir',
     global: true,
   },
+  '--production-data-dir': {
+    // 部署锚（q-env-datadir-leak 判据②）：显式声明生产数据根，用于 env_hygiene 比对；
+    // 不从进程/pid record 猜（它们不携带运行中节点 dataDir）。
+    flag: '--production-data-dir',
+    value: { kind: 'dynamic', placeholder: '<path>' },
+    help: 'flag.productionDataDir',
+  },
   '--connect': {
     flag: '--connect',
     value: { kind: 'dynamic', placeholder: '<url>' },
