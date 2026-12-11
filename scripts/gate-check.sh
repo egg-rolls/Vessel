@@ -313,8 +313,10 @@ echo "protected_paths_touched=0" | tee -a "$LOG"
 if [ "$RC" -ne 0 ]; then
   KEEP_LOGS=1
   echo "raw logs: $LOGDIR（每门 <gate>.log 完整原文；tail 只是显示，不作取证）"
+  echo "LOGS=$LOGDIR"
 elif [ "${KEEP_LOGS:-0}" -eq 1 ]; then
   # 绿跑但显式要求保留（KEEP_LOGS=1 / --keep-raw）：原文同样是证据，不能只在红的时候留。
   echo "raw logs: $LOGDIR（绿跑·KEEP_LOGS/--keep-raw 要求保留：每门 <gate>.log 完整原文）"
+  echo "LOGS=$LOGDIR"
 fi
 exit "$RC"
