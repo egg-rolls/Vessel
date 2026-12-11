@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { AgentSnapshotStore, type PersistedAgentRecord } from '../../packages/agent/src/index';
 import type { VesselConfig } from '../../packages/config/src/index';
 import {
   type ActiveWorkspaceReader,
@@ -414,5 +415,84 @@ describe('⑧ 读面单源：parseAgentSnapshotText 复用的真实快照解析'
         'main-1',
       ),
     ).toMatchObject({ status: 'unverified', code: 'snapshot_unparsable' });
+  });
+});
+
+describe('① 正控：绑定经持久层「重启重放」后仍生效（走既有 AgentSnapshotStore.load）', () => {
+  const silentLogger = {
+    debug: () => {},
+    info: () => {},
+    warn: () => {},
+    error: () => {},
+  } as unknown as ConstructorParameters<typeof AgentSnapshotStore>[1] extends
+    | { logger?: infer L }
+    | undefined
+    ? L
+    : never;
+
+  function record(extra: Partial<PersistedAgentRecord> = {}): PersistedAgentRecord {
+    return {
+      id: 'main-1',
+      session_id: 'sess-1',
+      visibility: 'private',
+      state: 'idle',
+      ...extra,
+    } as PersistedAgentRecord;
+  }
+
+  it('绑定写入快照 → 新实例 load()（模拟重启）后 active_workspace 仍在', async () => {
+    const dataDir = scratch();
+    const file = join(dataDir, 'agents', 'default.json');
+    const bound = '/bound/workspace';
+
+    const writer = new AgentSnapshotStore(file, { logger: silentLogger });
+    expect(await writer.write([record({ active_workspace: bound })])).toBe(true);
+
+    // 模拟重启：同一条路径、全新的 store 实例、只依赖持久层
+    const restarted = new AgentSnapshotStore(file, { logger: silentLogger });
+    const loaded = await restarted.load();
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]?.active_workspace).toBe(bound);
+    // 并且 CLI 读面（复用同一解析）看到同一结论
+    const read = await createPersistedActiveWorkspaceReader({ dataDir, tenantId: 'default' }).read(
+      'main-1',
+    );
+    expect(read).toEqual({ status: 'ok', value: bound });
+  });
+
+  it('② 空串 ≠ 字段缺失：load() 层与读面层都区分「已解绑」与「从未绑定」', async () => {
+    const clearedDir = scratch();
+    const clearedFile = join(clearedDir, 'agents', 'default.json');
+    const clearedStore = new AgentSnapshotStore(clearedFile, { logger: silentLogger });
+    await clearedStore.write([record({ active_workspace: '' })]);
+
+    const absentDir = scratch();
+    const absentFile = join(absentDir, 'agents', 'default.json');
+    const absentStore = new AgentSnapshotStore(absentFile, { logger: silentLogger });
+    await absentStore.write([record()]);
+
+    // load() 层：'' 被保留为 ''，缺失仍是 undefined
+    const clearedLoaded = await new AgentSnapshotStore(clearedFile, {
+      logger: silentLogger,
+    }).load();
+    expect(clearedLoaded[0]?.active_workspace).toBe('');
+    expect(Object.hasOwn(clearedLoaded[0] as object, 'active_workspace')).toBe(true);
+
+    const absentLoaded = await new AgentSnapshotStore(absentFile, { logger: silentLogger }).load();
+    expect(absentLoaded[0]?.active_workspace).toBeUndefined();
+    expect(Object.hasOwn(absentLoaded[0] as object, 'active_workspace')).toBe(false);
+
+    // 读面层：两者输出必须不同
+    const clearedRead = await createPersistedActiveWorkspaceReader({
+      dataDir: clearedDir,
+      tenantId: 'default',
+    }).read('main-1');
+    const absentRead = await createPersistedActiveWorkspaceReader({
+      dataDir: absentDir,
+      tenantId: 'default',
+    }).read('main-1');
+    expect(clearedRead).toEqual({ status: 'ok', value: '' });
+    expect(absentRead).toMatchObject({ status: 'unverified', code: 'field_absent' });
+    expect(clearedRead).not.toEqual(absentRead);
   });
 });
