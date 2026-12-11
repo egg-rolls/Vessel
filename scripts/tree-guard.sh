@@ -33,11 +33,33 @@ porc=0
 
 # 计数单一口径（scripts/tree-counts.sh·tracked=<n> untracked=<n>）：分类不出 ⇒ 非 0 且
 # 输出 counts=unavailable(...)，本脚本据此拒跑（fail-closed，绝不回落 0/0）。
-script_dir=$(cd "$(dirname "$0")" && pwd)
+
+# 闸可用性（PM 判件结构性坑 2026-12-11）：守卫脚本**不能依赖工作树**——共享树常态滞后，
+# 常见形态是「脚本已在 HEAD 树里、工作树却是 staged 删除」⇒ 最需要闸的时刻脚本不在盘上。
+# 因此：①计数只执行受版本控制的同一份 scripts/tree-counts.sh（盘上有就用盘上，没有就
+# git show HEAD: 取出跑）；②调用方式支持无盘形态：git show HEAD:scripts/tree-guard.sh | bash。
+counts_from_stdin() {
+  if [ -f "$top/scripts/tree-counts.sh" ]; then
+    bash "$top/scripts/tree-counts.sh"
+    return $?
+  fi
+  local tmp rc
+  tmp=$(mktemp) || { echo "counts=unavailable(no mktemp for tree-counts.sh)"; return 1; }
+  if ! git show HEAD:scripts/tree-counts.sh > "$tmp" 2>/dev/null; then
+    rm -f "$tmp"
+    echo "counts=unavailable(tree-counts.sh 不在工作树且 HEAD 不可读)"
+    return 1
+  fi
+  bash "$tmp"
+  rc=$?
+  rm -f "$tmp"
+  return $rc
+}
+
 counts="tracked=0 untracked=0"
 counts_rc=0
 if [ "$porc" != "0" ]; then
-  counts=$(printf '%s\n' "$status_all" | bash "$script_dir/tree-counts.sh")
+  counts=$(printf '%s\n' "$status_all" | counts_from_stdin)
   counts_rc=$?
 fi
 if [ "$counts_rc" -ne 0 ]; then
