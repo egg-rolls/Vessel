@@ -601,7 +601,8 @@ export const zhCN = {
     '远程清点是 registry 级：读不到主机上的 manifest 子进程与 engine 池文件。',
   'stop.remote.inventoryFailed': '远程清点失败：{detail}',
   'stop.remote.accepted': 'shutdown 已受理，等待平台不可达…',
-  'stop.remote.unreachable': '平台已不可达（shutdown 已受理）。',
+  'stop.remote.unreachable':
+    '平台已不可达（shutdown 已受理）；停止未确认——若系反代/网络故障，进程可能仍活。以结构化 outcome=partial 为准，勿凭 exit 0 判停成。',
   'stop.remote.timeout': 'shutdown 已受理，但在 {timeout} ms 预算内未确认不可达；请上主机检查。',
   'stop.remote.disabled':
     '远程停未开启（gateway.remote_shutdown）；请 SSH 到主机执行 `vessel stop`。',

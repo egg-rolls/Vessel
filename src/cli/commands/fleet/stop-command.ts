@@ -557,7 +557,7 @@ async function stopRemoteFleet(input: {
       try {
         await client.request('platform.health.get', {});
       } catch {
-        print(ui.ok(t('stop.remote.unreachable')));
+        print(ui.warn(t('stop.remote.unreachable')));
         return 0;
       }
       if (now() >= deadline) break;

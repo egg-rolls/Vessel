@@ -661,7 +661,8 @@ export const en: Record<MessageKey, string> = {
     'remote inventory is registry-level: manifest children and engine pool files on the host are not visible from here.',
   'stop.remote.inventoryFailed': 'remote inventory failed: {detail}',
   'stop.remote.accepted': 'shutdown accepted; waiting for the platform to become unreachable...',
-  'stop.remote.unreachable': 'platform is no longer reachable (shutdown accepted).',
+  'stop.remote.unreachable':
+    'platform is no longer reachable (shutdown accepted); stop NOT confirmed — if this is a proxy/network failure the process may still be alive. Trust the structured outcome=partial; do not infer success from exit 0.',
   'stop.remote.timeout':
     'shutdown accepted but not confirmed within budget ({timeout} ms); check the host.',
   'stop.remote.disabled':
