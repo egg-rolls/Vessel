@@ -125,6 +125,7 @@
 | 108 | 会话级 placeholder 压缩开关（请求视图投影·非压缩真删） | accepted | 2026-12-05 | session, placeholder, compression, projection, compaction, reasoning | [ADR-108-session-placeholder-compression-toggle.md](ADR-108-session-placeholder-compression-toggle.md) |
 | 109 | 常驻实例存活可见性：A 档复用 R-33 钩子、B 档不写盘 | accepted | 2026-12-10 | liveness, observability, event, constitution, read-only, fault-domain | [ADR-109-instance-liveness-observation.md](ADR-109-instance-liveness-observation.md) |
 | 110 | 升级闭环语义：双轴分离、单一读数源、boot 代码身份与 commit 级回滚 | accepted | 2026-12-11 | upgrade, deploy-state, single-source, evidence-tier, rollback, observability | [ADR-110-upgrade-loop-semantics.md](ADR-110-upgrade-loop-semantics.md) |
+| 111 | 代理面授权单元＝命名空间级：无方法级技术护栏，覆盖属治理面与 authority 同一性（authz 口径收口） | accepted | 2026-12-11 | authz, proxy, namespace, governance, security-posture | [ADR-111-proxy-namespace-authz-posture.md](ADR-111-proxy-namespace-authz-posture.md) |
 
 ## 编写约定
 
