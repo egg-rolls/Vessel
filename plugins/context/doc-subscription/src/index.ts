@@ -43,9 +43,11 @@ import {
 import {
   createCachedWakeProbe,
   createEventRecordingInbox,
+  createUnknownStateRecorder,
   installWakeRuntime,
   mapWakeState,
   refreshProbeTargets,
+  WAKE_STATE_TABLE,
   type WakeEventRow,
   type WakeRuntime,
 } from './wake-runtime.js';
@@ -412,9 +414,13 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
         };
         // 缓存 probe（P1）：未知/抛错 ⇒ busy（fail-closed）；dispatch 前 await refresh
         // F4：映射表在 `wake-runtime.ts`（唯一真相，单测直接断言）
-        const probe = createCachedWakeProbe(async (target) =>
-          mapWakeState(await port.stateOf(target)),
-        );
+        // W2c（U13）：词表外状态首次留痕（同值只记一次），映射仍落 busy
+        const noteUnknown = createUnknownStateRecorder(appendWakeEvent);
+        const probe = createCachedWakeProbe(async (target) => {
+          const raw = await port.stateOf(target);
+          if (!(raw in WAKE_STATE_TABLE)) noteUnknown(raw, target);
+          return mapWakeState(raw);
+        });
         // 同步 `WakeInbox.deliver` ← 异步端口：端口未绑定/同步抛错 ⇒ throw（闸门记
         // delivery_failed）；异步失败落端口 `recent()`（不改 WakeInbox 签名）。
         // F2：闸门报 `woken` ＝「已交传输层」；`ok=false`/抛错 ⇒ 事件面 `delivery_failed`，不重试。

@@ -228,3 +228,25 @@ export const WAKE_STATE_TABLE: Record<string, WakeTargetState> = {
 export function mapWakeState(raw: string): WakeTargetState {
   return WAKE_STATE_TABLE[raw] ?? 'running';
 }
+
+/**
+ * U13（W2c）：词表外状态**首次**留痕（同值只记一次）。
+ * 事件行 `wake_state_unknown{reason:"raw=<值>"}`；`mapWakeState` 仍把未知落 `'running'`（busy）。
+ */
+export function createUnknownStateRecorder(
+  append: (row: WakeEventRow) => void,
+): (raw: string, target: string) => void {
+  const seen = new Set<string>();
+  return (raw: string, target: string): void => {
+    if (seen.has(raw)) return;
+    seen.add(raw);
+    append({
+      ts: Date.now(),
+      event: 'wake_state_unknown',
+      id: '',
+      target,
+      channel: 'inbox',
+      reason: `raw=${raw}`,
+    });
+  };
+}
