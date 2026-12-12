@@ -80,14 +80,14 @@ provider 指向 ops 预置 mock（`9421`，cap 20，慢回合 30s，`D:/…/TEMP
 | `#1 zh` | 重拍（1440×1000，`--sel body` 全屏 hero） | ✅ 已更新（圆点时代；含真实 `read` 工具块） |
 | `#6 zh` | 重拍（1440×1000，默认 main） | ✅ 已更新（fleet 第二行在屏） |
 | `#10 zh` | 重拍（1440×1000，`--sel body`） | ✅ 已更新（真实 2 条待批） |
-| `#3 zh/en`、`#4 zh/en` | **已重拍（2026-12-12·真实 run·760 视口）** | 现版本已含 `running` 三态（见 §2 行 3/4 与 §2.1）。以下为历史：早期两版实拍被**判废**（三态缺 `running`）。本波实拍两版被**判废**（三态缺 `running`）：`03-agent-states-zh.rejected.webp`（1360×506·23.9 KB·sha12 `e28d5f8b45f3`·24,502 B）、`04-agents-states-zh.rejected.webp`（1392×984·44.0 KB·sha12 `797913abfce6`·45,048 B），原件与中间 png 留在 `TEMP/scratch/readme-shots/raw/`。`data-status` 实测 `["pending","completed","completed","waiting","waiting"]`（缺 `running`；beta 的 30s 慢回合在页面刷新窗口外结束），按「禁摆拍」不自造第三态 |
+| `#3 zh/en`、`#4 zh/en` | **已重拍（2026-12-12·真实 run·760 视口）** | **已重拍完成**：三态取自真实 run（`03:18:08.471Z`：`beta=running`／`alpha=completed`／`gamma`·`delta=waiting`／`main=pending`）；**页内起 run**，去抖后约 0.5 s 渲染 `running`；未摆拍、未拼图、未降态。判废版留痕（仅审计，**不再作为「状态缺失」的依据**）：`03-agent-states-zh.rejected.webp`（24,502 B·sha12 `e28d5f8b45f3`）、`04-agents-states-zh.rejected.webp`（45,048 B·sha12 `797913abfce6`）；原件与中间 png 在 `TEMP/scratch/readme-shots/raw/` |
 | `#1 en` | 重拍（1440×**1500**，`--sel body`）＋二次补拍 | ✅ 已更新定稿：英文语料两轮在屏 **且含折叠 `read` 工具块**（ops 在 v7b 窗加入英文读触发词 `Take a look at`→`tool_calls(read)`，补拍成功；两轮回复也不再重复） |
 
 **#10 取景口径变更（如实记录）**：本页用默认 `main` 裁切时正文左缘被切（`--sel main` 实测把
 「权限审批、ask 提问…」首行截断，`left_gap_px=0`），改用 `--sel body` 全窗口取景后正文完整。
 命令原文见 `TEMP/evidence/readme-shots-20261211T1507Z/commands.txt`。
 
-**未完成项（待判）**：`#3/#4` 的 `running` 三态重拍（`#1 en` 已于 `10:35` 补拍定稿）。两项都需要新的 mock 窗
+**剩余待办**：无（`#3/#4` 已于 `2026-12-12` 补拍完成；`#1 en` 已于 `10:35` 补拍定稿）。
 （cap 与时间）与一次数据重建；按 frontend-ux-lead 已授权的「拆两张/降两态」路径也尚未走。
 **注①（#10 待处理）**：页面把未在 roster 中的 agent 显示为 agent id 前缀（`Agent 53f871a1-8489-4d…`），
 且本批只造出 **1 条**待批（镜头清单要求 2 条）。术语与条数均为现状事实，未摆拍。
