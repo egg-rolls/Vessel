@@ -317,6 +317,8 @@ export class FileVectorStore implements VectorStorePort {
       for (let i = start; i < end; i += 1) {
         const row = rows[i];
         if (row === undefined) continue;
+        // D9：`filterIds` 在**扫描期**收窄（关键词硬过滤），不是 topK 之后才过滤
+        if (opts.filterIds !== undefined && !opts.filterIds.has(row.id)) continue;
         let dot = 0;
         for (let d = 0; d < this.dim; d += 1) dot += (row.vector[d] ?? 0) * (q[d] ?? 0);
         if (heap.length < topK) {

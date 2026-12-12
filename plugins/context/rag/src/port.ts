@@ -48,13 +48,6 @@ export interface StoreStats {
   stale: boolean;
 }
 
-export interface QueryOptions {
-  /** 缺省 10。 */
-  topK?: number;
-  /** 流式扫描块大小（向量条数），缺省 4096。 */
-  scan_block_vectors?: number;
-}
-
 export interface QueryResult {
   hits: QueryHit[];
   generation: number;
@@ -72,6 +65,9 @@ export interface DeleteResult {
   generation: number;
   deleted: number;
 }
+
+// 契约唯一真源在 `types.ts`（K1 冻结）；这里只转出，避免既有 import 路径断裂。
+export type { EmbeddingPort, QueryOptions, VectorStorePort } from './types';
 
 export type StoreErrorCode =
   | 'dim_mismatch'
@@ -92,24 +88,6 @@ export class StoreError extends Error {
     super(`${code}: ${message}`);
     this.name = 'StoreError';
   }
-}
-
-export interface VectorStorePort {
-  /** 追加/覆盖写入（触发换代）。同一 id 重复写＝覆盖。 */
-  upsert(chunks: readonly VectorChunk[]): Promise<UpsertResult>;
-  /** 逻辑删除（换代写，不就地改当前代）。 */
-  delete(ids: readonly string[]): Promise<DeleteResult>;
-  query(vector: readonly number[] | Float32Array, opts?: QueryOptions): Promise<QueryResult>;
-  stats(): Promise<StoreStats>;
-  generation(): Promise<number>;
-  /** 强制换代（写新代 + 原子 rename）；用于注入/测试。 */
-  swapGeneration(): Promise<number>;
-  /** `ok=false` 时 `code` 给出原因（含 `vectors_size_mismatch`）。 */
-  health(): Promise<{ ok: boolean; code?: StoreErrorCode; detail?: Record<string, unknown> }>;
-  /** 回收垃圾并紧凑（`garbage/vectors > 0.20` 时才有意义）。 */
-  compact(): Promise<{ generation: number; garbage: number }>;
-  /** 清理 manifest 未指向的孤儿代目录。 */
-  gcOrphans(): Promise<{ removed: string[] }>;
 }
 
 /** 文件实现的构造参数（端口本身不暴露存储细节）。 */

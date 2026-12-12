@@ -206,6 +206,9 @@ export function createRagPlugin(options: RagPluginOptions = {}): Plugin {
       let inFlight = 0;
       // 在飞计数只作 dispose 前诊断（A8：in-flight = 0），不改注入端口的计数语义。
       const toolEmbedder: EmbeddingPort = {
+        metric: 'cosine',
+        model_id: embedder.model_id,
+        dim: embedder.dim,
         async embed(texts: readonly string[]): Promise<number[][]> {
           inFlight += 1;
           try {

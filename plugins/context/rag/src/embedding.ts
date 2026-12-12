@@ -1,13 +1,11 @@
 /**
- * `rag-ingest-incremental` · embedding 端口（v1 **不接真 HTTP**）
+ * `rag-ingest-incremental` · embedding 的**测试/离线**实现（真 HTTP 见 `embedding-http.ts`）
  *
- * 端口只要求「批量文本 → 向量」；测试用 stub（带请求计数器）即可，
- * 生产适配器（本地/远端 embedding server）留给后续卡。
+ * 端口契约在 `types.ts`（K1 冻结，唯一真源）；本文件只放确定性占位实现与计数包装。
  */
-export interface EmbeddingPort {
-  /** 必须返回与 `texts` 等长的向量数组；维度由装配期 `dim` 校验。 */
-  embed(texts: readonly string[]): Promise<number[][]>;
-}
+export type { EmbeddingPort } from './types';
+
+import type { EmbeddingPort } from './types';
 
 /** 计数包装（判件要「stub 请求计数原文」，不是「日志里没看到」）。 */
 export interface CountingEmbedder extends EmbeddingPort {
@@ -32,6 +30,9 @@ export function makeStubEmbedder(
   let requests = 0;
   const all: string[] = [];
   return {
+    metric: 'cosine',
+    model_id: 'stub',
+    dim,
     get requests() {
       return requests;
     },

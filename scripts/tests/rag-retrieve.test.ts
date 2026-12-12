@@ -73,6 +73,9 @@ async function seed(
 }
 
 interface CounterEmbedder {
+  readonly metric: 'cosine';
+  readonly model_id: string;
+  readonly dim: number;
   readonly requests: number;
   readonly texts: string[];
   embed(texts: readonly string[]): Promise<number[][]>;
@@ -82,6 +85,9 @@ interface CounterEmbedder {
 function embedder(vector: readonly number[] = [1, 0]): CounterEmbedder {
   const state = { requests: 0, texts: [] as string[] };
   return {
+    metric: 'cosine',
+    model_id: 'stub',
+    dim: vector.length,
     get requests() {
       return state.requests;
     },
