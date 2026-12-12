@@ -17,6 +17,10 @@ export interface WakeRuntimeOptions {
   probe: WakeProbe;
   /** 缺省 15 s（PM 卡口径）。 */
   intervalMs?: number;
+  /** 读数新鲜度下限（缺省＝一个 tick）；超过则投递前再刷一次（C1）。 */
+  maxStaleMs?: number;
+  /** 「上次 running → 本次 idle」的确认窗（缺省 2 s，C2）。 */
+  confirmMs?: number;
   /** 每次 run 结束判定的回调（装配侧写日志/trace 用）。 */
   onEnd?: (target: string, outcomes: readonly string[]) => void;
 }
@@ -31,6 +35,12 @@ export interface WakeRuntime {
 
 export function installWakeRuntime(opts: WakeRuntimeOptions): WakeRuntime {
   const intervalMs = opts.intervalMs ?? 15_000;
+  const maxStaleMs = opts.maxStaleMs ?? intervalMs;
+  const confirmMs = opts.confirmMs ?? 2_000;
+  /** 上一 tick 观测到的状态（C2 用它识别 running→idle 边界）。 */
+  const lastSeen = new Map<string, WakeTargetState>();
+  /** 已进入确认窗的目标及其截止时刻（C2）。 */
+  const confirming = new Map<string, number>();
   let timer: ReturnType<typeof setInterval> | undefined;
   let ticks = 0;
 
@@ -42,10 +52,41 @@ export function installWakeRuntime(opts: WakeRuntimeOptions): WakeRuntime {
       // `'running'`（busy fail-closed）；若这里不 refresh，就永远读不到 idle/completed ⇒ 永远不会
       // 调 onRunEnded ⇒ onEnd 里的 refresh 也永远不执行 ⇒ **永远不响**。这一行是唯一解。
       await refreshProbeTargets(opts.probe, [target]);
+      // C1：读数必须足够新；陈旧 ⇒ 投递前再刷一次（缓存 probe 的 age 由 refreshedAt 给出）
+      const age = (opts.probe as Partial<CachedWakeProbe>).refreshedAt?.(target);
+      if (typeof age === 'number' && Date.now() - age > maxStaleMs) {
+        await refreshProbeTargets(opts.probe, [target]);
+        // 再刷之后仍陈旧（例如状态源抛错 ⇒ 不推进 refreshed_at）⇒ **不得**据陈旧值投递
+        const age2 = (opts.probe as Partial<CachedWakeProbe>).refreshedAt?.(target);
+        if (typeof age2 === 'number' && Date.now() - age2 > maxStaleMs) {
+          continue; // C1：陈旧读数不得直接投
+        }
+      }
       const state = opts.probe.stateOf(target);
+      const prev = lastSeen.get(target);
+      lastSeen.set(target, state);
       if (state === 'completed' || state === 'idle') {
+        // C2：上次是 running、这次 idle ⇒ 先等一个确认窗，窗后再读仍 idle 才投
+        if (prev === 'running') {
+          const until = Date.now() + confirmMs;
+          confirming.set(target, until);
+          continue;
+        }
+        const until = confirming.get(target);
+        if (until !== undefined) {
+          if (Date.now() < until) continue; // 窗内不投
+          confirming.delete(target);
+          await refreshProbeTargets(opts.probe, [target]);
+          const again = opts.probe.stateOf(target);
+          if (again === 'running' || again === 'waiting_permission' || again === 'queued') {
+            lastSeen.set(target, again);
+            continue; // 复读仍忙 ⇒ 不投（竞态被挡）
+          }
+        }
         // 同一个 target 的一个 pending ⇒ onRunEnded 内只发一次（闸门 2）
         opts.onEnd?.(target, opts.gate.onRunEnded(target));
+      } else {
+        confirming.delete(target);
       }
       // gone｜closed｜stale：不触发（W4）；running｜waiting_permission｜queued：继续等
     }
@@ -72,6 +113,8 @@ export function installWakeRuntime(opts: WakeRuntimeOptions): WakeRuntime {
 /** 异步状态源的同步缓存 probe（P1）。未知 ⇒ `'running'`（busy fail-closed）。 */
 export interface CachedWakeProbe extends WakeProbe {
   refresh(target: string): Promise<void>;
+  /** 该 target 的缓存读数时刻（未 refresh 过 ⇒ undefined）＝`refreshed_at`（q-wake-busy-race C1）。 */
+  refreshedAt(target: string): number | undefined;
 }
 
 /** 闸门既有词表（`WakeTargetState` 的全部取值）；缓存只接受这些值，其余一律 busy。 */
@@ -90,6 +133,7 @@ export function createCachedWakeProbe(
   resolve: (target: string) => Promise<WakeTargetState | undefined>,
 ): CachedWakeProbe {
   const cache = new Map<string, WakeTargetState>();
+  const at = new Map<string, number>();
   const busy = 'running' as const;
   return {
     stateOf(target) {
@@ -98,14 +142,19 @@ export function createCachedWakeProbe(
     wakingByOther() {
       return false; // 有意退化（卡/README 已写）
     },
+    refreshedAt(target) {
+      return at.get(target);
+    },
     async refresh(target) {
       try {
         const next = await resolve(target);
         // 未知（undefined）**或词表外字符串**（含 `'unknown'`）⇒ busy fail-closed；
         // 这里再兜一层：即便上游把词表外的值漏进来，也不会被当成「跑完了」。
         cache.set(target, next !== undefined && GATE_STATES.has(next) ? next : busy);
+        at.set(target, Date.now());
       } catch {
         cache.set(target, busy); // 抛错 ⇒ busy，不投递
+        // 抛错时不推进 `refreshed_at`（C1：陈旧读数不得直接投）
       }
     },
   };
@@ -141,6 +190,10 @@ export interface WakeEventRow {
   channel: 'inbox';
   message_id?: string;
   reason?: string;
+  /** 判据来源（q-wake-busy-race C3）：`bodies`＝读数新鲜；`cache`＝陈旧快照。 */
+  state_source?: 'bodies' | 'cache';
+  /** 该读数时刻（毫秒）。 */
+  refreshed_at?: number;
 }
 
 /** `send` 形态（与 `agentInbox` 端口同形；只取结果，不碰传输实现）。 */
@@ -161,6 +214,11 @@ export interface WakeSendPort {
 export function createEventRecordingInbox(
   port: WakeSendPort | undefined,
   append: (row: WakeEventRow) => void,
+  /** q-wake-busy-race C3：给事件面附 `state_source`／`refreshed_at`（判件唯一能自证的字段）。 */
+  stateSource?: {
+    probe: { refreshedAt(target: string): number | undefined };
+    maxStaleMs: number;
+  },
 ): WakeInbox {
   return {
     deliver(target, body, meta) {
@@ -180,12 +238,23 @@ export function createEventRecordingInbox(
         throw new Error('agent_inbox_unbound');
       }
       const ack = (meta as { ack?: (ok: boolean) => void } | undefined)?.ack;
+      const refreshedAt = stateSource?.probe.refreshedAt(target);
+      const stateSourceRow =
+        stateSource !== undefined && refreshedAt !== undefined
+          ? {
+              state_source: (Date.now() - refreshedAt > stateSource.maxStaleMs
+                ? 'cache'
+                : 'bodies') as 'bodies' | 'cache',
+              refreshed_at: refreshedAt,
+            }
+          : {};
       const settle = (ok: boolean, extra: { message_id?: string; reason?: string }): void => {
         append({
           ts: Date.now(),
           event: ok ? 'wake_delivered' : 'delivery_failed',
           ...(metaTyped?.kind !== undefined ? { kind: metaTyped.kind } : {}),
           ...(metaTyped?.outcome !== undefined ? { outcome: metaTyped.outcome } : {}),
+          ...stateSourceRow,
           id: ids,
           target,
           channel: 'inbox',

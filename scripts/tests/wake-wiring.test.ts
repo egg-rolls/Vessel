@@ -211,6 +211,110 @@ describe('wake-wiring E1–E2 事件面可判（spec §2-5：无 reminder）', (
   });
 });
 
+describe('wake-wiring C1–C4 忙时不响（q-wake-busy-race）', () => {
+  test('C3-反例（先红后绿）：状态源滞后报 idle（run 其实在跑）⇒ 修复后 0 投递、pending 留 1', async () => {
+    // 复现��：目标 run 刚 started，`bodies()` 短暂返回 idle/completed（缓存滞后）。
+    // 旧实现（每 tick 只读一次缓存）会把这条 idle 当「run 结束」⇒ 在 run 中途投递（卡里那条 −1070 ms）。
+    const { probe, inbox, gate } = mk();
+    probe.set(TARGET, 'running');
+    gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]));
+    let reads = 0;
+    const lagging = createCachedWakeProbe(async () => {
+      reads += 1;
+      return reads === 1 ? 'idle' : 'running'; // 第一读滞后；再读才真值
+    });
+    // 先把缓存刷成「滞后 idle」
+    await lagging.refresh(TARGET);
+    const ends: string[] = [];
+    const rt = installWakeRuntime({
+      gate,
+      probe: lagging,
+      intervalMs: 10,
+      maxStaleMs: 5,
+      confirmMs: 20,
+      onEnd: (t) => ends.push(t),
+    });
+    await Bun.sleep(80);
+    rt.stop();
+    expect(ends.length).toBe(0); // 复读为 running ⇒ 不投
+    expect(inbox.sent.length).toBe(0);
+    expect(gate.pendingCount()).toBe(1);
+  });
+
+  test('C1：陈旧读数（refresh 抛错、refreshed_at 不动）⇒ 0 投递、pending 留 1', async () => {
+    const { probe, inbox, gate } = mk();
+    probe.set(TARGET, 'running');
+    gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]));
+    let fail = false;
+    const cached = createCachedWakeProbe(async () => {
+      if (fail) throw new Error('state_source_down');
+      return 'idle' as const;
+    });
+    await cached.refresh(TARGET); // 先写入一份「idle」并记 refreshed_at
+    await Bun.sleep(15); // 让它变陈旧（maxStaleMs=5）
+    fail = true; // 之后刷新都失败 ⇒ refreshed_at 不再推进
+    const ends: string[] = [];
+    const rt = installWakeRuntime({
+      gate,
+      probe: cached,
+      intervalMs: 10,
+      maxStaleMs: 5,
+      confirmMs: 20,
+      onEnd: (t) => ends.push(t),
+    });
+    await Bun.sleep(80);
+    rt.stop();
+    expect(ends.length).toBe(0);
+    expect(inbox.sent.length).toBe(0);
+    expect(gate.pendingCount()).toBe(1);
+  });
+
+  test('C2：running → idle 边界 ⇒ 确认窗内不投，窗后复读仍 idle ⇒ 恰好 1 条', async () => {
+    const { probe, inbox, gate } = mk();
+    probe.set(TARGET, 'running');
+    gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]));
+    let state: 'running' | 'idle' = 'running';
+    const cached = createCachedWakeProbe(async () => state);
+    const ends: string[] = [];
+    const rt = installWakeRuntime({
+      gate,
+      probe: cached,
+      intervalMs: 10,
+      maxStaleMs: 10,
+      confirmMs: 150,
+      onEnd: (t) => ends.push(t),
+    });
+    await Bun.sleep(40); // 先看到 running
+    state = 'idle';
+    await Bun.sleep(80); // 仍在确认窗内
+    expect(ends.length).toBe(0);
+    await Bun.sleep(220); // 窗后复读仍 idle
+    rt.stop();
+    expect(ends.length).toBe(1);
+    expect(inbox.sent.length).toBe(1);
+  });
+
+  test('C4：目标本就空闲（无 running 前史）⇒ 首个 tick 即投（A1 不回归）', async () => {
+    const { probe, inbox, gate } = mk();
+    probe.set(TARGET, 'running');
+    gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]));
+    const cached = createCachedWakeProbe(async () => 'idle' as const);
+    const ends: string[] = [];
+    const rt = installWakeRuntime({
+      gate,
+      probe: cached,
+      intervalMs: 10,
+      maxStaleMs: 10,
+      confirmMs: 150,
+      onEnd: (t) => ends.push(t),
+    });
+    await Bun.sleep(60);
+    rt.stop();
+    expect(ends.length).toBe(1);
+    expect(inbox.sent.length).toBe(1);
+  });
+});
+
 describe('wake-wiring P1–P4 卡级门（q-wake-scope-per-card）', () => {
   test('P1：同目录 3 张（wake／notify／无 front-matter）⇒ 命中只算 1、ids 只含可唤醒那张', async () => {
     const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');

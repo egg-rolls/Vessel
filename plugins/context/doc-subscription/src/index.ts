@@ -424,9 +424,21 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
         // 同步 `WakeInbox.deliver` ← 异步端口：端口未绑定/同步抛错 ⇒ throw（闸门记
         // delivery_failed）；异步失败落端口 `recent()`（不改 WakeInbox 签名）。
         // F2：闸门报 `woken` ＝「已交传输层」；`ok=false`/抛错 ⇒ 事件面 `delivery_failed`，不重试。
-        const inbox: WakeInbox = createEventRecordingInbox(port, (row: WakeEventRow) => {
-          appendWakeEvent(row);
-        });
+        const intervalMsForWake =
+          typeof (rawConfig as { wakeIntervalMs?: unknown } | null)?.wakeIntervalMs === 'number'
+            ? ((rawConfig as { wakeIntervalMs: number }).wakeIntervalMs ?? 15_000)
+            : 15_000;
+        const inbox: WakeInbox = createEventRecordingInbox(
+          port,
+          (row: WakeEventRow) => {
+            appendWakeEvent(row);
+          },
+          // C3：事件面带 `state_source`／`refreshed_at`（陈旧判定用同一个 maxStaleMs 口径）
+          {
+            probe: { refreshedAt: (t2: string) => probe.refreshedAt(t2) },
+            maxStaleMs: intervalMsForWake,
+          },
+        );
         const gate = new WakeGate(
           WAKE_DEFAULTS,
           { now: () => Date.now() },

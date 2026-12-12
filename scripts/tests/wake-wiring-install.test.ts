@@ -164,6 +164,9 @@ describe('U11 装配级：install 真链路', () => {
     expect(events[0]?.kind).toBe('wake');
     expect(events[0]?.outcome).toBe('woken');
     expect(typeof events[0]?.message_id).toBe('string');
+    // C3：事件面必须能自证判据来源
+    expect(events[0]?.state_source).toBe('bodies');
+    expect(typeof events[0]?.refreshed_at).toBe('number');
     expect(Number(events[0]?.ts)).toBeGreaterThan(switchedAt); // 投递严格晚于 run 结束
     h.dispose();
   });
