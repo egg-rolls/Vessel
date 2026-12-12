@@ -1,5 +1,9 @@
 # `rag` 插件 · 检索与评分（L4）
 
+> **未验声明**：本插件以 stub embedder 交付，语义检索质量**未在真实端点验证**；
+> 上面「测试全通过」只代表结构正确，不代表检索结果可用。
+> 真端点冒烟与真实语料走查见 docs/dev/plans/rag-embedding-live-smoke.card.md 与 rag-e2e-real-corpus.card.md。
+
 规格：`docs/dev/plans/rag-plugin.spec.md` §8。卡：`docs/dev/plans/rag-retrieve-score.card.md`。
 
 ## 阈值 `min_score` 的凡例（卡 M2，`grep` 可检）
