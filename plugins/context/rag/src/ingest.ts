@@ -11,7 +11,7 @@
  * v1 **只手动触发**（入口 `rag_admin ingest`）：本模块不注册 hook/watcher/定时器。
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import {
   type Chunk,
   type ChunkOptions,
@@ -167,11 +167,28 @@ export function createIngestor(opts: IngestorOptions) {
       ledger.skipped = [];
 
       const all: string[] = [];
-      for (const p of paths) if (existsSync(p)) all.push(...walkFiles(p));
+      const roots: string[] = [];
+      for (const p of paths) {
+        if (!existsSync(p)) continue;
+        roots.push(p);
+        all.push(...walkFiles(p));
+      }
+      /** R2（规格 §7.4）：台账键与 chunk_id 里的路径＝**相对 corpus root 的 POSIX 路径**。 */
+      const relOf = (file: string): string => {
+        let best = '';
+        for (const r of roots) {
+          const rel = relative(r, file);
+          if (rel !== '' && !rel.startsWith('..')) {
+            if (r.length > best.length) best = r;
+          }
+        }
+        const rel = best === '' ? file : relative(best, file);
+        return rel.replace(/\\/gu, '/');
+      };
 
       // 优先级：台账里没有的 > 有变化迹象的 > 其余（保证 partial 的第二轮能推进到剩余文件）
       const prio = (file: string): number => {
-        const rel = file.replace(/\\/gu, '/');
+        const rel = relOf(file);
         const entry = ledger.files[rel];
         if (entry === undefined) return 0;
         const st = statSync(file);
@@ -194,7 +211,7 @@ export function createIngestor(opts: IngestorOptions) {
       let embeddedChunks = 0;
       const seen = new Set<string>();
       // 本轮**扫到但因 max_files_per_run 没轮到**的文件（不能当成「文件消失」）
-      const universe = new Set<string>(all.map((f) => f.replace(/\\/gu, '/')));
+      const universe = new Set<string>(all.map((f) => relOf(f)));
       const pending: Array<{
         rel: string;
         file: string;
@@ -207,7 +224,7 @@ export function createIngestor(opts: IngestorOptions) {
 
       // ── 阶段 1：扫描 + 过滤 + 指纹 + 切块 + 差集（不 embed）──
       for (const file of take) {
-        const rel = file.replace(/\\/gu, '/'); // 台账键＝绝对路径（不依赖 cwd）
+        const rel = relOf(file); // R2：相对 corpus root 的 POSIX 路径（跨根/跨平台稳定）
         seen.add(rel);
         const st = statSync(file);
         const prev = ledger.files[rel];
@@ -289,7 +306,8 @@ export function createIngestor(opts: IngestorOptions) {
               vector: vectorById.get(c.id) ?? new Array<number>(opts.dim).fill(0),
               text: c.text,
               meta: {
-                path: p.rel,
+                path: p.file.replace(/\\/gu, '/'), // 规格 §367：chunks.jsonl 里存**绝对规范路径**
+                relpath: p.rel,
                 ordinal: c.ordinal,
                 start_line: c.start_line,
                 end_line: c.end_line,

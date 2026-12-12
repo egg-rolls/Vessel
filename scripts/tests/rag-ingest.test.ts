@@ -8,7 +8,7 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { chunkText } from '../../plugins/context/rag/src/chunker';
 import { makeStubEmbedder } from '../../plugins/context/rag/src/embedding';
 import { createIngestor } from '../../plugins/context/rag/src/ingest';
@@ -48,6 +48,7 @@ function env(over: { max_files_per_run?: number } = {}) {
   });
   const write = (name: string, content: string): string => {
     const p = join(docs, name);
+    mkdirSync(dirname(p), { recursive: true });
     writeFileSync(p, content);
     return p;
   };
@@ -197,7 +198,7 @@ describe('A5／A5b 中部修改（行对齐后的实测）', () => {
     }
   }, 20_000);
 
-  test('A5b 行对齐后的位移实测：单行变长跨过 chars 上限 ⇒ 只影响该行附近的块（数值照实写）', async () => {
+  test('A5b 行对齐且不切超长行 ⇒ 单行变长只让该行那 1 个 chunk 变（不牵连其他行）', async () => {
     const e = env();
     try {
       const base = lines('C', 10);
@@ -209,11 +210,11 @@ describe('A5／A5b 中部修改（行对齐后的实测）', () => {
       e.write('shift.md', mutated.join('\n'));
       const r = await e.ingestor.ingest([e.docs]);
       const newly = e.embedder.texts.slice(textsBefore);
-      // 行对齐 ⇒ 位移被限制在「这一行拆出的块」范围，不会牵连后面 9 行
-      expect(r.counts.embedded).toBe(newly.length);
-      expect(newly.length).toBeGreaterThanOrEqual(1);
-      expect(newly.length).toBeLessThanOrEqual(3);
-      expect(newly.length).toBeLessThan(11);
+      // 行对齐且**不切断超长行** ⇒ 恰好 1 个 chunk 变化（ordinal 4、span [5,5]、len 90）
+      expect(r.counts.embedded).toBe(1);
+      expect(newly.length).toBe(1);
+      expect(newly.every((t) => t.startsWith('Y'))).toBe(true);
+      expect(newly[0]?.length).toBe(90);
     } finally {
       e.cleanup();
     }
@@ -371,4 +372,49 @@ describe('M3 删除后的 GC 必须单独可验', () => {
       e.cleanup();
     }
   }, 20_000);
+});
+
+describe('R2 路径口径：台账键/chunk_id 用相对 root 的 POSIX 路径（规格 §7.4）', () => {
+  test('①台账键不以盘符或 / 开头（相对 root）', async () => {
+    const e = env();
+    try {
+      e.write('a/b.md', lines('R', 3));
+      await e.ingestor.ingest([e.docs]);
+      const keys = Object.keys(e.ingestor.ledger().files);
+      expect(keys.length).toBe(1);
+      for (const k of keys) {
+        expect(k).toBe('a/b.md'); // 相对 root 的 POSIX
+        expect(/^[A-Za-z]:/u.test(k)).toBe(false);
+        expect(k.startsWith('/')).toBe(false);
+        expect(k.includes('\\')).toBe(false);
+      }
+    } finally {
+      e.cleanup();
+    }
+  });
+
+  test('②同一语料复制到另一个临时根 + 新 state_dir ⇒ chunk_ids 逐项相同（id 不含根路径）', async () => {
+    const e1 = env();
+    const e2 = env();
+    try {
+      const body = lines('M', 4);
+      e1.write('x/one.md', body);
+      e2.write('x/one.md', body);
+      await e1.ingestor.ingest([e1.docs]);
+      await e2.ingestor.ingest([e2.docs]);
+      const key = 'x/one.md';
+      const ids1 = e1.ingestor.ledger().files[key]?.chunk_ids ?? [];
+      const ids2 = e2.ingestor.ledger().files[key]?.chunk_ids ?? [];
+      expect(ids1.length).toBe(4);
+      expect(ids2).toEqual(ids1); // ★ 与绝对根无关
+      // 而 chunks.jsonl 里的 path 仍是绝对规范路径（§367）
+      const hits = await e1.store.query(new Array<number>(DIM).fill(0.5), { topK: 10 });
+      const p = (hits.hits[0]?.meta as { path?: string } | undefined)?.path ?? '';
+      expect(p).toContain('/docs/x/one.md');
+      expect((hits.hits[0]?.meta as { relpath?: string } | undefined)?.relpath).toBe('x/one.md');
+    } finally {
+      e1.cleanup();
+      e2.cleanup();
+    }
+  });
 });
