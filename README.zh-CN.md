@@ -202,21 +202,41 @@ bun run dev:web                     # 开发：http://127.0.0.1:5173
 | `#/capabilities` | 能力边界（已实现 / 部分实现 / 未实现） |
 | `#/settings` | 显示 · 外观 · 连接 · 网关 · 语言 |
 
-![Web 控制台 · 会话主界面：会话列表、对话与输入框](assets/readme/01-chat-overview-zh.webp)
+### 会话主界面
 
-![英文界面：会话主界面——会话列表、对话与输入框](assets/readme/01-chat-overview-en.webp)
+![会话主界面（中文界面）：左侧会话列表、中间带 read 工具块的对话、底部输入框](assets/readme/01-chat-overview-zh.png)
 
-![Web 控制台 · 节点注册表：可达性与 fleet 状态行](assets/readme/06-nodes-zh.webp)
+缺省 `ui.language: zh-CN`。左栏是会话列表（搜索框 + 每条会话一行副标题、右侧未读数）。中间是对话：可折叠的 `环境信息` / `上下文` 行（`chat-model · 3 条消息 · 17 个工具 · 15.3k tokens`）、真实执行的 `read` 工具块（带耗时），以及第二轮用户消息与回复。底部是输入框，带引用 / 模型 / 思考强度选择。标题栏的提示条写着「其他会话有 2 个待处理请求」，点一下直接跳过去处理。
 
-![Web 控制台 · 待处理条带：选中 agent 的排队条目](assets/readme/10-pending-zh.webp)
+### 会话主界面（英文界面）
 
-![Web 控制台 · Agent 花名册行与状态胶囊（等待确认 / 运行中 / 已完成）](assets/readme/03-agent-states-zh.webp)
+![会话主界面（英文界面）：同样的布局与数据，标签换成英文](assets/readme/01-chat-overview-en.png)
 
-![英文界面：Agent 花名册行与状态胶囊（等待确认 / 运行中 / 已完成）](assets/readme/03-agent-states-en.webp)
+把 `ui.language` 改成 `en`（设置 → 外观）后，所有标签、状态胶囊与输入框提示都变英文；会话、标题与工具输出内容本身不变。
 
-![Web 控制台 · Agent 花名册整页：筛选条与显示计数](assets/readme/04-agents-states-zh.webp)
+### Agent 花名册
 
-![英文界面：Agent 花名册整页——筛选条与显示计数](assets/readme/04-agents-states-en.webp)
+![Agent 花名册（中文界面）：筛选条、显示 5 / 5 计数与每行状态胶囊](assets/readme/04-agents-states-zh.png)
+
+`#/agents` 列出所有已连接节点上的 agent：名称、角色、节点、团队、模型 pin，以及实时状态胶囊——run 在跑是 `运行中`，上一轮结束是 `已完成`，卡在权限请求是 `等待确认`。上面一排可按节点 / 团队 / 状态 / 在线状态筛选，右侧是搜索框与 `显示 5 / 5` 计数。
+
+### Agent 花名册（英文界面）
+
+![Agent 花名册（英文界面）：同样的行与状态胶囊，标签为英文](assets/readme/04-agents-states-en.png)
+
+同样的数据，`ui.language: en` 下状态胶囊显示为 `Running` / `Completed` / `Waiting for approval`。
+
+### Agent 详情
+
+![Agent 详情（中文界面）：等批准状态胶囊、当前会话、可见性、角色与历史会话](assets/readme/03-agent-states-zh.png)
+
+点花名册任意一行进入 agent 详情页：状态胶囊（`等批准`）、当前会话 ID 与会话序号、在线状态、可见性、角色（可 `转为临时`）、历史会话列表，以及编辑 / 关闭 / 新会话等操作。
+
+### Agent 详情（英文界面）
+
+![Agent 详情（英文界面）：同样的字段，标签为英文](assets/readme/03-agent-states-en.png)
+
+同一页在 `ui.language: en` 下：胶囊变成 `Waiting for approval`，操作按钮变成 `Edit` / `Close agent` / `New session`。
 
 ### Headless 提问（退出码 3）
 
@@ -231,6 +251,12 @@ vessel --resume-run <run_id>
 ```
 
 回答以 `user.message`（`source=ask_resume`）注入下一轮。`ui.askUser: false` 会在所有入口关闭该工具。
+
+### 控制台里的审批
+
+![待处理（中文界面）：展开的权限请求，含 bash 载荷与四个处置按钮，下方还有一条未展开请求](assets/readme/10-pending-zh.png)
+
+交互式 run 的同一条队列：`#/pending` 把权限请求、`ask` 提问与通知按 agent 聚在一起。展开卡片能看到完整载荷（`bash` + `{"command":"ls notes"}`）与四个处置——`拒绝` / `本次允许` / `本会话允许` / `始终允许`；另一个 agent 的请求在下方折叠等待。
 
 ## 配置
 
@@ -359,6 +385,12 @@ Assembly → Runtime（per-node 无状态工厂）→ ExecutionUnit（per-sessio
 - **已知限制**：没有 mDNS / 服务网格 / 自动发现 / mTLS / 全局 durable；跨节点 spawn / close / rotate / resume 未实现。
 
 完整证书、两机配置、独立前端部署与故障排查见 [REMOTE.md](docs/operations/REMOTE.md)。
+
+### 节点注册表
+
+![节点注册表（中文界面）：一个可达节点，含心跳与负载计数](assets/readme/06-nodes-zh.png)
+
+`#/nodes` 列出网关可达的每个节点：可达性、心跳时间，以及 `running / teams / agents / online` 计数——远端节点卡住时，能在 run 被拖垮之前先看见。
 
 ## 能力边界
 

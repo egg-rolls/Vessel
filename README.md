@@ -200,21 +200,41 @@ Main routes (hash router, all under `#/`):
 | `#/capabilities` | capability boundaries (implemented / partial / not implemented) |
 | `#/settings` | display · appearance · connection · gateway · language |
 
-![Chinese UI: chat overview — sessions list, conversation, composer](assets/readme/01-chat-overview-zh.webp)
+### Chat overview
 
-![Vessel web console — chat overview: sessions list, conversation, composer](assets/readme/01-chat-overview-en.webp)
+![Chat overview (Chinese UI): session list on the left, conversation with a read tool block in the middle, composer at the bottom](assets/readme/01-chat-overview-zh.png)
 
-![Chinese UI: node registry — reachability and fleet state per node](assets/readme/06-nodes-zh.webp)
+Default `ui.language: zh-CN`. Left: the session list with search and a one-line subtitle per session. Middle: the conversation — collapsible `环境信息` / `上下文` rows (`chat-model · 3 条消息 · 17 个工具 · 15.3k tokens`), a real `read` tool block with its elapsed time, and a second user turn. Bottom: the composer with reference / model / thinking-effort selectors. The strip in the title bar says two other sessions are waiting on a human and links straight to them.
 
-![Chinese UI: pending inbox strip — queued items for the selected agent](assets/readme/10-pending-zh.webp)
+### Chat overview, English UI
 
-![Chinese UI: agent roster rows with per-agent state chips (waiting / running / completed)](assets/readme/03-agent-states-zh.webp)
+![Chat overview (English UI): identical layout and data with English labels](assets/readme/01-chat-overview-en.png)
 
-![Agent roster rows with per-agent state chips (waiting / running / completed)](assets/readme/03-agent-states-en.webp)
+With `ui.language: en` (Settings → Appearance) every label, state chip and composer hint switches to English; sessions, titles and tool output stay exactly the same.
 
-![Chinese UI: agents page — roster with filter bar and counts](assets/readme/04-agents-states-zh.webp)
+### Agent roster
 
-![Agents page — roster with filter bar and counts](assets/readme/04-agents-states-en.webp)
+![Agent roster (Chinese UI): filter bar, "显示 5 / 5" count and per-agent state chips](assets/readme/04-agents-states-zh.png)
+
+`#/agents` lists every agent across connected nodes: name, role, node, team, model pin and the live state chip — `运行中` while a run is in flight, `已完成` when the last run ended, `等待确认` while a permission request is queued. Filters narrow by node / team / state / presence, next to free-text search and the `显示 5 / 5` count.
+
+### Agent roster, English UI
+
+![Agent roster (English UI): same rows and state chips with English labels](assets/readme/04-agents-states-en.png)
+
+The same rows with `ui.language: en`: `Running` / `Completed` / `Waiting for approval`.
+
+### Agent detail
+
+![Agent detail (Chinese UI): waiting-for-approval badge, current session, visibility, role and past sessions](assets/readme/03-agent-states-zh.png)
+
+Clicking a roster row opens the agent page: the state badge (`等批准`), current session id and ordinal, presence, visibility, role (`转为临时`), and the past-session history — plus edit / close / new-session actions.
+
+### Agent detail, English UI
+
+![Agent detail (English UI): the same fields with English labels](assets/readme/03-agent-states-en.png)
+
+Same page with `ui.language: en`; the badge reads `Waiting for approval`, the actions become `Edit` / `Close agent` / `New session`.
 
 ### Headless ask (exit code 3)
 
@@ -228,6 +248,12 @@ vessel --resume-run <run_id>
 ```
 
 The answer is injected into the next turn as a `user.message` (`source=ask_resume`). `ui.askUser: false` disables the tool at every entry point.
+
+### Approvals in the console
+
+![Pending inbox (Chinese UI): one expanded permission request with the bash payload and the four decision buttons, one collapsed request below](assets/readme/10-pending-zh.png)
+
+The same queue for interactive runs: `#/pending` collects permission requests, `ask` forms and notices per agent. The expanded card shows the exact payload (`bash` + `{"command":"ls notes"}`) and the four decisions — `拒绝` / `本次允许` / `本会话允许` / `始终允许` — while the request from the second agent waits collapsed below. The screenshot is the Chinese UI; the same buttons read `Deny` / `Allow once` / `Allow for session` / `Always allow` under `ui.language: en`.
 
 ## Configuration
 
@@ -356,6 +382,12 @@ One Vessel process = one node. The Hub is a standalone process (`vessel hub star
 - **Known limits**: no mDNS / service mesh / auto-discovery / mTLS / global durability; cross-node spawn / close / rotate / resume are not implemented.
 
 Full certificates, two-machine setup, standalone frontend deployment and troubleshooting in [REMOTE.md](docs/operations/REMOTE.md).
+
+### Node registry
+
+![Node registry (Chinese UI): one reachable node with heartbeat and load counts](assets/readme/06-nodes-zh.png)
+
+`#/nodes` shows every node the gateway can reach: reachability, heartbeat age and `running / teams / agents / online` counts, so a stalled remote node is visible before a run breaks on it. The screenshot is the Chinese UI; with `ui.language: en` the same card reads `Reachable` / `Heartbeat`.
 
 ## Capability boundaries
 

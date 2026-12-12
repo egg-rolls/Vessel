@@ -250,3 +250,16 @@ agent 以 id 前缀展示」）；出图后更新 §2 / §2.1 的尺寸与 sha�
 ```bash
 rm -rf assets/readme
 ```
+
+## v2 重拍（2026-12-12）
+
+同一目录新增 8 张 PNG（viewport 1600×1000、DPR 2 → 3200×2000），替换上面 v1 的 8 张 webp 在
+`README.md` / `README.zh-CN.md` 里的引用。**v1 的 webp 文件与其说明原样保留，未删未改。**
+
+- 逐图登记（文件名 / 段落 / viewport / DPR / 时刻 / 路由）：`docs/dev/reports/readme-screenshots-ledger.md`
+- 采集证据（命令原文、viewport 读数、逐图自检）：`TEMP/evidence/20261212T1125Z-readme-shots/`
+- 新增文件：01-chat-overview-zh/en.png、03-agent-states-zh/en.png、04-agents-states-zh/en.png、
+  06-nodes-zh.png、10-pending-zh.png
+- 已知限制（同 v1 第 2 条）：`web_dist` 仍指向 `worktrees/q-readme-shots/apps/web/dist`，
+  是 main 的 dist 副本而非当次自建；`apps/web` 源码自 `566dcd8f` 至 `ff70c53a` 无改动
+  （`git diff --stat 566dcd8f..main -- apps/web` 为空），故产物与当前 main 的 Web 代码一致。
