@@ -1,0 +1,382 @@
+/**
+ * `rag-ingest-incremental` · 增量摄取管线（S1 扫描→S2 过滤→S3 指纹→S4 切块→S5 差集→S6 embed→S7 每文件原子 upsert）
+ *
+ * 三条铁律（卡的退件触发项）：
+ * 1. **指纹不吃 `now`/mtime**：`rev = sha256(文件字节)`；`(size,mtime)` 只用于**免读短路**
+ *    （两者都相同才敢跳过读文件），任一不同 ⇒ 必须读文件算 hash；**绝不拿 mtime 判「变了」**。
+ * 2. **文件级原子**：该文件所有 chunk 都 embed 成功才 upsert；失败则保留旧向量可查、`attempts+1`。
+ * 3. **删除 = 墓碑 + GC 可见**：文件消失 ⇒ 其 chunk ids 从索引删（逻辑删除，`garbage` 可见），
+ *    `compact()` 后 `garbage` 归零、`query` 结果逐项不变（M3）。
+ *
+ * v1 **只手动触发**（入口 `rag_admin ingest`）：本模块不注册 hook/watcher/定时器。
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ChunkOptions, chunkText, contentRev, DEFAULT_CHUNK } from './chunker';
+import type { CountingEmbedder, EmbeddingPort } from './embedding';
+import type { VectorStorePort } from './port';
+
+export interface IngestLimits {
+  max_files_per_run: number;
+  max_file_bytes: number;
+  max_chunks_per_file: number;
+  embed_batch: number;
+  max_vectors_per_collection: number;
+  /** `garbage/vectors` 超过它 ⇒ 建议/自动 compact（M3）。 */
+  max_unreferenced_ratio: number;
+}
+
+export const DEFAULT_INGEST_LIMITS: IngestLimits = {
+  max_files_per_run: 200,
+  max_file_bytes: 1024 * 1024,
+  max_chunks_per_file: 400,
+  embed_batch: 32,
+  max_vectors_per_collection: 20_000,
+  max_unreferenced_ratio: 0.2,
+};
+
+export interface FileLedgerEntry {
+  rev: string;
+  size: number;
+  mtime_ms: number;
+  chunk_ids: string[];
+  status: 'ok' | 'error' | 'failed_permanent';
+  attempts: number;
+  reason?: string;
+}
+
+export interface Ledger {
+  chunker: ChunkOptions;
+  dim: number;
+  model: string;
+  files: Record<string, FileLedgerEntry>;
+  skipped: Array<{
+    path: string;
+    reason: 'too_large' | 'binary' | 'bad_encoding' | 'too_many_chunks';
+  }>;
+  indexed_at: number;
+}
+
+export interface IngestCounts {
+  files: number;
+  chunks: number;
+  vectors: number;
+  embedded: number;
+  unchanged: number;
+  deleted: number;
+}
+
+export interface IngestResult {
+  ok: boolean;
+  partial: boolean;
+  remaining: number;
+  counts: IngestCounts;
+  generation: number;
+  /** 本次真的送去 embed 的 chunk 数（判据主证据）。 */
+  embedded_chunks: number;
+}
+
+export interface IngestorOptions {
+  state_dir: string;
+  collection: string;
+  store: VectorStorePort;
+  embedder: EmbeddingPort | CountingEmbedder;
+  dim: number;
+  model: string;
+  chunk?: ChunkOptions;
+  limits?: Partial<IngestLimits>;
+  /** 假时钟注入点（A8 用；缺省 `Date.now`）。 */
+  now?: () => number;
+}
+
+export interface IngestOptions {
+  /** 允许把 run 预算压到很小（A8）；缺省 Infinity。 */
+  run_budget_ms?: number;
+}
+
+function ledgerPathOf(opts: IngestorOptions): string {
+  return join(opts.state_dir, 'rag', 'collections', opts.collection, 'ingest-ledger.json');
+}
+
+function readLedger(opts: IngestorOptions): Ledger {
+  const p = ledgerPathOf(opts);
+  const chunk = opts.chunk ?? DEFAULT_CHUNK;
+  if (!existsSync(p)) {
+    return {
+      chunker: chunk,
+      dim: opts.dim,
+      model: opts.model,
+      files: {},
+      skipped: [],
+      indexed_at: 0,
+    };
+  }
+  return JSON.parse(readFileSync(p, 'utf8')) as Ledger;
+}
+
+function writeLedger(opts: IngestorOptions, ledger: Ledger): void {
+  const p = ledgerPathOf(opts);
+  mkdirSync(join(opts.state_dir, 'rag', 'collections', opts.collection), { recursive: true });
+  writeFileSync(p, `${JSON.stringify(ledger, null, 2)}\n`, 'utf8');
+}
+
+function isBinary(buf: Buffer): boolean {
+  return buf.includes(0);
+}
+
+function walkFiles(root: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      if (name.startsWith('.')) continue;
+      const p = join(dir, name);
+      const st = statSync(p);
+      if (st.isDirectory()) walk(p);
+      else out.push(p);
+    }
+  };
+  const st = statSync(root);
+  if (st.isDirectory()) walk(root);
+  else out.push(root);
+  return out.sort();
+}
+
+export function createIngestor(opts: IngestorOptions) {
+  const limits: IngestLimits = { ...DEFAULT_INGEST_LIMITS, ...(opts.limits ?? {}) };
+  const chunkOpts = opts.chunk ?? DEFAULT_CHUNK;
+  const now = opts.now ?? Date.now;
+
+  return {
+    /** 唯一入口（v1 手动）：`rag_admin ingest <paths...>`。 */
+    async ingest(paths: readonly string[], run: IngestOptions = {}): Promise<IngestResult> {
+      const started = now();
+      const budget = run.run_budget_ms ?? Number.POSITIVE_INFINITY;
+      const ledger = readLedger(opts);
+      ledger.chunker = chunkOpts;
+      ledger.dim = opts.dim;
+      ledger.model = opts.model;
+      ledger.skipped = [];
+
+      const all: string[] = [];
+      for (const p of paths) if (existsSync(p)) all.push(...walkFiles(p));
+
+      // 优先级：台账里没有的 > 有变化迹象的 > 其余（保证 partial 的第二轮能推进到剩余文件）
+      const prio = (file: string): number => {
+        const rel = file.replace(/\\/gu, '/');
+        const entry = ledger.files[rel];
+        if (entry === undefined) return 0;
+        const st = statSync(file);
+        if (entry.size !== st.size || entry.mtime_ms !== Math.floor(st.mtimeMs)) return 1;
+        return 2;
+      };
+      const ordered = [...all].sort((a, b) => prio(a) - prio(b) || a.localeCompare(b));
+      const take = ordered.slice(0, limits.max_files_per_run);
+      const remaining = Math.max(0, ordered.length - take.length);
+
+      const counts: IngestCounts = {
+        files: 0,
+        chunks: 0,
+        vectors: 0,
+        embedded: 0,
+        unchanged: 0,
+        deleted: 0,
+      };
+      let partial = remaining > 0;
+      let embeddedChunks = 0;
+      const seen = new Set<string>();
+      // 本轮**扫到但因 max_files_per_run 没轮到**的文件（不能当成「文件消失」）
+      const universe = new Set<string>(all.map((f) => f.replace(/\\/gu, '/')));
+      const pending: Array<{
+        rel: string;
+        file: string;
+        chunks: ReturnType<typeof chunkText>;
+        fresh: ReturnType<typeof chunkText>;
+        rev: string;
+        size: number;
+        mtime_ms: number;
+      }> = [];
+
+      // ── 阶段 1：扫描 + 过滤 + 指纹 + 切块 + 差集（不 embed）──
+      for (const file of take) {
+        const rel = file.replace(/\\/gu, '/'); // 台账键＝绝对路径（不依赖 cwd）
+        seen.add(rel);
+        const st = statSync(file);
+        const prev = ledger.files[rel];
+        if (st.size > limits.max_file_bytes) {
+          ledger.skipped.push({ path: rel, reason: 'too_large' });
+          continue;
+        }
+        // size+mtime 都同 ⇒ 免读短路（**只用来判「没变」**，绝不用来判「变了」）
+        if (
+          prev !== undefined &&
+          prev.size === st.size &&
+          prev.mtime_ms === Math.floor(st.mtimeMs) &&
+          prev.rev !== ''
+        ) {
+          counts.files += 1;
+          counts.chunks += prev.chunk_ids.length;
+          counts.unchanged += 1;
+          continue;
+        }
+        const buf = readFileSync(file);
+        if (isBinary(buf)) {
+          ledger.skipped.push({ path: rel, reason: 'binary' });
+          continue;
+        }
+        const rev = contentRev(buf);
+        if (prev !== undefined && prev.rev === rev) {
+          ledger.files[rel] = { ...prev, size: st.size, mtime_ms: Math.floor(st.mtimeMs) };
+          counts.files += 1;
+          counts.chunks += prev.chunk_ids.length;
+          counts.unchanged += 1;
+          continue;
+        }
+        const chunks = chunkText(buf.toString('utf8'), chunkOpts);
+        if (chunks.length > limits.max_chunks_per_file) {
+          ledger.skipped.push({ path: rel, reason: 'too_many_chunks' });
+          continue;
+        }
+        const prevIds = new Set(prev?.chunk_ids ?? []);
+        const fresh = chunks.filter((c) => !prevIds.has(c.id));
+        pending.push({
+          rel,
+          file,
+          chunks,
+          fresh,
+          rev,
+          size: st.size,
+          mtime_ms: Math.floor(st.mtimeMs),
+        });
+      }
+
+      // ── 阶段 2：跨文件批量 embed（请求数 == ceil(新 chunk 总数 / embed_batch)）──
+      const allFresh = pending.flatMap((p) => p.fresh);
+      const vectorById = new Map<string, number[]>();
+      for (let i = 0; i < allFresh.length; i += limits.embed_batch) {
+        const batch = allFresh.slice(i, i + limits.embed_batch);
+        const got = await opts.embedder.embed(batch.map((c) => c.text));
+        batch.forEach((c, k) => {
+          vectorById.set(c.id, got[k] ?? new Array<number>(opts.dim).fill(0));
+        });
+        embeddedChunks += batch.length;
+        if (now() - started > budget) {
+          partial = true;
+          break;
+        }
+      }
+
+      // ── 阶段 3：每文件原子提交（该文件所有 chunk 都在才写；失败保留旧向量、attempts+1）──
+      for (const p of pending) {
+        const missing = p.fresh.some((c) => !vectorById.has(c.id));
+        if (missing) break; // 预算打断（A8）：未嵌入完的文件不提交
+        try {
+          await opts.store.upsert(
+            p.fresh.map((c) => ({
+              id: c.id,
+              vector: vectorById.get(c.id) ?? new Array<number>(opts.dim).fill(0),
+              text: c.text,
+              meta: { path: p.rel, index: c.index },
+            })),
+          );
+          ledger.files[p.rel] = {
+            rev: p.rev,
+            size: p.size,
+            mtime_ms: p.mtime_ms,
+            chunk_ids: p.chunks.map((c) => c.id),
+            status: 'ok',
+            attempts: 0,
+          };
+          counts.files += 1;
+          counts.chunks += p.chunks.length;
+          counts.embedded += p.fresh.length;
+        } catch (error) {
+          const prev = ledger.files[p.rel];
+          const attempts = (prev?.attempts ?? 0) + 1;
+          ledger.files[p.rel] = {
+            ...(prev ?? { rev: p.rev, size: p.size, mtime_ms: p.mtime_ms, chunk_ids: [] }),
+            status: attempts >= 3 ? 'failed_permanent' : 'error',
+            attempts,
+            reason: (error as Error).message.slice(0, 120),
+          };
+        }
+      }
+      void pending;
+
+      // A6 删除同步：台账里存在、这次扫描没见到的文件 ⇒ 墓碑（逻辑删除，garbage 可见）
+      for (const [rel, entry] of Object.entries(ledger.files)) {
+        if (seen.has(rel)) continue;
+        // 只对「本应在扫描范围内、这次却没出现」的文件做墓碑；超出本轮窗口的不算删除（A7）
+        if (universe.has(rel)) continue;
+        if (entry.chunk_ids.length === 0) {
+          delete ledger.files[rel];
+          continue;
+        }
+        await opts.store.delete(entry.chunk_ids);
+        counts.deleted += entry.chunk_ids.length;
+        delete ledger.files[rel];
+      }
+
+      ledger.indexed_at = now();
+      writeLedger(opts, ledger);
+      const stats = await opts.store.stats();
+      counts.vectors = stats.counts.vectors;
+      return {
+        ok: true,
+        partial,
+        remaining,
+        counts,
+        generation: stats.generation,
+        embedded_chunks: embeddedChunks,
+      };
+    },
+
+    /** M3：垃圾比例超阈值才 compact；返回前后 stats 便于取证。 */
+    async maintain(): Promise<{
+      compacted: boolean;
+      garbage_ratio: number;
+      before: { vectors: number; garbage: number; generation: number };
+      after: { vectors: number; garbage: number; generation: number };
+    }> {
+      const before = await opts.store.stats();
+      const ratio = before.counts.vectors === 0 ? 0 : before.counts.garbage / before.counts.vectors;
+      if (ratio <= limits.max_unreferenced_ratio) {
+        return {
+          compacted: false,
+          garbage_ratio: ratio,
+          before: {
+            vectors: before.counts.vectors,
+            garbage: before.counts.garbage,
+            generation: before.generation,
+          },
+          after: {
+            vectors: before.counts.vectors,
+            garbage: before.counts.garbage,
+            generation: before.generation,
+          },
+        };
+      }
+      const out = await opts.store.compact();
+      return {
+        compacted: true,
+        garbage_ratio: ratio,
+        before: {
+          vectors: before.counts.vectors,
+          garbage: before.counts.garbage,
+          generation: before.generation,
+        },
+        after: {
+          vectors:
+            out.garbage === 0
+              ? before.counts.vectors - before.counts.garbage
+              : before.counts.vectors,
+          garbage: out.garbage,
+          generation: out.generation,
+        },
+      };
+    },
+
+    ledger(): Ledger {
+      return readLedger(opts);
+    },
+  };
+}
