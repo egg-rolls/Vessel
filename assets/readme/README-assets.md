@@ -34,13 +34,13 @@
 > **版本时代标注（审计用）**：`feat/session-status-dot`（头像环 → 头像右上角圆点）**已并入 main**。
 > 本波（`2026-12-12`）已重拍 **`#1 zh`**（圆点时代）、**`#6 zh`**（R-26 fleet 行）、**`#10 zh`**（真实 2 条待批）、**`#1 en`**（英文合成对话）。
 > **`#3 / #4`（zh·en）仍是 `2026-12-08`（ring 时代基线 `6bf623ca`）的图**——差距与原因见 **§2.2**；
-> `#1 en` 缺折叠 `read` 工具块（英文 prompt 未命中当时的中文读触发词，§2.2 已记），**其余内容为本波重拍**。
+> `#1 en` 于 `10:35` **二次补拍定稿**：mock v7b 窗加入英文读触发词 `Take a look at` ⇒ 命中 `tool_calls(read)`，折叠块已在屏，两轮回复亦不再重复（§2.2 已同步）。
 > 旧值全部保留在 git 历史（`q-readme-shots-pre-rebase` = `2f0ace20`）便于审计。
 
 | # | 文件 | 尺寸 | 体积 | 内容 |
 |---|---|---|---|---|
 | 1 | `01-chat-overview-zh.webp` | 1392×966 | 53.1 KB | 会话主界面（**头像圆点时代·2026-12-12 重拍**）：左栏会话卡＝`agent@team`＋头像右上角状态圆点（`sct-cue-dot*`），顶栏如实显示「其他会话有 2 个待处理请求」；右侧 `示例会话·梳理计划` 两轮对话含 1 个折叠工具调用块（`read`）；输入框 `chat-model`＋「思考: 自动」 |
-| 1 | `01-chat-overview-en.webp` | 1392×1450 | 60.4 KB | 同上·英文界面＋**英文合成对话内容**（2026-12-12 重拍）：`Sample session · plan review` 两轮英文对话；**已知缺件**：本轮 mock 的读工具触发词是中文「先读一下」，英文 prompt 未触发，故**缺折叠 `read` 工具块**（§2.2 已记） |
+| 1 | `01-chat-overview-en.webp` | 1392×1450 | 60.9 KB | 同上·英文界面＋**英文合成对话内容**（2026-12-12 重拍·补拍定稿）：`Sample session · plan review` 两轮英文对话，**含折叠 `read` 工具块**（mock 英文读触发词 `Take a look at` → `tool_calls(read)`）；两轮回复分别为「Read the sample data — 3 records…」「The draft is in the sample folder, awaiting review.」 |
 | 2 | `02-composer-chips-zh.webp` | 1400×168 | 9.1 KB | 输入框 chips 放大裁切：文件附件按钮／`＋ 引用会话`／`chat-model`／`思考: 自动` |
 | 2 | `02-composer-chips-en.webp` | 1400×168 | 9.6 KB | 同上·英文（`+ Reference` / `chat-model` / `Thinking: Auto`） |
 | 3 | `03-agent-states-zh.webp` | 1316×300 | 13.8 KB | **成员行**三态并排（760px 视口重拍后裁切：左缘留 16 CSS px 内边距、不含表头、不切字符）：等待确认（`!`）／运行中（`◐`）／已完成（`✓`），均含 `成员 · demo-node · demo-team · chat-model` |
@@ -81,13 +81,13 @@ provider 指向 ops 预置 mock（`9421`，cap 20，慢回合 30s，`D:/…/TEMP
 | `#6 zh` | 重拍（1440×1000，默认 main） | ✅ 已更新（fleet 第二行在屏） |
 | `#10 zh` | 重拍（1440×1000，`--sel body`） | ✅ 已更新（真实 2 条待批） |
 | `#3 zh/en`、`#4 zh/en` | **未替换（判废留痕）** | ⚠️ 保留 `12-08` 旧图。本波实拍两版被**判废**（三态缺 `running`）：`03-agent-states-zh.rejected.webp`（1360×506·23.9 KB·sha12 `e28d5f8b45f3`·24,502 B）、`04-agents-states-zh.rejected.webp`（1392×984·44.0 KB·sha12 `797913abfce6`·45,048 B），原件与中间 png 留在 `TEMP/scratch/readme-shots/raw/`。`data-status` 实测 `["pending","completed","completed","waiting","waiting"]`（缺 `running`；beta 的 30s 慢回合在页面刷新窗口外结束），按「禁摆拍」不自造第三态 |
-| `#1 en` | 重拍（1440×**1500**，`--sel body`） | ✅ 已更新（英文语料，两轮在屏）；⚠️ **缺折叠 `read` 工具块**：mock 的读触发词仍是中文「先读一下」，英文 prompt 未命中（补一拍只需 1 次调用＋1 个窗） |
+| `#1 en` | 重拍（1440×**1500**，`--sel body`）＋二次补拍 | ✅ 已更新定稿：英文语料两轮在屏 **且含折叠 `read` 工具块**（ops 在 v7b 窗加入英文读触发词 `Take a look at`→`tool_calls(read)`，补拍成功；两轮回复也不再重复） |
 
 **#10 取景口径变更（如实记录）**：本页用默认 `main` 裁切时正文左缘被切（`--sel main` 实测把
 「权限审批、ask 提问…」首行截断，`left_gap_px=0`），改用 `--sel body` 全窗口取景后正文完整。
 命令原文见 `TEMP/evidence/readme-shots-20261211T1507Z/commands.txt`。
 
-**未完成项（待判）**：`#3/#4` 的 `running` 三态重拍、`#1 en` 英文语料重拍。两项都需要新的 mock 窗
+**未完成项（待判）**：`#3/#4` 的 `running` 三态重拍（`#1 en` 已于 `10:35` 补拍定稿）。两项都需要新的 mock 窗
 （cap 与时间）与一次数据重建；按 frontend-ux-lead 已授权的「拆两张/降两态」路径也尚未走。
 **注①（#10 待处理）**：页面把未在 roster 中的 agent 显示为 agent id 前缀（`Agent 53f871a1-8489-4d…`），
 且本批只造出 **1 条**待批（镜头清单要求 2 条）。术语与条数均为现状事实，未摆拍。
@@ -113,7 +113,7 @@ provider 指向 ops 预置 mock（`9421`，cap 20，慢回合 30s，`D:/…/TEMP
 | 文件 | 尺寸 | 体积 | 时间 | sha256(12) |
 |---|---|---|---|---|
 | `01-chat-overview-zh.webp` | 1392×966 | 53.1 KB | 12-12 09:50 | `c33317e6aae1` |
-| `01-chat-overview-en.webp` | 1392×1450 | 60.4 KB | 12-12 10:17 | `1378f43b012a` |
+| `01-chat-overview-en.webp` | 1392×1450 | 60.9 KB | 12-12 10:35 | `442ce4a776aa` |
 | `02-composer-chips-zh.webp` | 1400×168 | 9.1 KB | 12-08 20:34 | `de585446959d` |
 | `02-composer-chips-en.webp` | 1400×168 | 9.6 KB | 12-08 20:34 | `c886a64efbae` |
 | `03-agent-states-zh.webp` | 1316×300 | 13.8 KB | 12-08 21:08 | `556883a839f0` |
