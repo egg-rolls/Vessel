@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { chunkText } from '../../plugins/context/rag/src/chunker';
 import { makeStubEmbedder } from '../../plugins/context/rag/src/embedding';
 import { createIngestor } from '../../plugins/context/rag/src/ingest';
 import { makeFileStore } from '../../plugins/context/rag/src/store-file';
@@ -116,18 +117,33 @@ describe('A3 mtime 漂移不算变更（用户点名）', () => {
 });
 
 describe('A4 内容变更只重嵌差集', () => {
-  test('尾部追加 ⇒ stub 收到的文本集合 ⊆ 该文件新 chunk 文本，且数量远小于全量', async () => {
+  test('尾部追加 ⇒ 重嵌文本集合 == 该文件新增 chunk 文本集合；≤2 条；不含任一旧 chunk 文本', async () => {
     const e = env();
     try {
-      const f3 = e.write('f3.md', e.body('t3'));
+      const oldContent = e.body('t3');
+      const f3 = e.write('f3.md', oldContent);
       for (let i = 0; i < 2; i += 1) e.write(`o${i}.md`, e.body(`o${i}`));
       await e.ingestor.ingest([e.docs]);
       const beforeTexts = e.embedder.texts.length;
-      e.write('f3.md', `${e.body('t3')}TAIL-XYZ-APPENDED-CONTENT`.slice(0, 160));
+
+      const newContent = `${oldContent}TAIL-XYZ-APPENDED-CONTENT`.slice(0, 160);
+      e.write('f3.md', newContent);
       const r = await e.ingestor.ingest([e.docs]);
+
       const newlyEmbedded = e.embedder.texts.slice(beforeTexts);
+      // 期望集合＝「改后该文件的 chunk 文本」−「改前的 chunk 文本」（chunker 是确定性纯函数）
+      const oldChunkTexts = chunkText(oldContent, CHUNK).map((c) => c.text);
+      const newChunkTexts = chunkText(newContent, CHUNK).map((c) => c.text);
+      const expectedNew = newChunkTexts.filter((t) => !oldChunkTexts.includes(t));
+
+      // ①集合相等（排序后逐项）
+      expect([...newlyEmbedded].sort()).toEqual([...expectedNew].sort());
+      // ②数量上界 ≤ 2（不是「小于全语料」）
+      expect(newlyEmbedded.length).toBeLessThanOrEqual(2);
       expect(newlyEmbedded.length).toBe(r.counts.embedded);
-      expect(newlyEmbedded.length).toBeLessThan(15); // 不是全量重嵌
+      // ③不包含任一旧 chunk 文本（空交集）
+      const overlap = newlyEmbedded.filter((t) => oldChunkTexts.includes(t));
+      expect(overlap).toEqual([]);
       expect(r.counts.unchanged).toBe(2); // 另外两个文件没动
       expect(f3.length).toBeGreaterThan(0);
     } finally {
