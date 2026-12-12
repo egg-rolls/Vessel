@@ -472,10 +472,12 @@ describe('K5 生命周期与端到端（A8/A9/A10/A12）', () => {
 });
 
 describe('K5 边界两道闸（A13–A18）', () => {
-  test('A13 stateDir 缺省 / 相对 ⇒ 装配期拒绝且不建目录', () => {
-    for (const [label, value] of [
-      ['missing', undefined],
-      ['relative', 'relative/rag'],
+  test('A13 stateDir 缺省 / 相对 ⇒ 装配期拒绝且不建目录（含 warn 码与「缺省根」不得存在）', () => {
+    // 断言强度（补证卡）：只断「零工具」抓不到「缺省根回落」——因为回落的根随后也会被边界闸拒。
+    // 必须断到**拒绝理由**（码）与**任何缺省根都没被创建**，才与「配置层拒绝」等价。
+    for (const [label, value, code] of [
+      ['missing', undefined, 'state_dir_missing'],
+      ['relative', 'relative/rag', 'state_dir_not_absolute'],
     ] as const) {
       const h = makeHarness();
       try {
@@ -491,10 +493,21 @@ describe('K5 边界两道闸（A13–A18）', () => {
           warn.restore();
         }
         expect({ label, tools: h.host.listTools().length }).toEqual({ label, tools: 0 });
-        expect({ label, warned: warn.messages.length >= 1 }).toEqual({ label, warned: true });
-        expect({ label, noDir: existsSync(join(h.root, 'relative')) }).toEqual({
+        // ① 恰好一条 warn，且**码**必须是配置层拒绝（不是边界闸顺手拦下）
+        expect({ label, warns: warn.messages.length }).toEqual({ label, warns: 1 });
+        expect({ label, code: warn.messages[0]?.includes(code) }).toEqual({ label, code: true });
+        // ② 任何「缺省根」都不得被创建（dataDir 回落会在这里留下目录）
+        expect({ label, noRelative: existsSync(join(h.root, 'relative')) }).toEqual({
           label,
-          noDir: false,
+          noRelative: false,
+        });
+        expect({ label, noDefault: existsSync(join(h.root, 'rag')) }).toEqual({
+          label,
+          noDefault: false,
+        });
+        expect({ label, noStateRag: existsSync(join(h.stateDir, 'rag')) }).toEqual({
+          label,
+          noStateRag: false,
         });
       } finally {
         h.cleanup();
