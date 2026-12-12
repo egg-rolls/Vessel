@@ -200,6 +200,14 @@ Main routes (hash router, all under `#/`):
 | `#/capabilities` | capability boundaries (implemented / partial / not implemented) |
 | `#/settings` | display · appearance · connection · gateway · language |
 
+![Chinese UI: chat overview — sessions list, conversation, composer](assets/readme/01-chat-overview-zh.webp)
+
+![Vessel web console — chat overview: sessions list, conversation, composer](assets/readme/01-chat-overview-en.webp)
+
+![Chinese UI: node registry — reachability and fleet state per node](assets/readme/06-nodes-zh.webp)
+
+![Chinese UI: pending inbox strip — queued items for the selected agent](assets/readme/10-pending-zh.webp)
+
 ### Headless ask (exit code 3)
 
 When the model calls `ask` during `vessel --run`, the process does not wait for a human: the request is written to

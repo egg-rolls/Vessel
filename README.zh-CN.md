@@ -202,6 +202,14 @@ bun run dev:web                     # 开发：http://127.0.0.1:5173
 | `#/capabilities` | 能力边界（已实现 / 部分实现 / 未实现） |
 | `#/settings` | 显示 · 外观 · 连接 · 网关 · 语言 |
 
+![Web 控制台 · 会话主界面：会话列表、对话与输入框](assets/readme/01-chat-overview-zh.webp)
+
+![英文界面：会话主界面——会话列表、对话与输入框](assets/readme/01-chat-overview-en.webp)
+
+![Web 控制台 · 节点注册表：可达性与 fleet 状态行](assets/readme/06-nodes-zh.webp)
+
+![Web 控制台 · 待处理条带：选中 agent 的排队条目](assets/readme/10-pending-zh.webp)
+
 ### Headless 提问（退出码 3）
 
 `vessel --run` 中模型调用 `ask` 时，进程不等待人类：请求写入
