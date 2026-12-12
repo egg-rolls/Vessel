@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "name": "w4-run-normal",
+  "run": {
+    "run_id": "7ed57a5e-84e2-4299-b0e1-f4a6d682c8a4",
+    "session_id": "be76a5ad-7131-4d2c-b925-88e5bb141787",
+    "status": "completed",
+    "started_at": 1797067131201,
+    "ended_at": 1797067144850
+  },
+  "messages": [],
+  "state": [
+    {
+      "ts": 1797067131201,
+      "target": "be76a5ad-7131-4d2c-b925-88e5bb141787",
+      "state": "running",
+      "source": "cli"
+    },
+    {
+      "ts": 1797067144850,
+      "target": "be76a5ad-7131-4d2c-b925-88e5bb141787",
+      "state": "completed",
+      "source": "cli"
+    }
+  ],
+  "decisions": [],
+  "config": {
+    "redacted": {
+      "session_id": "be76a5ad-7131-4d2c-b925-88e5bb141787",
+      "state_dir": "<unset>",
+      "wake_interval_ms": 15000,
+      "cooldown_ms": 300000,
+      "wake_max_per_hour": 6,
+      "digest_every_ms": 1800000,
+      "wake_max_age_ms": 600000,
+      "allow_self_wake": false
+    },
+    "hash": "422c265ba44f1d7c0e269e4055c7f9f2a3841ef6e160371ec27cead2cc6635a9"
+  },
+  "env": {
+    "boot_commit": "",
+    "node_version": "v24.3.0",
+    "tz": "Asia/Shanghai",
+    "recorded_at": "2026-12-12T11:48:21.239Z",
+    "redactions": []
+  }
+}
