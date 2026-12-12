@@ -33,7 +33,7 @@ export function runStoreContract(makeStore: MakeStore, dim = 8): void {
   });
   const mk = (dir: string): VectorStorePort => makeStore(dir, dim);
 
-  describe('VectorStorePort 契约（13 条）', () => {
+  describe('VectorStorePort 契约（14 条）', () => {
     test('C01 upsert 后 query 能取回同 id', async () => {
       const store = mk(fresh());
       await store.upsert([
@@ -244,6 +244,34 @@ export function runStoreContract(makeStore: MakeStore, dim = 8): void {
       for (const c of chunks) expect(byId.get(c.id)).toBe(c.text); // 逐字相同（非 contains）
       expect(got.hits.length).toBe(3);
       expect((await store.health()).ok).toBe(true);
+    });
+
+    test('C14 applyChanges（若实现）与 upsert+delete 串行逐项等价', async () => {
+      const single = mk(fresh());
+      const serial = mk(fresh());
+      if (typeof single.applyChanges !== 'function') return; // 可选方法：实现不提供则跳过
+      const base = [
+        { id: 'k1', text: 'keep one', vector: vec(dim, (i) => (i === 0 ? 1 : 0)) },
+        { id: 'k2', text: 'replace me', vector: vec(dim, (i) => (i === 1 ? 1 : 0)) },
+        { id: 'k3', text: 'stable', vector: vec(dim, (i) => (i === 2 ? 1 : 0)) },
+      ];
+      await single.upsert(base);
+      await serial.upsert(base);
+      const nextRows = [
+        { id: 'k2', text: 'replaced text', vector: vec(dim, (i) => (i === 0 ? 1 : 0)) },
+      ];
+      await single.applyChanges(nextRows, { deleteIds: ['k1'] });
+      await serial.upsert(nextRows);
+      await serial.delete(['k1']);
+      const probe = vec(dim, (i) => (i === 0 ? 1 : 0));
+      const a = await single.query(probe, { topK: 10 });
+      const b = await serial.query(probe, { topK: 10 });
+      expect(a.hits.map((h) => [h.id, h.text]).sort()).toEqual(
+        b.hits.map((h) => [h.id, h.text]).sort(),
+      );
+      expect((await single.stats()).counts.vectors).toBe((await serial.stats()).counts.vectors);
+      expect((await single.stats()).counts.garbage).toBe((await serial.stats()).counts.garbage);
+      expect((await single.health()).ok).toBe((await serial.health()).ok);
     });
   });
 }

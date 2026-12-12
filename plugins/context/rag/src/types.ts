@@ -58,6 +58,15 @@ export interface QueryOptions {
 export interface VectorStorePort {
   /** 追加/覆盖写入（触发换代）。同一 id 重复写＝覆盖。 */
   upsert(chunks: readonly VectorChunk[]): Promise<UpsertResult>;
+  /**
+   * `rag-store-single-write`（**可选、加法**）：把「upsert 新行 + delete 旧 id」合并成
+   * **一次** `writeGeneration`（一代、原子换指针、回收旧代）。
+   * 缺省不实现 ⇒ 调用方回退到 `upsert` + `delete`（多代，语义等价）。
+   */
+  applyChanges?(
+    rows: readonly VectorChunk[],
+    opts?: { deleteIds?: readonly string[] },
+  ): Promise<{ generation: number }>;
   /** 逻辑删除（换代写，不就地改当前代）。 */
   delete(ids: readonly string[]): Promise<DeleteResult>;
   query(vector: readonly number[] | Float32Array, opts?: QueryOptions): Promise<QueryResult>;

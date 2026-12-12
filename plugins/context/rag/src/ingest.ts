@@ -428,64 +428,129 @@ export function createIngestor(opts: IngestorOptions) {
           };
           counts.failed += 1;
         };
-        for (const p of pending) {
-          const embedFailure = embedFailed.get(p.rel);
-          if (embedFailure !== undefined) {
-            recordFailure(p, embedFailure);
-            continue; // 文件级隔离：一个文件坏，不挡住其它文件
+        // ── 阶段 3（单写优先）：store 实现可选 `applyChanges` 时，本轮所有变更**只写一代** ──
+        const applyFn = (
+          opts.store as {
+            applyChanges?: (
+              rows: readonly {
+                id: string;
+                vector: readonly number[];
+                text: string;
+                meta?: Record<string, unknown>;
+              }[],
+              o?: { deleteIds?: readonly string[] },
+            ) => Promise<{ generation: number }>;
           }
-          const missing = p.fresh.some((c) => !vectorById.has(c.id));
-          if (missing) break; // 预算打断（A8）：未嵌入完的文件不提交
+        ).applyChanges;
+        const lostEntries = Object.entries(ledger.files).filter(
+          ([rel, e]) => !seen.has(rel) && !universe.has(rel) && e.chunk_ids.length > 0,
+        );
+        const canBatch =
+          applyFn !== undefined &&
+          !partial &&
+          embedFailed.size === 0 &&
+          pending.every((p) => p.fresh.every((c) => vectorById.has(c.id)));
+        if (canBatch && applyFn !== undefined) {
+          const rows = pending.flatMap((p) =>
+            p.fresh.map((c) => ({
+              id: c.id,
+              vector: vectorById.get(c.id) ?? new Array<number>(opts.dim).fill(0),
+              text: c.text,
+              meta: {
+                path: p.file.replace(/\\/gu, '/'),
+                relpath: p.rel,
+                ordinal: c.ordinal,
+                start_line: c.start_line,
+                end_line: c.end_line,
+                text_sha: c.text_sha,
+              },
+            })),
+          );
+          const deleteIds = [
+            ...pending.flatMap((p) => p.stale),
+            ...lostEntries.flatMap(([, e]) => e.chunk_ids),
+          ];
           try {
-            await opts.store.upsert(
-              p.fresh.map((c) => ({
-                id: c.id,
-                vector: vectorById.get(c.id) ?? new Array<number>(opts.dim).fill(0),
-                text: c.text,
-                meta: {
-                  path: p.file.replace(/\\/gu, '/'), // 规格 §367：chunks.jsonl 里存**绝对规范路径**
-                  relpath: p.rel,
-                  ordinal: c.ordinal,
-                  start_line: c.start_line,
-                  end_line: c.end_line,
-                  text_sha: c.text_sha,
-                },
-              })),
-            );
-            ledger.files[p.rel] = {
-              rev: p.rev,
-              size: p.size,
-              mtime_ms: p.mtime_ms,
-              chunk_ids: p.chunks.map((c) => c.id),
-              status: 'ok',
-              attempts: 0,
-            };
-            counts.files += 1;
-            counts.chunks += p.chunks.length;
-            counts.embedded += p.fresh.length;
-            // ★ 先写新 chunk、再墓碑旧 chunk（顺序不能反：中途失败宁可留旧数据，也不留空洞）
-            if (p.stale.length > 0) {
-              await opts.store.delete(p.stale);
-              counts.deleted += p.stale.length;
+            await applyFn.call(opts.store, rows, { deleteIds });
+            for (const p of pending) {
+              ledger.files[p.rel] = {
+                rev: p.rev,
+                size: p.size,
+                mtime_ms: p.mtime_ms,
+                chunk_ids: p.chunks.map((c) => c.id),
+                status: 'ok',
+                attempts: 0,
+              };
+              counts.files += 1;
+              counts.chunks += p.chunks.length;
+              counts.embedded += p.fresh.length;
             }
+            for (const [rel] of lostEntries) delete ledger.files[rel];
+            counts.deleted += deleteIds.length;
           } catch (error) {
-            recordFailure(p, (error as Error).message);
+            // 写代失败（含 rename 前崩溃注入）：本轮文件全部记 error，manifest 仍指旧代
+            for (const p of pending) recordFailure(p, (error as Error).message);
           }
-        }
-        void pending;
+        } else {
+          for (const p of pending) {
+            const embedFailure = embedFailed.get(p.rel);
+            if (embedFailure !== undefined) {
+              recordFailure(p, embedFailure);
+              continue; // 文件级隔离：一个文件坏，不挡住其它文件
+            }
+            const missing = p.fresh.some((c) => !vectorById.has(c.id));
+            if (missing) break; // 预算打断（A8）：未嵌入完的文件不提交
+            try {
+              await opts.store.upsert(
+                p.fresh.map((c) => ({
+                  id: c.id,
+                  vector: vectorById.get(c.id) ?? new Array<number>(opts.dim).fill(0),
+                  text: c.text,
+                  meta: {
+                    path: p.file.replace(/\\/gu, '/'), // 规格 §367：chunks.jsonl 里存**绝对规范路径**
+                    relpath: p.rel,
+                    ordinal: c.ordinal,
+                    start_line: c.start_line,
+                    end_line: c.end_line,
+                    text_sha: c.text_sha,
+                  },
+                })),
+              );
+              ledger.files[p.rel] = {
+                rev: p.rev,
+                size: p.size,
+                mtime_ms: p.mtime_ms,
+                chunk_ids: p.chunks.map((c) => c.id),
+                status: 'ok',
+                attempts: 0,
+              };
+              counts.files += 1;
+              counts.chunks += p.chunks.length;
+              counts.embedded += p.fresh.length;
+              // ★ 先写新 chunk、再墓碑旧 chunk（顺序不能反：中途失败宁可留旧数据，也不留空洞）
+              if (p.stale.length > 0) {
+                await opts.store.delete(p.stale);
+                counts.deleted += p.stale.length;
+              }
+            } catch (error) {
+              recordFailure(p, (error as Error).message);
+            }
+          }
+          void pending;
 
-        // A6 删除同步：台账里存在、这次扫描没见到的文件 ⇒ 墓碑（逻辑删除，garbage 可见）
-        for (const [rel, entry] of Object.entries(ledger.files)) {
-          if (seen.has(rel)) continue;
-          // 只对「本应在扫描范围内、这次却没出现」的文件做墓碑；超出本轮窗口的不算删除（A7）
-          if (universe.has(rel)) continue;
-          if (entry.chunk_ids.length === 0) {
+          // A6 删除同步：台账里存在、这次扫描没见到的文件 ⇒ 墓碑（逻辑删除，garbage 可见）
+          for (const [rel, entry] of Object.entries(ledger.files)) {
+            if (seen.has(rel)) continue;
+            // 只对「本应在扫描范围内、这次却没出现」的文件做墓碑；超出本轮窗口的不算删除（A7）
+            if (universe.has(rel)) continue;
+            if (entry.chunk_ids.length === 0) {
+              delete ledger.files[rel];
+              continue;
+            }
+            await opts.store.delete(entry.chunk_ids);
+            counts.deleted += entry.chunk_ids.length;
             delete ledger.files[rel];
-            continue;
           }
-          await opts.store.delete(entry.chunk_ids);
-          counts.deleted += entry.chunk_ids.length;
-          delete ledger.files[rel];
         }
 
         ledger.indexed_at = now();

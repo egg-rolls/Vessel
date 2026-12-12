@@ -306,6 +306,37 @@ export class FileVectorStore implements VectorStorePort {
     return { generation, written, skipped };
   }
 
+  /**
+   * `rag-store-single-write`：**应用差集后只写一代**。
+   * `final = (当前行 ∖ deleteIds) ∪ rows`（id 冲突以 `rows` 为准）→ 一次 `writeGeneration`
+   * → 原子换指针 → 旧代按「只保当前代」best-effort 回收。与 `upsert`＋`delete` 串行等价。
+   */
+  async applyChanges(
+    rows: readonly VectorChunk[],
+    genOpts: { deleteIds?: readonly string[] } = {},
+  ): Promise<{ generation: number }> {
+    const manifestPrev = this.readManifest();
+    const rebuild = manifestPrev !== undefined && manifestPrev.dim !== this.dim;
+    const current = rebuild ? [] : this.loadRows().rows;
+    const garbage = rebuild ? 0 : (manifestPrev?.counts.garbage ?? 0);
+    const byId = new Map(current.map((r) => [r.id, r]));
+    for (const id of genOpts.deleteIds ?? []) byId.delete(id);
+    for (const c of rows) {
+      byId.set(c.id, {
+        id: c.id,
+        vector: l2normalize(c.vector, this.dim),
+        text: c.text,
+        ...(c.meta !== undefined ? { meta: c.meta } : {}),
+      });
+    }
+    const merged = [...byId.values()];
+    const generation = await this.writeGeneration(
+      merged,
+      Math.max(0, garbage + (genOpts.deleteIds?.length ?? 0)),
+    );
+    return { generation };
+  }
+
   async delete(ids: readonly string[]): Promise<DeleteResult> {
     const { rows, manifest } = this.loadRows();
     const garbagePrev = manifest?.counts.garbage ?? 0;
