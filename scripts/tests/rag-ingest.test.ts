@@ -211,3 +211,62 @@ describe('M3 删除后的 GC 必须单独可验', () => {
     }
   });
 });
+
+describe('A5 中部修改只重嵌受影响 chunk（增量真难点）', () => {
+  test('10 chunk 文件·改第 5 块内部（等长）⇒ 只重嵌 1 个 chunk（id 列表原文）', async () => {
+    const e = env();
+    try {
+      // 10 块 × 40 字符 = 400 字符；每块内容互不相同，便于看 id 变化
+      const blocks = Array.from({ length: 10 }, (_v, i) => `B${i}`.padEnd(40, String(i % 10)));
+      const before = blocks.join('');
+      e.write('mid.md', before);
+      await e.ingestor.ingest([e.docs]);
+      const ledgerBefore = e.ingestor.ledger().files;
+      const key = Object.keys(ledgerBefore).find((k) => k.endsWith('mid.md'));
+      expect(key).toBeDefined();
+      const idsBefore = ledgerBefore[key as string]?.chunk_ids ?? [];
+      expect(idsBefore.length).toBe(10);
+      const textsBefore = e.embedder.texts.length;
+
+      // 只改第 5 块（index 4）内部、**等长** ⇒ 定长窗口不位移
+      const mutated = [...blocks];
+      mutated[4] = 'Z9'.repeat(20); // 40 字符，内容全变、长度不变
+      e.write('mid.md', mutated.join(''));
+
+      const r = await e.ingestor.ingest([e.docs]);
+      const newlyEmbeddedTexts = e.embedder.texts.slice(textsBefore);
+      const idsAfter = e.ingestor.ledger().files[key as string]?.chunk_ids ?? [];
+      const reEmbedded = idsAfter.filter((id) => !idsBefore.includes(id));
+
+      // ★ 断言：只重嵌受影响的那 1 块，且远小于全量
+      expect(r.counts.embedded).toBe(1);
+      expect(reEmbedded.length).toBe(1);
+      expect(reEmbedded[0]).toBe(idsAfter[4]); // 正是第 5 块
+      expect(newlyEmbeddedTexts).toEqual([mutated[4] as string]); // 重嵌的文本原文
+      expect(idsBefore.length - reEmbedded.length).toBe(9); // 其余 9 块 id 不变
+    } finally {
+      e.cleanup();
+    }
+  }, 20_000);
+
+  test('已知限制（如实钉住）：中部改动若**改变长度** ⇒ 定长窗口连锁位移，重嵌数=受影响块之后全部', async () => {
+    const e = env();
+    try {
+      const blocks = Array.from({ length: 10 }, (_v, i) => `C${i}`.padEnd(40, '-'));
+      e.write('shift.md', blocks.join(''));
+      await e.ingestor.ingest([e.docs]);
+      const textsBefore = e.embedder.texts.length;
+      const mutated = [...blocks];
+      mutated[4] = `${'Y'.repeat(45)}`; // 45 字符 ⇒ 后面整体位移
+      e.write('shift.md', mutated.join(''));
+      const r = await e.ingestor.ingest([e.docs]);
+      const newly = e.embedder.texts.slice(textsBefore);
+      // 卡片「已知限制」：定长滑动窗口下，长度变化会导致后续窗口全部换 id
+      expect(r.counts.embedded).toBe(newly.length);
+      expect(newly.length).toBeGreaterThan(1); // 不是 1
+      expect(newly.length).toBeLessThanOrEqual(11);
+    } finally {
+      e.cleanup();
+    }
+  }, 20_000);
+});
