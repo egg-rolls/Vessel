@@ -36,6 +36,15 @@ export function bindAgentEventsService(next: AgentService): void {
   });
 }
 
+/**
+ * 只读：当前绑定的 `AgentService`（未绑定 ⇒ undefined）。
+ * q-subscription-wake-wiring：`agentInbox` 端口复用它，**不新增绑定点**（绑定点只在
+ * `agent-assembly.ts`，本卡禁碰）；也不新增任何 RPC。
+ */
+export function currentAgentService(): AgentService | undefined {
+  return service;
+}
+
 /** 进程收口断链（shutdown-sequence 调用）。 */
 export function unbindAgentEventsService(): void {
   unsubscribe?.();

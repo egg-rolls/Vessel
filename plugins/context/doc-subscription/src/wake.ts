@@ -36,7 +36,7 @@
 
 import { createHash } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 // ── 目标状态 ────────────────────────────────────────────────────────────────
 export type WakeTargetState =
@@ -265,6 +265,16 @@ export class WakeGate {
 
   pendingCount(): number {
     return this.pending.size;
+  }
+
+  /**
+   * **只读**访问器（q-subscription-wake-wiring）：当前有 pending 的 target 列表。
+   * 周期探针只探这些目标（无 pending ⇒ 零扫描）。**不参与任何判定**，闸门 1–8 一字未改。
+   */
+  pendingTargets(): string[] {
+    const seen = new Set<string>();
+    for (const p of this.pending.values()) seen.add(p.target);
+    return [...seen];
   }
 
   /** 一次命中（同一订阅、同一目标、一次扫描结果）。 */
@@ -500,9 +510,16 @@ export function wakeWatchesFromEntries(
   for (const e of entries) {
     const source = e.source ?? 'file';
     if (!allowed.has(source)) continue;
-    const dir = (e.path ?? '').trim();
-    if (dir === '') continue;
-    out.push({ name: (e.input ?? '').trim() || dir, target: e.wake_target ?? target, dir });
+    const raw = (e.path ?? '').trim();
+    if (raw === '') continue;
+    // 存在性模式：`source:'file'` 的条目是**一张卡**，事件单位是它**所在目录**里的匹配文件
+    // （PM 的种子形状：`add source:'file' path:<卡文件>`）。目录条目本身原样使用。
+    const dir = /\.md$/u.test(raw) ? dirname(raw) : raw;
+    out.push({
+      name: (e.input ?? '').trim() || basePath(dir),
+      target: e.wake_target ?? target,
+      dir,
+    });
   }
   return out;
 }
@@ -525,6 +542,10 @@ export function createWakeDispatcher(opts: {
       }
     },
   };
+}
+
+function basePath(p: string): string {
+  return basename(p) || p;
 }
 
 function unique<T>(xs: readonly T[]): T[] {

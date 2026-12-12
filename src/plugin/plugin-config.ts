@@ -38,6 +38,7 @@ import { configActorOf } from '../config/config-actor';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
 import { agentEventsPort } from '../runtime/agent-events-bridge';
+import { agentInboxPort } from '../runtime/agent-inbox-port';
 import { directoryPort } from '../runtime/directory-bridge';
 import { subscriptionMutePort } from '../runtime/subscription-mute-bridge';
 import { teamLogPort } from '../runtime/team-log-bridge';
@@ -370,6 +371,9 @@ export function buildPluginConfigMap(
     teamLog: teamLogPort,
     // directory 源端口（F3 D1）：晚绑定 bridge 同范式（teamLog 同口径）。
     directory: directoryPort,
+    // q-subscription-wake-wiring：in-process inbox 投递＋run 态端口（复用 agents.send 同一准入）。
+    // 插件侧缺省读到即构造 wake 路径；配置 `wakeScopes` 仍缺省空 ⇒ 零行为。
+    agentInbox: agentInboxPort,
   };
   // thinking agent 级端口（q-thinking-agent-level-b2）：晚绑定 bridge 同范式——
   // install 时插件拿端口（形状守卫），wiring 后 bindThinkingAgentService 接上真实

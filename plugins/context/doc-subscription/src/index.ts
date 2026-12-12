@@ -17,6 +17,8 @@
  * 不新增 core 模型 / 事件；订阅状态按 session 存在 `stateDir` 下。
  */
 
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join as joinPath } from 'node:path';
 import { buildPathBoundary } from '@vessel-agent/basic-tools';
 import type { Plugin, PluginHost } from '@vessel-agent/core';
 import { createAutoSubscribeHook } from './auto-sub.js';
@@ -30,6 +32,23 @@ import { ScriptRunner } from './script.js';
 import { SubscriptionStore } from './store.js';
 import type { TeamLogPort } from './team-log.js';
 import { createSubscribeTool } from './tool.js';
+import {
+  createWakeDispatcher,
+  WAKE_DEFAULTS,
+  type WakeDispatchPort,
+  WakeGate,
+  type WakeInbox,
+  type WakeProbe,
+} from './wake.js';
+import {
+  createCachedWakeProbe,
+  createEventRecordingInbox,
+  installWakeRuntime,
+  mapWakeState,
+  refreshProbeTargets,
+  type WakeEventRow,
+  type WakeRuntime,
+} from './wake-runtime.js';
 
 export { agentSubscriptionKey, isValidAgentTarget } from './agent.js';
 export { AUTO_SUBSCRIBE_HOOK, createAutoSubscribeHook } from './auto-sub.js';
@@ -224,6 +243,11 @@ function isDirectoryPort(value: unknown): value is DirectoryPort {
 export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOptions = {}): Plugin {
   // 本实例的执行器（dispose 可达；install 前 / enabled:false 时缺省）。
   let installedRunner: ScriptRunner | undefined;
+  // wake 装配态（q-subscription-wake-wiring）：缺省 undefined ⇒ dispose 时无需判空分支
+  let wakeRuntime: WakeRuntime | undefined;
+  let wakeGate: WakeGate | undefined;
+  let wakeDispatchPort: WakeDispatchPort | undefined;
+  let wakeScopesForHook: readonly string[] = [];
   // 好友边 listener 退订口（q-sub-unify-p1 M6；dispose 可达）。
   let unsubscribeFriendEdges: (() => void) | undefined;
   // 死主退场 listener 退订口（q-subscription-lifecycle B3；dispose 可达）。
@@ -323,9 +347,128 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
         directory,
         registryStateOf,
       };
+      // ── wake 投递装配（q-subscription-wake-wiring，additive）────────────────────
+      // 端口 `agentInbox` 由装配面注入（src/plugin/plugin-config.ts，复用 agents.send 同一条
+      // admit 通道）；**缺省不注入 ⇒ 整条 wake 路径不构造**（与今天逐字一致）。
+      // 开关 `wakeScopes` 缺省空 ⇒ 无源声明 delivery='wake' ⇒ 不建 timer、零扫描。
+      const rawWakeScopes =
+        typeof rawConfig === 'object' && rawConfig !== null
+          ? (rawConfig as Record<string, unknown>).wakeScopes
+          : undefined;
+      const wakeScopes = Array.isArray(rawWakeScopes)
+        ? rawWakeScopes.filter((x): x is string => typeof x === 'string' && x !== '')
+        : [];
+      const rawAgentInbox =
+        typeof rawConfig === 'object' && rawConfig !== null
+          ? (rawConfig as Record<string, unknown>).agentInbox
+          : undefined;
+      // 事件面（ops 只读）：`<stateDir>/.wake-events.json` = { updated_at, events: [...] }
+      const appendWakeEvent = (row: WakeEventRow): void => {
+        try {
+          const file = joinPath(config.stateDir, '.wake-events.json');
+          const prev: unknown = existsSync(file)
+            ? JSON.parse(readFileSync(file, 'utf8'))
+            : undefined;
+          const list = Array.isArray((prev as { events?: unknown } | undefined)?.events)
+            ? ((prev as { events: unknown[] }).events as WakeEventRow[])
+            : [];
+          list.push(row);
+          writeFileSync(
+            file,
+            JSON.stringify({ updated_at: Date.now(), events: list.slice(-200) }, null, 0),
+            'utf8',
+          );
+        } catch {
+          // 事件面写失败不影响投递语义（只影响 ops 读数）
+        }
+      };
+      // W2b：开关开着但端口没接 ⇒ 必须出声（否则「永不唤醒且查无原因」）
+      if (
+        wakeScopes.length > 0 &&
+        !(
+          typeof rawAgentInbox === 'object' &&
+          rawAgentInbox !== null &&
+          typeof (rawAgentInbox as { send?: unknown }).send === 'function'
+        )
+      ) {
+        // `PluginHost` 没有 logger 面（见 packages/core/src/types/plugin.ts:102-109）⇒ 用 console.warn。
+        console.warn(
+          'doc-subscription: wakeScopes 非空但 agentInbox 未注入（或形状不符）⇒ wake 整链休眠、不派发',
+        );
+      }
+      if (
+        wakeScopes.length > 0 &&
+        typeof rawAgentInbox === 'object' &&
+        rawAgentInbox !== null &&
+        typeof (rawAgentInbox as { send?: unknown }).send === 'function'
+      ) {
+        const port = rawAgentInbox as {
+          send: (
+            target: string,
+            body: string,
+            meta: unknown,
+          ) => Promise<{ ok: boolean; message_id?: string; status?: string }>;
+          stateOf: (target: string) => Promise<string>;
+        };
+        // 缓存 probe（P1）：未知/抛错 ⇒ busy（fail-closed）；dispatch 前 await refresh
+        // F4：映射表在 `wake-runtime.ts`（唯一真相，单测直接断言）
+        const probe = createCachedWakeProbe(async (target) =>
+          mapWakeState(await port.stateOf(target)),
+        );
+        // 同步 `WakeInbox.deliver` ← 异步端口：端口未绑定/同步抛错 ⇒ throw（闸门记
+        // delivery_failed）；异步失败落端口 `recent()`（不改 WakeInbox 签名）。
+        // F2：闸门报 `woken` ＝「已交传输层」；`ok=false`/抛错 ⇒ 事件面 `delivery_failed`，不重试。
+        const inbox: WakeInbox = createEventRecordingInbox(port, (row: WakeEventRow) => {
+          appendWakeEvent(row);
+        });
+        const gate = new WakeGate(
+          WAKE_DEFAULTS,
+          { now: () => Date.now() },
+          probe as WakeProbe,
+          inbox,
+        );
+        // 装配级测试用：允许覆盖 tick 间隔（缺省仍 15 s，生产不传）
+        const rawInterval = (rawConfig as { wakeIntervalMs?: unknown } | null)?.wakeIntervalMs;
+        const runtime: WakeRuntime = installWakeRuntime({
+          gate,
+          probe: probe as WakeProbe,
+          ...(typeof rawInterval === 'number' && rawInterval > 0
+            ? { intervalMs: rawInterval }
+            : {}),
+          onEnd: (target, outcomes) => {
+            for (const o of outcomes) {
+              if (o === 'woken' || o === 'delivery_failed') {
+                // 末次投递快照与闸门日志对账（W3）：最近一次 send 的 message_id 在端口 recent()
+                void probe.refresh(target);
+              }
+            }
+          },
+        });
+        wakeRuntime = runtime;
+        wakeGate = gate;
+        const baseDispatch = createWakeDispatcher({ gate, probe: probe as WakeProbe });
+        wakeDispatchPort = {
+          // F1（dispatch 侧）：先刷新缓存再判状态，否则恒 busy ⇒ 永远 pending
+          async dispatch(input) {
+            await refreshProbeTargets(
+              probe as WakeProbe,
+              input.watches.map((w) => w.target),
+            );
+            baseDispatch.dispatch(input);
+          },
+        };
+        wakeScopesForHook = wakeScopes;
+      }
       if (mutePort !== undefined) mutePort.attach(store, toolDeps);
       host.registerTool(createSubscribeTool(toolDeps));
-      host.registerHook(createBeforeLlmHook(toolDeps));
+      // wake 端口只在装配到位时才并进去（缺省 ⇒ 实参形状与今天逐字一致）
+      host.registerHook(
+        createBeforeLlmHook(
+          wakeDispatchPort === undefined
+            ? toolDeps
+            : { ...toolDeps, wake: wakeDispatchPort, wakeScopes: wakeScopesForHook },
+        ),
+      );
       // auto-sub 同注入 live getter（q-doc-subscription-hot-gate 残留修复）：edit/write/read
       // 自动订阅的 cwd / maxFullBytes 热改即时生效，与手动 add / BeforeLlm 同一份活配置。
       host.registerHook(createAutoSubscribeHook({ boundary, store, config, liveConfig }));
@@ -336,6 +479,11 @@ export function createDocSubscriptionPlugin(options: DocSubscriptionPluginOption
       // 继续工作，见 script.ts 模块注释）。
       installedRunner?.dispose();
       installedRunner = undefined;
+      // wake 收口：先停 timer（W5 无泄漏），再 restart()（闸门 3：pending 清零、不补发）
+      wakeRuntime?.stop();
+      wakeRuntime = undefined;
+      wakeGate?.restart();
+      wakeGate = undefined;
       unsubscribeFriendEdges?.();
       unsubscribeFriendEdges = undefined;
       unsubscribeLifecycle?.();
