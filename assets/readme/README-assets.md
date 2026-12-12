@@ -28,12 +28,12 @@
 ### 2.0 交付范围（A14·每次 wave 增补时同步改写，不得留旧口径）
 
 - **本波并入 main 的图（8 张·逐字文件名）**：`01-chat-overview-zh.webp`、`01-chat-overview-en.webp`、`03-agent-states-zh.webp`、`03-agent-states-en.webp`、`04-agents-states-zh.webp`、`04-agents-states-en.webp`、`06-nodes-zh.webp`、`10-pending-zh.webp`。
-- **本波不并入的其余 14 项**（§2 表中除上述 4 项以外的全部条目，含 `#3`／`#4` 的中英两版）：仅存在于分支 `q-readme-shots`；其中 `#3`／`#4` 的判废版留痕为 `.rejected` 后缀文件（原因见 §2.2）。⇒ 在 main 的 `assets/readme/` 下**找不到这些文件是预期状态**，不是缺件。
+- **本波不并入的其余 14 项**（§2 表中除上述 **8** 项以外的全部条目）：仅存在于分支 `q-readme-shots`；其判废版留痕为 `.rejected` 后缀文件（原因见 §2.2）。⇒ 在 main 的 `assets/readme/` 下**找不到这些文件是预期状态**，不是缺件。
 - **增补规则**：wave-2／后续任一波并入新图时，本节与 §2.1 回执表**同一提交内改写**。
 
 > **版本时代标注（审计用）**：`feat/session-status-dot`（头像环 → 头像右上角圆点）**已并入 main**。
 > 本波（`2026-12-12`）已重拍 **`#1 zh`**（圆点时代）、**`#6 zh`**（R-26 fleet 行）、**`#10 zh`**（真实 2 条待批）、**`#1 en`**（英文合成对话）。
-> **`#3 / #4`（zh·en）仍是 `2026-12-08`（ring 时代基线 `6bf623ca`）的图**——差距与原因见 **§2.2**；
+> **`#3 / #4`（zh·en）已于本波（`2026-12-12`）重拍**：三态取自真实 run（`03:18:08.471Z`：`beta=running`／`alpha=completed`／`gamma`·`delta=waiting`／`main=pending`），760 窄视口、实际宽度 `1146`；详见 §2 行 3/4 与 §2.2。
 > `#1 en` 于 `10:35` **二次补拍定稿**：mock v7b 窗加入英文读触发词 `Take a look at` ⇒ 命中 `tool_calls(read)`，折叠块已在屏，两轮回复亦不再重复（§2.2 已同步）。
 > 旧值全部保留在 git 历史（`q-readme-shots-pre-rebase` = `2f0ace20`）便于审计。
 
