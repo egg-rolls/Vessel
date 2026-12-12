@@ -72,6 +72,107 @@ function mk() {
   return { clock, probe, inbox, gate };
 }
 
+describe('wake-wiring P1–P4 卡级门（q-wake-scope-per-card）', () => {
+  test('P1：同目录 3 张（wake／notify／无 front-matter）⇒ 命中只算 1、ids 只含可唤醒那张', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { scanExistence, pathId } = await import(
+      '../../plugins/context/doc-subscription/src/wake'
+    );
+    const dir = mkdtempSync(join(tmpdir(), 'wake-p1-'));
+    mkdirSync(dir, { recursive: true });
+    try {
+      writeFileSync(join(dir, 'a-wake.md'), '---\nwake: wake\n---\n');
+      writeFileSync(join(dir, 'b-notify.md'), '---\nwake: notify\n---\n');
+      writeFileSync(join(dir, 'c-bare.md'), '# 没有 front-matter\n');
+      const scan = scanExistence(dir);
+      expect(scan.total).toBe(1); // 被过滤的卡不参与命中数
+      expect(scan.hits.map((h) => pathId(h.path))).toEqual(['a-wake']);
+      expect(scan.hits.every((h) => h.wake === 'wake')).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('P2：非法 front-matter／拼错 `wakeed` ⇒ 不计入、不抛错', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { scanExistence, readWakeDirective } = await import(
+      '../../plugins/context/doc-subscription/src/wake'
+    );
+    const dir = mkdtempSync(join(tmpdir(), 'wake-p2-'));
+    mkdirSync(dir, { recursive: true });
+    try {
+      writeFileSync(join(dir, 'broken.md'), '---\nwake: [unclosed\n---\n');
+      writeFileSync(join(dir, 'typo.md'), '---\nwakeed: wake\n---\n');
+      writeFileSync(join(dir, 'nested.md'), '---\nmeta:\n  wake: wake\n---\n');
+      const scan = scanExistence(dir); // 不抛
+      expect(scan.total).toBe(0);
+      expect(scan.hits).toEqual([]);
+      expect(readWakeDirective('---\nwake: [unclosed\n---\n')).toBe('none');
+      expect(readWakeDirective('---\nwakeed: wake\n---\n')).toBe('none');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('P3：3 张全 notify ⇒ 零命中／零 pending／零 delivered（修前会按源全命中）', async () => {
+    // 对照：q-wake-scope-per-card 之前，`wakeScopes:['file']` 一开，该源下**所有**条目都进候选，
+    // 卡的 `wake: notify` 传不到 B ⇒ 3 张都会被算成命中并投递。本用例钉的就是这个回归。
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { scanExistence } = await import('../../plugins/context/doc-subscription/src/wake');
+    const dir = mkdtempSync(join(tmpdir(), 'wake-p3-'));
+    mkdirSync(dir, { recursive: true });
+    try {
+      for (const n of ['x', 'y', 'z'])
+        writeFileSync(join(dir, `${n}.md`), '---\nwake: notify\n---\n');
+      const scan = scanExistence(dir);
+      expect(scan.total).toBe(0);
+      expect(scan.hits).toEqual([]);
+      const { probe, inbox, gate } = mk();
+      probe.set(TARGET, 'idle');
+      expect(gate.onHit(NAME, TARGET, scan)).toBe<WakeOutcome>('skipped_notify_only');
+      expect(inbox.sent.length).toBe(0);
+      expect(gate.pendingCount()).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('P4：两道门为「与」——源不在白名单但卡 wake ⇒ 不唤醒；两者都满足 ⇒ 唤醒', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { scanExistence, wakeWatchesFromEntries } = await import(
+      '../../plugins/context/doc-subscription/src/wake'
+    );
+    const dir = mkdtempSync(join(tmpdir(), 'wake-p4-'));
+    mkdirSync(dir, { recursive: true });
+    try {
+      writeFileSync(join(dir, 'a-wake.md'), '---\nwake: wake\n---\n');
+      const scan = scanExistence(dir);
+      expect(scan.total).toBe(1); // 第一道门（卡）通过
+      // 第二道门（源白名单）不通过 ⇒ 观察项为空 ⇒ 连 dispatch 都不会发生
+      expect(
+        wakeWatchesFromEntries([{ source: 'health', path: join(dir, 'a-wake.md') }], ['file']),
+      ).toEqual([]);
+      // 两道门都通过 ⇒ 观察项 1 条
+      const ok = wakeWatchesFromEntries(
+        [{ source: 'file', path: join(dir, 'a-wake.md') }],
+        ['file'],
+      );
+      expect(ok.length).toBe(1);
+      expect(ok[0]?.dir).toBe(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('wake-wiring ⓪ 观察项构造（W3a／W3b）', () => {
   test('W3a：`source:"file"` 条目 ⇒ 扫描根 = dirname(path)', async () => {
     const { wakeWatchesFromEntries } = await import(

@@ -35,7 +35,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 // ── 目标状态 ────────────────────────────────────────────────────────────────
@@ -138,6 +138,37 @@ export function clipScan(hits: readonly WakeHit[], limit: number): WakeScan {
 }
 
 /**
+ * 卡级唤醒指令（A 面卡的 YAML front-matter `wake:`）。**fail-closed**：
+ * 缺字段／`notify`／`none`／拼错（如 `wakeed`）／front-matter 非法 ⇒ 不计入命中（q-wake-scope-per-card）。
+ */
+export type WakeDirective = 'wake' | 'notify' | 'none';
+
+/** 只认 `---` 包起来的第一段 front-matter 里的**顶层** `wake:`（缩进/嵌套一律不认）。 */
+export function readWakeDirective(text: string): WakeDirective {
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/u.exec(text);
+  if (fm === null) return 'none';
+  const body = fm[1] ?? '';
+  for (const line of body.split(/\r?\n/u)) {
+    const kv = /^wake\s*:\s*(.+?)\s*$/u.exec(line);
+    if (kv === null) continue;
+    const value = (kv[1] ?? '').replace(/^["']|["']$/gu, '').toLowerCase();
+    if (value === 'wake') return 'wake';
+    if (value === 'notify') return 'notify';
+    return 'none'; // 其他值（含 none / 拼错）一律不计
+  }
+  return 'none';
+}
+
+/** 读文件得指令；读不到/front-matter 非法 ⇒ `'none'`（不抛）。 */
+export function readWakeDirectiveOfFile(path: string): WakeDirective {
+  try {
+    return readWakeDirective(readFileSync(path, 'utf8'));
+  } catch {
+    return 'none';
+  }
+}
+
+/**
  * 存在性检测：目录里**存在**匹配文件即事件（真 `statSync`，不是缓存/cursor）。
  * 只读目录、不写盘；`depth` 固定 1 层（不做递归，防大目录）。
  */
@@ -150,6 +181,11 @@ export interface ScanExistenceOptions {
   wake?: boolean;
   /** 卡 owner 读法（默认不读 front-matter，返回 undefined）。 */
   ownerOf?: (path: string) => string | undefined;
+  /**
+   * 卡级 `wake:` 指令读法（q-wake-scope-per-card）。**缺省真读 front-matter**；
+   * 只有返回 `'wake'` 的卡才计入命中（`notify`/`none`/缺失/解析失败一律**不计入**，fail-closed）。
+   */
+  directiveOf?: (path: string) => WakeDirective;
   /** 目录读不到时是否抛（默认 false ⇒ 返回空 scan，不制造假事件）。 */
   strict?: boolean;
 }
@@ -158,6 +194,7 @@ export function scanExistence(dir: string, opts: ScanExistenceOptions = {}): Wak
   const suffix = opts.suffix ?? '.md';
   const limit = opts.limit ?? WAKE_DEFAULTS.scanLimit;
   const wake = opts.wake ?? true;
+  const directiveOf = opts.directiveOf ?? readWakeDirectiveOfFile;
   let names: string[];
   try {
     names = readdirSync(dir);
@@ -176,6 +213,8 @@ export function scanExistence(dir: string, opts: ScanExistenceOptions = {}): Wak
       continue; // 竞态删除 ⇒ 跳过（不制造事件）
     }
     if (!st.isFile()) continue;
+    // ★ 卡级门（第一道）：只有 `wake: wake` 的卡计入命中；被过滤的卡**不参与命中数与 ids**
+    if (wake && directiveOf(path) !== 'wake') continue;
     const owner = opts.ownerOf?.(path);
     hits.push({
       path,

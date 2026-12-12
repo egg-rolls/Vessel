@@ -329,7 +329,7 @@ describe('q-subscription-wake · 真文件系统（原型未验项）', () => {
     const dir = mkdtempSync(join(tmpdir(), 'vessel-wake-scan-'));
     try {
       for (let i = 0; i < 5; i += 1) {
-        writeFileSync(join(dir, `card-${i}.md`), `# card ${i}\n`);
+        writeFileSync(join(dir, `card-${i}.md`), `---\nwake: wake\n---\n\n# card ${i}\n`);
       }
       writeFileSync(join(dir, 'ignore.txt'), 'x');
       const full = scanExistence(dir);
@@ -351,10 +351,10 @@ describe('q-subscription-wake · 真文件系统（原型未验项）', () => {
     const dir = mkdtempSync(join(tmpdir(), 'vessel-wake-recheck-'));
     try {
       const file = join(dir, 'card-0.md');
-      writeFileSync(file, 'a');
+      writeFileSync(file, '---\nwake: wake\n---\na');
       const s = scanExistence(dir);
       expect(recheckStillPresent(s.hits)).toBe(true);
-      writeFileSync(file, 'ab'); // size 变
+      writeFileSync(file, '---\nwake: wake\n---\nab'); // size 变
       expect(recheckStillPresent(s.hits)).toBe(false);
       const s2 = scanExistence(dir);
       expect(recheckStillPresent(s2.hits)).toBe(true);
