@@ -249,3 +249,71 @@ describe('A7–A10 维护与原子落盘', () => {
     }
   });
 });
+
+describe('A9 实例隔离（不同 stateDir·同一集合名）', () => {
+  test('两个 store 互不可见，generation 独立推进', async () => {
+    const d1 = tmp();
+    const d2 = tmp();
+    try {
+      const s1 = storeAt(d1);
+      const s2 = storeAt(d2);
+      await s1.upsert([{ id: 'only-in-1', vector: vec((i) => i + 1), text: 'one' }]);
+      await s2.upsert([{ id: 'only-in-2', vector: vec((i) => i + 2), text: 'two' }]);
+
+      const q = vec((i) => i + 1);
+      const r1 = await s1.query(q, { topK: 10 });
+      const r2 = await s2.query(q, { topK: 10 });
+      expect(r1.hits.map((h) => h.id)).toEqual(['only-in-1']);
+      expect(r2.hits.map((h) => h.id)).toEqual(['only-in-2']); // 看不到对方的
+      expect((await s1.stats()).collection).toBe((await s2.stats()).collection); // 同名集合
+
+      // generation 各自独立推进
+      expect(await s1.generation()).toBe(1);
+      expect(await s2.generation()).toBe(1);
+      await s1.upsert([{ id: 'another-in-1', vector: vec((i) => i + 3), text: 'three' }]);
+      expect(await s1.generation()).toBe(2);
+      expect(await s2.generation()).toBe(1); // 不受影响
+      expect((await s2.stats()).counts.vectors).toBe(1);
+    } finally {
+      rmSync(d1, { recursive: true, force: true });
+      rmSync(d2, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('A5b 字节上限（max_collection_bytes）', () => {
+  test('超上限 ⇒ collection_bytes_exceeded；generation 与 counts.vectors 均不变（不部分写入）', async () => {
+    const dir = tmp();
+    try {
+      const probe = storeAt(dir);
+      await probe.upsert([{ id: 'a', vector: vec(() => 1), text: 'alpha' }]);
+      const st = await probe.stats();
+      const totalBytes = st.bytes.vectors + st.bytes.chunks + st.bytes.offsets;
+      const genBefore = await probe.generation();
+
+      // 余量只够「不增长」：再写一条必然超限
+      const capped = storeAt(dir, { max_collection_bytes: totalBytes + 5 });
+      const err = await capped
+        .upsert([{ id: 'b', vector: vec(() => 2), text: 'beta-beta-beta' }])
+        .then(() => undefined)
+        .catch((e: unknown) => e as StoreError);
+      expect(err).toBeInstanceOf(StoreError);
+      expect(err?.code).toBe('collection_bytes_exceeded');
+      expect(err?.detail?.bytes).toBeGreaterThan(totalBytes + 5);
+      // 不部分写入
+      expect(await capped.generation()).toBe(genBefore);
+      expect((await capped.stats()).counts.vectors).toBe(1);
+      // 且旧代仍可读（没被半途破坏）
+      expect(
+        (
+          await capped.query(
+            vec(() => 1),
+            { topK: 5 },
+          )
+        ).hits.map((h) => h.id),
+      ).toEqual(['a']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
