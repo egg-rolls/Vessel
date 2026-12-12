@@ -644,4 +644,4 @@ Button 默认 12→11.5、部分 tracking / 行高取最近 token、Markdown 标
 **结论（不影响正确性，属既定 SWR 权衡）**：
 - **在同一页面内发起 run**（先在 `#/agents` 打开页面，再 `runs.start`）⇒ 名册在**约一个采样间隔（实测 ≈0.5 s）**内把该 agent 翻成 `running`。
 - **在页面之外发起 run**（RPC / 另一端 / CLI）⇒ 页面挂载时 `run.started` 已经发完、事件水位不覆盖，只能等 **≤60 s 的轮询基线**，期间屏上仍是上一次成功拉取的快照。
-- ⇒ **要在截图/演示里同屏看到 `running`，请在页内起 run**；跨端起 run 时「状态看起来没变」是预期行为，**不是缺陷**（`data-status` 还会经 `normalizeStatus()` 归一化：未知值 → `pending`、`active` → `running`，因此**不能用 `data-status` 反推原始 `member.state`**）。
+- ⇒ **要在截图/演示里同屏看到 `running`，请在页内起 run**；跨端起 run 时「状态看起来没变」是预期行为，**不是缺陷**（`data-status` 还会经 `normalizeStatus()` 归一化：未知值 → `pending`（`StatusKind` 归一，胶囊文案仍显示原文）、`active` → `running`，因此**不能用 `data-status` 反推原始 `member.state`**）。
