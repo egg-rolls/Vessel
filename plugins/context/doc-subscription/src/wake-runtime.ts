@@ -172,6 +172,7 @@ export function createEventRecordingInbox(
         });
         throw new Error('agent_inbox_unbound');
       }
+      const ack = (meta as { ack?: (ok: boolean) => void } | undefined)?.ack;
       const settle = (ok: boolean, extra: { message_id?: string; reason?: string }): void => {
         append({
           ts: Date.now(),
@@ -182,6 +183,8 @@ export function createEventRecordingInbox(
           ...(extra.message_id !== undefined ? { message_id: extra.message_id } : {}),
           ...(extra.reason !== undefined ? { reason: extra.reason } : {}),
         });
+        // 回执给闸门：只有成功才推进「唤醒专用基线」（q-wake-duplicate-after-cooldown D2/D3）
+        ack?.(ok);
       };
       void port
         .send(target, body, meta)

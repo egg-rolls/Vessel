@@ -38,6 +38,9 @@ class FakeClock {
   now(): number {
     return this.t;
   }
+  advance(ms: number): void {
+    this.t += ms;
+  }
 }
 class FakeProbe implements WakeProbe {
   private states = new Map<string, WakeTargetState>();
@@ -71,6 +74,94 @@ function mk() {
   const gate = new WakeGate({ ...WAKE_DEFAULTS }, clock, probe, inbox, () => true);
   return { clock, probe, inbox, gate };
 }
+
+describe('wake-wiring D1–D4 去重基线（q-wake-duplicate-after-cooldown）', () => {
+  /** 会回执的假端口：`ack` 由 `createEventRecordingInbox` 在 send 成功后回调。 */
+  function wire(initial: 'ok' | 'fail') {
+    const events: WakeEventRow[] = [];
+    let mode = initial;
+    let sends = 0;
+    const port = {
+      async send() {
+        sends += 1;
+        return mode === 'ok'
+          ? { ok: true, message_id: `m-${sends}`, status: 'accepted' }
+          : { ok: false, code: 'send_failed' };
+      },
+    };
+    const inbox = createEventRecordingInbox(port, (r) => events.push(r));
+    const clock = new FakeClock(NOW0);
+    const probe = new FakeProbe();
+    probe.set(TARGET, 'idle');
+    const gate = new WakeGate(WAKE_DEFAULTS, clock, probe, inbox, () => true);
+    return {
+      events,
+      gate,
+      clock,
+      probe,
+      sends: () => sends,
+      setMode: (m: 'ok' | 'fail') => {
+        mode = m;
+      },
+    };
+  }
+
+  test('D1：同 rev 跨冷却 ⇒ 0 新事件（基线推进后不再唤醒）', async () => {
+    const w = wire('ok');
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('woken');
+    await Bun.sleep(10);
+    w.clock.advance(6 * 60_000);
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('dedupe_same_rev');
+    await Bun.sleep(10);
+    expect(w.sends()).toBe(1);
+    expect(w.events.filter((e) => e.event === 'wake_delivered').length).toBe(1);
+  });
+
+  test('D2：rev 变 ⇒ 冷却后恰 1 条且基线推进（再同 rev 则 0 条）', async () => {
+    const w = wire('ok');
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('woken');
+    await Bun.sleep(10);
+    w.clock.advance(6 * 60_000);
+    // rev 变（size/mtime 都变 ⇒ 指纹变）
+    expect(
+      w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md', { size: 99, mtime: NOW0 - 5 })])),
+    ).toBe<WakeOutcome>('woken');
+    await Bun.sleep(10);
+    w.clock.advance(6 * 60_000);
+    expect(
+      w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md', { size: 99, mtime: NOW0 - 5 })])),
+    ).toBe<WakeOutcome>('dedupe_same_rev');
+    await Bun.sleep(10);
+    expect(w.sends()).toBe(2); // 两次真投递（不是 3 次）
+  });
+
+  test('D3：admit ok:false ⇒ delivery_failed 且基线不变（允许下次再试）', async () => {
+    const w = wire('fail');
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('woken'); // 闸门语义＝已交传输层
+    await Bun.sleep(20);
+    expect(w.events.filter((e) => e.event === 'delivery_failed').length).toBe(1);
+    w.clock.advance(6 * 60_000);
+    // 基线未推进 ⇒ 同 rev 再命中仍是 woken（失败可重试）
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('woken');
+    await Bun.sleep(20);
+    expect(w.sends()).toBe(2);
+  });
+
+  test('D4：冷却与去重正交——冷却内改 rev 也只是 cooldown；冷却外同 rev 才是 dedupe', async () => {
+    const w = wire('ok');
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('woken');
+    await Bun.sleep(10);
+    w.clock.advance(60_000); // 冷却内
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/b.md')]))).toBe<WakeOutcome>('cooldown'); // rev 变了也不发
+    w.clock.advance(5 * 60_000); // 冷却外
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/b.md')]))).toBe<WakeOutcome>('woken'); // 新 rev ⇒ 发
+    await Bun.sleep(10); // 等传输层回执推进基线
+    w.clock.advance(6 * 60_000); // 再次冷却外
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/b.md')]))).toBe<WakeOutcome>('dedupe_same_rev'); // 同 rev ⇒ 不发
+    await Bun.sleep(10);
+    expect(w.sends()).toBe(2);
+  });
+});
 
 describe('wake-wiring P1–P4 卡级门（q-wake-scope-per-card）', () => {
   test('P1：同目录 3 张（wake／notify／无 front-matter）⇒ 命中只算 1、ids 只含可唤醒那张', async () => {

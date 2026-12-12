@@ -66,6 +66,11 @@ export interface WakeDeliveryMeta {
   kind: 'wake' | 'digest';
   ids: readonly string[];
   subscription: string;
+  /**
+   * 传输层回执（q-wake-duplicate-after-cooldown）：`ok=true` 才推进**唤醒专用基线**。
+   * 失败不推进（`delivery_failed` 允许下次再试），因此 `deliver()` 签名不变。
+   */
+  ack?: (ok: boolean) => void;
 }
 export interface WakeInbox {
   /** 投递失败必须 throw（闸门据此记 `delivery_failed`，不重试、不生成本地假成功）。 */
@@ -251,6 +256,7 @@ export type WakeOutcome =
   | 'pending'
   | 'cooldown'
   | 'reminder'
+  | 'dedupe_same_rev'
   | 'throttled_digest'
   | 'suppressed_self'
   | 'dropped_state'
@@ -273,6 +279,8 @@ interface PendingWake {
   ids: string[];
   hitAt: number;
   truncated: boolean;
+  /** 命中时的指纹：run 结束投递成功后用它推进唤醒基线（D1/D2）。 */
+  fingerprint?: string;
 }
 interface BudgetBucket {
   windowStart: number;
@@ -284,7 +292,8 @@ export class WakeGate {
   readonly log: WakeLogRow[] = [];
   private readonly pending = new Map<string, PendingWake>();
   private readonly lastWakeAt = new Map<string, number>();
-  private readonly lastFingerprint = new Map<string, string>();
+  /** 唤醒专用基线（=上次**投递成功**的指纹）。**与 ambient 的 notified_rev 分离**。 */
+  private readonly wakeBaseline = new Map<string, string>();
   private readonly budget = new Map<string, BudgetBucket>();
   private readonly lastDigestAt = new Map<string, number>();
   private readonly counters = new Map<WakeOutcome, number>();
@@ -338,6 +347,7 @@ export class WakeGate {
         ids: merged,
         hitAt: prev?.hitAt ?? now,
         truncated: scan.truncated || (prev?.truncated ?? false),
+        fingerprint: wakeFingerprint(scan.hits),
       });
       return this.record(
         name,
@@ -357,15 +367,14 @@ export class WakeGate {
 
     // ---- 闸门 5：指纹幂等 ----
     const fp = wakeFingerprint(scan.hits);
-    const sameFp = this.lastFingerprint.get(key) === fp;
+    const sameAsDelivered = this.wakeBaseline.get(key) === fp;
     if (inCooldown) {
-      this.lastFingerprint.set(key, fp);
-      return this.record(name, target, 'cooldown', `fp_same=${sameFp}`);
+      // 冷却不推进基线（基线只由「投递成功」推进）
+      return this.record(name, target, 'cooldown', `same_as_delivered=${sameAsDelivered}`);
     }
-    if (sameFp) {
-      this.lastFingerprint.set(key, fp);
-      this.lastWakeAt.set(key, now);
-      return this.deliver(name, target, wakeIds, scan.truncated, 'reminder');
+    if (sameAsDelivered) {
+      // ★ D1：同一 rev 跨冷却**不再唤醒**（旧实现这里会发 reminder ⇒ 窗口里被吵两次）
+      return this.record(name, target, 'dedupe_same_rev', 'baseline_unchanged');
     }
 
     // ---- 闸门 6：小时预算 ----
@@ -390,19 +399,16 @@ export class WakeGate {
       ? wakeIds
       : hits.filter((h) => h.wake === 'wake' && h.owner !== target).map((h) => pathId(h.path));
     if (finalIds.length === 0 && selfOwned > 0) {
-      this.lastFingerprint.set(key, fp);
       return this.record(name, target, 'suppressed_self', `self=${selfOwned}`);
     }
 
     // ---- 闸门 8：发送前复检 ----
     if (!this.recheck(hits)) {
-      this.lastFingerprint.set(key, fp);
       return this.record(name, target, 'dropped_gone');
     }
 
-    this.lastFingerprint.set(key, fp);
     this.lastWakeAt.set(key, now);
-    return this.deliver(name, target, finalIds, scan.truncated, 'woken');
+    return this.deliver(name, target, finalIds, scan.truncated, 'woken', fp, key);
   }
 
   /** run 结束：把 pending 发**一次**（闸门 2）。 */
@@ -423,8 +429,20 @@ export class WakeGate {
       const body = `[订阅:${p.name}] ${p.ids.length} 张卡等你：${p.ids.join(', ')}${
         p.truncated ? '（目录过大·已截断）' : ''
       }`;
+      const fpAtHit = p.fingerprint;
       try {
-        this.inbox.deliver(target, body, { kind: 'wake', ids: p.ids, subscription: p.name });
+        this.inbox.deliver(target, body, {
+          kind: 'wake',
+          ids: p.ids,
+          subscription: p.name,
+          ...(fpAtHit !== undefined
+            ? {
+                ack: (ok: boolean): void => {
+                  if (ok) this.wakeBaseline.set(key, fpAtHit);
+                },
+              }
+            : {}),
+        });
         this.lastWakeAt.set(key, now);
         out.push(this.record(p.name, target, 'woken', 'from_pending'));
       } catch {
@@ -470,12 +488,26 @@ export class WakeGate {
     ids: string[],
     truncated: boolean,
     outcome: WakeOutcome,
+    fp?: string,
+    key?: string,
   ): WakeOutcome {
     const body = `[订阅:${name}] ${ids.length} 张卡等你：${ids.join(', ')}${
       truncated ? '（目录过大·已截断）' : ''
     }`;
     try {
-      this.inbox.deliver(target, body, { kind: 'wake', ids, subscription: name });
+      this.inbox.deliver(target, body, {
+        kind: 'wake',
+        ids,
+        subscription: name,
+        // D2／D3：只有传输层回执 ok 才推进唤醒基线；失败保持原基线（可重试）
+        ...(fp !== undefined && key !== undefined
+          ? {
+              ack: (ok: boolean): void => {
+                if (ok) this.wakeBaseline.set(key, fp);
+              },
+            }
+          : {}),
+      });
       return this.record(name, target, outcome, `ids=${ids.length}`);
     } catch {
       return this.record(name, target, 'delivery_failed'); // 边界 14：不重试、不假成功

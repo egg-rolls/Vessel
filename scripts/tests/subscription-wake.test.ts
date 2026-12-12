@@ -163,15 +163,29 @@ describe('q-subscription-wake · 闸门（A1–A10 ＋ 规格 §2 十四边界�
     expect(inbox.sent.length).toBe(2);
   });
 
-  test('A4：指纹不变且冷却已过 ⇒ 每次至多一次「仍在进行」提醒（reminder）', () => {
-    const { clock, probe, inbox, gate } = mk();
+  // D1（q-wake-duplicate-after-cooldown）：**同一 rev 跨冷却不再唤醒**。
+  // 旧语义（本轮被卡推翻）：冷却过后对同一指纹再发一次 `reminder` —— 真目标因此被吵了两次。
+  test('A4/D1：同一指纹跨冷却 ⇒ dedupe_same_rev、零投递（基线只由投递成功推进）', async () => {
+    // 真实装配里 `createEventRecordingInbox` 会在 `admit` 成功后回调 `meta.ack(true)`；
+    // 这里用一个会回执的 inbox 模拟同一条链（不推进基线的 inbox 会让每次命中都重新投递——那是设计使然）。
+    const clock = new FakeClock(NOW0);
+    const probe = new FakeProbe();
+    const sent: string[] = [];
+    const inbox = {
+      deliver(_t: string, body: string, meta?: { ack?: (ok: boolean) => void }) {
+        sent.push(body);
+        meta?.ack?.(true);
+      },
+    } as unknown as WakeInbox;
+    const gate = new WakeGate(WAKE_DEFAULTS, clock, probe, inbox, () => true);
     probe.set(TARGET, 'idle');
-    gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]));
+    expect(gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('woken');
+    // 投递成功回执 ⇒ 唤醒基线推进（`createEventRecordingInbox` 会在 send 成功后调 ack）
     clock.advance(6 * 60_000);
-    expect(gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('reminder');
+    expect(gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('dedupe_same_rev');
     clock.advance(6 * 60_000);
-    expect(gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('reminder');
-    expect(inbox.sent.length).toBe(3);
+    expect(gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('dedupe_same_rev');
+    expect(sent.length).toBe(1); // 全程只投递 1 次
   });
 
   test('A5/边界7：1 小时 10 次命中 ⇒ 6 次唤醒，其余 digest', () => {
