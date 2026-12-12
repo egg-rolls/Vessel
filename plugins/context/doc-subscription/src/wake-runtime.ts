@@ -132,6 +132,10 @@ export async function refreshProbeTargets(
 export interface WakeEventRow {
   ts: number;
   event: 'wake_delivered' | 'delivery_failed' | 'wake_state_unknown';
+  /** 投递语义（事件面缺口：判件时区分 `wake`／`digest`）。 */
+  kind?: 'wake' | 'digest';
+  /** 闸门判定结果（例：`woken`／`throttled_digest`／`delivery_failed`）。 */
+  outcome?: string;
   id: string;
   target: string;
   channel: 'inbox';
@@ -160,7 +164,10 @@ export function createEventRecordingInbox(
 ): WakeInbox {
   return {
     deliver(target, body, meta) {
-      const ids = ((meta as { ids?: readonly string[] } | undefined)?.ids ?? []).join(',');
+      const metaTyped = meta as
+        | { ids?: readonly string[]; kind?: 'wake' | 'digest'; outcome?: string }
+        | undefined;
+      const ids = (metaTyped?.ids ?? []).join(',');
       if (port === undefined) {
         append({
           ts: Date.now(),
@@ -177,6 +184,8 @@ export function createEventRecordingInbox(
         append({
           ts: Date.now(),
           event: ok ? 'wake_delivered' : 'delivery_failed',
+          ...(metaTyped?.kind !== undefined ? { kind: metaTyped.kind } : {}),
+          ...(metaTyped?.outcome !== undefined ? { outcome: metaTyped.outcome } : {}),
           id: ids,
           target,
           channel: 'inbox',

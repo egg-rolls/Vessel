@@ -163,6 +163,54 @@ describe('wake-wiring D1–D4 去重基线（q-wake-duplicate-after-cooldown）'
   });
 });
 
+describe('wake-wiring E1–E2 事件面可判（spec §2-5：无 reminder）', () => {
+  function wire() {
+    const events: WakeEventRow[] = [];
+    let sends = 0;
+    const port = {
+      async send() {
+        sends += 1;
+        return { ok: true, message_id: `m-${sends}`, status: 'accepted' };
+      },
+    };
+    const inbox = createEventRecordingInbox(port, (r) => events.push(r));
+    const clock = new FakeClock(NOW0);
+    const probe = new FakeProbe();
+    probe.set(TARGET, 'idle');
+    const gate = new WakeGate(WAKE_DEFAULTS, clock, probe, inbox, () => true);
+    return { events, gate, clock, sends: () => sends };
+  }
+
+  test('E1：同指纹跨两个冷却窗 ⇒ wake → dedupe_same_rev（**无 reminder**），事件数 1', async () => {
+    const w = wire();
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('woken');
+    await Bun.sleep(10);
+    w.clock.advance(6 * 60_000);
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('dedupe_same_rev');
+    w.clock.advance(6 * 60_000);
+    expect(w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]))).toBe<WakeOutcome>('dedupe_same_rev');
+    await Bun.sleep(10);
+    expect(w.events.length).toBe(1); // 全程只有一条事件
+    expect(w.events.map((e) => e.kind)).toEqual(['wake']); // 没有 reminder
+    expect(w.sends()).toBe(1);
+  });
+
+  test('E2：事件行必须含 `kind`/`outcome`（`grep -c ""kind"" == 事件数`）', async () => {
+    const w = wire();
+    w.gate.onHit(NAME, TARGET, scan([hit('/t/a.md')]));
+    await Bun.sleep(10);
+    w.clock.advance(6 * 60_000);
+    w.gate.onHit(NAME, TARGET, scan([hit('/t/b.md', { size: 42 })])); // 指纹变 ⇒ 第二次真投递
+    await Bun.sleep(10);
+    const rows = w.events as Array<{ kind?: string; outcome?: string; event?: string }>;
+    expect(rows.length).toBe(2);
+    expect(rows.filter((r) => r.kind !== undefined).length).toBe(rows.length); // grep -c '"kind"' == 事件数
+    expect(rows.filter((r) => r.outcome !== undefined).length).toBe(rows.length);
+    expect(rows.map((r) => r.kind)).toEqual(['wake', 'wake']);
+    expect(rows.map((r) => r.outcome)).toEqual(['woken', 'woken']);
+  });
+});
+
 describe('wake-wiring P1–P4 卡级门（q-wake-scope-per-card）', () => {
   test('P1：同目录 3 张（wake／notify／无 front-matter）⇒ 命中只算 1、ids 只含可唤醒那张', async () => {
     const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');

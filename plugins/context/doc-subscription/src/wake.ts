@@ -63,7 +63,10 @@ export interface WakeClock {
 
 /** 投递端口：复用既有 inbox 消息通道（**不**新造 UI、**不**新增 RPC）。 */
 export interface WakeDeliveryMeta {
+  /** 事件面用：一次投递的语义（`wake`＝有新内容；`digest`＝预算合并）。 */
   kind: 'wake' | 'digest';
+  /** 闸门判定结果（事件面 `outcome` 字段；判件时一眼区分「为什么发」）。 */
+  outcome?: WakeOutcome;
   ids: readonly string[];
   subscription: string;
   /**
@@ -386,7 +389,12 @@ export class WakeGate {
       this.lastDigestAt.set(target, now);
       const body = `[订阅:${name}] 摘要：${wakeIds.length} 张卡等你（预算已满，合并通知）：${wakeIds.join(', ')}`;
       try {
-        this.inbox.deliver(target, body, { kind: 'digest', ids: wakeIds, subscription: name });
+        this.inbox.deliver(target, body, {
+          kind: 'digest',
+          outcome: 'throttled_digest',
+          ids: wakeIds,
+          subscription: name,
+        });
       } catch {
         return this.record(name, target, 'delivery_failed', 'digest');
       }
@@ -433,6 +441,7 @@ export class WakeGate {
       try {
         this.inbox.deliver(target, body, {
           kind: 'wake',
+          outcome: 'woken',
           ids: p.ids,
           subscription: p.name,
           ...(fpAtHit !== undefined
@@ -497,6 +506,7 @@ export class WakeGate {
     try {
       this.inbox.deliver(target, body, {
         kind: 'wake',
+        outcome,
         ids,
         subscription: name,
         // D2／D3：只有传输层回执 ok 才推进唤醒基线；失败保持原基线（可重试）
