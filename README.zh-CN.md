@@ -210,6 +210,14 @@ bun run dev:web                     # 开发：http://127.0.0.1:5173
 
 ![Web 控制台 · 待处理条带：选中 agent 的排队条目](assets/readme/10-pending-zh.webp)
 
+![Web 控制台 · Agent 花名册行与状态胶囊（等待确认 / 运行中 / 已完成）](assets/readme/03-agent-states-zh.webp)
+
+![英文界面：Agent 花名册行与状态胶囊（等待确认 / 运行中 / 已完成）](assets/readme/03-agent-states-en.webp)
+
+![Web 控制台 · Agent 花名册整页：筛选条与显示计数](assets/readme/04-agents-states-zh.webp)
+
+![英文界面：Agent 花名册整页——筛选条与显示计数](assets/readme/04-agents-states-en.webp)
+
 ### Headless 提问（退出码 3）
 
 `vessel --run` 中模型调用 `ask` 时，进程不等待人类：请求写入

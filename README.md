@@ -208,6 +208,14 @@ Main routes (hash router, all under `#/`):
 
 ![Chinese UI: pending inbox strip — queued items for the selected agent](assets/readme/10-pending-zh.webp)
 
+![Chinese UI: agent roster rows with per-agent state chips (waiting / running / completed)](assets/readme/03-agent-states-zh.webp)
+
+![Agent roster rows with per-agent state chips (waiting / running / completed)](assets/readme/03-agent-states-en.webp)
+
+![Chinese UI: agents page — roster with filter bar and counts](assets/readme/04-agents-states-zh.webp)
+
+![Agents page — roster with filter bar and counts](assets/readme/04-agents-states-en.webp)
+
 ### Headless ask (exit code 3)
 
 When the model calls `ask` during `vessel --run`, the process does not wait for a human: the request is written to

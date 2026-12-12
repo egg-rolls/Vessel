@@ -27,8 +27,8 @@
 
 ### 2.0 交付范围（A14·每次 wave 增补时同步改写，不得留旧口径）
 
-- **本波并入 main 的图（4 张·逐字文件名）**：`01-chat-overview-zh.webp`、`01-chat-overview-en.webp`、`06-nodes-zh.webp`、`10-pending-zh.webp`。
-- **本波不并入的其余 18 项**（§2 表中除上述 4 项以外的全部条目，含 `#3`／`#4` 的中英两版）：仅存在于分支 `q-readme-shots`；其中 `#3`／`#4` 的判废版留痕为 `.rejected` 后缀文件（原因见 §2.2）。⇒ 在 main 的 `assets/readme/` 下**找不到这些文件是预期状态**，不是缺件。
+- **本波并入 main 的图（8 张·逐字文件名）**：`01-chat-overview-zh.webp`、`01-chat-overview-en.webp`、`03-agent-states-zh.webp`、`03-agent-states-en.webp`、`04-agents-states-zh.webp`、`04-agents-states-en.webp`、`06-nodes-zh.webp`、`10-pending-zh.webp`。
+- **本波不并入的其余 14 项**（§2 表中除上述 4 项以外的全部条目，含 `#3`／`#4` 的中英两版）：仅存在于分支 `q-readme-shots`；其中 `#3`／`#4` 的判废版留痕为 `.rejected` 后缀文件（原因见 §2.2）。⇒ 在 main 的 `assets/readme/` 下**找不到这些文件是预期状态**，不是缺件。
 - **增补规则**：wave-2／后续任一波并入新图时，本节与 §2.1 回执表**同一提交内改写**。
 
 > **版本时代标注（审计用）**：`feat/session-status-dot`（头像环 → 头像右上角圆点）**已并入 main**。
@@ -43,10 +43,10 @@
 | 1 | `01-chat-overview-en.webp` | 1392×1450 | 60.9 KB | 同上·英文界面＋**英文合成对话内容**（2026-12-12 重拍·补拍定稿）：`Sample session · plan review` 两轮英文对话，**含折叠 `read` 工具块**（mock 英文读触发词 `Take a look at` → `tool_calls(read)`）；两轮回复分别为「Read the sample data — 3 records…」「The draft is in the sample folder, awaiting review.」 |
 | 2 | `02-composer-chips-zh.webp` | 1400×168 | 9.1 KB | 输入框 chips 放大裁切：文件附件按钮／`＋ 引用会话`／`chat-model`／`思考: 自动` |
 | 2 | `02-composer-chips-en.webp` | 1400×168 | 9.6 KB | 同上·英文（`+ Reference` / `chat-model` / `Thinking: Auto`） |
-| 3 | `03-agent-states-zh.webp` | 1316×300 | 13.8 KB | **成员行**三态并排（760px 视口重拍后裁切：左缘留 16 CSS px 内边距、不含表头、不切字符）：等待确认（`!`）／运行中（`◐`）／已完成（`✓`），均含 `成员 · demo-node · demo-team · chat-model` |
-| 3 | `03-agent-states-en.webp` | 1316×300 | 15.5 KB | 同上·英文（Waiting for approval / Running / Completed） |
-| 4 | `04-agents-states-zh.webp` | 1316×530 | 23.5 KB | Agent 列表（含完整表头，左缘留 16 CSS px 内边距）：main 待执行 / gamma 等待确认 / beta 运行中 / alpha 已完成，四行均「成员」＋模型＋团队 |
-| 4 | `04-agents-states-en.webp` | 1316×530 | 25.0 KB | 同上·英文 |
+| 3 | `03-agent-states-zh.webp` | 1146×265 | 15.8 KB | **名册行三态并排**（2026-12-12 重拍·760 视口·`--sel ul.roster-tree`）：`beta 运行中`（`data-status=running`）／`alpha 已完成`（`completed`）／`gamma`·`delta 等待确认`（`waiting`）；真实 run 造态，非摆拍 |
+| 3 | `03-agent-states-en.webp` | 1146×217 | 12.2 KB | 同上·英文（Running／Completed／Waiting for approval；`data-status` 原文见 §2.2） |
+| 4 | `04-agents-states-zh.webp` | 1392×580 | 35.3 KB | Agent 列表整页（2026-12-12 重拍·760 视口·含筛选条与「显示 N/N」）：main 待执行 / beta 运行中 / alpha 已完成 / gamma·delta 等待确认，均含「成员」＋模型＋团队 |
+| 4 | `04-agents-states-en.webp` | 1392×580 | 31.9 KB | 同上·英文 |
 | 7 | `07-kanban-zh.webp` | 2360×890 | 42.1 KB | 看板（裁到内容区）：三列「待办 2 / 进行中 2 / 已完成 1」，5 张合成卡带 owner 与进度 |
 | 7 | `07-kanban-en.webp` | 2360×800 | 42.5 KB | 同上·英文（列名来自看板数据，故另备 en 板 `workspace/demo-team-en`） |
 | 14 | `14-mobile-chat-zh.webp` | 780×1688 | 64.4 KB | 移动窄屏 390×844@2x：底部导航（会话/团队/我的）＋对话含折叠工具块＋输入框 chips |
@@ -80,7 +80,7 @@ provider 指向 ops 预置 mock（`9421`，cap 20，慢回合 30s，`D:/…/TEMP
 | `#1 zh` | 重拍（1440×1000，`--sel body` 全屏 hero） | ✅ 已更新（圆点时代；含真实 `read` 工具块） |
 | `#6 zh` | 重拍（1440×1000，默认 main） | ✅ 已更新（fleet 第二行在屏） |
 | `#10 zh` | 重拍（1440×1000，`--sel body`） | ✅ 已更新（真实 2 条待批） |
-| `#3 zh/en`、`#4 zh/en` | **未替换（判废留痕）** | ⚠️ 保留 `12-08` 旧图。本波实拍两版被**判废**（三态缺 `running`）：`03-agent-states-zh.rejected.webp`（1360×506·23.9 KB·sha12 `e28d5f8b45f3`·24,502 B）、`04-agents-states-zh.rejected.webp`（1392×984·44.0 KB·sha12 `797913abfce6`·45,048 B），原件与中间 png 留在 `TEMP/scratch/readme-shots/raw/`。`data-status` 实测 `["pending","completed","completed","waiting","waiting"]`（缺 `running`；beta 的 30s 慢回合在页面刷新窗口外结束），按「禁摆拍」不自造第三态 |
+| `#3 zh/en`、`#4 zh/en` | **已重拍（2026-12-12·真实 run·760 视口）** | 现版本已含 `running` 三态（见 §2 行 3/4 与 §2.1）。以下为历史：早期两版实拍被**判废**（三态缺 `running`）。本波实拍两版被**判废**（三态缺 `running`）：`03-agent-states-zh.rejected.webp`（1360×506·23.9 KB·sha12 `e28d5f8b45f3`·24,502 B）、`04-agents-states-zh.rejected.webp`（1392×984·44.0 KB·sha12 `797913abfce6`·45,048 B），原件与中间 png 留在 `TEMP/scratch/readme-shots/raw/`。`data-status` 实测 `["pending","completed","completed","waiting","waiting"]`（缺 `running`；beta 的 30s 慢回合在页面刷新窗口外结束），按「禁摆拍」不自造第三态 |
 | `#1 en` | 重拍（1440×**1500**，`--sel body`）＋二次补拍 | ✅ 已更新定稿：英文语料两轮在屏 **且含折叠 `read` 工具块**（ops 在 v7b 窗加入英文读触发词 `Take a look at`→`tool_calls(read)`，补拍成功；两轮回复也不再重复） |
 
 **#10 取景口径变更（如实记录）**：本页用默认 `main` 裁切时正文左缘被切（`--sel main` 实测把
@@ -116,10 +116,10 @@ provider 指向 ops 预置 mock（`9421`，cap 20，慢回合 30s，`D:/…/TEMP
 | `01-chat-overview-en.webp` | 1392×1450 | 60.9 KB | 12-12 10:35 | `442ce4a776aa` |
 | `02-composer-chips-zh.webp` | 1400×168 | 9.1 KB | 12-08 20:34 | `de585446959d` |
 | `02-composer-chips-en.webp` | 1400×168 | 9.6 KB | 12-08 20:34 | `c886a64efbae` |
-| `03-agent-states-zh.webp` | 1316×300 | 13.8 KB | 12-08 21:08 | `556883a839f0` |
-| `03-agent-states-en.webp` | 1316×300 | 15.5 KB | 12-08 21:08 | `ccd9b1b7ed2b` |
-| `04-agents-states-zh.webp` | 1316×530 | 23.5 KB | 12-08 21:08 | `db4409aed904` |
-| `04-agents-states-en.webp` | 1316×530 | 25.0 KB | 12-08 21:08 | `e9b90d805171` |
+| `03-agent-states-zh.webp` | 1146×265 | 15.8 KB | 12-12 11:18 | `8868e2ac34f9` |
+| `03-agent-states-en.webp` | 1146×217 | 12.2 KB | 12-12 11:14 | `bc77c7f172a0` |
+| `04-agents-states-zh.webp` | 1392×580 | 35.3 KB | 12-12 11:18 | `3618d98ecdbe` |
+| `04-agents-states-en.webp` | 1392×580 | 31.9 KB | 12-12 11:14 | `939a3d3f833d` |
 | `05-teams-zh.webp` | 1392×704 | 16.7 KB | 12-08 21:32 | `9e5cfc291fc7` |
 | `06-nodes-zh.webp` | 1392×339 | 6.6 KB | 12-12 09:55 | `677540e4706f` |
 | `07-kanban-zh.webp` | 1400×731 | 18.4 KB | 12-08 21:03 | `9270735a5e17` |
