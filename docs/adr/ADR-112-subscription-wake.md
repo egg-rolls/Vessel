@@ -20,7 +20,7 @@ doc-subscription 插件的五个源当前全部声明 `delivery: 'ambient'`（`p
 
 - `SourceModule.delivery` 扩为 `'ambient' | 'wake'`；**未声明 = ambient 逐字不变**（既有订阅、既有源行为零变化）。
 - `wake` 是**订阅条目级显式 opt-in**：只有显式声明 `wake` 的条目才可能唤醒；卡用 front-matter `wake: notify|wake|none` 表达「该卡命中是否可唤醒」。
-- 装配期断言同步放宽为二值并集校验（**不改 = 模块加载即 throw**）：`sources.ts:217`／`peer-source.ts:57`／`bus-source.ts:56`／`agent-assembly.ts:81`。
+- 装配期断言：**只放宽 `sources.ts:217`** 为接受 `'ambient' | 'wake'`，并加注释「仅 doc-subscription 源允许 wake」；`peer-source.ts:57`／`bus-source.ts:56`／`agent-assembly.ts:81` **保持 ambient-only、不放宽**——它们是 **notice 注入族**（总线/对等通知），不是订阅源；放宽等于让「总线/对等」也走 wake，会把「一次唤醒＝一次 turn」的预算面扩大到不可控。（PM 判件前置·2026-12-12）
 - 不污染论证：ambient 入口＝上下文注入（零 run），wake 入口＝inbox 投递（起 run）。**入口不同，不得混用一个 delivery**。
 
 ## 决定 2（唤醒的权威闸门·顺序短路）
