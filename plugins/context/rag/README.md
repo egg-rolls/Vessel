@@ -18,3 +18,51 @@
 - `src/rerank.ts`：`RerankPort` 与两种实现（`lexical` 本地确定性 / `http` 可注入 fetch，`shape: scores_in_order | results_index_score`）。
 - `src/port.ts` / `src/store-file.ts`：存储端口与文件实现（L3，卡片 `rag-store-file`）。
 - `src/chunker.ts` / `src/ingest.ts`：摄取侧（L2，卡片 `rag-ingest-incremental`）。
+
+## 配置面（L6，可复制片段 · 不含任何真实密钥）
+
+```yaml
+plugins:
+  - name: rag
+    config:
+      enabled: true
+      # main 裁 2026-12-12：**必须显式绝对路径**、无缺省根（缺省即拒），
+      # 归一化（realpath 解 .. / symlink / junction）后必须落在 allowedRoots 内。
+      stateDir: /abs/path/to/fleets/<fleet>/rag
+      embedding:
+        shape: openai-compatible        # openai-compatible | ollama | custom
+        base_url: https://embed.example/v1
+        endpoint: /embeddings            # ollama 用 /api/embed
+        model: your-embedding-model
+        dim: 1024                        # 数字；'auto' 需 K1 探针后 pin（当前卡只接受数字）
+        api_key_env: YOUR_EMBED_API_KEY  # 只写变量名；写密钥字面量 ⇒ 装配期拒绝
+        batch: 32
+        timeout_ms: 20000
+        retry: 2
+      collections:
+        - name: notes                    # ^[a-z0-9][a-z0-9_-]{1,31}$
+          paths: ["/abs/corpus/notes", "/abs/corpus/journal"]   # 绝对路径；同闸 deny
+          include: ["**/*.md", "**/*.txt"]
+          exclude: [".git/**", "node_modules/**", "**/dist/**"]
+          chunk: { chars: 800, overlap: 120, min_chars: 80 }
+      retrieval:
+        top_k: 40
+        top_n: 8
+        min_score: 0.70                  # 见下方凡例
+        min_score_floor: 0.55
+        rerank: { kind: none, weight: 0.5 }   # none | lexical | http（http 需 url+score_range）
+        keyword_scan_max_chunks: 20000
+        max_return_chars: 4000
+        hit_text_chars: 800
+      limits:
+        max_files_per_run: 200
+        max_file_bytes: 1048576
+        max_chunks_per_file: 400
+        run_budget_ms: 120000
+        max_vectors_per_collection: 20000
+```
+
+装配期两道闸（main 裁 `2026-12-12`，都要）：工具壳装配期复用 `buildPathBoundary` ⇒ 命中打
+`collection_denied`、不装配；**插件层真闸**——`store-file.ts` 构造目录与 `ingest.ts` 写台账/扫描语料
+**之前**调注入的 `PathGuard`，**生产模式未注入即拒**（fail-closed；`ask` 亦拒，后台写面无确认通道）。
+本插件**不读取任何 `VESSEL_*` 环境变量**、无缺省数据根。

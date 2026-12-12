@@ -96,6 +96,12 @@ export interface IngestorOptions {
   limits?: Partial<IngestLimits>;
   /** 假时钟注入点（A8 用；缺省 `Date.now`）。 */
   now?: () => number;
+  /**
+   * `rag-tool-config`（main 裁 `2026-12-12`）第二道闸：**登记语料根 / mkdir 之前**调用，
+   * 非 allow 须抛错（fail-closed）。缺省 undefined = 裸宿主（旧用例零回归）；
+   * 插件装配路径恒注入（`boundary.ts:makeStoreGuard`）。
+   */
+  guard?: (target: string) => void;
 }
 
 export interface IngestOptions {
@@ -125,6 +131,8 @@ function readLedger(opts: IngestorOptions): Ledger {
 
 function writeLedger(opts: IngestorOptions, ledger: Ledger): void {
   const p = ledgerPathOf(opts);
+  // 第二道闸（A14）：台账目录 mkdir 之前过边界（抛错即整轮不写）。
+  opts.guard?.(join(opts.state_dir, 'rag', 'collections', opts.collection));
   mkdirSync(join(opts.state_dir, 'rag', 'collections', opts.collection), { recursive: true });
   writeFileSync(p, `${JSON.stringify(ledger, null, 2)}\n`, 'utf8');
 }
@@ -158,6 +166,8 @@ export function createIngestor(opts: IngestorOptions) {
   return {
     /** 唯一入口（v1 手动）：`rag_admin ingest <paths...>`。 */
     async ingest(paths: readonly string[], run: IngestOptions = {}): Promise<IngestResult> {
+      // 第二道闸（A16）：语料根同一套 deny；被拒**不索引**（store 计数不增）。
+      for (const root of paths) opts.guard?.(root);
       const started = now();
       const budget = run.run_budget_ms ?? Number.POSITIVE_INFINITY;
       const ledger = readLedger(opts);

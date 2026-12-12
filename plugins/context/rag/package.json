@@ -1,0 +1,121 @@
+{
+  "name": "@vessel-agent/rag",
+  "version": "0.1.0",
+  "description": "Local RAG: file-based vector store + `rag_search` / `rag_admin` tools (single embedding entry, no padding)",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/egg-rolls/Vessel.git",
+    "directory": "plugins/context/rag"
+  },
+  "engines": {
+    "bun": ">=1.3.9"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@vessel-agent/basic-tools": "workspace:*",
+    "@vessel-agent/core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "vessel": {
+    "id": "rag",
+    "name": "RAG",
+    "version": "0.1.0",
+    "description": "Local retrieval-augmented generation over configured corpora. Two tools: rag_search (absolute-threshold retrieval) and rag_admin (ingest/status/forget).",
+    "side": "backend",
+    "contributes": {
+      "settings": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "titleKey": "rag.settings.enabled",
+          "descriptionKey": "rag.settings.enabled.desc",
+          "order": 10
+        },
+        "model": {
+          "type": "string",
+          "default": "",
+          "titleKey": "rag.settings.model",
+          "descriptionKey": "rag.settings.model.desc",
+          "order": 20
+        },
+        "dim": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "titleKey": "rag.settings.dim",
+          "descriptionKey": "rag.settings.dim.desc",
+          "order": 30
+        },
+        "min_score": {
+          "type": "number",
+          "default": 0.7,
+          "minimum": 0,
+          "maximum": 1,
+          "titleKey": "rag.settings.min_score",
+          "descriptionKey": "rag.settings.min_score.desc",
+          "order": 40
+        },
+        "top_k": {
+          "type": "integer",
+          "default": 40,
+          "minimum": 1,
+          "maximum": 200,
+          "titleKey": "rag.settings.top_k",
+          "descriptionKey": "rag.settings.top_k.desc",
+          "order": 50
+        },
+        "top_n": {
+          "type": "integer",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 50,
+          "titleKey": "rag.settings.top_n",
+          "descriptionKey": "rag.settings.top_n.desc",
+          "order": 60
+        }
+      },
+      "i18n": {
+        "en": {
+          "rag.settings.enabled": "Enable RAG",
+          "rag.settings.enabled.desc": "Master switch (default off = zero behaviour: no tools, no directories, no requests).",
+          "rag.settings.model": "Embedding model id",
+          "rag.settings.dim": "Embedding dimension (must match the index generation)",
+          "rag.settings.min_score": "Relevance threshold P (0.70 equals cos>=0.40)",
+          "rag.settings.top_k": "Recall pool size",
+          "rag.settings.top_n": "Max returned chunks"
+        },
+        "zh-CN": {
+          "rag.settings.enabled": "启用 RAG",
+          "rag.settings.enabled.desc": "总开关（缺省关闭＝零行为：不注册工具、不建目录、不发请求）。",
+          "rag.settings.model": "embedding 模型 id",
+          "rag.settings.dim": "embedding 维度（必须与索引代一致）",
+          "rag.settings.min_score": "相关性阈值 P（0.70 等价于 cos≥0.40）",
+          "rag.settings.top_k": "召回池大小",
+          "rag.settings.top_n": "最多返回条数"
+        }
+      }
+    },
+    "permissions": {
+      "fs": [],
+      "net": [],
+      "process": false,
+      "secrets": false,
+      "events": [],
+      "rpc": []
+    }
+  }
+}

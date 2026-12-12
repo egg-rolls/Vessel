@@ -95,6 +95,8 @@ export class FileVectorStore implements VectorStorePort {
     this.maxBytes = opts.max_collection_bytes ?? 1024 * 1024 * 1024;
     this.staleAfterMs = opts.stale_after_ms ?? 24 * 60 * 60 * 1000;
     this.beforeSwap = opts.before_swap_rename;
+    // 第二道闸（`rag-tool-config` A14）：构造目录**之前**过边界；抛错则一个字节都不落盘。
+    opts.guard?.(this.dir);
     mkdirSync(this.dir, { recursive: true });
   }
 

@@ -127,4 +127,10 @@ export interface FileStoreOptions {
   stale_after_ms?: number;
   /** A3 注入点：在 `rename` 前 await（真并发窗口）。 */
   before_swap_rename?: () => Promise<void> | void;
+  /**
+   * `rag-tool-config`（main 裁 `2026-12-12`）第二道闸的注入点：**构造目录之前**调用；
+   * 非 `allow` 须抛错（fail-closed）。缺省 undefined = 裸宿主（旧用例零回归）；
+   * 插件装配路径**恒注入**（`boundary.ts:makeStoreGuard`）。
+   */
+  guard?: (dir: string) => void;
 }
