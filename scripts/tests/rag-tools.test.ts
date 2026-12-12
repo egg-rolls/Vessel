@@ -69,7 +69,6 @@ function makeHarness(
     enabled: opts.enabled ?? true,
     stateDir,
     embedding: {
-      shape: 'openai-compatible',
       base_url: 'http://stub.invalid/v1',
       model: 'stub-8',
       dim: DIM,

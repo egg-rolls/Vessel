@@ -1,8 +1,11 @@
 /**
  * `rag-embedding-http` · 唯一出网点（规格 §3.2／§4.1／§5 D9／D12）
  *
- * 职责只有四件：把文本按 `batch` 分批、按 `shape` 拼请求、把响应**按 `index` 重排回输入顺序**、
- * 把失败分成四个码。**原样透传**（不归一化、不截断、不补零——归一化在存储写侧）。
+ * 职责只有四件：把文本按 `batch` 分批、按 **OpenAI 兼容** `POST {base_url}/embeddings` 发请求、
+ * 把响应**按 `index` 重排回输入顺序**、把失败分成四个码。**原样透传**（不归一化、不截断、不补零）。
+ *
+ * 用户裁 `2026-12-12`：**只有 OpenAI 兼容一条路**（`{data:[{embedding,index}]}`）；
+ * 原生与旧版端点、自定义字段映射一律不支持（配置期拒绝）。
  *
  * 冻结口径（PM `2026-12-12`）：
  * - 返回**顺序严格对齐输入**；长度不符/少一条 ⇒ `embedding_bad_response`，绝不返回部分结果；
@@ -17,13 +20,10 @@
 import { type EmbeddingPin, readPin, writePin } from './dim-pin';
 import type { EmbeddingErrorCode, EmbeddingPort } from './types';
 
-export type EmbeddingShape = 'openai-compatible' | 'ollama' | 'custom';
-
 /** 与 K5 配置块同形（结构类型，避免与 `config.ts` 互相依赖）。 */
 export interface EmbeddingHttpConfig {
-  shape?: EmbeddingShape;
+  /** 端点固定为 `{base_url}/embeddings`（OpenAI 兼容）。 */
   base_url: string;
-  endpoint?: string;
   model: string;
   dim: number | 'auto';
   api_key_env?: string;
@@ -32,9 +32,6 @@ export interface EmbeddingHttpConfig {
   batch?: number;
   timeout_ms?: number;
   retry?: number;
-  headers?: Record<string, string>;
-  /** 自定义字段映射：`texts`/`model`/`embeddings`（点路径，`[]` 表示数组遍历）。 */
-  field_map?: Record<string, string>;
 }
 
 export type EmbeddingFetch = (
@@ -119,23 +116,10 @@ interface EmbeddingRow {
   embedding: number[];
 }
 
-/** 三种 shape 的响应抽取（字段映射表在 `field_map`）。 */
-function parseRows(
-  shape: EmbeddingShape,
-  body: unknown,
-  fieldMap: Record<string, string>,
-): EmbeddingRow[] {
-  if (shape === 'ollama') {
-    const key = fieldMap.embeddings ?? 'embeddings';
-    const rows = pluck(body, key);
-    return rows.map((row) => ({
-      embedding: Array.isArray(row) ? row.filter((x): x is number => typeof x === 'number') : [],
-    }));
-  }
-  const embeddingPath = fieldMap.embeddings ?? 'data[].embedding';
-  const indexPath = fieldMap.index ?? 'data[].index';
-  const embeddings = pluck(body, embeddingPath);
-  const indices = pluck(body, indexPath);
+/** OpenAI 兼容响应抽取：`{data:[{embedding,index}]}`（唯一支持形状）。 */
+function parseRows(body: unknown): EmbeddingRow[] {
+  const embeddings = pluck(body, 'data[].embedding');
+  const indices = pluck(body, 'data[].index');
   return embeddings.map((row, i) => ({
     embedding: Array.isArray(row) ? row.filter((x): x is number => typeof x === 'number') : [],
     ...(typeof indices[i] === 'number' ? { index: indices[i] as number } : {}),
@@ -179,8 +163,6 @@ export function makeEmbeddingPort(
   const batch = config.batch ?? 32;
   const timeoutMs = config.timeout_ms ?? 20_000;
   const retry = config.retry ?? 2;
-  const shape: EmbeddingShape = config.shape ?? 'openai-compatible';
-  const fieldMap = config.field_map ?? {};
   const probeText = opts.probeText ?? DEFAULT_PROBE_TEXT;
   const stateDir = opts.stateDir;
   const doFetch: EmbeddingFetch =
@@ -202,16 +184,11 @@ export function makeEmbeddingPort(
   let inFlight = 0;
 
   function endpointUrl(): string {
-    const fallback = shape === 'ollama' ? '/api/embed' : '/embeddings';
-    const suffix = config.endpoint ?? fallback;
-    return `${config.base_url.replace(/\/+$/u, '')}${suffix.startsWith('/') ? '' : '/'}${suffix}`;
+    return `${config.base_url.replace(/\/+$/u, '')}/embeddings`;
   }
 
   function authHeader(): Record<string, string> {
-    const headers: Record<string, string> = {
-      'content-type': 'application/json',
-      ...(config.headers ?? {}),
-    };
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (config.api_key_env !== undefined && config.api_key_env !== '') {
       const value = process.env[config.api_key_env];
       if (value === undefined || value === '') {
@@ -228,8 +205,7 @@ export function makeEmbeddingPort(
   }
 
   function requestBody(texts: readonly string[]): string {
-    const textsKey = fieldMap.texts ?? 'input';
-    return JSON.stringify({ model: config.model, [textsKey]: texts });
+    return JSON.stringify({ model: config.model, input: texts });
   }
 
   /** 一批：带重试/超时/429；返回**按输入顺序**的向量。 */
@@ -281,7 +257,7 @@ export function makeEmbeddingPort(
         } catch {
           throw new EmbeddingError('embedding_bad_response', '响应不是 JSON');
         }
-        return align(parseRows(shape, parsed, fieldMap), texts.length);
+        return align(parseRows(parsed), texts.length);
       } catch (error) {
         if (error instanceof EmbeddingError) throw error;
         if ((error as Error).name === 'AbortError') {
@@ -414,6 +390,7 @@ export function makeEmbeddingPort(
       texts: readonly string[],
       callOpts?: { signal?: AbortSignal },
     ): Promise<number[][]> {
+      if (texts.length === 0) return []; // 空输入：不探 dim、不发请求（卡范围 3）
       await ensureDim(callOpts?.signal);
       const out: number[][] = [];
       for (let i = 0; i < texts.length; i += batch) {

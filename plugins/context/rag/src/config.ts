@@ -22,17 +22,8 @@ import { RETRIEVE_DEFAULTS } from './retrieve';
 export const RAG_PLUGIN_ID = 'rag';
 export const RAG_COLLECTION_NAME_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
 
-export type EmbeddingShape = 'openai-compatible' | 'ollama' | 'custom';
-export const EMBEDDING_SHAPES: readonly EmbeddingShape[] = [
-  'openai-compatible',
-  'ollama',
-  'custom',
-];
-
 export interface RagEmbeddingConfig {
-  shape: EmbeddingShape;
   base_url: string;
-  endpoint: string;
   model: string;
   /** 数字，或 `'auto'`（首次探针后 pin；K1）。 */
   dim: number | 'auto';
@@ -40,8 +31,6 @@ export interface RagEmbeddingConfig {
   batch: number;
   timeout_ms: number;
   retry: number;
-  headers: Record<string, string>;
-  field_map: Record<string, string>;
 }
 
 export interface RagCollectionConfig {
@@ -147,14 +136,6 @@ function strList(v: unknown): string[] | undefined {
   return v.filter((x): x is string => typeof x === 'string');
 }
 
-function strMap(v: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!isRec(v)) return out;
-  for (const [k, val] of Object.entries(v)) if (typeof val === 'string') out[k] = val;
-  return out;
-}
-
-/** 单条 collection 解析；返回 `{config}` 或 `{rejected}`。 */
 function parseCollection(
   raw: unknown,
   seen: Set<string>,
@@ -225,34 +206,26 @@ function parseCollection(
   };
 }
 
-function parseEmbedding(
-  raw: unknown,
-  warnings: string[],
-): {
+function parseEmbedding(raw: unknown): {
   config: RagEmbeddingConfig;
   fatal?: RagConfigFatal;
 } {
   const rec = isRec(raw) ? raw : {};
-  const shapeRaw = str(pick(rec, 'shape'), 'openai-compatible');
-  if (!EMBEDDING_SHAPES.includes(shapeRaw as EmbeddingShape)) {
-    warnings.push(`embedding.shape "${shapeRaw}" 非白名单，回落 openai-compatible`);
-  }
-  const shape = EMBEDDING_SHAPES.includes(shapeRaw as EmbeddingShape)
-    ? (shapeRaw as EmbeddingShape)
-    : 'openai-compatible';
+  // 用户裁 2026-12-12：embedding **只支持 OpenAI 兼容** `POST {base_url}/embeddings`。
+  // 旧键（shape/endpoint/field_map/headers）一律装配期拒绝——不静默忽略，避免「看着配了其实没生效」。
+  const legacy = ['shape', 'endpoint', 'field_map', 'fieldMap', 'headers'].filter(
+    (key) => rec[key] !== undefined,
+  );
   const dimRaw = pick(rec, 'dim');
-  const dim =
-    dimRaw === 'auto'
-      ? ('auto' as const)
-      : typeof dimRaw === 'number' && Number.isFinite(dimRaw) && dimRaw > 0
-        ? Math.round(dimRaw)
-        : 0;
   const config: RagEmbeddingConfig = {
-    shape,
     base_url: str(pick(rec, 'base_url', 'baseUrl'), ''),
-    endpoint: str(pick(rec, 'endpoint'), '') || (shape === 'ollama' ? '/api/embed' : '/embeddings'),
     model: str(pick(rec, 'model'), ''),
-    dim,
+    dim:
+      dimRaw === 'auto'
+        ? ('auto' as const)
+        : typeof dimRaw === 'number' && Number.isFinite(dimRaw) && dimRaw > 0
+          ? Math.round(dimRaw)
+          : 0,
     api_key_env: str(pick(rec, 'api_key_env', 'apiKeyEnv'), '') || undefined,
     batch: num(pick(rec, 'batch'), 32, { min: 1, max: 512, int: true }),
     timeout_ms: num(pick(rec, 'timeout_ms', 'timeoutMs'), 20_000, {
@@ -261,10 +234,17 @@ function parseEmbedding(
       int: true,
     }),
     retry: num(pick(rec, 'retry'), 2, { min: 0, max: 10, int: true }),
-    headers: strMap(pick(rec, 'headers')),
-    field_map: strMap(pick(rec, 'field_map', 'fieldMap')),
   };
-  // 密钥只写变量名（D12）：出现字面量 `api_key` ⇒ 配置拒绝（不静默脱敏、不读它）
+  if (legacy.length > 0) {
+    // 用规格既有 `config_*` 类码（config_invalid），不为本卡新造码
+    return {
+      config,
+      fatal: {
+        code: 'config_invalid',
+        message: `embedding.${legacy.join('/')} 已删除：只支持 OpenAI 兼容 POST {base_url}/embeddings（shape/endpoint/field_map/headers 不再接受）`,
+      },
+    };
+  }
   if (pick(rec, 'api_key', 'apiKey') !== undefined) {
     return {
       config,
@@ -427,7 +407,7 @@ export function parseRagConfig(raw: unknown): RagConfig {
   const stateDirRaw = pick(rec, 'stateDir', 'state_dir');
   const stateDir = typeof stateDirRaw === 'string' && stateDirRaw !== '' ? stateDirRaw : undefined;
 
-  const { config: embedding, fatal } = parseEmbedding(pick(rec, 'embedding'), warnings);
+  const { config: embedding, fatal } = parseEmbedding(pick(rec, 'embedding'));
 
   const collections: RagCollectionConfig[] = [];
   const rejectedCollections: RagRejectedCollection[] = [];

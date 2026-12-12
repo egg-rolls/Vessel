@@ -34,11 +34,10 @@ plugins:
       # 归一化（realpath 解 .. / symlink / junction）后必须落在 allowedRoots 内。
       stateDir: /abs/path/to/fleets/<fleet>/rag
       embedding:
-        shape: openai-compatible        # openai-compatible | ollama | custom
-        base_url: https://embed.example/v1
-        endpoint: /embeddings            # ollama 用 /api/embed
+        # embedding 只有 OpenAI 兼容一条路：POST {base_url}/embeddings
+        base_url: http://127.0.0.1:11434/v1   # ollama 的 OpenAI 兼容端点；OpenAI 则为 https://api.openai.com/v1
         model: your-embedding-model
-        dim: 1024                        # 数字；'auto' 需 K1 探针后 pin（当前卡只接受数字）
+        dim: 1024                        # 数字或 'auto'（首次探针后 pin 到 <stateDir>/rag/embedding.json）
         api_key_env: YOUR_EMBED_API_KEY  # 只写变量名；写密钥字面量 ⇒ 装配期拒绝
         batch: 32
         timeout_ms: 20000
@@ -65,6 +64,14 @@ plugins:
         run_budget_ms: 120000
         max_vectors_per_collection: 20000
 ```
+
+> **embedding 只支持 OpenAI 兼容端点**（用户裁 `2026-12-12`）：`POST {base_url}/embeddings`，响应 `{data:[{embedding,index}]}`。本机 ollama 用
+> ```yaml
+> base_url: http://127.0.0.1:11434/v1   # ollama 的 OpenAI 兼容端点
+> model: bge-m3
+> dim: auto
+> ```
+> 原生 `/api/embed`（嵌套 `embeddings`）、旧 `/api/embeddings`（单条）与自定义字段映射**均不支持**；配置里出现 `shape`／`endpoint`／`field_map`／`headers` 会在装配期 fail-loud（`config_invalid`）。
 
 装配期两道闸（main 裁 `2026-12-12`，都要）：工具壳装配期复用 `buildPathBoundary` ⇒ 命中打
 `collection_denied`、不装配；**插件层真闸**——`store-file.ts` 构造目录与 `ingest.ts` 写台账/扫描语料

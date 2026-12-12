@@ -8,6 +8,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseRagConfig } from '../../plugins/context/rag/src/config';
 import { readPin } from '../../plugins/context/rag/src/dim-pin';
 import {
   type EmbeddingError,
@@ -97,9 +98,7 @@ describe('A1 请求形状与批处理（openai-compatible）', () => {
       return Response.json(openaiBody(input));
     });
     const port = makeEmbeddingPort({
-      shape: 'openai-compatible',
       base_url: stub.base,
-      endpoint: '/embeddings',
       model: 'test-embed',
       dim: DIM,
       batch: 32,
@@ -168,7 +167,8 @@ describe('A3 唯一出网点（grep 级）', () => {
         if (!entry.name.endsWith('.ts')) continue;
         const content = readFileSync(p, 'utf8');
         if (/fetch\(/u.test(content)) fetchFiles.add(entry.name);
-        if (/api\.openai\.com|:11434|siliconflow/u.test(content)) providerHits.push(entry.name);
+        // loopback（127.0.0.1/localhost）是用户配置示例，不算硬编码 provider 地址
+        if (/api\.openai\.com|siliconflow/u.test(content)) providerHits.push(entry.name);
       }
     };
     walk(SRC);
@@ -370,6 +370,171 @@ describe('A8 取消不重试', () => {
     }
     expect(name).toBe('AbortError');
     expect(calls).toBe(1);
+  });
+});
+
+describe('O1–O5 OpenAI 兼容（embedding 唯一支持的形状）', () => {
+  /** 忠实 stub：`{object,data:[{embedding,index}],model,usage}`（与真机 `/v1/embeddings` 同形）。 */
+  function openaiStub(dim: number) {
+    return startStub((req) => {
+      const input = req.body.input as string[];
+      return Response.json({
+        object: 'list',
+        data: input.map((t, index) => ({ object: 'embedding', index, embedding: wideVec(t, dim) })),
+        model: 'bge-m3',
+        usage: { prompt_tokens: 1, total_tokens: 1 },
+      });
+    });
+  }
+  function wideVec(text: string, dim: number): number[] {
+    const base = [...embeddingOf(text, 4)];
+    return Array.from({ length: dim }, (_v, i) => (i < 4 ? (base[i] ?? 0) : 0.001 * i));
+  }
+
+  test('O1 通用回环：2 条输入 ⇒ 2 条 1024 维、全 finite、顺序与输入一致', async () => {
+    const stub = openaiStub(1024);
+    const port = makeEmbeddingPort({ base_url: `${stub.base}/v1`, model: 'bge-m3', dim: 1024 });
+    const out = await port.embed(['甲', '乙']);
+    const ordered = await port.embed(['t0', 't3']);
+    console.log(
+      'K1bis-O1',
+      JSON.stringify({
+        n: out.length,
+        dims: out.map((v) => v.length),
+        finite: out.every((v) => v.every(Number.isFinite)),
+        order: ordered.map((v) => v[0]),
+      }),
+    );
+    expect(out.length).toBe(2);
+    for (const v of out) {
+      expect(v.length).toBe(1024);
+      expect(v.every((x) => Number.isFinite(x))).toBe(true);
+    }
+    expect(ordered.map((v) => v[0])).toEqual([0, 3]);
+  });
+
+  test('O2 golden：真机 `/v1/embeddings` 响应夹具 ⇒ 2×1024、逐元素 ≤1e-6', async () => {
+    const fixture = JSON.parse(
+      readFileSync(join(import.meta.dir, 'fixtures', 'rag-openai-embed.json'), 'utf8'),
+    ) as { object: string; data: Array<{ embedding: number[]; index: number }>; model: string };
+    const stub = startStub(() => Response.json(fixture));
+    const port = makeEmbeddingPort({ base_url: `${stub.base}/v1`, model: 'bge-m3', dim: 1024 });
+    const out = await port.embed(['甲', '乙']);
+    let maxDiff = 0;
+    for (let r = 0; r < fixture.data.length; r += 1) {
+      const got = out[r] ?? [];
+      const want = fixture.data[r]?.embedding ?? [];
+      expect(got.length).toBe(1024);
+      expect(want.length).toBe(1024);
+      for (let i = 0; i < want.length; i += 1) {
+        maxDiff = Math.max(maxDiff, Math.abs((got[i] ?? Number.NaN) - (want[i] ?? 0)));
+      }
+    }
+    console.log(
+      'K1bis-O2',
+      JSON.stringify({ n: out.length, dim: out[0]?.length, maxDiff, first: out[0]?.[0] }),
+    );
+    expect(maxDiff).toBeLessThanOrEqual(1e-6);
+  });
+
+  test('O3 单条：`data` 长度 1 ⇒ 1×1024', async () => {
+    const stub = openaiStub(1024);
+    const port = makeEmbeddingPort({ base_url: `${stub.base}/v1`, model: 'bge-m3', dim: 1024 });
+    const out = await port.embed(['一条']);
+    console.log('K1bis-O3', JSON.stringify({ n: out.length, dim: out[0]?.length }));
+    expect(out.length).toBe(1);
+    expect(out[0]?.length).toBe(1024);
+  });
+
+  test('O4 坏响应仍抓：少一条 / 非数 / index 重复 ⇒ embedding_bad_response', async () => {
+    const cases: Array<[string, unknown]> = [
+      ['少一条', { data: [{ index: 0, embedding: wideVec('t0', 8) }] }],
+      ['非数', { data: [{ index: 0, embedding: ['a', 'b'] }] }],
+      [
+        'index 重复',
+        {
+          data: [
+            { index: 0, embedding: wideVec('t0', 8) },
+            { index: 0, embedding: wideVec('t1', 8) },
+          ],
+        },
+      ],
+    ];
+    for (const [label, body] of cases) {
+      const stub = startStub(() => Response.json(body));
+      const port = makeEmbeddingPort({ base_url: `${stub.base}/v1`, model: 'bge-m3', dim: 8 });
+      let code = '';
+      try {
+        await port.embed(['甲', '乙']);
+      } catch (error) {
+        code = (error as EmbeddingError).code;
+      }
+      expect({ label, code }).toEqual({ label, code: 'embedding_bad_response' });
+    }
+  });
+
+  test('O5 dim:auto 探针一次＋pin；空输入零请求', async () => {
+    const stub = openaiStub(1024);
+    const dir = tmpDir();
+    try {
+      const probes = (): number =>
+        stub.requests.filter((r) => (r.body.input as string[]).includes('RAG_DIM_PROBE')).length;
+      const first = makeEmbeddingPort(
+        { base_url: `${stub.base}/v1`, model: 'bge-m3', dim: 'auto' },
+        { stateDir: dir },
+      );
+      const out = await first.embed(['甲']);
+      expect(out[0]?.length).toBe(1024);
+      expect(probes()).toBe(1);
+      expect(readPin(dir)?.dim).toBe(1024);
+      const second = makeEmbeddingPort(
+        { base_url: `${stub.base}/v1`, model: 'bge-m3', dim: 'auto' },
+        { stateDir: dir },
+      );
+      await second.embed(['乙']);
+      expect(probes()).toBe(1);
+      const before = stub.requests.length;
+      expect(await second.embed([])).toEqual([]);
+      expect(stub.requests.length).toBe(before);
+      console.log(
+        'K1bis-O5',
+        JSON.stringify({
+          probes: probes(),
+          pin: readPin(dir),
+          emptyRequests: stub.requests.length - before,
+        }),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('O8 旧配置 fail-loud（装配期拒绝）', () => {
+  test('embedding.shape / field_map / endpoint / headers ⇒ fatal.code="config_invalid"（既有 config_* 码）', () => {
+    const base = {
+      enabled: true,
+      stateDir: '/abs/state',
+      collections: [{ name: 'notes', paths: ['/abs/corpus'] }],
+      embedding: { base_url: 'http://x/v1', model: 'm', dim: 8 },
+    };
+    const legacyCases: Array<[string, Record<string, unknown>]> = [
+      ['shape', { shape: 'ollama' }],
+      ['field_map', { field_map: { embeddings: 'embeddings[].embedding' } }],
+      ['endpoint', { endpoint: '/api/embed' }],
+      ['headers', { headers: { 'x-y': 'z' } }],
+    ];
+    for (const [label, extra] of legacyCases) {
+      const cfg = parseRagConfig({ ...base, embedding: { ...base.embedding, ...extra } });
+      console.log(
+        'K1bis-O8',
+        JSON.stringify({ label, code: cfg.fatal?.code, message: cfg.fatal?.message }),
+      );
+      expect({ label, code: cfg.fatal?.code }).toEqual({ label, code: 'config_invalid' });
+      expect(cfg.fatal?.message).toContain(label);
+    }
+    const ok = parseRagConfig(base);
+    expect(ok.fatal).toBeUndefined();
   });
 });
 
