@@ -16,6 +16,12 @@
 - 没有条目过阈 ⇒ `status='no_relevant'`（带 `threshold` 与 `max_score`），**不凑数**。
 - 返回只给 `path + start_line/end_line + 截断正文`（`hit_text_chars` 按 **Unicode 码点**计），全文用既有 `read` 工具。
 
+> **阈值标定**：`min_score` 默认 0.70（不为任何模型特调）。
+> 参考值：`bge-m3` 实测建议 0.75——依据 40 篇中文语料/490 chunks、5 问题×top3 共 15 个相关分落在 0.77–0.88（p50 0.819），
+> 跨主题句 (cos+1)/2 ≈ 0.713；**样本量小，属初值**。生产请按 `rag_admin status` 的 `score_histogram` 每模型/每语料各自标定。
+
+> **大文档**：单文件 chunk 数超过 `limits.max_chunks_per_file`（缺省 400，例如超大 `INDEX.md`）时，该文件会被记 `too_many_chunks` 并**整文件跳过**（`rag_admin status` 的 `errors` 可见；向量数不增、不截断索引）。需要索引这类文件请调高该上限或先拆分。
+
 ## 结构
 
 - `src/retrieve.ts`：R1–R11 管线（scope → 关键词硬过滤 → 候选 → rerank → 绝对归一化 → 阈值 → 排序截断 → 契约）。
