@@ -71,3 +71,14 @@ doc-subscription 插件的五个源当前全部声明 `delivery: 'ambient'`（`p
 ## 边界（不做）
 
 不改 `ambient` 默认行为；不新增 RPC/UI；不改既有消息卡片；不做跨节点唤醒（v1 只本节点）；不写实现（本 ADR 仅语义）。
+
+## 增补（2026-12-12）：装配面接线与状态探针
+
+> 触发：B 实现代码面 PASS（`5dcb5b34`），但装配面未接线（`new WakeGate` 仅在测试、`onRunEnded` 无生产调用方、`index.ts:328` 未注入）⇒ 生产零唤醒；已开卡 `q-subscription-wake-wiring`。PM 裁 **A**（注入 `agentInbox` 端口）＋**P1**（状态探针缓存）。本节只记录协议面口径，不改 B 的语义、不改码。
+
+1. **`agentInbox` 端口＝装配面 additive**：在 `src/plugin/plugin-config.ts` 注入，实现体**直接复用既有 `agents.send`**；只增一个内部依赖端口，**不新增 RPC 方法／权限档／错误码语义**；缺省不注入 ⇒ 既有装配**零回归**（未用 wake 的插件不认识该端口，行为逐字不变）。
+2. **run 结束检测＝周期探针，不是新 HookType**：缺省 15 s、`unref`（不阻止进程退出）、只探「有 pending 的 target」。**未采纳「扩 `HookType`」的理由**：`HookType` 现有五相位（`before_llm`／`after_llm`／`before_tool`／`after_tool`／`on_error`）属**协议面契约**，新增相位＝协议面变更（需 ADR＋main），且会把 run 生命周期暴露成插件可见钩子面，超出唤醒所需；周期探针是内部实现细节，可随时收敛、可测试。
+3. **状态探针＝异步源缓存快照**：`WakeProbe.stateOf` 保持**同步签名**（调用方不变），状态读走异步源的缓存快照；**退化口径：未知 ⇒ 按 busy fail-closed**（存 pending 不投递）；滞后上界＝最多一次 hook 调用／一个 tick。宁可晚一拍，不把「未知」当 idle 去唤醒。
+4. **对 B 判过文件的改动面＝只读新增**：`wake.ts` 只允许新增 `pendingTargets()` 与缓存接缝（只读查询）；**闸门 1–8 的判定分支与默认值不变**（冷却 5 min／预算 6／旧事件 10 min／`(订阅名,目标)` 独热键）。对判定分支的任何修改＝新变更，需重新判件。
+
+边界：本节不改码；A/P1 的实现归 backend-steward；协议面（HookType／RPC／权限档／错误码语义）**零变更**。
