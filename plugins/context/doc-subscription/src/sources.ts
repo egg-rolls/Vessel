@@ -214,8 +214,12 @@ export const directorySource: SourceModule<SubscriptionEntry, DirectoryDetectCon
  * 违反即 throw —— 装配失败可见，不静默降级。
  */
 for (const mod of [fileSource, healthSource, scriptSource, agentSource, directorySource]) {
-  if (mod.delivery !== 'ambient') {
-    throw new Error(`source-module invariant: ${mod.source} must be ambient in P1`);
+  // P2（q-subscription-wake，PM 裁 2026-12-12）：契约 `delivery` 已有 `'ambient' | 'wake'`
+  // 两族，装配断言从「必须 ambient」放宽为「ambient | wake」——**仅 doc-subscription 源允许
+  // wake**（唤醒预算面只在这里受控）。本插件五个 facade 仍是 `'ambient'`（:103/123/152/175/209
+  // 一字未改）；peer-source / bus-source / agent-assembly 三处保持 ambient-only，**不放宽**。
+  if (mod.delivery !== 'ambient' && mod.delivery !== 'wake') {
+    throw new Error(`source-module invariant: ${mod.source} must be ambient or wake`);
   }
   if (
     typeof mod.resolveTarget !== 'function' ||

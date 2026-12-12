@@ -84,6 +84,7 @@ import { observeTeamLogEntry, type TeamLogPort } from './team-log.js';
 // once 自动移除复用既有 remove 纯决策单源（feat/subscribe-once；不造第二删除链）。
 // 与 tool.ts 的 import 互为函数级引用（双方顶层均无对方求值依赖），ESM 循环安全。
 import { removeSubscriptionEntry } from './tool.js';
+import { type WakeDispatchPort, wakeWatchesFromEntries } from './wake.js';
 
 /** 与 read 工具同口径的单文件上限 */
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -119,6 +120,13 @@ export interface BeforeLlmHookDeps {
   registryStateOf?: (
     memberId: string,
   ) => Promise<AgentRegistryState | undefined> | AgentRegistryState | undefined;
+  /**
+   * wake 投递端口（q-subscription-wake，additive·**缺省不注入 ⇒ 整条 wake 路径休眠**）。
+   * 只有装配方显式注入 + `wakeScopes` 非空时才会被调用；`ambient` 环境注入分支一字未改。
+   */
+  wake?: WakeDispatchPort;
+  /** 允许走 wake 投递的源 scope 词（缺省空 ⇒ 没有源声明 `delivery: 'wake'`）。 */
+  wakeScopes?: readonly string[];
 }
 
 /** 一次观察结果 */
@@ -1233,6 +1241,27 @@ export function createBeforeLlmHook(deps: BeforeLlmHookDeps): Hook {
                 ? scriptSpecFor(entry, config).scope
                 : source,
         });
+      }
+
+      // ── wake 投递（q-subscription-wake，additive）────────────────────────────
+      // 顺序短路由 `wake.ts` 的 `WakeGate` 负责（闸门 1..8）；这里只是**接缝**：
+      // 未注入端口 / 无源声明 `delivery: 'wake'` ⇒ 一个调用都不发（零回归）。
+      // 放在 early-return **之前**：存在性检测每轮都要看，不能因为「本轮无变更」被跳过。
+      // 与 ambient 注入互斥：wake 走 inbox 消息，不写 `ctx.messages`。
+      if (deps.wake !== undefined) {
+        const watches = wakeWatchesFromEntries(
+          Object.values(state.subscriptions),
+          deps.wakeScopes ?? [],
+        );
+        if (watches.length > 0) {
+          await deps.wake.dispatch({
+            runId: runId ?? '',
+            sessionId: ctx.session_id ?? '',
+            agentId: ctx.agent_id ?? '',
+            now,
+            watches,
+          });
+        }
       }
 
       if (!dirty && oncePending.length === 0) return;
