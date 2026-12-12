@@ -230,6 +230,7 @@ export function createIngestor(opts: IngestorOptions) {
         rev: string;
         size: number;
         mtime_ms: number;
+        stale: string[];
       }> = [];
 
       // ── 阶段 1：扫描 + 过滤 + 指纹 + 切块 + 差集（不 embed）──
@@ -278,11 +279,15 @@ export function createIngestor(opts: IngestorOptions) {
         }
         const prevIds = new Set(prev?.chunk_ids ?? []);
         const fresh = chunks.filter((c) => !prevIds.has(c.id));
+        const freshIds = new Set(chunks.map((c) => c.id));
+        // 内容变更：旧 chunk 里不在新集合中的 id 必须墓碑（S1/S2；只统计「文件消失」是错的）
+        const stale = (prev?.chunk_ids ?? []).filter((id) => !freshIds.has(id));
         pending.push({
           rel,
           file,
           chunks,
           fresh,
+          stale,
           rev,
           size: st.size,
           mtime_ms: Math.floor(st.mtimeMs),
@@ -336,6 +341,11 @@ export function createIngestor(opts: IngestorOptions) {
           counts.files += 1;
           counts.chunks += p.chunks.length;
           counts.embedded += p.fresh.length;
+          // ★ 先写新 chunk、再墓碑旧 chunk（顺序不能反：中途失败宁可留旧数据，也不留空洞）
+          if (p.stale.length > 0) {
+            await opts.store.delete(p.stale);
+            counts.deleted += p.stale.length;
+          }
         } catch (error) {
           const prev = ledger.files[p.rel];
           const attempts = (prev?.attempts ?? 0) + 1;
