@@ -72,6 +72,41 @@ function mk() {
   return { clock, probe, inbox, gate };
 }
 
+describe('wake-wiring ⓪ 观察项构造（W3a／W3b）', () => {
+  test('W3a：`source:"file"` 条目 ⇒ 扫描根 = dirname(path)', async () => {
+    const { wakeWatchesFromEntries } = await import(
+      '../../plugins/context/doc-subscription/src/wake'
+    );
+    const w = wakeWatchesFromEntries(
+      [{ source: 'file', path: '/repo/docs/dev/kanban/tasks/t-1.md', input: '我的任务' }],
+      ['file'],
+    );
+    expect(w.length).toBe(1);
+    expect(w[0]?.dir).toBe('/repo/docs/dev/kanban/tasks'); // 不是文件路径
+    expect(w[0]?.name).toBe('我的任务');
+    // 目录条目原样使用
+    const d = wakeWatchesFromEntries([{ source: 'directory', path: '/repo/tasks' }], ['directory']);
+    expect(d[0]?.dir).toBe('/repo/tasks');
+  });
+
+  test('W3b：两个同名不同目录（无 input）⇒ 冷却键不同（禁止 basename 兜底）', async () => {
+    const { wakeWatchesFromEntries } = await import(
+      '../../plugins/context/doc-subscription/src/wake'
+    );
+    const w = wakeWatchesFromEntries(
+      [
+        { source: 'file', path: '/a/tasks/t-1.md' },
+        { source: 'file', path: '/b/tasks/t-9.md' },
+      ],
+      ['file'],
+    );
+    expect(w.length).toBe(2);
+    expect(w[0]?.name).not.toBe(w[1]?.name); // 必须不同 ⇒ 各自冷却
+    expect(w[0]?.name).toBe('/a/tasks');
+    expect(w[1]?.name).toBe('/b/tasks');
+  });
+});
+
 describe('wake-wiring ① 状态映射表', () => {
   test('六条＋词表外；`unknown` 绝不进 WakeTargetState', () => {
     expect(mapWakeState('idle')).toBe<WakeTargetState>('idle');
@@ -241,5 +276,90 @@ describe('wake-wiring ⑤ 投递失败 ⇒ 事件面 delivery_failed（F2）', (
     expect(events[0]?.event).toBe<WakeEventRow['event']>('wake_delivered');
     expect(events[0]?.message_id).toBe('m-42');
     expect(events[0]?.id).toBe('a');
+  });
+});
+
+describe('wake-wiring U5 热重载不重复唤醒', () => {
+  test('install→dispose ×3：getHooks() 不增、pending 清空、无二次投递', async () => {
+    const { bindAgentEventsService } = await import('../../src/runtime/agent-events-bridge');
+    const { agentInboxPort } = await import('../../src/runtime/agent-inbox-port');
+    const { createDocSubscriptionPlugin } = await import(
+      '../../plugins/context/doc-subscription/src/index'
+    );
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+
+    const root = mkdtempSync(join(tmpdir(), 'wake-u5-'));
+    const watchDir = join(root, 'watch');
+    mkdirSync(watchDir, { recursive: true });
+    writeFileSync(join(watchDir, 'card-1.md'), '---\nwake: wake\n---\n');
+
+    const sent: string[] = [];
+    let state = 'running';
+    bindAgentEventsService({
+      subscribe: () => () => undefined,
+      async admit(input: { content: string }) {
+        sent.push(input.content);
+        return { message_id: `m-${sent.length}`, status: 'accepted' };
+      },
+      async bodies() {
+        return [{ primary: true, state }];
+      },
+    } as never);
+
+    // 宿主契约：同名 hook 覆盖注册（`PluginHost.unregisterHook?` 存在即此意）
+    const hooksByName = new Map<string, unknown>();
+    const toolsByName = new Map<string, unknown>();
+    const host = {
+      registerHook: (h: { name: string }) => hooksByName.set(h.name, h),
+      registerTool: (t: { name: string }) => toolsByName.set(t.name, t),
+      getHooks: () => [...hooksByName.values()],
+    };
+
+    const cfg = {
+      stateDir: join(root, 'state'),
+      cwd: root,
+      allowedRoots: [root],
+      denyPaths: [],
+      wakeScopes: ['directory'],
+      directory: { snapshot: () => ({ nodes: [], agents: [], peers: [] }) },
+      agentInbox: agentInboxPort,
+      wakeIntervalMs: 20,
+    };
+
+    let pendingAfterDispose = -1;
+    let hooksAfterRound1 = -1;
+    try {
+      for (let round = 1; round <= 3; round += 1) {
+        const plugin = createDocSubscriptionPlugin({ config: {} });
+        plugin.install(host as never, { config: cfg });
+        if (round === 1) hooksAfterRound1 = hooksByName.size;
+        expect(hooksByName.size).toBe(hooksAfterRound1); // 同名覆盖 ⇒ 3 轮不增
+        expect(toolsByName.size).toBeGreaterThan(0);
+        // 让闸门产生一条 pending，再 dispose（闸门 3：pending 清零、不补发）
+        const tool = toolsByName.get('subscribe') as
+          | { handler?: (a: unknown, c: unknown) => Promise<unknown> }
+          | undefined;
+        const handler = round === 1 ? tool?.handler : undefined;
+        if (handler !== undefined) {
+          await handler(
+            { action: 'add', source: 'directory', path: watchDir, input: '我的任务' },
+            {
+              session_id: 's-u5',
+              agent_id: 'beta',
+            },
+          );
+        }
+        plugin.dispose?.();
+        pendingAfterDispose = sent.length;
+      }
+      await Bun.sleep(120); // 3 个 tick 的时间窗：dispose 后不应再有投递
+      expect(sent.length).toBe(pendingAfterDispose); // 无二次投递
+      expect(hooksByName.size).toBe(hooksAfterRound1); // 3 轮后 hook 数不增
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+    state = 'completed';
   });
 });

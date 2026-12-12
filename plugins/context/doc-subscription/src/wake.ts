@@ -512,14 +512,13 @@ export function wakeWatchesFromEntries(
     if (!allowed.has(source)) continue;
     const raw = (e.path ?? '').trim();
     if (raw === '') continue;
-    // 存在性模式：`source:'file'` 的条目是**一张卡**，事件单位是它**所在目录**里的匹配文件
-    // （PM 的种子形状：`add source:'file' path:<卡文件>`）。目录条目本身原样使用。
-    const dir = /\.md$/u.test(raw) ? dirname(raw) : raw;
-    out.push({
-      name: (e.input ?? '').trim() || basePath(dir),
-      target: e.wake_target ?? target,
-      dir,
-    });
+    // 扫描根：规格 §1 的 A 面卡是**文件**（`tasks/<id>.md`），而 `source:'file'` 只接受普通文件
+    // （`tool.ts:196` 对目录直接 `not_a_file`）⇒ 单卡订阅的扫描根必须是 `dirname(path)`，
+    // 否则 `scanExistence` 会对一个文件路径 readdir ⇒ **永不命中**。
+    const dir = /\.[a-zA-Z0-9]+$/u.test(basename(raw)) ? dirname(raw) : raw;
+    // `name` 兜底用**完整路径**（禁止 `basename`）：规格 §2 冷却按 `(订阅名, 目标)`，
+    // `a/tasks` 与 `b/tasks` 若都退化成 `tasks` ⇒ 撞同一冷却键 ⇒ 静默压掉一条唤醒。
+    out.push({ name: (e.input ?? '').trim() || dir, target: e.wake_target ?? target, dir });
   }
   return out;
 }
@@ -542,10 +541,6 @@ export function createWakeDispatcher(opts: {
       }
     },
   };
-}
-
-function basePath(p: string): string {
-  return basename(p) || p;
 }
 
 function unique<T>(xs: readonly T[]): T[] {
