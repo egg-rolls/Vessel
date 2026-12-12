@@ -12,7 +12,14 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type ChunkOptions, chunkText, contentRev, DEFAULT_CHUNK } from './chunker';
+import {
+  type Chunk,
+  type ChunkOptions,
+  chunkId,
+  chunkText,
+  contentRev,
+  DEFAULT_CHUNK,
+} from './chunker';
 import type { CountingEmbedder, EmbeddingPort } from './embedding';
 import type { VectorStorePort } from './port';
 
@@ -56,6 +63,8 @@ export interface Ledger {
   }>;
   indexed_at: number;
 }
+
+type IdChunk = Chunk & { id: string };
 
 export interface IngestCounts {
   files: number;
@@ -189,8 +198,8 @@ export function createIngestor(opts: IngestorOptions) {
       const pending: Array<{
         rel: string;
         file: string;
-        chunks: ReturnType<typeof chunkText>;
-        fresh: ReturnType<typeof chunkText>;
+        chunks: IdChunk[];
+        fresh: IdChunk[];
         rev: string;
         size: number;
         mtime_ms: number;
@@ -231,7 +240,11 @@ export function createIngestor(opts: IngestorOptions) {
           counts.unchanged += 1;
           continue;
         }
-        const chunks = chunkText(buf.toString('utf8'), chunkOpts);
+        // ★ chunk_id 含 collection+relpath（卡面 scope#2）：同内容不同文件**不撞 id**
+        const chunks: IdChunk[] = chunkText(buf.toString('utf8'), chunkOpts).map((c) => ({
+          ...c,
+          id: chunkId(opts.collection, rel, c),
+        }));
         if (chunks.length > limits.max_chunks_per_file) {
           ledger.skipped.push({ path: rel, reason: 'too_many_chunks' });
           continue;
@@ -275,7 +288,13 @@ export function createIngestor(opts: IngestorOptions) {
               id: c.id,
               vector: vectorById.get(c.id) ?? new Array<number>(opts.dim).fill(0),
               text: c.text,
-              meta: { path: p.rel, index: c.index },
+              meta: {
+                path: p.rel,
+                ordinal: c.ordinal,
+                start_line: c.start_line,
+                end_line: c.end_line,
+                text_sha: c.text_sha,
+              },
             })),
           );
           ledger.files[p.rel] = {
