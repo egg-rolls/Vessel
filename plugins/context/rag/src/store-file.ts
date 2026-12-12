@@ -145,7 +145,12 @@ export class FileVectorStore implements VectorStorePort {
       });
     }
     const vectorsRaw = readFileSync(vectorsPath);
-    const chunksRaw = readFileSync(chunksPath, 'utf8');
+    // ★ 字节口径（`rag-store-utf8-offsets` P1）：`offsets.bin` 存的是**字节**偏移（写入侧
+    // `Buffer.byteLength(line)`），因此 `chunks.jsonl` 必须保持 `Buffer` 用 `subarray` 按字节切，
+    // 切完再 `toString('utf8')`。读成 utf8 字符串再 `slice` 会让多字节字符（中文/emoji）的切点
+    // 漂移 ⇒ `JSON.parse` 失败、**整代读不出来**（query/stats/health 全 index_broken）。
+    // 触发条件：该代 **≥2 个 chunk** 且**非末块之前**出现多字节字符（单块不爆，`slice(0,len)` 到结尾仍合法）。
+    const chunksRaw = readFileSync(chunksPath); // Buffer：字节口径
     const offsetsRaw = readFileSync(offsetsPath);
     const n = offsetsRaw.length / OFFSET_BYTES;
     const expect = n * this.dim * 4;
@@ -164,9 +169,9 @@ export class FileVectorStore implements VectorStorePort {
     const buf = new Float32Array(vectorsRaw.buffer, vectorsRaw.byteOffset, n * this.dim);
     const rows: Row[] = [];
     for (let i = 0; i < n; i += 1) {
-      const off = offsetsRaw.readUInt32LE(i * OFFSET_BYTES);
-      const len = offsetsRaw.readUInt32LE(i * OFFSET_BYTES + 4);
-      const line = chunksRaw.slice(off, off + len);
+      const off = offsetsRaw.readUInt32LE(i * OFFSET_BYTES); // 字节
+      const len = offsetsRaw.readUInt32LE(i * OFFSET_BYTES + 4); // 字节
+      const line = chunksRaw.subarray(off, off + len).toString('utf8'); // 字节切片 → 字符串
       const parsed = JSON.parse(line) as {
         id: string;
         text: string;
