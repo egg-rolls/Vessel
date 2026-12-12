@@ -105,6 +105,10 @@ export interface FileStoreOptions {
   stale_after_ms?: number;
   /** A3 注入点：在 `rename` 前 await（真并发窗口）。 */
   before_swap_rename?: () => Promise<void> | void;
+  /** 规格 §245：`chunker_id` 随代写进 manifest（K6 补 K2 偏差；加法，缺省不写）。 */
+  chunker?: { chars: number; overlap: number; min_chars: number };
+  /** 引擎标识（规格 §245 的 `engine`），缺省 `'file-v1'`。 */
+  engine?: string;
   /**
    * `rag-tool-config`（main 裁 `2026-12-12`）第二道闸的注入点：**构造目录之前**调用；
    * 非 `allow` 须抛错（fail-closed）。缺省 undefined = 裸宿主（旧用例零回归）；

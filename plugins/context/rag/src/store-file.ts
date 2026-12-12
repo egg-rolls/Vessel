@@ -43,6 +43,9 @@ interface Manifest {
   model: string;
   metric: 'cosine';
   generation: number;
+  /** 规格 §245：`chunker_id`（K6 加法）。 */
+  chunker?: { chars: number; overlap: number; min_chars: number };
+  engine?: string;
   counts: { vectors: number; garbage: number };
   updated_at: number;
 }
@@ -85,6 +88,8 @@ export class FileVectorStore implements VectorStorePort {
   private readonly maxBytes: number;
   private readonly staleAfterMs: number;
   private readonly beforeSwap?: () => Promise<void> | void;
+  private readonly chunker?: { chars: number; overlap: number; min_chars: number };
+  private readonly engine: string;
 
   constructor(opts: FileStoreOptions) {
     if (opts.dim <= 0) throw new StoreError('dim_mismatch', 'dim must be > 0');
@@ -95,6 +100,8 @@ export class FileVectorStore implements VectorStorePort {
     this.maxBytes = opts.max_collection_bytes ?? 1024 * 1024 * 1024;
     this.staleAfterMs = opts.stale_after_ms ?? 24 * 60 * 60 * 1000;
     this.beforeSwap = opts.before_swap_rename;
+    this.chunker = opts.chunker;
+    this.engine = opts.engine ?? 'file-v1';
     // 第二道闸（`rag-tool-config` A14）：构造目录**之前**过边界；抛错则一个字节都不落盘。
     opts.guard?.(this.dir);
     mkdirSync(this.dir, { recursive: true });
@@ -242,22 +249,36 @@ export class FileVectorStore implements VectorStorePort {
       model: this.model,
       metric: 'cosine',
       generation,
+      ...(this.chunker === undefined ? {} : { chunker: this.chunker }),
+      engine: this.engine,
       counts: { vectors: rows.length, garbage },
       updated_at: Date.now(),
     });
-    // 保留上一代（读侧可能还在读），删更老的
+    // 规格 §361：manifest rename 之后删旧代（只保当前代）；删除 best-effort——
+    // Windows 句柄未释放（EBUSY/EPERM）绝不能让一次成功写入变成失败，更不能让 ingest 崩。
     for (const name of readdirSync(this.dir)) {
       const m = /^gen-(\d+)$/u.exec(name);
       if (m === null) continue;
       const g = Number(m[1]);
-      if (g < generation - 1) rmSync(this.genDir(g), { recursive: true, force: true });
+      if (g === generation) continue;
+      try {
+        rmSync(this.genDir(g), { recursive: true, force: true });
+      } catch (error) {
+        const code = (error as { code?: string }).code ?? '';
+        if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'ENOENT' && code !== 'ENOTEMPTY')
+          throw error;
+      }
     }
     return generation;
   }
 
   // ── 端口实现 ────────────────────────────────────────────────────────────
   async upsert(chunks: readonly VectorChunk[]): Promise<UpsertResult> {
-    const { rows, manifest } = this.loadRows();
+    // B6 换代：manifest.dim 与本实例 pin 不符 ⇒ 旧代不可读、也不该读；按**全量重建**处理
+    // （规格 §245：dim 变更 ⇒ 新代 + 全量重嵌 + 删旧代）。旧代文件随后由 writeGeneration 回收。
+    const manifestPrev = this.readManifest();
+    const rebuild = manifestPrev !== undefined && manifestPrev.dim !== this.dim;
+    const { rows, manifest } = rebuild ? { rows: [], manifest: undefined } : this.loadRows();
     const garbage = manifest?.counts.garbage ?? 0;
     const byId = new Map(rows.map((r) => [r.id, r]));
     let written = 0;
@@ -387,9 +408,21 @@ export class FileVectorStore implements VectorStorePort {
   }> {
     const manifest = this.readManifest();
     if (manifest === undefined) return { ok: true };
+    const identity = {
+      dim: manifest.dim,
+      model: manifest.model,
+      metric: manifest.metric,
+      generation: manifest.generation,
+      ...(manifest.chunker === undefined ? {} : { chunker: manifest.chunker }),
+      ...(manifest.engine === undefined ? {} : { engine: manifest.engine }),
+    };
+    // B6：dim 不符时**先回身份**（ingest 靠它判定换代），不在这里读不可读的代
+    if (manifest.dim !== this.dim) {
+      return { ok: false, code: 'vectors_size_mismatch', detail: identity };
+    }
     try {
       this.readGen(manifest.generation);
-      return { ok: true };
+      return { ok: true, detail: identity };
     } catch (error) {
       const e = error as StoreError;
       return { ok: false, code: e.code, ...(e.detail !== undefined ? { detail: e.detail } : {}) };
@@ -405,18 +438,22 @@ export class FileVectorStore implements VectorStorePort {
   async gcOrphans(): Promise<{ removed: string[] }> {
     const manifest = this.readManifest();
     const keep = new Set<number>();
-    if (manifest !== undefined) {
-      keep.add(manifest.generation);
-      keep.add(manifest.generation - 1);
-    }
+    // 规格 §363：只保 manifest 引用的当前代；其余 `gen-*` 在 ingest 收尾时删除
+    if (manifest !== undefined) keep.add(manifest.generation);
     const removed: string[] = [];
     for (const name of readdirSync(this.dir)) {
       const m = /^gen-(\d+)$/u.exec(name);
       if (m === null) continue;
       const g = Number(m[1]);
       if (keep.has(g)) continue;
-      rmSync(this.genDir(g), { recursive: true, force: true });
-      removed.push(name);
+      try {
+        rmSync(this.genDir(g), { recursive: true, force: true });
+        removed.push(name);
+      } catch (error) {
+        const code = (error as { code?: string }).code ?? '';
+        if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'ENOENT' && code !== 'ENOTEMPTY')
+          throw error;
+      }
     }
     return { removed };
   }

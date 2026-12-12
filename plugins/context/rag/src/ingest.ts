@@ -47,9 +47,11 @@ export interface FileLedgerEntry {
   size: number;
   mtime_ms: number;
   chunk_ids: string[];
-  status: 'ok' | 'error' | 'failed_permanent';
+  status: 'ok' | 'error' | 'failed_permanent' | 'skipped';
   attempts: number;
   reason?: string;
+  /** B4：四类过滤原因（`status==='skipped'` 时必填）。 */
+  skip_reason?: 'too_large' | 'binary' | 'bad_encoding' | 'too_many_chunks';
 }
 
 export interface Ledger {
@@ -73,6 +75,9 @@ export interface IngestCounts {
   embedded: number;
   unchanged: number;
   deleted: number;
+  /** B1/B2：本轮被过滤（四类）与被判失败的文件数。 */
+  skipped: number;
+  failed: number;
 }
 
 export interface IngestResult {
@@ -83,6 +88,8 @@ export interface IngestResult {
   generation: number;
   /** 本次真的送去 embed 的 chunk 数（判据主证据）。 */
   embedded_chunks: number;
+  /** 单飞拒绝（B5）：`{ok:false, code:'busy'}` 立即返回，不排队、不复用。 */
+  code?: 'busy';
 }
 
 export interface IngestorOptions {
@@ -107,7 +114,12 @@ export interface IngestorOptions {
 export interface IngestOptions {
   /** 允许把 run 预算压到很小（A8）；缺省 Infinity。 */
   run_budget_ms?: number;
+  /** `full` 是 `attempts` 的唯一清零入口之一（另一个是 `forget`）。 */
+  mode?: 'incremental' | 'full';
 }
+
+/** B5：同进程内同 collection 的单飞闸（不排队、不复用结果）。 */
+const inFlightCollections = new Set<string>();
 
 function ledgerPathOf(opts: IngestorOptions): string {
   return join(opts.state_dir, 'rag', 'collections', opts.collection, 'ingest-ledger.json');
@@ -168,223 +180,331 @@ export function createIngestor(opts: IngestorOptions) {
     async ingest(paths: readonly string[], run: IngestOptions = {}): Promise<IngestResult> {
       // 第二道闸（A16）：语料根同一套 deny；被拒**不索引**（store 计数不增）。
       for (const root of paths) opts.guard?.(root);
-      const started = now();
-      const budget = run.run_budget_ms ?? Number.POSITIVE_INFINITY;
-      const ledger = readLedger(opts);
-      ledger.chunker = chunkOpts;
-      ledger.dim = opts.dim;
-      ledger.model = opts.model;
-      ledger.skipped = [];
-
-      const all: string[] = [];
-      const roots: string[] = [];
-      for (const p of paths) {
-        if (!existsSync(p)) continue;
-        roots.push(p);
-        all.push(...walkFiles(p));
+      // B5 单飞：同 collection 同进程只允许一个在飞；第二个**立即** busy（不排队、不复用）
+      const flightKey = `${opts.state_dir}::${opts.collection}`;
+      if (inFlightCollections.has(flightKey)) {
+        return {
+          ok: false,
+          partial: false,
+          remaining: 0,
+          counts: {
+            files: 0,
+            chunks: 0,
+            vectors: 0,
+            embedded: 0,
+            unchanged: 0,
+            deleted: 0,
+            skipped: 0,
+            failed: 0,
+          },
+          generation: 0,
+          embedded_chunks: 0,
+          code: 'busy',
+        };
       }
-      /** R2（规格 §7.4）：台账键与 chunk_id 里的路径＝**相对 corpus root 的 POSIX 路径**。 */
-      const relOf = (file: string): string => {
-        let best = '';
-        for (const r of roots) {
-          const rel = relative(r, file);
-          if (rel !== '' && !rel.startsWith('..')) {
-            if (r.length > best.length) best = r;
+      inFlightCollections.add(flightKey);
+      try {
+        const started = now();
+        const budget = run.run_budget_ms ?? Number.POSITIVE_INFINITY;
+        const ledger = readLedger(opts);
+        const mode = run.mode ?? 'incremental';
+        if (mode === 'full') {
+          // B2：`full` 是 attempts 的清零入口之一（另一个是 forget）
+          for (const entry of Object.values(ledger.files)) entry.attempts = 0;
+        }
+        ledger.chunker = chunkOpts;
+        ledger.dim = opts.dim;
+        ledger.model = opts.model;
+        ledger.skipped = [];
+        // B6 换代判定（规格 §245）：看 manifest 的四项身份，**任一项不符 ⇒ 全量重嵌**。
+        // 不用「chunk id 全变」当判据——那是结果不是判据（dim/model 变更时 id 本来就相同）。
+        const identity = (await opts.store.health()).detail ?? {};
+        const manifestChunker = identity.chunker as ChunkOptions | undefined;
+        const swapRequired =
+          (typeof identity.dim === 'number' && identity.dim !== opts.dim) ||
+          (typeof identity.model === 'string' && identity.model !== opts.model) ||
+          (identity.metric !== undefined && identity.metric !== 'cosine') ||
+          (manifestChunker !== undefined &&
+            (manifestChunker.chars !== chunkOpts.chars ||
+              manifestChunker.overlap !== chunkOpts.overlap ||
+              manifestChunker.min_chars !== chunkOpts.min_chars));
+
+        const all: string[] = [];
+        const roots: string[] = [];
+        for (const p of paths) {
+          if (!existsSync(p)) continue;
+          roots.push(p);
+          all.push(...walkFiles(p));
+        }
+        /** R2（规格 §7.4）：台账键与 chunk_id 里的路径＝**相对 corpus root 的 POSIX 路径**。 */
+        const relOf = (file: string): string => {
+          let best = '';
+          for (const r of roots) {
+            const rel = relative(r, file);
+            if (rel !== '' && !rel.startsWith('..')) {
+              if (r.length > best.length) best = r;
+            }
           }
-        }
-        const rel = best === '' ? file : relative(best, file);
-        return rel.replace(/\\/gu, '/');
-      };
+          const rel = best === '' ? file : relative(best, file);
+          return rel.replace(/\\/gu, '/');
+        };
 
-      // 优先级：台账里没有的 > 有变化迹象的 > 其余（保证 partial 的第二轮能推进到剩余文件）
-      const prio = (file: string): number => {
-        const rel = relOf(file);
-        const entry = ledger.files[rel];
-        if (entry === undefined) return 0;
-        const st = statSync(file);
-        if (entry.size !== st.size || entry.mtime_ms !== Math.floor(st.mtimeMs)) return 1;
-        return 2;
-      };
-      const ordered = [...all].sort((a, b) => prio(a) - prio(b) || a.localeCompare(b));
-      const take = ordered.slice(0, limits.max_files_per_run);
-      const remaining = Math.max(0, ordered.length - take.length);
+        // 优先级：台账里没有的 > 有变化迹象的 > 其余（保证 partial 的第二轮能推进到剩余文件）
+        const prio = (file: string): number => {
+          const rel = relOf(file);
+          const entry = ledger.files[rel];
+          if (entry === undefined) return 0;
+          const st = statSync(file);
+          if (entry.size !== st.size || entry.mtime_ms !== Math.floor(st.mtimeMs)) return 1;
+          return 2;
+        };
+        const ordered = [...all].sort((a, b) => prio(a) - prio(b) || a.localeCompare(b));
+        const take = ordered.slice(0, limits.max_files_per_run);
+        const remaining = Math.max(0, ordered.length - take.length);
 
-      const counts: IngestCounts = {
-        files: 0,
-        chunks: 0,
-        vectors: 0,
-        embedded: 0,
-        unchanged: 0,
-        deleted: 0,
-      };
-      let partial = remaining > 0;
-      let embeddedChunks = 0;
-      const seen = new Set<string>();
-      // 本轮**扫到但因 max_files_per_run 没轮到**的文件（不能当成「文件消失」）
-      const universe = new Set<string>(all.map((f) => relOf(f)));
-      const pending: Array<{
-        rel: string;
-        file: string;
-        chunks: IdChunk[];
-        fresh: IdChunk[];
-        rev: string;
-        size: number;
-        mtime_ms: number;
-        stale: string[];
-      }> = [];
+        const counts: IngestCounts = {
+          files: 0,
+          chunks: 0,
+          vectors: 0,
+          embedded: 0,
+          unchanged: 0,
+          deleted: 0,
+          skipped: 0,
+          failed: 0,
+        };
+        let partial = remaining > 0;
+        let embeddedChunks = 0;
+        const seen = new Set<string>();
+        // 本轮**扫到但因 max_files_per_run 没轮到**的文件（不能当成「文件消失」）
+        const universe = new Set<string>(all.map((f) => relOf(f)));
+        const pending: Array<{
+          rel: string;
+          file: string;
+          chunks: IdChunk[];
+          fresh: IdChunk[];
+          rev: string;
+          size: number;
+          mtime_ms: number;
+          stale: string[];
+        }> = [];
 
-      // ── 阶段 1：扫描 + 过滤 + 指纹 + 切块 + 差集（不 embed）──
-      for (const file of take) {
-        const rel = relOf(file); // R2：相对 corpus root 的 POSIX 路径（跨根/跨平台稳定）
-        seen.add(rel);
-        const st = statSync(file);
-        const prev = ledger.files[rel];
-        if (st.size > limits.max_file_bytes) {
-          ledger.skipped.push({ path: rel, reason: 'too_large' });
-          continue;
-        }
-        // size+mtime 都同 ⇒ 免读短路（**只用来判「没变」**，绝不用来判「变了」）
-        if (
-          prev !== undefined &&
-          prev.size === st.size &&
-          prev.mtime_ms === Math.floor(st.mtimeMs) &&
-          prev.rev !== ''
-        ) {
-          counts.files += 1;
-          counts.chunks += prev.chunk_ids.length;
-          counts.unchanged += 1;
-          continue;
-        }
-        const buf = readFileSync(file);
-        if (isBinary(buf)) {
-          ledger.skipped.push({ path: rel, reason: 'binary' });
-          continue;
-        }
-        const rev = contentRev(buf);
-        if (prev !== undefined && prev.rev === rev) {
-          ledger.files[rel] = { ...prev, size: st.size, mtime_ms: Math.floor(st.mtimeMs) };
-          counts.files += 1;
-          counts.chunks += prev.chunk_ids.length;
-          counts.unchanged += 1;
-          continue;
-        }
-        // ★ chunk_id 含 collection+relpath（卡面 scope#2）：同内容不同文件**不撞 id**
-        const chunks: IdChunk[] = chunkText(buf.toString('utf8'), chunkOpts).map((c) => ({
-          ...c,
-          id: chunkId(opts.collection, rel, c),
-        }));
-        if (chunks.length > limits.max_chunks_per_file) {
-          ledger.skipped.push({ path: rel, reason: 'too_many_chunks' });
-          continue;
-        }
-        const prevIds = new Set(prev?.chunk_ids ?? []);
-        const fresh = chunks.filter((c) => !prevIds.has(c.id));
-        const freshIds = new Set(chunks.map((c) => c.id));
-        // 内容变更：旧 chunk 里不在新集合中的 id 必须墓碑（S1/S2；只统计「文件消失」是错的）
-        const stale = (prev?.chunk_ids ?? []).filter((id) => !freshIds.has(id));
-        pending.push({
-          rel,
-          file,
-          chunks,
-          fresh,
-          stale,
-          rev,
-          size: st.size,
-          mtime_ms: Math.floor(st.mtimeMs),
-        });
-      }
-
-      // ── 阶段 2：跨文件批量 embed（请求数 == ceil(新 chunk 总数 / embed_batch)）──
-      const allFresh = pending.flatMap((p) => p.fresh);
-      const vectorById = new Map<string, number[]>();
-      for (let i = 0; i < allFresh.length; i += limits.embed_batch) {
-        const batch = allFresh.slice(i, i + limits.embed_batch);
-        const got = await opts.embedder.embed(batch.map((c) => c.text));
-        batch.forEach((c, k) => {
-          vectorById.set(c.id, got[k] ?? new Array<number>(opts.dim).fill(0));
-        });
-        embeddedChunks += batch.length;
-        if (now() - started > budget) {
-          partial = true;
-          break;
-        }
-      }
-
-      // ── 阶段 3：每文件原子提交（该文件所有 chunk 都在才写；失败保留旧向量、attempts+1）──
-      for (const p of pending) {
-        const missing = p.fresh.some((c) => !vectorById.has(c.id));
-        if (missing) break; // 预算打断（A8）：未嵌入完的文件不提交
-        try {
-          await opts.store.upsert(
-            p.fresh.map((c) => ({
-              id: c.id,
-              vector: vectorById.get(c.id) ?? new Array<number>(opts.dim).fill(0),
-              text: c.text,
-              meta: {
-                path: p.file.replace(/\\/gu, '/'), // 规格 §367：chunks.jsonl 里存**绝对规范路径**
-                relpath: p.rel,
-                ordinal: c.ordinal,
-                start_line: c.start_line,
-                end_line: c.end_line,
-                text_sha: c.text_sha,
-              },
-            })),
-          );
-          ledger.files[p.rel] = {
-            rev: p.rev,
-            size: p.size,
-            mtime_ms: p.mtime_ms,
-            chunk_ids: p.chunks.map((c) => c.id),
-            status: 'ok',
-            attempts: 0,
+        // ── 阶段 1：扫描 + 过滤 + 指纹 + 切块 + 差集（不 embed）──
+        for (const file of take) {
+          const rel = relOf(file); // R2：相对 corpus root 的 POSIX 路径（跨根/跨平台稳定）
+          seen.add(rel);
+          const st = statSync(file);
+          const prev = ledger.files[rel];
+          // B2：`failed_permanent` 不再重试（只有 full/forget 能清），第 4 轮必须零请求
+          if (prev?.status === 'failed_permanent' && mode !== 'full') continue;
+          const markSkipped = (
+            reason: 'too_large' | 'binary' | 'bad_encoding' | 'too_many_chunks',
+          ): void => {
+            ledger.skipped.push({ path: rel, reason });
+            ledger.files[rel] = {
+              rev: prev?.rev ?? '',
+              size: st.size,
+              mtime_ms: Math.floor(st.mtimeMs),
+              chunk_ids: prev?.chunk_ids ?? [],
+              status: 'skipped',
+              attempts: prev?.attempts ?? 0,
+              skip_reason: reason,
+            };
+            counts.skipped += 1;
           };
-          counts.files += 1;
-          counts.chunks += p.chunks.length;
-          counts.embedded += p.fresh.length;
-          // ★ 先写新 chunk、再墓碑旧 chunk（顺序不能反：中途失败宁可留旧数据，也不留空洞）
-          if (p.stale.length > 0) {
-            await opts.store.delete(p.stale);
-            counts.deleted += p.stale.length;
+          if (st.size > limits.max_file_bytes) {
+            markSkipped('too_large');
+            continue;
           }
-        } catch (error) {
+          // size+mtime 都同 ⇒ 免读短路（**只用来判「没变」**，绝不用来判「变了」）
+          if (
+            prev !== undefined &&
+            prev.status === 'ok' &&
+            !swapRequired &&
+            prev.size === st.size &&
+            prev.mtime_ms === Math.floor(st.mtimeMs) &&
+            prev.rev !== ''
+          ) {
+            counts.files += 1;
+            counts.chunks += prev.chunk_ids.length;
+            counts.unchanged += 1;
+            continue;
+          }
+          const buf = readFileSync(file);
+          if (isBinary(buf)) {
+            markSkipped('binary');
+            continue;
+          }
+          let text: string;
+          try {
+            text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+          } catch {
+            markSkipped('bad_encoding');
+            continue;
+          }
+          const rev = contentRev(buf);
+          if (prev !== undefined && prev.status === 'ok' && !swapRequired && prev.rev === rev) {
+            ledger.files[rel] = { ...prev, size: st.size, mtime_ms: Math.floor(st.mtimeMs) };
+            counts.files += 1;
+            counts.chunks += prev.chunk_ids.length;
+            counts.unchanged += 1;
+            continue;
+          }
+          // ★ chunk_id 含 collection+relpath（卡面 scope#2）：同内容不同文件**不撞 id**
+          const chunks: IdChunk[] = chunkText(text, chunkOpts).map((c) => ({
+            ...c,
+            id: chunkId(opts.collection, rel, c),
+          }));
+          if (chunks.length > limits.max_chunks_per_file) {
+            markSkipped('too_many_chunks');
+            continue;
+          }
+          const prevIds = new Set(swapRequired ? [] : (prev?.chunk_ids ?? []));
+          const fresh = chunks.filter((c) => !prevIds.has(c.id));
+          const freshIds = new Set(chunks.map((c) => c.id));
+          // 内容变更：旧 chunk 里不在新集合中的 id 必须墓碑（S1/S2；只统计「文件消失」是错的）
+          const stale = (prev?.chunk_ids ?? []).filter((id) => !freshIds.has(id));
+          pending.push({
+            rel,
+            file,
+            chunks,
+            fresh,
+            stale,
+            rev,
+            size: st.size,
+            mtime_ms: Math.floor(st.mtimeMs),
+          });
+        }
+
+        // ── 阶段 2：跨文件批量 embed（请求数 == ceil(新 chunk 总数 / embed_batch)）──
+        // 失败隔离（B2/B3）：批次失败时**降级为逐文件重试**，只有真正失败的文件记 error，
+        // 同批其它文件照常成功；预算到点则后续文件保持「未嵌入」交给阶段 3 截断。
+        const allFresh = pending.flatMap((p) => p.fresh);
+        const vectorById = new Map<string, number[]>();
+        const relByChunk = new Map<string, string>();
+        for (const p of pending) for (const c of p.chunks) relByChunk.set(c.id, p.rel);
+        const embedFailed = new Map<string, string>();
+        const embedGroup = async (group: IdChunk[]): Promise<void> => {
+          const got = await opts.embedder.embed(group.map((c) => c.text));
+          group.forEach((c, k) => {
+            vectorById.set(c.id, got[k] ?? new Array<number>(opts.dim).fill(0));
+          });
+          embeddedChunks += group.length;
+        };
+        for (let i = 0; i < allFresh.length; i += limits.embed_batch) {
+          const batch = allFresh.slice(i, i + limits.embed_batch);
+          try {
+            await embedGroup(batch);
+          } catch {
+            const byRel = new Map<string, IdChunk[]>();
+            for (const c of batch) {
+              const rel = relByChunk.get(c.id) ?? '';
+              const list = byRel.get(rel) ?? [];
+              list.push(c);
+              byRel.set(rel, list);
+            }
+            for (const [rel, group] of byRel) {
+              try {
+                await embedGroup(group);
+              } catch (error) {
+                embedFailed.set(rel, (error as Error).message);
+              }
+            }
+          }
+          if (now() - started > budget) {
+            partial = true;
+            break;
+          }
+        }
+
+        // ── 阶段 3：每文件原子提交（该文件所有 chunk 都在才写；失败保留旧向量、attempts+1）──
+        const recordFailure = (p: (typeof pending)[number], message: string): void => {
           const prev = ledger.files[p.rel];
           const attempts = (prev?.attempts ?? 0) + 1;
           ledger.files[p.rel] = {
             ...(prev ?? { rev: p.rev, size: p.size, mtime_ms: p.mtime_ms, chunk_ids: [] }),
             status: attempts >= 3 ? 'failed_permanent' : 'error',
             attempts,
-            reason: (error as Error).message.slice(0, 120),
+            reason: message.slice(0, 120),
           };
+          counts.failed += 1;
+        };
+        for (const p of pending) {
+          const embedFailure = embedFailed.get(p.rel);
+          if (embedFailure !== undefined) {
+            recordFailure(p, embedFailure);
+            continue; // 文件级隔离：一个文件坏，不挡住其它文件
+          }
+          const missing = p.fresh.some((c) => !vectorById.has(c.id));
+          if (missing) break; // 预算打断（A8）：未嵌入完的文件不提交
+          try {
+            await opts.store.upsert(
+              p.fresh.map((c) => ({
+                id: c.id,
+                vector: vectorById.get(c.id) ?? new Array<number>(opts.dim).fill(0),
+                text: c.text,
+                meta: {
+                  path: p.file.replace(/\\/gu, '/'), // 规格 §367：chunks.jsonl 里存**绝对规范路径**
+                  relpath: p.rel,
+                  ordinal: c.ordinal,
+                  start_line: c.start_line,
+                  end_line: c.end_line,
+                  text_sha: c.text_sha,
+                },
+              })),
+            );
+            ledger.files[p.rel] = {
+              rev: p.rev,
+              size: p.size,
+              mtime_ms: p.mtime_ms,
+              chunk_ids: p.chunks.map((c) => c.id),
+              status: 'ok',
+              attempts: 0,
+            };
+            counts.files += 1;
+            counts.chunks += p.chunks.length;
+            counts.embedded += p.fresh.length;
+            // ★ 先写新 chunk、再墓碑旧 chunk（顺序不能反：中途失败宁可留旧数据，也不留空洞）
+            if (p.stale.length > 0) {
+              await opts.store.delete(p.stale);
+              counts.deleted += p.stale.length;
+            }
+          } catch (error) {
+            recordFailure(p, (error as Error).message);
+          }
         }
-      }
-      void pending;
+        void pending;
 
-      // A6 删除同步：台账里存在、这次扫描没见到的文件 ⇒ 墓碑（逻辑删除，garbage 可见）
-      for (const [rel, entry] of Object.entries(ledger.files)) {
-        if (seen.has(rel)) continue;
-        // 只对「本应在扫描范围内、这次却没出现」的文件做墓碑；超出本轮窗口的不算删除（A7）
-        if (universe.has(rel)) continue;
-        if (entry.chunk_ids.length === 0) {
+        // A6 删除同步：台账里存在、这次扫描没见到的文件 ⇒ 墓碑（逻辑删除，garbage 可见）
+        for (const [rel, entry] of Object.entries(ledger.files)) {
+          if (seen.has(rel)) continue;
+          // 只对「本应在扫描范围内、这次却没出现」的文件做墓碑；超出本轮窗口的不算删除（A7）
+          if (universe.has(rel)) continue;
+          if (entry.chunk_ids.length === 0) {
+            delete ledger.files[rel];
+            continue;
+          }
+          await opts.store.delete(entry.chunk_ids);
+          counts.deleted += entry.chunk_ids.length;
           delete ledger.files[rel];
-          continue;
         }
-        await opts.store.delete(entry.chunk_ids);
-        counts.deleted += entry.chunk_ids.length;
-        delete ledger.files[rel];
-      }
 
-      ledger.indexed_at = now();
-      writeLedger(opts, ledger);
-      const stats = await opts.store.stats();
-      counts.vectors = stats.counts.vectors;
-      return {
-        ok: true,
-        partial,
-        remaining,
-        counts,
-        generation: stats.generation,
-        embedded_chunks: embeddedChunks,
-      };
+        ledger.indexed_at = now();
+        writeLedger(opts, ledger);
+        // B7/规格 §363：**成功收尾**才清孤儿代（崩溃/有失败时把孤儿留给下一轮，别把现场擦掉）
+        if (counts.failed === 0) await opts.store.gcOrphans();
+        const stats = await opts.store.stats();
+        counts.vectors = stats.counts.vectors;
+        return {
+          ok: true,
+          partial,
+          remaining,
+          counts,
+          generation: stats.generation,
+          embedded_chunks: embeddedChunks,
+        };
+      } finally {
+        inFlightCollections.delete(flightKey);
+      }
     },
 
     /** M3：垃圾比例超阈值才 compact；返回前后 stats 便于取证。 */

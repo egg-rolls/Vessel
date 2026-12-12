@@ -33,7 +33,7 @@ export function runStoreContract(makeStore: MakeStore, dim = 8): void {
   });
   const mk = (dir: string): VectorStorePort => makeStore(dir, dim);
 
-  describe('VectorStorePort 契约（12 条）', () => {
+  describe('VectorStorePort 契约（13 条）', () => {
     test('C01 upsert 后 query 能取回同 id', async () => {
       const store = mk(fresh());
       await store.upsert([
@@ -212,6 +212,37 @@ export function runStoreContract(makeStore: MakeStore, dim = 8): void {
       expect(typeof r.index_age_ms).toBe('number');
       expect(r.index_age_ms).toBeGreaterThanOrEqual(0);
       expect(typeof r.stale).toBe('boolean');
+      expect((await store.health()).ok).toBe(true);
+    });
+
+    test('C13 多字节往返（中文/emoji，≥2 chunk，正文逐字相同）', async () => {
+      // 起因：`rag-store-utf8-offsets` P1（字节/字符偏移混用）——当时全套件只有 ASCII。
+      const store = mk(fresh());
+      const chunks = [
+        {
+          id: 'zh-1',
+          text: '第一块：中文与 emoji 🧪 混排',
+          vector: vec(dim, (i) => (i === 0 ? 1 : 0)),
+        },
+        {
+          id: 'zh-2',
+          text: '第二块：跨字符边界的「尾尾」与「头头」',
+          vector: vec(dim, (i) => (i === 1 ? 1 : 0)),
+        },
+        {
+          id: 'zh-3',
+          text: 'CRLF 行尾\r\n与制表符\t都在这里',
+          vector: vec(dim, (i) => (i === 2 ? 1 : 0)),
+        },
+      ];
+      await store.upsert(chunks);
+      const got = await store.query(
+        vec(dim, (i) => (i === 0 ? 1 : 0)),
+        { topK: 10 },
+      );
+      const byId = new Map(got.hits.map((h) => [h.id, h.text]));
+      for (const c of chunks) expect(byId.get(c.id)).toBe(c.text); // 逐字相同（非 contains）
+      expect(got.hits.length).toBe(3);
       expect((await store.health()).ok).toBe(true);
     });
   });
