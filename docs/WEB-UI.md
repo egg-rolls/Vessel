@@ -631,3 +631,17 @@ P2 已迁移 Settings / Integrations / Runs / Observe / Nodes / Agents / Teams /
 P2 接受的视觉差异（记录，不逐一回改）：Section 标题 13→12.5、Stat 18→19、
 Button 默认 12→11.5、部分 tracking / 行高取最近 token、Markdown 标题段距
 0.7em→0.55em、Tool 结果最大高 220→224px。
+
+## Agent「正在跑」的显示语义（快照 vs 实时）
+
+名册行里的状态胶囊（`domains/agents/AgentListRow.tsx` 的 `<StatusChip status={member.state} />`）读的是 **`teams.get` 的 roster 快照**（`member.state`），而卡片排序用的是 **scheduler 的实时集合**（`health.get.runtime.scheduler.runningAgents`，仅用于 `teamsWithRunningMember` 排序）。两者**节拍不同**：
+
+| 数据 | 来源 | 刷新方式 |
+|---|---|---|
+| 胶囊状态 | `teams.get` → `member.state` | `ROSTER_POLL_MS = 60_000` 轮询 ＋ 事件触发（`REFRESH_DEBOUNCE_MS = 250`），**事件水位只认「挂载之后」到达的事件** |
+| 排序用「有成员在跑」 | `health.get.runtime.scheduler` | `NODE_HEALTH_POLL_MS = 60_000` 轮询 ＋ 事件（`HEALTH_RELOAD_MIN_INTERVAL_MS = 1_000`） |
+
+**结论（不影响正确性，属既定 SWR 权衡）**：
+- **在同一页面内发起 run**（先在 `#/agents` 打开页面，再 `runs.start`）⇒ 名册在**约一个采样间隔（实测 ≈0.5 s）**内把该 agent 翻成 `running`。
+- **在页面之外发起 run**（RPC / 另一端 / CLI）⇒ 页面挂载时 `run.started` 已经发完、事件水位不覆盖，只能等 **≤60 s 的轮询基线**，期间屏上仍是上一次成功拉取的快照。
+- ⇒ **要在截图/演示里同屏看到 `running`，请在页内起 run**；跨端起 run 时「状态看起来没变」是预期行为，**不是缺陷**（`data-status` 还会经 `normalizeStatus()` 归一化：未知值 → `pending`、`active` → `running`，因此**不能用 `data-status` 反推原始 `member.state`**）。
