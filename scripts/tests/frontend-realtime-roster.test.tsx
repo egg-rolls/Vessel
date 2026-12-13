@@ -1,7 +1,8 @@
 /**
  * `q-frontend-realtime-roster` 的**纯函数口径**机检：
- * - `resolveEventStreamHealth`：事件流健康度 → 轮询基线（fail-closed 的核心判据）；
- * - `shouldShowFirstFrameSkeleton`：首屏骨架（R2：正文未就绪时不许只剩 ask 卡）。
+ * - `resolveEventStreamHealth`：事件流健康度 → 轮询基线（fail-closed 的核心判据）。
+ *   （首帧骨架判据已随「首帧兜底二选一」那张 P2 卡删除——它只多覆盖一个
+ *   单帧中间态，且在草稿页 `#/chat/new` 会把 EmptyState 换成 8s 假加载。）
  *
  * 这两个是「判定」而不是「渲染」，所以钉在这里；渲染侧证据（同一组件真挂进 DOM）在
  * `TEMP/evidence/20261213T-realtime-roster/` 的另一份 harness 输出里，回执里会标注
@@ -14,14 +15,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 type Health = typeof import('../../apps/web/src/state/event-stream-health');
-type FirstFrame = typeof import('../../apps/web/src/domains/chat/first-frame');
 let H: Health;
-let F: FirstFrame;
 
 beforeAll(async () => {
   GlobalRegistrator.register({ url: 'http://localhost/' });
   H = await import('../../apps/web/src/state/event-stream-health');
-  F = await import('../../apps/web/src/domains/chat/first-frame');
 });
 
 afterAll(async () => {
@@ -93,46 +91,5 @@ describe('事件流健康度 → 轮询基线', () => {
     console.log('[health/cold] %o', state);
     expect(state.health).toBe('degraded');
     expect(state.reason).toBe('silent');
-  });
-});
-
-describe('首屏骨架（R2）', () => {
-  const base = {
-    hydrating: false,
-    detailLoaded: false,
-    hasTranscript: false,
-    itemCount: 0,
-    hydrateError: undefined as string | undefined,
-    timedOut: false,
-  };
-
-  test('detail 还没到 + 没有任何条目 ⇒ 挂骨架（正是「先只有 ask 卡」的那一瞬）', () => {
-    const show = F.shouldShowFirstFrameSkeleton(base);
-    console.log('[first-frame/empty] show=%s', String(show));
-    expect(show).toBe(true);
-  });
-
-  test('已经在取历史 ⇒ 挂骨架', () => {
-    expect(F.shouldShowFirstFrameSkeleton({ ...base, hydrating: true, detailLoaded: true })).toBe(
-      true,
-    );
-  });
-
-  test('已经有内容 ⇒ 不换屏（重连闪烁防线）', () => {
-    expect(F.shouldShowFirstFrameSkeleton({ ...base, detailLoaded: true, itemCount: 3 })).toBe(
-      false,
-    );
-    expect(
-      F.shouldShowFirstFrameSkeleton({ ...base, detailLoaded: true, hasTranscript: true }),
-    ).toBe(false);
-  });
-
-  test('出错 ⇒ 交给 ErrorState，不挂骨架', () => {
-    expect(F.shouldShowFirstFrameSkeleton({ ...base, hydrateError: 'boom' })).toBe(false);
-  });
-
-  test('超时 ⇒ 放行到 EmptyState（真·空会话不许一直转圈）', () => {
-    expect(F.shouldShowFirstFrameSkeleton({ ...base, timedOut: true })).toBe(false);
-    expect(F.FIRST_FRAME_SKELETON_TIMEOUT_MS).toBeGreaterThan(0);
   });
 });
