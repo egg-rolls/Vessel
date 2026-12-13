@@ -1029,6 +1029,8 @@ export class AgentServiceImpl implements AgentService {
   private readonly leaseService: LeaseServicePort | undefined;
   private readonly summarizer: ContextSummarizer | undefined;
   private readonly contextMaxTokens: number | undefined;
+  /** P0：换体后旧体 run 的结算预算（ms；0 = 关闭兜底）。*/
+  private readonly rotateSettleBudgetMs: number;
   /**
    * createBinding 获取、entryFor 消费的 BindingLease 凭据（bindingId → grant）。
    * 只覆盖两者之间极短的窗口；entry 建立后凭据保存在 `ExecutionUnitEntry.leaseId`。
@@ -1233,6 +1235,7 @@ export class AgentServiceImpl implements AgentService {
     this.leaseService = options.leaseService;
     this.summarizer = options.summarizer;
     this.contextMaxTokens = options.contextMaxTokens;
+    this.rotateSettleBudgetMs = Math.max(0, options.rotateSettleBudgetMs ?? 30_000);
     this.eventLog = options.eventLog;
     this.deleteSessionData = options.deleteSessionData;
     this.runStore = options.runStore;
@@ -7728,6 +7731,15 @@ export class AgentServiceImpl implements AgentService {
         this.inbox?.releaseHeldFor(record.id, oldSessionId);
         this.runtime.clearPendingNotices?.(record.id);
       }
+      // R3（P0）：换体后旧体 run 的**结算预算**。没有持久 retiring 相位（窗口已删），
+      // 这条兜底只防「旧体交棒轮卡死」：预算内不 settle ⇒ 按用户裁走正常 cancel
+      // （run 记 `retire_timeout`，事件带 `cancelled_by_rotate` 与被取消 run ids）。
+      // 只给**正在跑的**旧 run 上预算：纯排队 run 已由 retireExecutionUnitEntry 取消+释放，
+      // 再挂定时器只是空转（entry 没了 ⇒ 定时器无事可做）。
+      const activeRunId = oldEntry?.active?.runId;
+      if (activeRunId !== undefined) {
+        this.armRotateSettleBudget(record.id, oldSessionId, activeRunId);
+      }
       this.scheduleSnapshot();
       return { previousSessionId: oldSessionId, epoch: newEpoch };
     } catch (error) {
@@ -9122,6 +9134,42 @@ export class AgentServiceImpl implements AgentService {
    * 0.31：工具侧可见事件出口。agent 工具在权限事件流之外没有父流句柄，
    * rotate 的批准 / 拒绝结果经这里与 `agent.*` 事件同一条流发出。
    */
+  /**
+   * R3（P0 `p0-multi-body-rotate-guard`）：换体后给旧体 run 一记**结算预算**。
+   *
+   * `T` 单一常数（`rotateSettleBudgetMs`，缺省 30s；实测旧共存窗 ≈22s ⇒ 留 8s 余量）。
+   * 到期仍 active ⇒ **正常 cancel**（不是强杀），并发事件带被取消的 run ids。
+   * 定时器 `unref` 掉：不拖住进程退出；换体成功本身不依赖它。
+   */
+  private armRotateSettleBudget(memberId: string, oldSessionId: string, runId: string): void {
+    if (this.rotateSettleBudgetMs <= 0) return;
+    const timer = setTimeout(() => {
+      const entry = this.findEntry(memberId, oldSessionId);
+      if (entry === undefined) return;
+      const activeRun = entry.active?.runId ?? entry.queuedRuns.values().next().value ?? undefined;
+      if (activeRun === undefined) return;
+      // 走**正常 cancel**（既有 reason 词汇；`retire_timeout` 记在事件里，不新造 reason 值）。
+      this.runtime.cancel?.(entry.runtimeMember, 'timeout');
+      this.registry.setRotation(memberId, 'stable');
+      try {
+        this.emitForSession(
+          'agent.retire_timeout',
+          this.registry.get(memberId) ?? ({ id: memberId } as MemberRecord),
+          oldSessionId,
+          {
+            budget_ms: this.rotateSettleBudgetMs,
+            cancelled_by: 'rotate',
+            run_ids: [activeRun],
+            requested_run_id: runId,
+          },
+        );
+      } catch {
+        // 事件面失败不得影响退休本身（可观测性不是正确性前置）。
+      }
+    }, this.rotateSettleBudgetMs);
+    timer.unref?.();
+  }
+
   noteAgentEvent(type: string, sessionId: string, extra: Record<string, unknown> = {}): void {
     const record = this.registry.resolve(sessionId);
     if (record === undefined) return;

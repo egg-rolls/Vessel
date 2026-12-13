@@ -90,6 +90,15 @@ export interface AgentServiceOptions {
   tenantId: string;
   /** 缺省不落盘（纯内存） */
   dataDir?: string;
+  /**
+   * P0 `p0-multi-body-rotate-guard`（additive）：换体后**旧体 run 的结算预算**（毫秒）。
+   *
+   * 删共存窗后旧体在切换瞬间即 retired，但它的在飞 run 允许把交棒轮写完（B′ 语义）；
+   * 若 `rotateSettleBudgetMs` 内仍未 settle，就按用户裁走**正常 cancel**（run 记
+   * `retire_timeout`，事件带 `cancelled_by_rotate` 与被取消 run ids）。缺省 30_000；
+   * `0` = 关闭兜底（排障用）。
+   */
+  rotateSettleBudgetMs?: number;
   runtime: MemberExecutionPort;
   /** 0.27：每 tenant 唯一调度器（必填）；执行只经 scheduler executor */
   scheduler: Scheduler;
