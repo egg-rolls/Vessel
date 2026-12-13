@@ -17,7 +17,13 @@
  * ```
  * bun run scripts/export-sessions.ts --since-days 7 --out /abs/export/dir [--dry-run]
  *   [--sessions-dir /abs/.vessel/data/sessions] [--now 2026-12-13T00:00:00Z]
+ *   [--allow-outside-repo]
  * ```
+ * **A3 写盘前守卫（fail-closed）**：`--out` 必须被它所在 git 仓的 `.gitignore` 覆盖，
+ * 否则拒绝写盘（退出码 2）；目录在**任何仓之外**同样拒绝，只有显式 `--allow-outside-repo`
+ * 才放行；`git` 不可用也拒绝、绝不静默通过。理由：防止 26 MB 会话原文被导到可提交目录。
+ * **脱敏**：每条落盘正文都过 `mask(part, EXPORT_MASK_OPTIONS)`（opt-in 全类别，
+ * 含 email 与低置信 phone），见 `EXPORT_MASK_OPTIONS` 注释。
  *
  * 输出：每会话一个 md（`<session 前 8>.md`），每消息一段
  * `## [role] <ISO ts> · <session 前 8> · <message_id>`，末尾 `<!-- session: <id> -->`。
@@ -26,11 +32,116 @@
  * 退出码：0 成功；2 参数/目录错误。
  */
 
+import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
+import { mask } from '../packages/core/src/pii/rules';
 import { chunkText, DEFAULT_CHUNK } from '../plugins/context/rag/src/chunker';
+
+/**
+ * 导出侧脱敏选项（卡 `session-corpus-pii`）：**必须显式 opt-in 全类别**。
+ *
+ * `mask()`／`detect()` 的默认选项**放行 email 与低置信 phone**
+ * （`packages/core/src/pii/rules.ts:301-306`、`:318-320`，用户安全政策 2026-12-01），
+ * 于是「导出后 `detect(产物)==0`」在默认口径下**恒真而无信息量**，
+ * 而邮件地址／低置信手机号会**原样留在盘上**。
+ * 用户要的是「会话原文不落盘」，不是「只遮 API KEY」⇒ 导出与断言都用这一组 options。
+ */
+export const EXPORT_MASK_OPTIONS = {
+  maskEmail: true,
+  maskLowConfidencePhone: true,
+} as const;
+
+/**
+ * 写盘前守卫：**产物目录必须被它所在 git 仓的 `.gitignore` 覆盖**（A3，fail-closed）。
+ *
+ * 为什么不是「测一下 `.gitignore` 有条目」：真正的风险是**有人把语料导到没被 ignore 的目录**，
+ * 26 MB 原文被 `git add` 推进历史。所以闸门开在写盘前、按**产物目录实际所在仓**判定：
+ * - 目录在仓内且被 ignore ⇒ 放行；
+ * - 目录在仓内但**未被 ignore** ⇒ 拒绝（`out_dir_not_ignored`）；
+ * - 目录**在任何仓之外**（例如临时目录）⇒ 默认拒绝（`out_dir_not_in_repo`），
+ *   只有显式 `--allow-outside-repo`（默认关）才放行；
+ * - **`git` 不可用**（找不到二进制／调用失败）⇒ 同样拒绝（`git_unavailable`），绝不静默放行。
+ */
+export type OutDirGateCode = 'out_dir_not_in_repo' | 'out_dir_not_ignored' | 'git_unavailable';
+
+export interface OutDirGateResult {
+  ok: boolean;
+  code?: OutDirGateCode;
+  reason?: string;
+}
+
+/** 守卫拒绝（写盘前抛出；CLI 层转成退出码 2，不写任何文件）。 */
+export class ExportGateError extends Error {
+  readonly code: OutDirGateCode;
+  constructor(code: OutDirGateCode, reason: string) {
+    super(`outDir 守卫拒绝（${code}）: ${reason}`);
+    this.name = 'ExportGateError';
+    this.code = code;
+  }
+}
+
+/** 从 `outDir` 向上找到第一个**已存在**的祖先（目录还没创建时 `git -C` 会直接失败）。 */
+function nearestExisting(path: string): string {
+  let current = resolve(path);
+  for (let hops = 0; hops < 64; hops += 1) {
+    if (existsSync(current)) return current;
+    const parent = dirname(current);
+    if (parent === current) return current;
+    current = parent;
+  }
+  return resolve(path);
+}
+
+export function gateOutDir(
+  outDir: string,
+  options: { allowOutsideRepo?: boolean; gitBinary?: string } = {},
+): OutDirGateResult {
+  const gitBinary = options.gitBinary ?? 'git';
+  const run = (args: string[]): ReturnType<typeof spawnSync> =>
+    spawnSync(gitBinary, args, { encoding: 'utf8' });
+
+  const anchor = nearestExisting(outDir);
+  let top: ReturnType<typeof spawnSync>;
+  try {
+    top = run(['-C', anchor, 'rev-parse', '--show-toplevel']);
+  } catch (error) {
+    return { ok: false, code: 'git_unavailable', reason: `${gitBinary}: ${String(error)}` };
+  }
+  if (top.error !== undefined) {
+    return { ok: false, code: 'git_unavailable', reason: `${gitBinary}: ${top.error.message}` };
+  }
+  const repo = typeof top.stdout === 'string' ? top.stdout.trim() : '';
+  if (top.status !== 0 || repo === '') {
+    // 不在任何 git 仓内（或 git 拒绝）⇒ fail-closed；只有显式开关才放行。
+    if (options.allowOutsideRepo === true) return { ok: true };
+    const stderr = typeof top.stderr === 'string' ? top.stderr.trim() : '';
+    return {
+      ok: false,
+      code: 'out_dir_not_in_repo',
+      reason: stderr === '' ? `outDir 不在任何 git 仓内: ${outDir}` : stderr,
+    };
+  }
+
+  // git 的 pathspec 在 Windows 上对 `C:\\...` 反斜杠绝对路径不可靠 ⇒ 一律改传**相对仓根**的
+  // 正斜杠路径（`repo` 是 `outDir` 的祖先，`relative` 必在仓内）。
+  const rel = relative(repo, resolve(outDir)).split(sep).join('/');
+  // 目录**尚未创建**时给路径补尾斜杠：`.gitignore` 里的 `/corpus/` 只匹配目录，
+  // 而 git 对不存在的裸路径不会猜它是目录（否则「已 ignore 却拒绝」的假红）。
+  const probe = existsSync(resolve(outDir)) ? rel : `${rel}/`;
+  const ignored = run(['-C', repo, 'check-ignore', '-q', '--', probe]);
+  if (ignored.error !== undefined) {
+    return { ok: false, code: 'git_unavailable', reason: `${gitBinary}: ${ignored.error.message}` };
+  }
+  if (ignored.status === 0) return { ok: true };
+  return {
+    ok: false,
+    code: 'out_dir_not_ignored',
+    reason: `outDir 未被 .gitignore 覆盖（拒绝写盘）: ${resolve(outDir)}`,
+  };
+}
 
 /** 单文件体量闸（卡 §1 R1）：落盘前 >1 MiB 或 chunks>400 ⇒ 分卷。 */
 export const EXPORT_LIMITS = { max_bytes: 1024 * 1024, max_chunks: 400 } as const;
@@ -68,6 +179,10 @@ export interface ExportOptions {
   nowMs: number;
   /** 注入缝（测试用；缺省 fs）。 */
   scan?: (dir: string) => Promise<SessionScan>;
+  /** 允许把产物写到**任何 git 仓之外**（默认关；A3 守卫的显式逃生口）。 */
+  allowOutsideRepo?: boolean;
+  /** 注入缝（测试用）：`git` 二进制名，缺省 `git`。 */
+  gitBinary?: string;
 }
 
 export interface ExportSummary {
@@ -84,6 +199,10 @@ export interface ExportSummary {
   files: string[];
   /** 命中会话里落下的 user 条数（A1 的「脚本统计的 user 条数」）。 */
   user_messages: number;
+  /** 本次导出遮掉的 PII 命中总数（`EXPORT_MASK_OPTIONS` 口径；dry-run 时为 0）。 */
+  masked_hits: number;
+  /** 按类别计数的命中（供 A1b 读「真遮了、不是没检测到」）。 */
+  masked_by_category: Record<string, number>;
 }
 
 function isRec(value: unknown): value is Record<string, unknown> {
@@ -254,6 +373,7 @@ export function parseArgs(argv: readonly string[]): {
     sinceDays: 7,
     dryRun: false,
     nowMs: Date.now(),
+    allowOutsideRepo: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] ?? '';
@@ -265,6 +385,11 @@ export function parseArgs(argv: readonly string[]): {
     };
     if (arg === '--dry-run') {
       opts.dryRun = true;
+      continue;
+    }
+    if (arg === '--allow-outside-repo') {
+      // A3 守卫的显式逃生口：默认关（产物必须落在被 ignore 的仓内）。
+      opts.allowOutsideRepo = true;
       continue;
     }
     if (arg === '--since-days') {
@@ -320,9 +445,20 @@ export async function runExport(options: ExportOptions): Promise<ExportSummary> 
     chunks: 0,
     files: [],
     user_messages: 0,
+    masked_hits: 0,
+    masked_by_category: {},
   };
-  if (options.outDir !== undefined && !options.dryRun)
+  if (options.outDir !== undefined && !options.dryRun) {
+    // A3 写盘前守卫（fail-closed）：产物目录必须被它所在仓的 `.gitignore` 覆盖。
+    const gate = gateOutDir(options.outDir, {
+      allowOutsideRepo: options.allowOutsideRepo === true,
+      ...(options.gitBinary !== undefined ? { gitBinary: options.gitBinary } : {}),
+    });
+    if (!gate.ok) {
+      throw new ExportGateError(gate.code as OutDirGateCode, gate.reason ?? 'outDir 守卫拒绝');
+    }
     mkdirSync(options.outDir, { recursive: true });
+  }
 
   const entries = existsSync(options.sessionsDir)
     ? readdirSync(options.sessionsDir, { withFileTypes: true })
@@ -349,8 +485,16 @@ export async function runExport(options: ExportOptions): Promise<ExportSummary> 
     parts.forEach((part, index) => {
       const name = index === 0 ? `${base}.md` : `${base}-p${index + 1}.md`;
       const target = join(options.outDir as string, name);
+      // **脱敏是写盘前的唯一路径**：全脚本只有这一处 `writeFileSync`（`mkdirSync` 不写正文），
+      // 所以 `part → mask(part).text` 就覆盖所有会话、所有分卷。
+      const masked = mask(part, EXPORT_MASK_OPTIONS);
+      summary.masked_hits += masked.hits.length;
+      for (const hit of masked.hits) {
+        summary.masked_by_category[hit.category] =
+          (summary.masked_by_category[hit.category] ?? 0) + 1;
+      }
       // 落盘 mtime＝导出产物写入时刻（保留窗的过期判据就是它）。
-      writeFileSync(target, part, 'utf8');
+      writeFileSync(target, masked.text, 'utf8');
       summary.files.push(target);
     });
   }
@@ -363,6 +507,15 @@ if (import.meta.main) {
     process.stderr.write(`export-sessions: ${parsed.error ?? '参数错误'}\n`);
     process.exit(2);
   }
-  const summary = await runExport(parsed.options);
-  process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
+  try {
+    const summary = await runExport(parsed.options);
+    process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
+  } catch (error) {
+    // A3 守卫拒绝：与参数错误同档（退出码 2），且**不写任何文件**。
+    if (error instanceof ExportGateError) {
+      process.stderr.write(`export-sessions: ${error.message}\n`);
+      process.exit(2);
+    }
+    throw error;
+  }
 }
