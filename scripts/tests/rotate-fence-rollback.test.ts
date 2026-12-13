@@ -225,6 +225,12 @@ describe('A3 三注入点各一次：bodies() 不得为 0', () => {
   //   `retireBinding` 挪进 `body_history` ⇒ 回滚后 `record.binding === undefined` 且
   //   `retiringBinding === undefined`（实测 `{"binding":null,"retiring":null,"rotation":"stable",
   //   "bodies":["agent-rotator"]}`）：body 还活着、registry 却没有 primary binding ＝半状态。
+  //   机制锚（PM 核过）：`registry.findBinding`（`registry.ts:176-180`）**只看 `record.binding`
+  //   与 `record.retiringBinding` 两个指针**；`retireBinding` 不删 body（只标 `retiredAt`+push
+  //   history）⇒ 半状态＝「body 在 `executionUnits`、binding 指针丢」。
+  //   **状态＝「待裁定的红」**：把 `dispose` 加回 `points` 即红（日志
+  //   `TEMP/evidence/20261213T1230Z-fence-split/a3-dispose-red.log`，红点＝`binding.bindingId`
+  //   收到 `undefined`）。既不是「不可注入」，也不是「已覆盖」。
   //   这条断言先 skip，等 PM 裁（候选解法：把 dispose 前移到 retireBinding 之前 / 新增
   //   `restoreRetiredBinding`）。**不是通过，是未验**。
   for (const point of points) {
@@ -291,4 +297,20 @@ describe('A4 中间态留痕（双面断言）', () => {
  *    timer 抖动，结论不可复现，故登记未验。
  * 3. **dispose 点半状态本身** — 已实测到（见文件顶部 skip 注释与台账 §605），但**修复方案
  *    未经 PM 裁定**，故不写成「已验通过」。
+ */
+
+/**
+ * **A5 变异因果链记录（PM 要求写成纪律条目，不改断言凑红）**
+ *
+ * | 变异 | 结果 | 为什么 |
+ * |---|---|---|
+ * | 删 spawn 前 `fenceExecutionUnitEntry`（M1） | A9/A4 红，**A1 绿** | `agent.session.activated` 在
+ *   `createSession` 里、`performNewPrimarySwitch` **返回之后**才发（`service.ts:7513`）⇒ 只要退役发生在
+ *   切换函数内部（fence 或 commit），它必然早于激活。**「删 fence ⇒ A1 必红」靶点与断言因果链不匹配。**
+ * | 退役 emit 推迟一个微任务（M1b） | A1 绿 | 中间还有 await，微任务先于激活被 flush |
+ * | 退役 emit 推迟到 `setTimeout(…,0)`（M1c） | **A1 红** | 事件流实测变成 `session.activated` 在前 ⇒
+ *   证明 A1 对「发射顺序」有分辨力，只是对「fence 存不存在」没有 |
+ * | 删 `agent.retire_rolled_back`（M3） | **A4 红** | 直接命中双面断言的失败面 |
+ * | 删 rollback 里 `unretireBinding`（M2） | `createBinding`／`retireBinding` 点**不红** | 这两个点抛错在
+ *   状态变更**之前**；真靶子是 dispose 点（待裁定） |
  */
