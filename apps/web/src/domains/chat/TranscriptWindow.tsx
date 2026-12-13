@@ -366,6 +366,10 @@ export function TranscriptWindow({
         // 子 agent 详情占位时（liveGroups 被清空）不补主会话的失败卡 / 系统消息卡 / 已答提问：
         // 那一屏讲的是另一个 run。几路补的都按自己的身份去重（见 transcript-items.ts）。
         inboxPending: inboxSignals.pending,
+        // q-inbox-notice-card-removal：待执行预告卡**缺省不出**；想回看的人在
+        // 设置 → 消息显示 打开「系统 / 内部事件」（ui.messageVisibility.system，默认关），
+        // 复用既有开关，不新增设置项（卡面 R3）。条带 / 计数 / 投递语义不受影响。
+        inboxPendingNotice: messageVisibility.system === true,
         ...(activeAgent ? {} : { sessionFailure, sessionSystemContext, answeredAsks }),
       }),
     [
@@ -380,6 +384,7 @@ export function TranscriptWindow({
       isHiddenMessage,
       noticeKindOf,
       runtimeVisibility,
+      messageVisibility.system,
       sessionFailure,
       sessionSystemContext,
       answeredAsks,

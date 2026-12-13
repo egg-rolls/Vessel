@@ -750,6 +750,24 @@ export interface TranscriptBuildInput {
    * 撤下：同 `inbox_message_id` 的真 `user.message` 到达（settled）或被点名撤下（withdrawn）。
    */
   inboxPending?: readonly InboxPendingEntry[];
+  /**
+   * 「待执行」预告卡（`agent.inbox.pending{busy}`）是否还出卡。**缺省 false = 不出卡**
+   * （q-inbox-notice-card-removal，用户裁定：「这张卡片纯属多余，inbox 机制不需要额外的
+   * 卡片重复解释」）。
+   *
+   * 为什么删：一次 `to=agent` 的投递在会话流里先出这张预告卡（「等待中 · X 的消息将在
+   * 当前一轮结束后执行：<摘要>」），下一轮那条消息本体又作为正常输入出现 ⇒ **同一信息
+   * 两次**，而预告这句话没有任何行动价值。本轮**只删这张卡的渲染**：
+   * - 投递 / 扣押 / 消费语义、`pending` 计数、`held`、去重账本**一字不动**；
+   * - 消息本体照旧在它真正作为本轮输入时出现（`run-input` / `inbox-read` 两条路不变）；
+   * - 模型侧仍看得到 `[inbox] N pending`（backend 注入，不在此处）；
+   * - 用户自发消息的待处理条带（`PendingStrip` / `pending-placement.ts`）**不是这张卡**，
+   *   不受此开关影响（A4）。
+   *
+   * 想回看的人：设置 → 消息显示 →「系统 / 内部事件」（`messageVisibility.system`，默认关）
+   * 打开即可恢复出卡 —— 复用既有开关，**不新增设置项**（卡面 R3）。
+   */
+  inboxPendingNotice?: boolean;
   /** 可见窗口首条消息的 ts：更早的 live item 落到末尾。 */
   windowStartTs?: number;
   /** 历史消息是否应被隐藏（runtime 上下文可见性开关）；隐藏的仍参与下标与认领。 */
@@ -3047,6 +3065,9 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
         continue;
       }
       if (mid !== '') seenPendingIds.add(mid);
+      // q-inbox-notice-card-removal：缺省**不出卡**（见 Input.inboxPendingNotice）。
+      // 账本维护一律在本行之前 —— 这里删的只是「出卡」这一步，归并 / 撤下判定一字不动。
+      if (input.inboxPendingNotice !== true) continue;
     }
 
     // 环境卡可见性（q-env-card-visibility-fix）：live 侧与历史侧 `isHiddenMessage` 同口径。
@@ -3234,25 +3255,31 @@ export function buildTranscriptItems(input: TranscriptBuildInput): TranscriptIte
 
   // R-02 F3：把独立仓里的「待执行」暂态行合成 notice item 追加到末尾。
   // 它们是「刚刚排队」的最新事件，按 ts 排序后自然落在尾部；真 user.message 到达即让位。
-  for (const pending of input.inboxPending ?? []) {
-    if (settledInboxIds.has(pending.messageId)) continue;
-    if (input.withdrawnInboxIds?.has(pending.messageId) === true) continue;
-    items.push({
-      kind: 'notice',
-      key: `inbox-pending:${pending.messageId}`,
-      event: {
-        type: 'agent.inbox.pending',
+  //
+  // q-inbox-notice-card-removal：**缺省不合成**（`inboxPendingNotice` 关＝不出预告卡）。
+  // 独立小仓本身照旧供给（`withdrawnInboxIds` 的撤下账本、条带读的是服务端真相），
+  // 这里只是不再把它翻译成会话流里的卡片。
+  if (input.inboxPendingNotice === true) {
+    for (const pending of input.inboxPending ?? []) {
+      if (settledInboxIds.has(pending.messageId)) continue;
+      if (input.withdrawnInboxIds?.has(pending.messageId) === true) continue;
+      items.push({
+        kind: 'notice',
+        key: `inbox-pending:${pending.messageId}`,
+        event: {
+          type: 'agent.inbox.pending',
+          ts: pending.queuedAt,
+          data: {
+            message_id: pending.messageId,
+            reason: 'busy',
+            summary: pending.summary,
+            ...(pending.from !== undefined ? { from: pending.from } : {}),
+            ...(pending.fromName !== undefined ? { from_name: pending.fromName } : {}),
+          },
+        } as unknown as RunEvent,
         ts: pending.queuedAt,
-        data: {
-          message_id: pending.messageId,
-          reason: 'busy',
-          summary: pending.summary,
-          ...(pending.from !== undefined ? { from: pending.from } : {}),
-          ...(pending.fromName !== undefined ? { from_name: pending.fromName } : {}),
-        },
-      } as unknown as RunEvent,
-      ts: pending.queuedAt,
-    });
+      });
+    }
   }
 
   const historyKeys = derived.historyKeys;
