@@ -1,8 +1,12 @@
 # `rag` 插件 · 检索与评分（L4）
 
-> **未验声明**：本插件以 stub embedder 交付，语义检索质量**未在真实端点验证**；
-> 上面「测试全通过」只代表结构正确，不代表检索结果可用。
-> 真端点冒烟与真实语料走查见 docs/dev/plans/rag-embedding-live-smoke.card.md 与 rag-e2e-real-corpus.card.md。
+> **验证状态**（2026-12-12 更新，取代旧的「stub embedder 未验」声明）：embedding 已收敛为**单一
+> OpenAI 兼容协议**（`POST {base_url}/embeddings`，`4db63314`），并已在本机 **ollama v0.24.0 + `bge-m3`
+> （1024 维）真端点**实测：40 篇中文 / 1.1MB ⇒ **39 ok ＋ 1 skipped**（`INDEX.md` 超 400 chunks）、
+> **490 chunks / 490 vectors**、摄取 **52.7s**、5 问 **top3 5/5**、相关分 **0.77–0.88**、查询 **0.43–0.53s**
+> （证据 `TEMP/evidence/20261212T1900Z-rag-e2e/`；本文「阈值标定」段同一批读数）。
+> **仍未验两项**（不是「全绿」）：① **512MiB 真实规模**——现测语料仅 1.1MB，规模下的内存/耗时/分卷行为未压；
+> ② **真进程 kill 崩断**——K6 只做「rename 前抛错」注入，未在摄取中途真 kill 进程验证恢复。
 
 规格：`docs/dev/plans/rag-plugin.spec.md` §8。卡：`docs/dev/plans/rag-retrieve-score.card.md`。
 
