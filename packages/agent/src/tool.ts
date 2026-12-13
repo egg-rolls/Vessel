@@ -19,6 +19,7 @@ import { errorText } from './error-text.js';
 import { deliveryFromNotify } from './inbox.js';
 import { HUMAN_PRINCIPAL } from './team-address.js';
 import { TeamMetadataCorruptError } from './team-store.js';
+import { assertAgentActionArgs, rotateCooldown } from './tool-args.js';
 import {
   AgentError,
   type AgentService,
@@ -831,6 +832,9 @@ export function createAgentTool(
         const record = isRecord(args) ? args : {};
         const action = record.action;
         const callerSession = ctx?.session_id;
+        // P0（多 body 事故）：写操作工具**未知键一律拒**，且按 action 白名单（并集会放行
+        // `rotate {to:...}` —— 正是事故那一行）。rotate 的 `to`/`name` 走专门文案。
+        assertAgentActionArgs(record, typeof action === 'string' ? action : undefined);
         // 成员 ExecutionUnit 调用（有 session 且不是 root owner 的 session）只能 rotate 自己。
         const isOwnerCaller =
           callerSession === undefined ||
@@ -860,6 +864,32 @@ export function createAgentTool(
             throw invalid('rotate requires startup_prompt');
           }
           const rotateTitle = readRotateTitle(record.title);
+          // 调用体身份要**早于**批准卡拿到：卡片必须写清「将 rotate：<调用体>」，而不是
+          // 回显一个我们根本不读的 `to`（事故直接诱因：用户以为在转别人）。
+          const caller = await service.identify(callerSession);
+          if (caller === undefined) {
+            throw invalid('rotate requires a known calling body');
+          }
+          // R6（PM 裁：覆盖所有 rotate 路径——阈值放行与人工批准共用一段冷却；超冷却
+          // **明确拒绝不排队**，防模型自述上下文压力循环自转）。
+          const slot = rotateCooldown.tryAcquire(caller.id);
+          if (!slot.ok) {
+            service.noteAgentEvent('agent.rotate.cooldown', callerSession, {
+              retry_after_ms: slot.retryAfterMs,
+              window_ms: rotateCooldown.windowMs,
+            });
+            return JSON.stringify({
+              status: 'failed',
+              // 既有码（PM 裁：新码 `already_rotating` 等后续同卡落地，落地前不自造语义）。
+              code: 'conflict',
+              reason: 'rotate_cooldown',
+              retry_after_ms: slot.retryAfterMs,
+              window_ms: rotateCooldown.windowMs,
+              message:
+                `rotate is cooling down for this member: at most one rotation per ` +
+                `${Math.round(rotateCooldown.windowMs / 1000)}s. Retry after ${slot.retryAfterMs}ms.`,
+            });
+          }
           // 0.31：模型发起的 rotate 须先经人类权限确认；用户裁定（q-rotate-threshold）
           // 加一档：**达到/超过阈值（percent >= warningLine）自动允许，不发批准卡**；
           // 低于阈值 / 未知仍走人工批准。CLI / 人工 RPC 直接走 service.createSession，
@@ -935,7 +965,13 @@ export function createAgentTool(
                 tool: 'agent.rotate',
                 input: {
                   action: 'rotate',
-                  to: (record.to ?? callerSession) as string,
+                  // R2b（事故直接诱因）：卡片过去回显 `record.to`（我们根本不读它），
+                  // 用户据「to: frontend-ux-lead」点了三次 allow、三次都转了 main 自己。
+                  // 现在卡片只写事实：**这次转的是调用体自己**（id + 名字 + session）。
+                  to: callerSession,
+                  caller_agent: caller.id,
+                  ...(caller.name !== undefined ? { caller_name: caller.name } : {}),
+                  caller_session: callerSession,
                   ...(ratio !== undefined
                     ? { context_ratio: ratio, context_percent: percent }
                     : {}),
@@ -1017,10 +1053,6 @@ export function createAgentTool(
             });
           }
 
-          const caller = await service.identify(callerSession);
-          if (caller === undefined) {
-            throw invalid('rotate requires a known calling body');
-          }
           service.noteAgentEvent('agent.rotate.approved', callerSession, {
             ...decisionData,
             ...(autoAllowReason !== undefined
@@ -1028,15 +1060,22 @@ export function createAgentTool(
               : {}),
           });
           // CREATE-0.39：rotate 下沉到 sessions.create（无来源 + startup_prompt）。
-          const result = await service.createSession(
-            {
-              agent_id: caller.id,
-              startup_prompt: record.startup_prompt,
-              ...(rotateTitle !== undefined ? { title: rotateTitle } : {}),
-            },
-            // 工具在调用者自身 active run 内执行；RPC 路径不传此内部选项。
-            { allowActiveRun: true },
-          );
+          let result: Awaited<ReturnType<AgentService['createSession']>>;
+          try {
+            result = await service.createSession(
+              {
+                agent_id: caller.id,
+                startup_prompt: record.startup_prompt,
+                ...(rotateTitle !== undefined ? { title: rotateTitle } : {}),
+              },
+              // 工具在调用者自身 active run 内执行；RPC 路径不传此内部选项。
+              { allowActiveRun: true },
+            );
+          } catch (error) {
+            // 失败不留冷却惩罚：调用方可以立刻重试（R6 冷却只惩罚**成功的**自转）。
+            rotateCooldown.release(caller.id);
+            throw error;
+          }
           const created = await service.identify(result.session_id);
           const rotated = {
             status: 'rotated',
