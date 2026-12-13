@@ -34,6 +34,7 @@ import type {
   PluginHost,
   PluginInitContext,
 } from '../../packages/core/src/index';
+import * as ragEmbeddingHttp from '../../plugins/context/rag/src/embedding-http';
 import { configActorOf } from '../config/config-actor';
 import { resolveDataDir } from '../data/data-paths';
 import { resolveAgentCwd } from '../data/path-resolution';
@@ -293,6 +294,71 @@ export function declarativePluginEntries(config: VesselConfig): PluginConfig[] {
 }
 
 /**
+ * P1 `rag-embedding-port-assembly`：RAG 的 `embeddingPort` **装配注入**（唯一产地）。
+ *
+ * 背景：插件读取端早就要求 `config.embeddingPort`（缺 ⇒ 一条 `embedding_impl_missing`
+ * warn 之后直接 return，**零工具注册**），而写入端一直缺失。本 helper 就是那唯一一处写入。
+ *
+ * 硬约束（main/PM 裁，逐条对应验收）：
+ * 1. **单一函数**（A14）：`buildPluginConfigMap` 是 `pluginConfigs` 唯一产地 ⇒ 所有消费路径
+ *    （四条主干＋七条旁路）自动同口径，不许各写一遍；
+ * 2. **`enabled === true` 才构造**：插件侧 `enabled = bool(pick(rec,'enabled'), false)`（缺省
+ *    false）⇒ 用 `!== false` 会让「没写 enabled」的 rag 也构造，再靠 once-guard 兜噪声（A2③）；
+ * 3. **只做字段原样映射＋构造器调用**：不改写/不补齐/不放宽；`stateDir` **只取 rag 条目自己
+ *    的** `stateDir`／`state_dir`（缺就传 `undefined`，**不推导、不给缺省**——否则 pin 会写进
+ *    共享目录污染别的 collection），可用性由插件既有 fatal 门裁决；
+ * 4. **异常绝不外抛**（外抛＝整张 map 构建失败、所有插件丢配置）：catch 后不注入 ＋ 一条
+ *    warn；warn 走**进程级 once-guard（按 code 去重）**，因为本函数每 20s 被
+ *    `node-health-watch` 调一次；
+ * 5. **不缓存明文 key**（A13）：构造器只在请求期读 `process.env[...]`，
+ *    本装配层不读也不存 key——注入对象里只有 env **变量名**。
+ */
+let ragEmbeddingPortWarnedCodes = new Set<string>();
+
+/** 测试用：重置 warn once-guard（按 code 去重的那张表）。 */
+export function resetRagEmbeddingPortWarnForTests(): void {
+  ragEmbeddingPortWarnedCodes = new Set<string>();
+}
+
+/** 进程级 once-guard（按 code）：同一失败码只报一次，避免每 20s 刷日志。 */
+function warnRagEmbeddingPortOnce(
+  code: string,
+  write: (message: string) => void = (message) => console.error(message),
+): void {
+  if (ragEmbeddingPortWarnedCodes.has(code)) return;
+  ragEmbeddingPortWarnedCodes.add(code);
+  write(`[rag] embedding_port_build_failed code=${code}`);
+}
+
+function ragEmbeddingPortOf(
+  ragConfig: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  // ② 插件缺省 enabled=false ⇒ 只有显式 true 才构造（不构造＝零行为变化、零 warn）。
+  if (ragConfig?.enabled !== true) return undefined;
+  const embedding = ragConfig.embedding;
+  // ③「仅当 embedding 是对象」：其它形态一律不构造（越界值仍由插件 parseRagConfig 拒）。
+  if (typeof embedding !== 'object' || embedding === null || Array.isArray(embedding)) {
+    return undefined;
+  }
+  // ④ stateDir 只认 rag 条目自己的两种写法；都没有 ⇒ 原样传 undefined（不给缺省）。
+  const rawStateDir = ragConfig.stateDir ?? ragConfig.state_dir;
+  const stateDir = typeof rawStateDir === 'string' && rawStateDir !== '' ? rawStateDir : undefined;
+  try {
+    return ragEmbeddingHttp.makeEmbeddingPort(embedding as ragEmbeddingHttp.EmbeddingHttpConfig, {
+      stateDir,
+    }) as unknown as Record<string, unknown>;
+  } catch (error) {
+    // ⑤ 只回显 code（`api_key_literal_rejected` / dim 非法…），绝不回显密钥或配置值。
+    const code =
+      typeof (error as { code?: unknown }).code === 'string'
+        ? ((error as { code?: string }).code as string)
+        : 'unknown';
+    warnRagEmbeddingPortOnce(code);
+    return undefined;
+  }
+}
+
+/**
  * 构造 `plugin.name → config` 映射（core 0.6.1 的 `ExecutionUnitOptions.pluginConfigs`）。
  * 声明式条目先合并，显式 `plugins[].config` 覆盖。
  *
@@ -337,6 +403,7 @@ export function buildPluginConfigMap(
   applyPathBoundaryFallback(map);
   applySkillsLibraryIsolation(map, dataDir, skillsActive(configured, declarative));
   applyEnvGranularity(map, envInjection);
+
   // live 配置 getter（q-subscription-script，hot-gate 同族修复）：doc-subscription 的
   // cadence / channel / scripts 第一天走活配置 —— 注入 `liveConfig: () => 活合并安装配置`，
   // 插件每次 hook run / 工具调用重新解析（runtime-notice live resolver 样板）。
@@ -382,6 +449,15 @@ export function buildPluginConfigMap(
     ...(map['thinking-intensity'] ?? {}),
     agentPort: thinkingAgentPort,
   };
+  // P1 `rag-embedding-port-assembly`：**唯一产地**在 `return map` 前一步注入 RAG 的
+  // `embeddingPort`（A14：全 `src` 只此一处构造）。无 `embedding` 对象 / 未显式
+  // `enabled: true` / 构造失败 ⇒ 一个键都不加（与改动前逐字节一致）。
+  if (map['rag'] !== undefined) {
+    const embeddingPort = ragEmbeddingPortOf(map['rag']);
+    if (embeddingPort !== undefined) {
+      map['rag'] = { ...map['rag'], embeddingPort };
+    }
+  }
   return map;
 }
 
