@@ -1,6 +1,6 @@
 {
   "name": "@vessel-agent/rag",
-  "version": "0.1.0",
+  "version": "3.1.0",
   "description": "Local RAG: file-based vector store + `rag_search` / `rag_admin` tools (single embedding entry, no padding)",
   "type": "module",
   "main": "src/index.ts",
@@ -33,7 +33,7 @@
   "vessel": {
     "id": "rag",
     "name": "RAG",
-    "version": "0.1.0",
+    "version": "3.1.0",
     "description": "Local retrieval-augmented generation over configured corpora. Two tools: rag_search (absolute-threshold retrieval) and rag_admin (ingest/status/forget).",
     "side": "backend",
     "contributes": {
