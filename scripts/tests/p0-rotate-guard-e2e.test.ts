@@ -1,6 +1,8 @@
 /**
- * P0 `p0-multi-body-rotate-guard` · **端到端 A2/A8**（真 `AgentService` + 真 `MemberRegistry`，
- * 只有执行内核是桩）：五路并发 rotate ⇒ 只 1 具新 body 生效，未 retired 的 body 数 = 1。
+ * P0 `p0-multi-body-rotate-guard` · **端到端 A1/A1′/A2/A8**（真 `AgentService` + 真 `MemberRegistry`，
+ * 只有执行内核是桩）：五路并发 rotate ⇒ 只 1 具新 body 生效，未 retired 的 body 数 = 1；
+ * 顺序锚点 `agent.retired(old)` 先于 `agent.session.activated(new)`（A1，事件流索引比较）；
+ * 交接瞬间 registry 只有 1 个 binding 且是旧 session（A1′，在 `agent.retired` 回调里同步取快照）。
  *
  * 为什么值得单独一层：前面 `p0-rotate-guard-args.test.ts` 里 A2 是把 `performNewPrimarySwitch`
  * 单独拎出来测（CAS 判据 + 相位），**不是**从 `service.createSession` 打进去的；A8 只有
@@ -324,6 +326,52 @@ describe('T=30s 兜底（R3）：判据与事件形状', () => {
     // 缺省 T=30s（单一常数，PM 裁）；0 = 关闭。
     expect(serviceSrc).toContain('options.rotateSettleBudgetMs ?? 30_000');
   });
+});
+
+describe('A1 顺序锚点（真 service）：`agent.retired(old)` 先于 `agent.session.activated(new)`', () => {
+  it('事件流索引顺序 + 不因 rotate 补发 `agent.spawned`', async () => {
+    await withService(async ({ service }) => {
+      await seedMember(service);
+      const before = await snapshot(service);
+      const oldSessionId = before.primary as string;
+      expect(oldSessionId).toBeDefined();
+
+      const events: Array<{ type?: string; body_id?: string; to?: string; session_id?: string }> =
+        [];
+      service.subscribe((event: unknown) => {
+        events.push(event as { type?: string; body_id?: string; to?: string; session_id?: string });
+      });
+
+      const rotated = await service.createSession(
+        { agent_id: AGENT, startup_prompt: 'rotate-a1-order' },
+        { allowActiveRun: true },
+      );
+      const newSessionId = rotated.session_id as string;
+      expect(newSessionId).not.toBe(oldSessionId);
+
+      // 机制锚（architect 复核，别写错）：`agent.retired` 在 fence 段内（`service.ts:3261`），
+      // `agent.session.activated` 在 `activateSession` 里、`performNewPrimarySwitch`
+      // **成功返回之后**才发（`service.ts:7513-7519`）。顺序锚点成立的原因是
+      // **commit 段不发任何事件**，不是「两者都在 fence 段」。
+      const retiredAt = events.findIndex(
+        (event) => event.type === 'agent.retired' && event.body_id === oldSessionId,
+      );
+      const activatedAt = events.findIndex(
+        (event) => event.type === 'agent.session.activated' && event.to === newSessionId,
+      );
+      expect(retiredAt).toBeGreaterThanOrEqual(0);
+      expect(activatedAt).toBeGreaterThanOrEqual(0);
+      // ① 退役必须先于激活（P0 卡锚点）。变异＝把退役 emit 推迟到 `setTimeout(…,0)` ⇒ 这里必红。
+      expect(retiredAt).toBeLessThan(activatedAt);
+      // ② 不得为旧体补发 `agent.spawned`（rotate ＝换弹匣，不是「把旧体重新宣告为活体」）。
+      const spawned = events.filter((event) => event.type === 'agent.spawned');
+      expect(spawned).toHaveLength(0);
+      console.log(
+        'A1_EVENT_ORDER',
+        JSON.stringify({ retiredAt, activatedAt, spawned: spawned.length }),
+      );
+    });
+  }, 30_000);
 });
 
 describe('A1′ fence 判别力（在 agent.retired 回调里读快照）', () => {
