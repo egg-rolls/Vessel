@@ -7639,10 +7639,14 @@ export class AgentServiceImpl implements AgentService {
     if (oldEntryPending && !allowActiveRun) {
       throw new AgentError('conflict', `run_in_progress: ${pendingRun}`);
     }
-    // q-rotate-settle-defer：rotate（allowActiveRun）且旧体有 active run ⇒ 退役副作用
-    // 整体延到旧 run handoff settle（与 deferOldDispose 同址）；窗内旧体保持 live，
-    // inbox 不关、queued 不取消。仅 queued / spawning 的旧体无轮可延，保持即时退役。
-    const deferRetirement = allowActiveRun && oldEntry?.active !== undefined;
+    // R7（P0 `p0-multi-body-rotate-guard`，用户裁 2026-12-13）：rotate＝换弹匣，**不并存**。
+    //
+    // 旧实现把「退役副作用」延到旧 run handoff settle（共存窗，实测约 22s）：窗内旧体仍
+    // live、inbox 还开、还能消费队列 —— 事故期「5 具 body 同时在跑」正是这个窗口叠上
+    // 并发 rotate 的产物。现在**立即退役**（旧体随切换即 retired，交棒轮按 B′ 照常记账，
+    // `entry.retirement.reason='rotation'` 保留），fence 与 primary 切换同拍生效。
+    // 保留 `deferOldDispose`（active run 不能在运行中 dispose），只删「延迟退役」这一层。
+    const deferRetirement = false;
 
     this.registry.setRotation(record.id, 'rotating');
     this.rotations.set(record.id, {

@@ -381,3 +381,59 @@ describe('A2/A3 并发 CAS（真 performNewPrimarySwitch + 真 MemberRegistry）
     expect(registry.getRotation('m-cas2')).toBe('stable');
   });
 });
+
+describe('R7/A8 不并存（删共存窗）', () => {
+  it('source：切换路径不再延后退役（deferRetirement 恒 false）', () => {
+    const serviceSrc = readFileSync(
+      join(import.meta.dir, '..', '..', 'packages', 'agent', 'src', 'service.ts'),
+      'utf8',
+    );
+    // 共存窗是事故的温床：旧实现在 active run 时把退役延到轮末 settle，窗内旧体仍 live、
+    // inbox 还开。这里钉死「不再延后」——改成再次按 active 判定即红。
+    expect(serviceSrc).toContain('const deferRetirement = false;');
+    expect(serviceSrc).not.toContain(
+      'const deferRetirement = allowActiveRun && oldEntry?.active !== undefined;',
+    );
+    // 交棒轮语义必须保留（B′：旧轮输出照常记账，不做成 discarded）。
+    expect(serviceSrc).toContain('entry.retirement =');
+  });
+
+  it('A8 registry 语义：切换后未 retired 的 body 数 = 1（真 MemberRegistry）', () => {
+    const registry = new MemberRegistry();
+    registry.add({
+      id: 'm-a8',
+      sessionId: 'old',
+      role: 'member',
+      membership: 'member',
+      bindingHistory: [],
+    } as never);
+    const oldBody = {
+      bindingId: 'sess-old',
+      epoch: 54,
+      createdAt: 1_000,
+      lastActiveAt: 1_000,
+      primary: true,
+    };
+    registry.addBinding('m-a8', oldBody as never);
+    const newBody = {
+      bindingId: 'sess-new',
+      epoch: 55,
+      createdAt: 2_000,
+      lastActiveAt: 2_000,
+      primary: true,
+    };
+    // 真实切换顺序：new 进 binding（旧体挪 retiringBinding），随后立即 retire 旧体。
+    registry.addBinding('m-a8', newBody as never);
+    registry.retireBinding('m-a8', 'sess-old', 2_100);
+    const member = registry.get('m-a8') as unknown as {
+      binding?: { bindingId: string };
+      retiringBinding?: unknown;
+      bindingHistory: Array<{ session_id: string }>;
+    };
+    expect(member.binding?.bindingId).toBe('sess-new');
+    expect(member.retiringBinding).toBeUndefined();
+    expect(member.bindingHistory.map((entry) => entry.session_id)).toEqual(['sess-old']);
+    // A8：未 retired 的 body 数 == 1（弹匣历史里那具不算「活着」）。
+    expect(registry.getRotation('m-a8')).toBe('stable');
+  });
+});
