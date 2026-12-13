@@ -22,6 +22,7 @@ import {
 } from './chunker';
 import type { CountingEmbedder, EmbeddingPort } from './embedding';
 import type { VectorStorePort } from './port';
+import type { RetentionConfig } from './retention';
 
 export interface IngestLimits {
   max_files_per_run: number;
@@ -77,6 +78,11 @@ export interface IngestCounts {
   deleted: number;
   /** B1/B2：本轮被过滤（四类）与被判失败的文件数。 */
   skipped: number;
+  /**
+   * `rag-retention-window`（RAG 二期 R2，additive）：`auto_prune=true` 时**因过期而跳过
+   * 索引**的产物数（避免「每轮先重嵌一遍再删」的抖动；`auto_prune=false` 恒 0）。
+   */
+  skipped_expired: number;
   failed: number;
 }
 
@@ -103,6 +109,12 @@ export interface IngestorOptions {
   limits?: Partial<IngestLimits>;
   /** 假时钟注入点（A8 用；缺省 `Date.now`）。 */
   now?: () => number;
+  /**
+   * `rag-retention-window`（RAG 二期 R2，additive）：保留窗。只在 `auto_prune===true` 时
+   * 生效——**过期产物直接跳过索引**（它们会在收尾被淘汰，先嵌入纯属浪费）。
+   * 缺省 undefined ⇒ 行为与旧版逐字节一致。
+   */
+  retention?: RetentionConfig;
   /**
    * `rag-tool-config`（main 裁 `2026-12-12`）第二道闸：**登记语料根 / mkdir 之前**调用，
    * 非 allow 须抛错（fail-closed）。缺省 undefined = 裸宿主（旧用例零回归）；
@@ -195,6 +207,7 @@ export function createIngestor(opts: IngestorOptions) {
             unchanged: 0,
             deleted: 0,
             skipped: 0,
+            skipped_expired: 0,
             failed: 0,
           },
           generation: 0,
@@ -270,8 +283,16 @@ export function createIngestor(opts: IngestorOptions) {
           unchanged: 0,
           deleted: 0,
           skipped: 0,
+          skipped_expired: 0,
           failed: 0,
         };
+        // R2：过期产物的索引前闸（只在 auto_prune=true 时生效；判据＝文件 mtime，
+        // 与保留窗完全同源，避免「先重嵌再删」的每轮抖动）。
+        const retentionDays = opts.retention?.max_age_days ?? null;
+        const skipExpiredAtMs =
+          opts.retention?.auto_prune === true && retentionDays !== null
+            ? now() - retentionDays * 24 * 60 * 60 * 1000
+            : undefined;
         let partial = remaining > 0;
         let embeddedChunks = 0;
         const seen = new Set<string>();
@@ -313,6 +334,12 @@ export function createIngestor(opts: IngestorOptions) {
           };
           if (st.size > limits.max_file_bytes) {
             markSkipped('too_large');
+            continue;
+          }
+          if (skipExpiredAtMs !== undefined && Math.floor(st.mtimeMs) < skipExpiredAtMs) {
+            // 过期产物：不索引（收尾会把它已知的旧向量淘汰掉），也不写台账新条目。
+            counts.skipped += 1;
+            counts.skipped_expired += 1;
             continue;
           }
           // size+mtime 都同 ⇒ 免读短路（**只用来判「没变」**，绝不用来判「变了」）

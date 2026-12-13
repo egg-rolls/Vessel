@@ -17,6 +17,7 @@
 import { isAbsolute } from 'node:path';
 import { type ChunkOptions, DEFAULT_CHUNK } from './chunker';
 import { DEFAULT_INGEST_LIMITS, type IngestLimits } from './ingest';
+import { DEFAULT_RETENTION, parseRetention, type RetentionConfig } from './retention';
 import { RETRIEVE_DEFAULTS } from './retrieve';
 
 export const RAG_PLUGIN_ID = 'rag';
@@ -39,6 +40,12 @@ export interface RagCollectionConfig {
   include: string[];
   exclude: string[];
   chunk: ChunkOptions;
+  /**
+   * `rag-retention-window`（RAG 二期 R2，**additive**）：collection 保留窗。
+   * 缺省＝全关（`{max_age_days:null, max_chunks_total:null, auto_prune:false}`）；
+   * 结构非法 ⇒ 该 collection 拒装（`config_invalid`，不新造错误码）。
+   */
+  retention: RetentionConfig;
 }
 
 export type RerankKindConfig = 'none' | 'lexical' | 'http';
@@ -195,6 +202,12 @@ function parseCollection(
       },
     ),
   };
+  const retention = parseRetention(pick(raw, 'retention'));
+  if (retention.rejected !== undefined) {
+    return {
+      rejected: { name, code: retention.rejected.code, message: retention.rejected.message },
+    };
+  }
   return {
     config: {
       name,
@@ -202,6 +215,7 @@ function parseCollection(
       include: strList(pick(raw, 'include')) ?? ['**/*.md', '**/*.txt'],
       exclude: strList(pick(raw, 'exclude')) ?? ['.git/**', 'node_modules/**', '**/dist/**'],
       chunk,
+      retention: retention.config ?? { ...DEFAULT_RETENTION },
     },
   };
 }

@@ -20,6 +20,7 @@ import { gateCorpusRoot, makeStoreGuard, type PathGuard } from './boundary';
 import { RAG_COLLECTION_NAME_RE, type RagConfig } from './config';
 import type { CountingEmbedder, EmbeddingPort } from './embedding';
 import { createIngestor } from './ingest';
+import { DEFAULT_RETENTION, planPrune, pruneIds, type RetentionConfig } from './retention';
 import { listCollections, type ManifestInfo, readManifestInfo } from './retrieve';
 import { makeFileStore } from './store-file';
 
@@ -82,6 +83,7 @@ function collectionRow(
   collection: string,
   staleAfterMs: number,
   now: number,
+  retention: RetentionConfig,
 ): Record<string, unknown> {
   let manifest: ManifestInfo | undefined;
   let errors: string[] = [];
@@ -94,6 +96,8 @@ function collectionRow(
   const lastScanAt = ledger.indexed_at ?? 0;
   const ageMs = manifest === undefined ? 0 : Math.max(0, now - manifest.updated_at);
   const rows = Object.entries(ledger.files ?? {});
+  // R3（rag-retention-window）：先 preview —— 这里只算不删（删只在 ingest 收尾、auto_prune=true）。
+  const prunePreview = planPrune(ledger, retention, now).preview;
   const fileErrors = rows
     .filter(([, row]) => row.status !== 'ok')
     .map(([rel, row]) => `${rel}: ${row.reason ?? row.status}`);
@@ -107,6 +111,13 @@ function collectionRow(
     generation: manifest?.generation ?? 0,
     embed: { model_id: manifest?.model ?? '', dim: manifest?.dim ?? 0 },
     chunker: ledger.chunker ?? null,
+    // R3：`{chunks, files, oldest}`；缺省全关时恒为 `{0,0,null}`。
+    prune_preview: prunePreview,
+    retention: {
+      max_age_days: retention.max_age_days,
+      max_chunks_total: retention.max_chunks_total,
+      auto_prune: retention.auto_prune,
+    },
     last_scan_at: lastScanAt,
     index_age_ms: ageMs,
     errors: [
@@ -175,7 +186,13 @@ export function createRagAdminTool(deps: RagAdminDeps): ToolDefinition {
         const wanted = typeof input.collection === 'string' ? input.collection : undefined;
         const names = wanted === undefined ? listCollections(stateDir) : [wanted];
         const rows = names.map((name) =>
-          collectionRow(stateDir, name, cfg.retrieval.stale_after_ms, now),
+          collectionRow(
+            stateDir,
+            name,
+            cfg.retrieval.stale_after_ms,
+            now,
+            collectionConfig(cfg, name)?.retention ?? DEFAULT_RETENTION,
+          ),
         );
         const scores = deps.recentMaxScores();
         return JSON.stringify({
@@ -265,6 +282,8 @@ export function createRagAdminTool(deps: RagAdminDeps): ToolDefinition {
           chunk: collection.chunk,
           limits: cfg.limits,
           guard: storeGuard,
+          // R2（rag-retention-window）：过期产物索引前闸（仅 auto_prune=true 生效）。
+          retention: collection.retention,
         });
         const mode = input.mode === 'full' ? 'full' : 'incremental';
         // 同文件内容变更时，ingest 层只 upsert 新 chunk、不会墓碑旧 chunk（K6 缺口）。
@@ -308,6 +327,27 @@ export function createRagAdminTool(deps: RagAdminDeps): ToolDefinition {
           staleDeleted += pruned.deleted;
         }
         total.deleted += staleDeleted;
+        // R2/R3（rag-retention-window）：保留窗收尾 —— **先算计划、再按 auto_prune 决定删/只报数**。
+        // 缺省全关 ⇒ 计划恒空、行为与旧版逐字节一致。命中集只来自**本 collection** 台账
+        // 的 `chunk_ids`（store 也按 collection 物理隔离），不碰其它 collection。
+        const retention = collection.retention;
+        const prunePlan = planPrune(ledgerAfter, retention, Date.now());
+        let prunedChunks = 0;
+        if (prunePlan.candidates.length > 0 && retention.auto_prune) {
+          const ids = pruneIds(prunePlan);
+          if (ids.length > 0) prunedChunks = (await store.delete(ids)).deleted;
+          // 台账同步：命中产物整文件出账（否则下一轮仍算过期、status 的 chunks 也不下降）。
+          storeGuard(collectionDir(stateDir, name));
+          for (const candidate of prunePlan.candidates) {
+            delete ledgerAfter.files?.[candidate.rel];
+          }
+          writeFileSync(
+            join(collectionDir(stateDir, name), 'ingest-ledger.json'),
+            `${JSON.stringify(ledgerAfter, null, 2)}\n`,
+            'utf8',
+          );
+        }
+        total.deleted += prunedChunks;
         return JSON.stringify({
           ok: true,
           action: 'ingest',
@@ -317,6 +357,14 @@ export function createRagAdminTool(deps: RagAdminDeps): ToolDefinition {
           partial,
           remaining,
           generation,
+          // R2/R3（additive）：保留窗的判据与结局。`auto_prune=false` ⇒ `pruned:0` 且只报数。
+          retention: {
+            max_age_days: retention.max_age_days,
+            max_chunks_total: retention.max_chunks_total,
+            auto_prune: retention.auto_prune,
+            prune_preview: prunePlan.preview,
+            pruned: prunedChunks,
+          },
           restart_required: deps.restartRequired(),
         });
       }

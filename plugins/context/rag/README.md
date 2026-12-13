@@ -58,6 +58,11 @@ plugins:
           include: ["**/*.md", "**/*.txt"]
           exclude: [".git/**", "node_modules/**", "**/dist/**"]
           chunk: { chars: 800, overlap: 120, min_chars: 80 }
+          # 保留窗（RAG 二期；缺省全关 ⇒ 不报数也不删）
+          retention:
+            max_age_days: 7          # 导出产物 mtime 超过 N 天 ⇒ 整文件过期；null=关
+            max_chunks_total: 20000  # collection chunk 总数上限（超限按最旧产物整文件淘汰）；null=关
+            auto_prune: false        # false=只报数（status.prune_preview）；true 才在 ingest 收尾真删
       retrieval:
         top_k: 40
         top_n: 8
@@ -82,6 +87,30 @@ plugins:
 > dim: auto
 > ```
 > 原生 `/api/embed`（嵌套 `embeddings`）、旧 `/api/embeddings`（单条）与自定义字段映射**均不支持**；配置里出现 `shape`／`endpoint`／`field_map`／`headers` 会在装配期 fail-loud（`config_invalid`）。
+
+### 保留窗（`retention`，RAG 二期 `rag-retention-window`）
+
+`sessions` 这类会持续增长的语料要靠它收敛；**缺省全关**（`max_age_days: null`、
+`max_chunks_total: null`、`auto_prune: false`），配了才起作用：
+
+- **过期按导出产物的写入 mtime 算**（＝台账 `files[rel].mtime_ms`，即源文件 mtime），
+  **绝不**按会话首帧/末帧（「7 天前开始、昨天结束」的长会话不许被误删）；
+- `auto_prune: false`（缺省）⇒ `rag_admin ingest` 收尾**只报数**（`retention.prune_preview`
+  与 `rag_admin status` 的 `prune_preview: {chunks, files, oldest}`），一个字节都不删；
+  `true` ⇒ 收尾真删，且**索引前就跳过过期产物**（否则每轮先重嵌一遍再删）；
+- 删除**只作用于本 collection 的 chunk id**（store 亦按 collection 物理隔离）；
+- 结构非法（负数 / 非整数 / 非布尔）⇒ 该 collection 拒装（既有 `config_invalid`，不新造错误码）。
+
+会话语料由 `scripts/export-sessions.ts` 生成（**只导正文、不导 thinking**）：
+
+```bash
+bun run scripts/export-sessions.ts --since-days 7 --out /abs/export/dir --dry-run   # 先看量
+bun run scripts/export-sessions.ts --since-days 7 --out /abs/export/dir            # 真导
+```
+
+每会话一个 md（单文件 >1 MiB 或 chunks>400 自动分卷 `-p2.md`），每消息一段
+`## [role] <ISO ts> · <session 前 8> · <message_id>`，末尾留 `<!-- session: <id> -->`。
+`--since-days` 按**会话末帧 ts** 取；导出物的写入 mtime 就是保留窗的过期判据。
 
 装配期两道闸（main 裁 `2026-12-12`，都要）：工具壳装配期复用 `buildPathBoundary` ⇒ 命中打
 `collection_denied`、不装配；**插件层真闸**——`store-file.ts` 构造目录与 `ingest.ts` 写台账/扫描语料
