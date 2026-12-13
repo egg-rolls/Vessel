@@ -1,6 +1,6 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:020e41fa379957d735d22bda46d214404001268bc96d49519eec7ddf3fceac63",
+  "schema_hash": "sha256:89e5e86ca8b1337f6cb67df9c6cdd333a2aee0f1c3d7567d15b5dd0156d4aa9d",
   "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
@@ -4020,6 +4020,19 @@
           "intent": {
             "type": "string",
             "enum": ["stop", "restart"]
+          },
+          "target_started_at": {
+            "type": "string"
+          },
+          "lifecycle_action_id": {
+            "type": "string"
+          },
+          "lifecycle_component_name": {
+            "type": "string"
+          },
+          "lifecycle_trigger": {
+            "type": "string",
+            "enum": ["human", "agent", "script"]
           }
         }
       },
@@ -4037,6 +4050,9 @@
           "mode": {
             "type": "string",
             "enum": ["safepoint", "run-end"]
+          },
+          "expired": {
+            "type": "boolean"
           },
           "blockers": {
             "type": "array",
