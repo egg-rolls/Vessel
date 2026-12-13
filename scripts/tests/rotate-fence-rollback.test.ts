@@ -52,13 +52,18 @@ interface Harness {
     dispose: (message: string) => void;
   };
   events: Array<Record<string, unknown>>;
+  /** `runtime.spawn` 调用记录（A7 用它证明「惰性重拉起」真的发生）。 */
+  spawnCalls: { spawn: string[] };
   cleanup: () => Promise<void>;
 }
 
-function stubRuntime(): unknown {
+function stubRuntime(calls: { spawn: string[] } = { spawn: [] }): unknown {
   return {
     attachInbox: () => undefined,
-    spawn: async () => undefined,
+    spawn: async (member: { session_id?: string; sessionId?: string }) => {
+      calls.spawn.push(member.session_id ?? member.sessionId ?? '?');
+      return undefined;
+    },
     dispose: async () => undefined,
     disableInbox: () => undefined,
     enableInbox: () => undefined,
@@ -108,11 +113,12 @@ function onceThrow(target: Record<string, unknown>, key: string, message: string
 async function withHarness(fn: (ctx: Harness) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), 'fence-split-'));
   const events: Array<Record<string, unknown>> = [];
+  const spawnCalls: { spawn: string[] } = { spawn: [] };
   try {
     const service = createAgentService({
       tenantId: TENANT,
       dataDir: dir,
-      runtime: stubRuntime() as never,
+      runtime: stubRuntime(spawnCalls) as never,
       scheduler: stubScheduler(),
     });
     await (service as unknown as { ready?: Promise<void> }).ready?.catch(() => undefined);
@@ -129,6 +135,7 @@ async function withHarness(fn: (ctx: Harness) => Promise<void>): Promise<void> {
       service,
       registry: self.registry as unknown as Harness['registry'],
       events,
+      spawnCalls,
       inject: {
         createBinding: (message) => {
           const bound = self.createBinding.bind(self) as unknown as (
@@ -219,7 +226,8 @@ describe('A2 rollback 完整（commit 的 retireBinding 抛错）', () => {
 });
 
 describe('A3 三注入点各一次：bodies() 不得为 0', () => {
-  const points = ['createBinding', 'retireBinding'] as const;
+  // 裁 A（dispose 前移）已落 ⇒ dispose 点回到矩阵里（应绿）。
+  const points = ['createBinding', 'retireBinding', 'dispose'] as const;
   // ⚠ **撞停手点（已报 PM，未自行解）**：`commit` 里 `retireBinding` 成功后 `dispose` 抛错时，
   //   `rollbackFence` 只能 `unretireBinding`（它只认 `retiringBinding`），而该 binding 已被
   //   `retireBinding` 挪进 `body_history` ⇒ 回滚后 `record.binding === undefined` 且
@@ -314,3 +322,37 @@ describe('A4 中间态留痕（双面断言）', () => {
  * | 删 rollback 里 `unretireBinding`（M2） | `createBinding`／`retireBinding` 点**不红** | 这两个点抛错在
  *   状态变更**之前**；真靶子是 dispose 点（待裁定） |
  */
+
+describe('A7 回滚后旧体**真的可用**（不只看 bodies() 里在不在）', () => {
+  it('回落 path：旧体被重新拉起（runtime.spawn 再次命中旧 session）＋ 准入能真的排上 run', async () => {
+    await withHarness(async ({ service, spawnCalls, inject }) => {
+      const before = await liveBodies(service);
+      const oldSessionId = before[0]?.session_id as string;
+      const spawnsBeforeRotate = spawnCalls.spawn.length;
+
+      inject.retireBinding('retireBinding boom (injected)');
+      try {
+        await rotate(service, 'rotate-fail-then-resume');
+      } catch {
+        // 预期失败；A7 关心「失败之后旧体还能不能干活」
+      }
+
+      // ① 回滚必须把旧体**重新拉起**：裁 A 之后 dispose 先跑（旧体已被摘），
+      //    回滚若不重新 attach，旧体就只是「bodies() 里有个名字」而无法执行。
+      const respawned = spawnCalls.spawn.slice(spawnsBeforeRotate).includes(oldSessionId);
+      expect(respawned).toBe(true);
+
+      // ② 准入真的能落到旧 session 上（不是空壳）：admit 必须返回排上 run 的结果。
+      const admitted = (await service.admit({
+        content: 'resume old body',
+        agent_id: AGENT,
+      } as never)) as unknown as { session_id?: string; status?: { state?: string } };
+      expect(admitted.session_id).toBe(oldSessionId);
+      expect(admitted.status?.state).toBe('queued');
+
+      const after = await liveBodies(service);
+      expect(after).toHaveLength(1);
+      expect(after[0]?.session_id).toBe(oldSessionId);
+    });
+  }, 30_000);
+});

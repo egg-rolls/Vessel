@@ -326,50 +326,50 @@ describe('T=30s 兜底（R3）：判据与事件形状', () => {
   });
 });
 
-describe('R7 事件时序（fence 先于 spawn）', () => {
-  it('agent.retired(old) 先于 agent.spawned(new)；事件流原文', async () => {
+describe('A1′ fence 判别力（在 agent.retired 回调里读快照）', () => {
+  it('交接瞬间：registry 只有 1 个 binding 且就是旧 session（新体尚未创建）', async () => {
     await withService(async ({ service }) => {
       await seedMember(service);
       const before = await snapshot(service);
       const oldSessionId = before.primary as string;
-      const events: Array<Record<string, unknown>> = [];
+      expect(oldSessionId).toBeDefined();
+
+      // 在 `agent.retired` 回调里**同步**读 registry 快照：fence 先于 spawn 时，
+      // 此刻新 binding 还不存在（binding 仍是旧 session、没有 retiring）。
+      const self = service as unknown as {
+        registry: {
+          get: (id: string) => {
+            binding?: { bindingId: string };
+            retiringBinding?: { bindingId: string };
+          };
+        };
+      };
+      const atRetired: Array<{ live: number; binding?: string; retiring?: string }> = [];
       service.subscribe((event: unknown) => {
-        events.push(event as (typeof events)[number]);
+        const flat = event as { type?: string; body_id?: string };
+        if (flat.type !== 'agent.retired' || flat.body_id !== oldSessionId) return;
+        const record = self.registry.get(AGENT);
+        const live =
+          (record.binding === undefined ? 0 : 1) + (record.retiringBinding === undefined ? 0 : 1);
+        atRetired.push({
+          live,
+          binding: record.binding?.bindingId,
+          retiring: record.retiringBinding?.bindingId,
+        });
       });
 
       const rotated = await service.createSession(
-        { agent_id: AGENT, startup_prompt: 'rotate-order' },
+        { agent_id: AGENT, startup_prompt: 'rotate-a1-prime' },
         { allowActiveRun: true },
       );
-      // 新体是惰性的：admit 一次触发首跑 ⇒ `agent.spawned(new)` 才出现。
-      await service.admit({ content: 'first turn on new body', agent_id: AGENT } as never);
-
-      // 事件信封：`session_id` = **agent id**（不是会话），body 维度在 `data.body_id`。
-      // 事件信封是**扁平的**（`type`/`session_id`(=agent id)/`body_id`/`new_session_id`…）。
-      const order = events.map((event) => {
-        const type = typeof event.type === 'string' ? event.type : '?';
-        const body =
-          typeof event.body_id === 'string'
-            ? event.body_id
-            : typeof event.session_id === 'string'
-              ? event.session_id
-              : '?';
-        return `${type}:${body}`;
-      });
-      console.log('EVENT_ORDER', JSON.stringify(order));
-
-      const retiredOld = order.findIndex((line) => line === `agent.retired:${oldSessionId}`);
-      // ⚠ 事实：rotate 路径**不产生** `agent.spawned` 事件（新体在 `ensureRuntime` 里起，
-      // 只有懒起路径发 spawned）。新体诞生的可观测事件是 `agent.session.activated`；
-      // 顺序证明用它（等价：旧体退役必须早于新会话激活）。
-      const activatedNew = order.findIndex(
-        (line) => line === `agent.session.activated:${String(rotated.session_id ?? '')}`,
-      );
-      expect(retiredOld).toBeGreaterThanOrEqual(0);
-      expect(activatedNew).toBeGreaterThanOrEqual(0);
-      expect(retiredOld).toBeLessThan(activatedNew);
-      // 硬要求：退役事件必须在**任何**新体痕迹之前（index 0 或紧随其后）。
-      expect(retiredOld).toBeLessThan(activatedNew);
+      expect(rotated.session_id).not.toBe(oldSessionId);
+      expect(atRetired).toHaveLength(1);
+      const moment = atRetired[0];
+      // A1′ 核心：退役那一刻**只有 1 个** binding，且还是旧 session（＝新体未创建）。
+      expect(moment?.live).toBe(1);
+      expect(moment?.binding).toBe(oldSessionId);
+      expect(moment?.retiring).toBeUndefined();
+      console.log('A1PRIME_SNAPSHOT', JSON.stringify(moment));
     });
   }, 30_000);
 });

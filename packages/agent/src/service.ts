@@ -3319,10 +3319,17 @@ export class AgentServiceImpl implements AgentService {
     at: number,
     wasPrimary: boolean,
   ): Promise<void> {
+    // R7/裁 A（main 2026-12-13）：**dispose 前移到 registry 退役之前**。dispose 是本段唯一
+    // 会抛的异步操作（真实 IO）；它一旦在 `retireBinding` 之后抛，binding 已进 `body_history`，
+    // 而 `registry.findBinding` 只看 `binding`/`retiringBinding` 两个指针 ⇒ 回滚无法复活，
+    // 旧体会留在「body 在 executionUnits、binding 指针丢」的半状态。前移后：
+    //   - dispose 抛错 ⇒ binding 仍完好 ⇒ 现有 `rollbackFence` 天然成立；
+    //   - `retireBinding`／`promotePrimary`／`scheduleSnapshot` 全是同步写，之后无可抛点。
+    // `disposeEntry` 内部吞错返回 ok 的既有语义不变、不新增错误码；这里只兜「意外抛出」。
+    if (entry.active === undefined) await this.disposeEntry(entry);
     this.registry.retireBinding(record.id, entry.bindingId, at);
     if (wasPrimary) this.promotePrimary(record);
     this.scheduleSnapshot();
-    if (entry.active === undefined) await this.disposeEntry(entry);
     this.updateAgentState(record.id);
   }
 
