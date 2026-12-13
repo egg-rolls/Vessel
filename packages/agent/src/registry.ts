@@ -720,6 +720,12 @@ export class MemberRegistry {
     this.setPrimaryBinding(id, body.session_id);
   }
 
+  /** 读轮换相位（缺成员 ⇒ `stable`；进程内状态，不持久化）。 */
+  getRotation(id: string): MemberRotation {
+    const record = this.byId.get(id);
+    return record?.rotation === 'rotating' ? 'rotating' : 'stable';
+  }
+
   /** Binding 轮换相位（进程内，不持久化） */
   setRotation(id: string, rotation: MemberRotation): void {
     const record = this.byId.get(id);

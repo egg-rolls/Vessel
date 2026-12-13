@@ -7575,7 +7575,43 @@ export class AgentServiceImpl implements AgentService {
    * 旧 run handoff settle（`pendingRetirement` 登记意图）——primary 切换 + 新体
    * 起跑即时，旧会话在工具结果 + 收尾正文投递期间保持 live；失败 rollback 撤销意图。
    */
+  /**
+   * R4（P0 `p0-multi-body-rotate-guard`）：**同一 member 的换体只许一个在飞**（同步 CAS）。
+   *
+   * 事故是并发窗口：`performNewPrimarySwitch` 里从「读 epoch」到「写 binding」之间有多处
+   * `await`，两次 rotate 都能通过判断 ⇒ 建出两具 body、epoch 跳号（52/53 缺失就是没落
+   * history 的中间态）。这里在**任何 await 之前**做一次同步检查并置 `rotating`：
+   * 事件循环单线程 + 这段无 await ⇒ 判据与写入之间没有别的代码能插进来，等价于 CAS。
+   *
+   * 失败语义用既有码 `conflict`（PM 裁：`already_rotating` 等新码同卡后续落地，落地前
+   * 不自造语义）；任何异常路径都把 `rotating` 复位（`finally`），否则 member 会永久卡在
+   * 轮转相位、连 `list` 都显示错态。
+   */
   private async performNewPrimarySwitch(
+    record: MemberRecord,
+    newSessionId: string,
+    allowActiveRun: boolean,
+  ): Promise<{ previousSessionId: string; epoch: number }> {
+    if (this.registry.getRotation(record.id) === 'rotating') {
+      throw new AgentError(
+        'conflict',
+        `rotate_in_progress: another body switch is already committed for ${record.id}`,
+        { operation: 'session.create.rotate' },
+      );
+    }
+    this.registry.setRotation(record.id, 'rotating');
+    try {
+      return await this.performNewPrimarySwitchInner(record, newSessionId, allowActiveRun);
+    } catch (error) {
+      // CAS 复位：失败不留相位（成功路径由 inner 自己置 stable）。
+      if (this.registry.getRotation(record.id) === 'rotating') {
+        this.registry.setRotation(record.id, 'stable');
+      }
+      throw error;
+    }
+  }
+
+  private async performNewPrimarySwitchInner(
     record: MemberRecord,
     newSessionId: string,
     allowActiveRun: boolean,

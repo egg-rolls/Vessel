@@ -19,8 +19,9 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { MemberRegistry } from '../../packages/agent/src/registry';
+import { AgentServiceImpl } from '../../packages/agent/src/service';
 import { createAgentTool } from '../../packages/agent/src/tool';
-import type { AgentService } from '../../packages/agent/src/types/service';
 import {
   AGENT_ACTION_KEYS,
   assertAgentActionArgs,
@@ -30,6 +31,7 @@ import {
   rotateCooldown,
   unknownAgentActionKeys,
 } from '../../packages/agent/src/tool-args';
+import type { AgentService } from '../../packages/agent/src/types/service';
 
 const SRC = join(import.meta.dir, '..', '..', 'packages', 'agent', 'src', 'tool.ts');
 const TOOL_SRC = readFileSync(SRC, 'utf8');
@@ -207,7 +209,10 @@ function stubService(options: { memberId: string }): { service: AgentService; ca
 }
 
 function ctxFor(sessionId: string): never {
-  return { session_id: sessionId, events: { publish: () => undefined, waitFor: async () => ({}) } } as never;
+  return {
+    session_id: sessionId,
+    events: { publish: () => undefined, waitFor: async () => ({}) },
+  } as never;
 }
 
 describe('A1 行为面（真 handler，不 spawn）', () => {
@@ -229,7 +234,10 @@ describe('A1 行为面（真 handler，不 spawn）', () => {
     const { service, calls } = stubService({ memberId: 'm-a1b' });
     const tool = createAgentTool(service, {});
     const handler = tool.handler as (args: unknown, ctx: unknown) => Promise<string>;
-    const out = await handler({ action: 'rotate', startup_prompt: 'x', foo: 1 }, ctxFor('sess-a1b'));
+    const out = await handler(
+      { action: 'rotate', startup_prompt: 'x', foo: 1 },
+      ctxFor('sess-a1b'),
+    );
     expect(out).toContain('Error: invalid_input:');
     expect(out).toContain('foo');
     expect(calls).toEqual([]);
@@ -237,6 +245,37 @@ describe('A1 行为面（真 handler，不 spawn）', () => {
 });
 
 describe('R6 行为面（冷却拒绝，不 spawn）', () => {
+  it('① 被拒后立刻再发起 ⇒ conflict/rotate_cooldown（拒绝也计冷却，PM 裁）', async () => {
+    const { service } = stubService({ memberId: `m-cd2-${Date.now()}` });
+    const tool = createAgentTool(service, {});
+    const handler = tool.handler as (args: unknown, ctx: unknown) => Promise<string>;
+    const first = await handler({ action: 'rotate', startup_prompt: 'x' }, ctxFor('sess-cd2'));
+    expect(first).toContain('rotate_not_needed'); // 人拒绝/无通道档
+    const second = JSON.parse(
+      await handler({ action: 'rotate', startup_prompt: 'x' }, ctxFor('sess-cd2')),
+    ) as Record<string, unknown>;
+    expect(second.code).toBe('conflict');
+    expect(second.reason).toBe('rotate_cooldown');
+  });
+
+  it('② 参数错误不计冷却（键闸在 tryAcquire 之前，PM 裁）', async () => {
+    const { service } = stubService({ memberId: `m-cd3-${Date.now()}` });
+    const tool = createAgentTool(service, {});
+    const handler = tool.handler as (args: unknown, ctx: unknown) => Promise<string>;
+    // 先打两次坏参数（都必须在键闸被拒）
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const bad = await handler(
+        { action: 'rotate', startup_prompt: 'x', to: 'someone-else' },
+        ctxFor('sess-cd3'),
+      );
+      expect(bad).toContain('Error: invalid_input:');
+    }
+    // 然后合法调用必须**不被冷却误伤**（若参数错误吃掉了名额，这里会是 conflict）。
+    const legal = await handler({ action: 'rotate', startup_prompt: 'x' }, ctxFor('sess-cd3'));
+    expect(legal).not.toContain('rotate_cooldown');
+    expect(legal).toContain('rotate_not_needed');
+  });
+
   it('同 member 连发两次：第二次 conflict / rotate_cooldown', async () => {
     const { service, calls } = stubService({ memberId: `m-cd-${Date.now()}` });
     const tool = createAgentTool(service, {});
@@ -250,5 +289,95 @@ describe('R6 行为面（冷却拒绝，不 spawn）', () => {
     expect(parsed.reason).toBe('rotate_cooldown');
     expect(Number(parsed.retry_after_ms)).toBeGreaterThan(0);
     expect(calls.filter((c) => c === 'createSession')).toHaveLength(0);
+  });
+});
+
+describe('A2/A3 并发 CAS（真 performNewPrimarySwitch + 真 MemberRegistry）', () => {
+  it('A2 五路并发换体 ⇒ 只 1 个赢、其余 conflict；A3 结算后相位回到 stable', async () => {
+    const registry = new MemberRegistry();
+    registry.add({
+      id: 'm-cas',
+      sessionId: 'sess-old',
+      role: 'member',
+      membership: 'member',
+    } as never);
+    const proto = AgentServiceImpl.prototype as unknown as Record<
+      string,
+      (...args: never[]) => Promise<unknown>
+    >;
+    const wrapper = proto.performNewPrimarySwitch as (
+      this: unknown,
+      record: unknown,
+      newSessionId: string,
+      allowActiveRun: boolean,
+    ) => Promise<{ previousSessionId: string; epoch: number }>;
+    expect(typeof wrapper).toBe('function');
+
+    let innerCalls = 0;
+    const fakeThis = {
+      registry,
+      performNewPrimarySwitchInner: async () => {
+        innerCalls += 1;
+        // 关键：inner 里有 await（真实换体也是），两个请求会在这里交错；
+        // 若 CAS 不在 await 之前生效，两次都会赢 —— 正是事故形状。
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        // 真实 inner 在成功路径自己把相位置回 stable（service.ts 的 performNewPrimarySwitchInner）；
+        // 桩必须照做，否则测出来的是桩的行为差异，不是 CAS 的。
+        registry.setRotation('m-cas', 'stable');
+        return { previousSessionId: 'sess-old', epoch: 1 };
+      },
+    };
+    const record = { id: 'm-cas', sessionId: 'sess-old' };
+
+    const results = await Promise.all(
+      [1, 2, 3, 4, 5].map(async (index) => {
+        try {
+          const out = await wrapper.call(fakeThis, record, `sess-new-${index}`, true);
+          return { ok: true as const, out };
+        } catch (error) {
+          return {
+            ok: false as const,
+            code: (error as { code?: string }).code,
+            message: (error as Error).message,
+          };
+        }
+      }),
+    );
+    const winners = results.filter((entry) => entry.ok);
+    const losers = results.filter((entry) => !entry.ok);
+    expect(winners).toHaveLength(1);
+    expect(innerCalls).toBe(1);
+    expect(losers).toHaveLength(4);
+    for (const loser of losers) {
+      expect(loser.code).toBe('conflict');
+      expect(loser.message).toContain('rotate_in_progress');
+    }
+    // A3：结算后不许卡在 rotating（否则 member 永久错态、后续再也转不动）。
+    expect(registry.getRotation('m-cas')).toBe('stable');
+  });
+
+  it('失败路径复位 rotating（inner 抛错也不留相位）', async () => {
+    const registry = new MemberRegistry();
+    registry.add({ id: 'm-cas2', sessionId: 's', role: 'member', membership: 'member' } as never);
+    const proto = AgentServiceImpl.prototype as unknown as Record<
+      string,
+      (...args: never[]) => Promise<unknown>
+    >;
+    const wrapper = proto.performNewPrimarySwitch as (
+      this: unknown,
+      record: unknown,
+      newSessionId: string,
+      allowActiveRun: boolean,
+    ) => Promise<unknown>;
+    const fakeThis = {
+      registry,
+      performNewPrimarySwitchInner: async () => {
+        throw new Error('spawn boom');
+      },
+    };
+    await expect(
+      wrapper.call(fakeThis, { id: 'm-cas2', sessionId: 's' }, 'new', true),
+    ).rejects.toThrow('spawn boom');
+    expect(registry.getRotation('m-cas2')).toBe('stable');
   });
 });
