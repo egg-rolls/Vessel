@@ -44,8 +44,8 @@ export {
 export { createRagAdminTool } from './tool-admin';
 export { createRagSearchTool } from './tool-search';
 
-export const RAG_PLUGIN_NAME = '@vessel-agent/rag';
-export const RAG_PLUGIN_VERSION = '0.1.0';
+export const RAG_PLUGIN_NAME = 'rag';
+export const RAG_PLUGIN_VERSION = '3.1.0';
 /** `status.score_histogram` 的窗口上界（规格 §9.4：`last_n` 有上界）。 */
 export const SCORE_WINDOW = 200;
 
