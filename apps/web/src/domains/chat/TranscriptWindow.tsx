@@ -22,6 +22,7 @@ import { indexEntriesOfItems } from './conversation-index';
 import { EnvCard } from './EnvCard';
 import { NoticeRow } from './EventRow';
 import { isStripCoveredInboxNotice, parseSourceAddress } from './env-notice';
+import { shouldShowFirstFrameSkeleton, useFirstFrameTimeout } from './first-frame';
 import { PendingBubble } from './PendingBubble';
 import { inConversationStream } from './pending-placement';
 import type { PendingSend } from './pending-sends';
@@ -390,6 +391,24 @@ export function TranscriptWindow({
       answeredAsks,
     ],
   );
+
+  // 首屏骨架（q-frontend-realtime-roster R2）：空窗期不许只剩 ask/许可卡。
+  // 结果是纯函数判出来的，可在 scripts/tests 里钉口径（`shouldShowFirstFrameSkeleton`）。
+  const firstFramePending =
+    !hydrateError &&
+    !hasTranscript &&
+    items.length === 0 &&
+    (hydrating || detailSessionId === undefined);
+  const firstFrameTimedOut = useFirstFrameTimeout(firstFramePending);
+  const firstFrameSkeleton = shouldShowFirstFrameSkeleton({
+    hydrating,
+    detailLoaded: detailSessionId !== undefined,
+    hasTranscript,
+    itemCount: items.length,
+    // `hydrateError` 在 props 里是 `string | null`（null = 没错），判定只认「有没有错」。
+    hydrateError: hydrateError ?? undefined,
+    timedOut: firstFrameTimedOut,
+  });
 
   // 打开 / 切换会话的 reset key：detail 到达（hydrate）会再触发一次稳定贴底；
   // 加载更早历史不改变这两个字段，因此不会跳底。
@@ -1044,9 +1063,13 @@ export function TranscriptWindow({
                   ) : undefined
                 }
               />
-            ) : hydrating && !hasTranscript && items.length === 0 ? (
-              // 只有「什么都没有」时才换成 LoadingState：重连 / 重订阅时实时内容还在，
-              // 换屏本身就是一次闪烁。
+            ) : firstFrameSkeleton ? (
+              // 首屏骨架（q-frontend-realtime-roster R2）：正文还没到、时间线里也没有任何
+              // 条目时，**不许**让页面只剩提问/许可卡（用户看到的「先只有 ask 卡、正文后到」）。
+              // 收口口径：hydrating（正在取历史）或者「detail 还没到 + 没有内容 + 没出错」
+              // 都先给骨架；`firstFrameSkeleton` 由 `shouldShowFirstFrameSkeleton()` 判定，
+              // 超过 `FIRST_FRAME_SKELETON_TIMEOUT_MS` 就放行到 EmptyState，避免卡死在骨架上。
+              // 注意：重连 / 重订阅时实时内容还在（items 非空）⇒ 不换屏，换屏本身就是一次闪烁。
               <LoadingState label={t('chat.loadingHistory')} />
             ) : !hasTranscript && visibleGroups.length === 0 && !activeAgent ? (
               <EmptyState

@@ -56,6 +56,7 @@ import {
 } from '../gateway/timeline-protocol';
 import type { RunEvent } from '../gateway/types';
 import type { ErrorVisibility } from './error-visibility';
+import { eventDebug } from './event-debug';
 import { producesTimelineItem, type StoredEvent } from './events';
 import { type ItemSink, LiveItemStore } from './live-items';
 
@@ -373,6 +374,8 @@ export class EventStore {
   private foreignWarned = false;
   private version = 0;
   private listeners = new Set<() => void>();
+  /** 最近一次真正收下事件帧的本地时刻（`Date.now()`，0 = 还没收过）。 */
+  private lastFrameAtMs = 0;
   private notifyTimer: ReturnType<typeof setTimeout> | undefined;
   private snapshot: EventStoreSnapshot = emptySnapshot();
   /** 本 run 的条目上限（注入点见 `EventStoreOptions`，默认 `MAX_EVENTS_PER_RUN`）。 */
@@ -415,6 +418,17 @@ export class EventStore {
   /** 单游标的当前值（`client_timeline_seq`；不等待 50ms 合批）。 */
   get currentSeq(): number {
     return this.clientTimelineSeq;
+  }
+
+  /**
+   * 最近一次收下事件帧的本地时刻（ms；`0` = 本会话还没收到过任何帧）。
+   *
+   * 用途：`useEventStreamHealth` 判「事件流是不是真的在动」——**订阅成功但游标不前进**
+   * 与**订阅被服务端拒绝**在 UI 上都无法与「静默」区分，而这个时刻能把两者都暴露出来
+   * （q-frontend-realtime-roster 的 fail-closed 兜底：宁多读，不静默陈旧）。
+   */
+  get lastFrameAt(): number {
+    return this.lastFrameAtMs;
   }
 
   /**
@@ -676,6 +690,10 @@ export class EventStore {
    */
   push(event: RunEvent, meta: EventMeta): boolean {
     if (!Number.isFinite(meta.seq)) return false;
+    // 帧真的到了（哪怕随后被去重/丢弃）——「流在动」的事实先记下来。
+    this.lastFrameAtMs = Date.now();
+    // 取证（`?eventDebug=1`）：游标/类型级证据，不含任何正文。
+    eventDebug('cursor', { seq: meta.seq, type: event.type });
     // `reset` 之后只认尾部窗口：更早的帧是服务端从 1 重放的「空转」，本地游标已经作废。
     // 它们既不该进环，也不是缺口（声明里本来就覆盖），所以在这里静默丢。
     if (meta.seq < this.seqFloor) return false;

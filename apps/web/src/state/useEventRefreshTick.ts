@@ -17,6 +17,7 @@
  * @module
  */
 import { useEffect, useRef, useState } from 'react';
+import { eventDebug } from './event-debug';
 import type { EventStoreSnapshot } from './event-store';
 import type { StoredEvent } from './events';
 
@@ -110,13 +111,28 @@ export function useEventRefreshTick(
       if (maxSeq < watermark.current) watermark.current = -1;
       let next = watermark.current;
       let hit = false;
+      // 取证（`?eventDebug=1` 才生效）：命中失效信号时记**事件类型 + 服务端 ts**，
+      // 与本地时刻一起进缓冲 —— 这就是 A1 要的「事件时间戳 vs 渲染时间戳」两列。
+      const matchedTypes: string[] = [];
+      let matchedServerTs = 0;
       for (const entry of entries) {
         if (entry.seq <= watermark.current) continue;
         if (entry.seq > next) next = entry.seq;
-        if (matchesRef.current(entry)) hit = true;
+        if (matchesRef.current(entry)) {
+          hit = true;
+          matchedTypes.push(entry.event.type);
+          const ts = (entry.event as { ts?: unknown }).ts;
+          if (typeof ts === 'number' && ts > matchedServerTs) matchedServerTs = ts;
+        }
       }
       watermark.current = next;
       if (!hit) return;
+      eventDebug('invalidate', {
+        types: matchedTypes.join(','),
+        serverTs: matchedServerTs,
+        // 负值 = 服务端时间戳比本地钟快（时钟偏斜），据实记录不做修正。
+        lagMs: matchedServerTs === 0 ? undefined : Date.now() - matchedServerTs,
+      });
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => {
         timer.current = undefined;

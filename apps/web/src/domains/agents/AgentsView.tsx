@@ -39,6 +39,8 @@ import {
   hiddenPendingRemovalCount,
   isClosedAgent,
 } from '../../state/archive-visibility';
+import { eventDebug } from '../../state/event-debug';
+import { useEventStreamHealth } from '../../state/event-stream-health';
 import { isRosterInvalidationEvent, useEventRefreshTick } from '../../state/useEventRefreshTick';
 import { resourceData } from '../../state/useResource';
 import { useShowArchived } from '../../state/useShowArchived';
@@ -76,10 +78,10 @@ export interface AgentsViewProps {
 type AgentRoute = Extract<Route, { domain: 'agents' }>;
 type FilterKey = 'nodeKey' | 'teamId' | 'state' | 'presence' | 'depth';
 
-// 低频基线（q-sse-shared-pa ①）：本 node 新鲜度由 agent.* / run.* 事件触发承接；
-// 跨 node roster 无事件源（E9 缺口），基线照旧兜底远端节点。
-const ROSTER_POLL_MS = 60_000;
-/** presence 是固定两层，不随 roster 变化。 */
+// 基线频率**跟着事件流健康度走**（`q-frontend-realtime-roster`）：事件可用时基线 ≥5 min
+// （新鲜度由 `agent.*` / `run.*` 事件触发承接），事件不可用/被拒/长静默时降到 5–10 s
+// （fail-closed：宁多读，不静默陈旧）。跨 node roster 无事件源（E9 缺口）也走同一条降频
+// 路径 —— 远端节点靠兜底变新鲜，而不是靠用户手动刷新。
 const PRESENCE_OPTIONS = ['live', 'gone'] as const;
 
 /** 节点级失败按稳定 code 映射；其它错误保留原始 message。 */
@@ -152,14 +154,27 @@ export function AgentsView({ route, navigate }: AgentsViewProps) {
     (entry) => isRosterInvalidationEvent(entry.event),
     epoch,
   );
+  // 事件流健康度 → 基线频率（q-frontend-realtime-roster）。`pollMs` 一变，
+  // `usePolledAction` 会立刻重挂定时器并**马上跑一次**（降级的那一刻就补一次读）。
+  const streamHealth = useEventStreamHealth();
   usePolledAction(
     () => {
-      void loadRoster(nodes, teamControl);
+      // 取证：重取发起/返回各一行（`refetch`），能分辨「事件没到」与「到了但被吞」。
+      const startedAt = Date.now();
+      void loadRoster(nodes, teamControl).then(
+        () => eventDebug('refetch', { what: 'roster', ms: Date.now() - startedAt }),
+        (error: unknown) =>
+          eventDebug('refetch', {
+            what: 'roster',
+            ms: Date.now() - startedAt,
+            error: error instanceof Error ? error.name : 'unknown',
+          }),
+      );
     },
     {
       enabled: anyNodeToken && nodes.length > 0,
-      pollMs: ROSTER_POLL_MS,
-      deps: [epoch, nodeKeys, rosterTick],
+      pollMs: streamHealth.pollMs,
+      deps: [epoch, nodeKeys, rosterTick, streamHealth.health],
     },
   );
 

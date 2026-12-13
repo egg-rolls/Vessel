@@ -12,6 +12,8 @@ import { isNodeFaultError } from '../../gateway/reconnect';
 import type { TeamControl } from '../../gateway/team-control';
 import type { AskUserRequest, PermissionRequest, SessionDetail } from '../../gateway/types';
 import { t } from '../../i18n';
+import { eventDebug } from '../../state/event-debug';
+import { useEventStreamHealth } from '../../state/event-stream-health';
 import type { PaletteItem } from '../../state/palette';
 import { filterRetiredSessions } from '../../state/retired-visibility';
 import {
@@ -50,8 +52,8 @@ import {
 import { useSessionDelete } from './useSessionDelete';
 import { useStableSessionOrder } from './useStableSessionOrder';
 
-/** Roster 与 Agents 域保持一致：会话行的 agent 地址来自同一份 store，基线同口径 60s。 */
-const ROSTER_POLL_MS = 60_000;
+// 基线频率跟着事件流健康度走（q-frontend-realtime-roster）：事件可用 ⇒ ≥5 min；
+// 不可用/被拒/长静默 ⇒ 5–10 s（fail-closed）。与 Agents 域同一口径、同一模块。
 
 function useDebounced<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -226,14 +228,29 @@ export function useChatSessions({
   // 「别的会话/别的客户端改动」最晚多久出现在列表里。每次轮询都是一次
   // Σ会话字节 的全量 parse，所以这条线越稀越好。
   const firstSessionsLoad = useRef(true);
+  // 事件流健康度 → 两处基线（会话列表 + roster 行）共用同一个判据。
+  const streamHealth = useEventStreamHealth();
   usePolledAction(
     () => {
       if (!hasToken) return;
       const force = !firstSessionsLoad.current;
       firstSessionsLoad.current = false;
-      void loadSessions(client, { epoch, force });
+      const startedAt = Date.now();
+      void loadSessions(client, { epoch, force }).then(
+        () => eventDebug('refetch', { what: 'sessions', ms: Date.now() - startedAt }),
+        (error: unknown) =>
+          eventDebug('refetch', {
+            what: 'sessions',
+            ms: Date.now() - startedAt,
+            error: error instanceof Error ? error.name : 'unknown',
+          }),
+      );
     },
-    { enabled: hasToken, pollMs: 60_000, deps: [epoch, hasToken] },
+    {
+      enabled: hasToken,
+      pollMs: streamHealth.pollMs,
+      deps: [epoch, hasToken, streamHealth.health],
+    },
   );
 
   // 会话列表第二行来自 agentStore roster（Agents 域同一份数据）。
@@ -252,8 +269,8 @@ export function useChatSessions({
     },
     {
       enabled: hasToken && nodes.length > 0,
-      pollMs: ROSTER_POLL_MS,
-      deps: [epoch, hasToken, rosterNodeKeys, rosterTick],
+      pollMs: streamHealth.pollMs,
+      deps: [epoch, hasToken, rosterNodeKeys, rosterTick, streamHealth.health],
     },
   );
 

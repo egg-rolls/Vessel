@@ -33,6 +33,7 @@
  * 客户端只持一个 `client_timeline_seq`，没有第二套 seq 空间。
  */
 
+import { eventDebug } from '../state/event-debug';
 import type { EventStore } from '../state/event-store';
 import type { GatewayClient } from './client';
 import {
@@ -201,6 +202,21 @@ export interface BackfillReport {
   target: number;
 }
 
+/**
+ * 最近一次 `events.subscribe` 的结果（`q-frontend-realtime-roster` 的自适应兜底要用）。
+ *
+ * `ok: false` 不等于「流坏了」——它可能只是旧 gateway 不认新参数；但对**兜底频率**而言
+ * 结论相同：不能指望事件把屏刷新鲜，于是轮询基线必须降到 5–10 s。
+ */
+export interface EventStreamOutcome {
+  /** 订阅是否成功（服务端回了 res）；false 时 `code` 给原因。 */
+  ok: boolean;
+  /** 本地时刻（ms）。 */
+  at: number;
+  /** 失败原因（`forbidden`／`invalid_params`／`network`…），成功时无。 */
+  code?: string;
+}
+
 export class SubscriptionController {
   /** 最近一次路由请求的订阅；重连后据此重新收敛。 */
   private desired: SubscriptionScope | null = null;
@@ -221,6 +237,20 @@ export class SubscriptionController {
   private backfilling = false;
   /** 更早一段（滚动加载）在途：滚动事件很密，同一时刻只允许一段。 */
   private loadingEarlier = false;
+  /**
+   * 最近一次 `events.subscribe` 的结果（`null` = 还没试过）。
+   *
+   * 为什么需要（q-frontend-realtime-roster）：订阅被服务端**拒**（`forbidden`／
+   * `invalid_params`／旧 gateway 不认）与「订阅成功但一直没事件」在屏上是同一种表现；
+   * 把结果记在这里，才能让 `useEventStreamHealth` 判「事件流不可用 ⇒ 轮询基线降到
+   * 5–10 s（fail-closed）」，而不是傻等 5 分钟。
+   */
+  private streamOutcome: EventStreamOutcome | null = null;
+
+  /** 最近一次订阅尝试的结果；`useEventStreamHealth` 读它（只读快照，不触发重渲染）。 */
+  get lastSubscribeOutcome(): EventStreamOutcome | null {
+    return this.streamOutcome;
+  }
   /**
    * 连接级 hello 时的服务端最新 seq。重连后自动重新收敛时用它作为
    * `since=currentSeq` 的锚点：连接级回放已经发生，Team / 无范围订阅不必再回放一遍。
@@ -922,7 +952,17 @@ export class SubscriptionController {
         // 旧 gateway 不发订阅级 hello，这里清掉在途标记，避免它吞掉下一次
         // 连接级 hello（会导致重连后漏 bump epoch / 漏刷新详情）。
         if (this.pendingHello === 'subscribe') this.pendingHello = null;
-      } catch {
+        this.streamOutcome = { ok: true, at: Date.now() };
+        // 取证：订阅成功 + 起点游标（`since` 前进与否由 cursor/invalidate 两行给出）。
+        eventDebug('subscribe', { ok: true, scope: scope.kind, afterSeq });
+      } catch (error) {
+        // 订阅被拒/失败：记下原因，供自适应兜底（`useEventStreamHealth`）判降频。
+        const code =
+          typeof (error as { code?: unknown })?.code === 'string'
+            ? String((error as { code?: string }).code)
+            : 'unknown';
+        this.streamOutcome = { ok: false, at: Date.now(), code };
+        eventDebug('subscribe', { ok: false, scope: scope.kind, code, afterSeq });
         // 旧 gateway / 断线：params 被忽略或请求失败。保留路由意图，
         // 重连后的连接级 hello 会重新 apply；期间订阅退回默认过滤。
         this.appliedKey = null;

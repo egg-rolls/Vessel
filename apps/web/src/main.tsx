@@ -6,6 +6,7 @@ import * as ReactDOMClient from 'react-dom/client';
 import App from './App';
 import { registerServiceWorker } from './app/service-worker';
 import { getLocale, hydrateLocaleFromConfig } from './i18n';
+import { installEventDebugConsole } from './state/event-debug';
 import './index.css';
 import { captureInstallPrompt } from './pwa-install';
 import { applyDepthColorTokens } from './state/depth-color';
@@ -49,6 +50,10 @@ useConfigStore.subscribe((state) => {
 
 // PWA（q-mobile-ux-p1）：安装 prompt 捕获须早于 React 挂载（事件可能早期到达）。
 captureInstallPrompt();
+
+// 事件面最小取证开关（q-frontend-realtime-roster）：默认关闭，`?eventDebug=1` 才生效；
+// 挂 `__vesselEventDebug.dump()` 供一次性粘贴（不发请求、不采集业务内容）。
+installEventDebugConsole();
 
 const container = document.getElementById('root');
 if (!container) throw new Error('#root not found');
