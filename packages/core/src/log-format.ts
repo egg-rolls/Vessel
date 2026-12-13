@@ -122,6 +122,11 @@ export type EventFieldKind =
   | 'bytespair'
   /** 计数：非零才输出（0 就是「没发生」，JSON 里仍是原值） */
   | 'count'
+  /**
+   * 布尔判据：`true`/`false` **都输出**（`isPresent` 默认把 `false` 当「没发生」，
+   * 但 `stop_requested` 的 `applied=false` 正是「请求被作废」这条关键事实，不能省）。
+   */
+  | 'bool'
   /** 数值原样（帧数、seq、code） */
   | 'value'
   /** 布尔：true 输出 true（键名即事实），false 省略 */
@@ -214,6 +219,10 @@ export const EVENT_FIELDS: Record<string, readonly FieldSpec[]> = {
     { key: 'name', from: ['component_name'], kind: 'text' },
     { key: 'outcome' },
     { key: 'reason', kind: 'text' },
+    // R3（stop-epoch-restart-notice）：请求发起面 + 是否被应用（世代不符 ⇒ applied=false，
+    // 必须**显式可见**：kind:'bool' 才会渲染 false）。
+    { key: 'trigger' },
+    { key: 'applied', kind: 'bool' },
     { key: 'elapsed', from: ['elapsed_ms'], kind: 'ms' },
     { key: 'actor', from: ['actor_kind'] },
     { key: 'principal', from: ['principal_key'], kind: 'text' },
@@ -636,6 +645,8 @@ function renderValue(kind: EventFieldKind, value: unknown, source: string): stri
     }
     case 'flag':
       return value === true ? 'true' : null;
+    case 'bool':
+      return typeof value === 'boolean' ? (value ? 'true' : 'false') : null;
     case 'time': {
       const at = typeof value === 'number' ? value : Number(value);
       if (!Number.isFinite(at)) return renderText(stringify(value));
@@ -665,7 +676,10 @@ function renderField(spec: FieldSpec, payload: Record<string, unknown>): string 
   const kind = spec.kind ?? 'text';
   const present = sources
     .map((source) => ({ source, value: payload[source] }))
-    .filter((entry) => isPresent(entry.value));
+    // kind='bool' 时 `false` 是**信息**（applied=false = 请求作废），不是「没发生」。
+    .filter(
+      (entry) => isPresent(entry.value) || (kind === 'bool' && typeof entry.value === 'boolean'),
+    );
   if (present.length === 0) return null;
   if (kind === 'bytespair') {
     const parts = present

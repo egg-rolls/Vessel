@@ -235,6 +235,37 @@ export async function readGatewayPidRecord(
     return null;
   }
 }
+/**
+ * 读**本进程自己**的 pid 记录（`R1` 需要把本世代 `started_at` 写进重启恢复卡，
+ * 与 `gateway.shutdown` 世代校验用的是同一个值）。
+ *
+ * 为什么按 pid 扫而不是按实例名读：实例名只在启停命令里知道，恢复卡在 runtime 层，
+ * 不该为此多穿一条参数；`pid === process.pid` 是**无歧义**的锚（一个进程只有一条
+ * 自己写的记录）。读不到/损坏 ⇒ `null`（调用方按「答不出」处理，不猜）。
+ */
+export async function readOwnGatewayPidRecord(
+  dataDir: string,
+  kind: GatewayStateKind = 'node',
+  pid: number = process.pid,
+): Promise<GatewayPidRecord | null> {
+  const direct = await readGatewayPidRecord(dataDir, undefined, kind).catch(() => null);
+  if (direct !== null && direct.pid === pid) return direct;
+  try {
+    const prefix = kind === 'platform' ? 'platform-' : 'gateway-';
+    const names = await readdir(dataDir);
+    for (const name of names) {
+      if (!name.startsWith(prefix) || !name.endsWith('.pid')) continue;
+      const instance = name.slice(prefix.length, -'.pid'.length);
+      if (instance === '') continue;
+      const record = await readGatewayPidRecord(dataDir, instance, kind).catch(() => null);
+      if (record !== null && record.pid === pid) return record;
+    }
+  } catch {
+    return null; // benign: dataDir 读不出 ⇒ 视为答不出（调用方 fail-safe）。
+  }
+  return null;
+}
+
 export async function writeGatewayPid(
   dataDir: string,
   record: GatewayPidRecord,

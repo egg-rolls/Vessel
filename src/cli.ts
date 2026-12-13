@@ -59,6 +59,7 @@ import {
   createGatewayEventHub,
   type Gateway,
   type GatewayOptions,
+  lifecycleStageFields,
   normalizeAllowedOrigins,
   type PluginHostManager,
   type PluginReloadResult,
@@ -2411,6 +2412,13 @@ async function runWithConfig(result: BootstrapResult) {
 
     // R-33：pool 模式可用性读径的活引用（child 模式 undefined）。
     const poolTransportRef = result.poolTransportRef;
+    /**
+     * R2（stop-epoch-restart-notice）：本进程**当前世代**的 `started_at`（ISO）。
+     * 与下面 `writeForegroundGatewayPid` 写进 `gateway.pid` 的值**同一毫秒**
+     * （同一个 `startedAt` 变量），否则携世代的停止请求会被误判为「不符」。
+     * 写入前为 undefined ⇒ 世代校验 fail-safe（带 `target_started_at` 的请求一律 no-op）。
+     */
+    const generationStartedAtRef: { current: string | undefined } = { current: undefined };
     const gatewayOptions: GatewayOptions = {
       // capabilities.list 需要真实版本；缺省会退化为 0.0.0。
       version: readPackageVersion(),
@@ -2436,6 +2444,12 @@ async function runWithConfig(result: BootstrapResult) {
       reload: reloadRunner.reload,
       // P0-run-stops P1：`gateway.shutdown` 的优雅退出序列（旧受理语义，回滚兜底）。
       shutdown: exitProcess,
+      // R2（stop-epoch-restart-notice）：世代校验读面（缺省 undefined ⇒ fail-safe no-op）。
+      gatewayStartedAt: () => generationStartedAtRef.current,
+      // R3：受理/作废的 lifecycle.stage 落既有结构化日志（不新开通道；事件名不变）。
+      shutdownLifecycleStage: (event) => {
+        logger.info('lifecycle.stage', lifecycleStageFields(event));
+      },
       // q-restart-p2b：safepoint 有界 drain-oracle。预算内收口 ⇒ {stopping:true, settle}
       // 下一拍退出；硬预算到点 ⇒ {stopping:false, settle:'blocked', blockers}，进程不退出、
       // fence 保持、后台续 drain（收口后经 onDrainSettled 走 exitProcess）。
@@ -2857,18 +2871,19 @@ async function runWithConfig(result: BootstrapResult) {
     // `runPlatformGatewayForeground` 的 `platform.pid`，不再经过这里）。
     // 写失败视为启动失败；`--serve` 保持兼容，只告警。
     try {
+      // R2：pid 记录与内存世代**同一毫秒**（缺锁时也只能取一次 now，不能各取一次）。
+      const generationStartedAtMs = foregroundGatewayLock?.startedAt ?? Date.now();
       await writeForegroundGatewayPid({
         dataDir,
         host: resolved.options.hostname,
         port: gateway.port,
         version: gatewayOptions.version,
         instance: foregroundGatewayInstance,
-        ...(foregroundGatewayLock !== undefined
-          ? { startedAt: foregroundGatewayLock.startedAt }
-          : {}),
+        startedAt: generationStartedAtMs,
         ...(result.nodeId ? { nodeId: result.nodeId } : {}),
         daemon: process.env[GATEWAY_DAEMON_ENV] === '1',
       });
+      generationStartedAtRef.current = new Date(generationStartedAtMs).toISOString();
     } catch (error) {
       const message =
         `failed to write ${dataDir}/gateway.pid: ` +

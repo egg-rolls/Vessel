@@ -280,6 +280,13 @@ export interface PlatformGatewayOptions {
      * 骑 shutdown 注入对象透传（assemblePlatformHttp 本体零触，M2a 边界）。
      */
     resident?: boolean;
+    /**
+     * R2（stop-epoch-restart-notice，additive）：本平台进程**当前世代**的 `started_at`
+     * （ISO，与 `platform.pid` / fleet-index 同一个值，组合根注入 `lock.startedAt`）。
+     * `gateway.shutdown` 携 `target_started_at` 时用它校验；缺省/读不到 ⇒ 请求 no-op
+     * （fail-safe）。缺省不注入（旧装配零变化；未带世代的旧停止方行为逐字节不变）。
+     */
+    started_at?: string;
   };
   /**
    * q-start-semantics：`gateway.nodes.respawn` 的进程内重拉序列（组合根注入，

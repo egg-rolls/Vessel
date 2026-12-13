@@ -642,6 +642,9 @@ export const en: Record<MessageKey, string> = {
   'stop.forced.summary': 'abnormal exit: {name} — {count} run(s) cut{note}',
   'stop.quiesceExitTimeout':
     'Drain complete but pid {pid} did not exit within {timeout} (exit chain wedged) — forcing termination. See node.shutdown.step logs for the hanging step.',
+  // R2 (stop-epoch-restart-notice): target generation already changed ⇒ request void (no-op, not a failure).
+  'stop.epochExpired':
+    '{target} (pid {pid}) is no longer the generation this request was issued for (requested started_at={started_at}) — the restart already happened, so this stop request is void: no drain, no kill, nothing touched.',
   // ── vessel restart (用户裁定 #6, cli-topology-design §7) ──
   'restart.inventory.title': 'Restart inventory (fleet dataDir: {dataDir})',
   'restart.platformHint':
@@ -1003,6 +1006,10 @@ export const en: Record<MessageKey, string> = {
     'the gateway restarted while you were working ({reason}); run {run_id} was interrupted at {time}.',
   'resume.card.run_line': 'interrupted run: {run_id} (reason: {reason})',
   'resume.card.interrupted_at': 'interrupted at: {time}',
+  // R1 (stop-epoch-restart-notice): generation boundary + stop-request voiding.
+  'resume.card.generation_started_at': 'this generation started at: {time} (UTC)',
+  'resume.card.previous_stop_void':
+    'any stop request from a previous generation is void: the restart has completed, so no older stop request applies to this generation.',
   'resume.card.verify_first':
     'check the current state (files, processes, task progress) before continuing; do not redo work that still exists.',
   'resume.card.background_stopped':

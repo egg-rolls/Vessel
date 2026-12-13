@@ -130,5 +130,10 @@ fail-closed 快照缺失/stat 非 ENOENT 失败/registry 读失败不判死，�
   （用户数据），由 config 的 `name`＋`command`＋`cwd` 指向该文件（运行时热载）。仓内不再内置、
   不随版本升级；行为契约（<20 固定警告串不带百分比、≥20/无电池/非 Windows 空输出、powershell
   失败 exit 2、**只提醒不关机**）由用户脚本自行保证，本仓只规定「用户可声明自己的脚本」。
+  - **权威副本**：`~/.vessel/scripts/battery-check.ts` 是唯一运行时副本；旧 fleet checkout 里的
+    同名 `scripts/battery-check.ts` 只是历史 git 快照（内仓 `4806f53d` 起删除），不属于运行时面，
+    部署时由权威副本复制过去，不反向合并。
+  - **读数新鲜度闸**（插拔电瞬态会返回陈旧读数）：**连读两次、间隔 ≥5s、两次都越限才输出警告串**；
+    首次读数不越限 ⇒ 不再读第二次（本来也不会告警）。任一读 powershell 失败仍按原契约 exit 2。
 - 仓内两脚本零存储零状态零依赖（Bun 内置 + git），永不 exit 1，不接 CI/hook；
   用户自备脚本（如 battery-check）同契约、由用户保证。

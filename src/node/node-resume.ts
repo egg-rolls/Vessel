@@ -115,6 +115,12 @@ export interface NodeResumeSources {
    */
   backgroundJobs?: readonly { job_id: string; command: string; session_id?: string }[];
   /**
+   * R1（stop-epoch-restart-notice，additive）：**本世代** `started_at`（ISO UTC）。
+   * 装配层读本进程自己的 pid 记录（`readOwnGatewayPidRecord`）——与 `gateway.shutdown`
+   * 的世代校验同一个值。答不出/缺省 ⇒ 卡里不出这一行（未知 ≠ 无世代）。
+   */
+  generationStartedAt?: () => Promise<string | undefined> | string | undefined;
+  /**
    * q-restart-p2b：auto-resume 是否启用（node.drain.auto_resume，缺省 true）。
    * true ⇒ 跳过 auto-resume 通用资格的标记（intent='restart' / 干净 boundary），
    * 它们归启动 auto-resume 续同一 run；降级（清 intent/boundary）后才归本路径发卡。
@@ -197,6 +203,12 @@ export function restartCardText(
      * 当前面 / 无变化 ⇒ 不出行（未知 ≠ 变更）。
      */
     tools_delta?: { from: number; to: number };
+    /**
+     * R1（stop-epoch-restart-notice）：**本世代**的 `started_at`（ISO UTC，与
+     * `gateway.pid` / fleet-index 同一个值 —— 也是 `gateway.shutdown` 世代校验的键）。
+     * 答不出 ⇒ 不出行（未知 ≠ 无世代，不伪造时刻）。
+     */
+    generation_started_at?: string;
   },
   locale: Locale = getLocale(),
 ): string {
@@ -204,6 +216,12 @@ export function restartCardText(
   const details = [
     tIn(locale, 'resume.card.run_line', { run_id: marker.run_id, reason: marker.reason }),
     tIn(locale, 'resume.card.interrupted_at', { time }),
+    // R1：本世代边界（上一世代 stop 已被重启作废）——先说「现在属于哪一代」，
+    // 再说「旧 stop 不算数」，最后才是核对现状的指令。
+    ...(ctx.generation_started_at !== undefined
+      ? [tIn(locale, 'resume.card.generation_started_at', { time: ctx.generation_started_at })]
+      : []),
+    tIn(locale, 'resume.card.previous_stop_void'),
     tIn(locale, 'resume.card.verify_first'),
   ];
   if (ctx.tools_delta !== undefined) {
@@ -302,6 +320,17 @@ export function createNodeResumer(sources: NodeResumeSources): NodeResumer {
   /** 2-3 步：发卡 + 重放。 */
   async function announceAndReplay(candidates: RestartCandidate[]): Promise<NodeResumeReport> {
     const marks: NodeResumeMark[] = [];
+    // R1：一代一份（循环外取一次）；答不出 ⇒ undefined（卡里不出该行，不伪造）。
+    let generationStartedAt: string | undefined;
+    if (sources.generationStartedAt !== undefined) {
+      try {
+        generationStartedAt = await sources.generationStartedAt();
+      } catch (error) {
+        warn('node.resume.generation_started_at_failed', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
     for (const candidate of candidates) {
       const marker = candidate.marker;
       const key: RestartCardKey = { run_id: marker.run_id, interrupted_at: marker.interrupted_at };
@@ -352,6 +381,9 @@ export function createNodeResumer(sources: NodeResumeSources): NodeResumer {
             )
             .map((job) => ({ job_id: job.job_id, command: job.command })),
           ...(toolsDelta !== undefined ? { tools_delta: toolsDelta } : {}),
+          ...(generationStartedAt !== undefined
+            ? { generation_started_at: generationStartedAt }
+            : {}),
         },
         sources.locale,
       );

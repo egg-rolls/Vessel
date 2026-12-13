@@ -101,6 +101,7 @@ import {
   timelineEpochEnd,
   timelineHello,
 } from './gateway/timeline-protocol.js';
+import type { LifecycleStageEvent } from './lifecycle-stage.js';
 
 export type {
   GatewayReloadResult,
@@ -503,6 +504,17 @@ export interface GatewayOptions {
     drain_mode?: 'safepoint' | 'run-end';
     intent?: 'stop' | 'restart';
   }) => Promise<GatewayShutdownResult>;
+  /**
+   * R2（stop-epoch-restart-notice，additive）：本进程当前世代的 `started_at`
+   * （ISO，与 `gateway.pid` / fleet-index 同一个值）。`gateway.shutdown` 携
+   * `target_started_at` 时用它校验；缺省/答不出 ⇒ 请求 no-op（fail-safe）。
+   */
+  gatewayStartedAt?: () => string | undefined;
+  /**
+   * R3（additive）：`gateway.shutdown` 受理/作废时的 `lifecycle.stage` 出口
+   * （asm 接到既有结构化日志）。缺省不发射（旧装配零变化）。
+   */
+  shutdownLifecycleStage?: (event: LifecycleStageEvent) => void;
   /** q-restart-p2b：`drain.abort` 实现（asm 注入）——解闸 + 已暂停 run 进程内复跑。 */
   drainAbort?: () => Promise<{
     aborted: boolean;
@@ -3140,6 +3152,12 @@ export function startGateway(opts: GatewayOptions): Gateway {
       reload: opts.reload,
       ...(opts.shutdown !== undefined ? { shutdown: opts.shutdown } : {}),
       ...(opts.shutdownOracle !== undefined ? { shutdownOracle: opts.shutdownOracle } : {}),
+      ...(opts.gatewayStartedAt !== undefined
+        ? { generationStartedAt: opts.gatewayStartedAt }
+        : {}),
+      ...(opts.shutdownLifecycleStage !== undefined
+        ? { lifecycleStage: opts.shutdownLifecycleStage }
+        : {}),
       ...(opts.drainAbort !== undefined ? { drainAbort: opts.drainAbort } : {}),
       ...(opts.selfRestart !== undefined ? { selfRestart: opts.selfRestart } : {}),
       ...(opts.restart !== undefined ? { restart: opts.restart } : {}),

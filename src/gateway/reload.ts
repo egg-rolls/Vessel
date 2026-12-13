@@ -13,6 +13,7 @@
  * @module vessel/gateway/reload
  */
 
+import type { LifecycleTrigger } from '../../packages/serve/src/index';
 import { RpcClientError } from '../rpc';
 import { createHttpRpcClient } from '../rpc/http-client';
 import type { GatewayPidRecord } from './pid';
@@ -153,6 +154,17 @@ export interface ShutdownGatewayOptions {
   lifecycle_action_id?: string;
   /** 平台组件名（CLI 知道实例名时传入；目标缺省 main）。 */
   lifecycle_component_name?: string;
+  /**
+   * R2（stop-epoch-restart-notice，additive）：调用方**观察到**的目标世代
+   * （`started_at`，来自 `gateway.pid` / fleet-index）。目标据此校验：
+   * 不符 ⇒ 请求作废（no-op）并回 `expired:true`。缺省不传 = 与现状完全一致。
+   */
+  target_started_at?: string;
+  /**
+   * R3（additive）：请求发起面（human／agent／script），目标侧随
+   * `lifecycle.stage stop_requested` 落 `trigger`。缺省不传（旧行为不变）。
+   */
+  lifecycle_trigger?: LifecycleTrigger;
 }
 
 /** q-restart-p2b：gateway.shutdown 返回的一条结构化卡点（safepoint blocked）。 */
@@ -174,6 +186,12 @@ export type ShutdownGatewayResult =
   | {
       ok: true;
       stopping?: boolean;
+      /**
+       * R2（additive）：目标世代与请求携带的 `target_started_at` 不符（或无法校验）
+       * ⇒ 本次停止请求**作废**：未进 drain、不算失败、进程未被动过。停止方按 no-op
+       * 处理（不等待、不强杀、不清理），与 `settle:'blocked'` 严格区分。
+       */
+      expired?: boolean;
       settle?: 'idle' | 'settled' | 'paused' | 'blocked';
       mode?: 'safepoint' | 'run-end';
       blockers?: ShutdownDrainBlocker[];
@@ -213,6 +231,12 @@ export async function shutdownGateway(
       ...(options.lifecycle_component_name !== undefined
         ? { lifecycle_component_name: options.lifecycle_component_name }
         : {}),
+      ...(options.target_started_at !== undefined
+        ? { target_started_at: options.target_started_at }
+        : {}),
+      ...(options.lifecycle_trigger !== undefined
+        ? { lifecycle_trigger: options.lifecycle_trigger }
+        : {}),
     });
     if (!isRecord(raw) || typeof raw.stopping !== 'boolean') {
       return {
@@ -234,6 +258,8 @@ export async function shutdownGateway(
     return {
       ok: true,
       stopping: raw.stopping,
+      // R2（additive）：世代不符 ⇒ 请求作废（未进 drain、不算失败）。
+      ...(raw.expired === true ? { expired: true } : {}),
       ...(settle !== undefined ? { settle } : {}),
       ...(mode !== undefined ? { mode } : {}),
       ...(Array.isArray(raw.blockers) ? { blockers: raw.blockers as ShutdownDrainBlocker[] } : {}),

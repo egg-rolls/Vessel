@@ -319,7 +319,11 @@ describe('lifecycle.stage: 单流共用 + lifecycle.result 不互替', () => {
 describe('lifecycle.stage: 关键接线存在性（L-125 rebase 复测）', () => {
   it('stopGateway：per-entry stop_requested/stopping + drain_unavailable + action_id 透传', () => {
     const src = readSource('src/cli/commands/gateway/gateway-command.ts');
-    expect(src).toContain("stage: 'stop_requested', component: stageComponent");
+    // R3（stop-epoch-restart-notice）：per-entry stop_requested 由单行改为多行对象字面量
+    // 以携带发起面 `trigger`（语义不变），断言随之拆成「stage + component + trigger」。
+    expect(src).toContain("stage: 'stop_requested'");
+    expect(src).toContain('component: stageComponent');
+    expect(src).toContain('trigger: lifecycleTrigger');
     expect(src).toContain("stage: 'stopping', component: stageComponent");
     expect(src).toContain("reason: 'drain_unavailable'");
     expect(src).toContain('lifecycle_action_id: lifecycleStage.actionId');

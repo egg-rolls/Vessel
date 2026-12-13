@@ -46,6 +46,7 @@ import {
   type LifecycleStageActor,
   type LifecycleStageEmitter,
   lifecycleStageFields,
+  lifecycleTriggerFromEnv,
   logEvent,
   newLifecycleActionId,
   normalizeAllowedOrigins,
@@ -1499,12 +1500,26 @@ export async function stopGateway(
         reason: reason ?? 'other',
       });
     };
-    lifecycleStage.emitStage({ stage: 'stop_requested', component: stageComponent });
+    // R3（stop-epoch-restart-notice）：请求发起面（TTY ⇒ human；运行身份 env ⇒ agent；
+    // 其余 ⇒ script）。只记发起面，不做身份归因。
+    const lifecycleTrigger = lifecycleTriggerFromEnv(context.env, isHumanTerminal());
+    lifecycleStage.emitStage({
+      stage: 'stop_requested',
+      component: stageComponent,
+      trigger: lifecycleTrigger,
+    });
     // R-24／R-27：同一 action_id 随 gateway.shutdown params 贯穿到目标进程。
     const lifecycleArg = {
       lifecycle_action_id: lifecycleStage.actionId,
       lifecycle_component_name: stageComponent.name,
+      // R3：目标侧的 stop_requested 事件带同一发起面（跨进程可 join）。
+      lifecycle_trigger: lifecycleTrigger,
     };
+    // R2（stop-epoch-restart-notice）：把**这次停止请求看到的世代**带给目标进程。
+    // 目标拿它跟自己的当前世代比：不符 ⇒ 请求作废（no-op + expired），不进 drain。
+    // 读不到记录（degraded / lock-only）⇒ 不传（行为与现状完全一致）。
+    const generationArg =
+      entry.record !== undefined ? { target_started_at: entry.record.started_at } : {};
 
     try {
       // handoff 交接：**先**写 marker 再发终止信号，旧平台在 shutdown 分支消费它
@@ -1633,6 +1648,7 @@ export async function stopGateway(
                   ...intentArg,
                   ...serverStopArg,
                   ...lifecycleArg,
+                  ...generationArg,
                 })
               : { ok: false, error: resolution.message, code: resolution.code };
             // F1/SD-2：凭据错配（401）回退强杀前先试一次匿名优雅（回环匿名可能仍开着）。
@@ -1647,6 +1663,7 @@ export async function stopGateway(
                 ...intentArg,
                 ...serverStopArg,
                 ...lifecycleArg,
+                ...generationArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;
@@ -1663,6 +1680,7 @@ export async function stopGateway(
               ...drainModeArg,
               ...intentArg,
               ...lifecycleArg,
+              ...generationArg,
             });
             // F1/SD-2：同上 —— 401 不直接强杀，先试匿名优雅。
             if (!graceful.ok && graceful.code === 'unauthorized' && (token ?? '') !== '') {
@@ -1674,6 +1692,7 @@ export async function stopGateway(
                 ...drainModeArg,
                 ...intentArg,
                 ...lifecycleArg,
+                ...generationArg,
               });
               if (anonymous.ok) {
                 graceful = anonymous;
@@ -1683,6 +1702,23 @@ export async function stopGateway(
             }
           }
           if (graceful.ok) {
+            // R2（stop-epoch-restart-notice）：目标世代已更替（重启已发生）⇒ 本次停止
+            // 请求**作废**。不进 drain、不算失败、不等待、不强杀、不做条件清理 ——
+            // 目标现在是另一代进程，动它就是误杀。
+            if (graceful.expired === true) {
+              print(
+                ui.info(
+                  t('stop.epochExpired', {
+                    target: `${stateKind} ${entry.instance}`,
+                    pid,
+                    started_at: entry.record?.started_at ?? '-',
+                  }),
+                ),
+              );
+              // 既有成功语义：我们请求停的那一代已经不在了；请求作废不是失败。
+              finishLifecycleStage('success');
+              continue;
+            }
             // q-restart-p2b：safepoint 硬预算到点返回卡点（stopping:false, settle:'blocked'）。
             // 进程不退出、fence 保持、后台续 drain —— 停止方**不强杀、不等死**，渲染
             // 结构化卡点 + 非零码回传 AI 调用方（决策树：wait / runs.cancel / --force / drain.abort）。
@@ -4824,6 +4860,11 @@ export async function runPlatformGatewayForeground(
           // 常驻主 server，gateway.shutdown 闸 7 只受理 server_stop 旗标（vessel server
           // stop/restart）；per-fleet（树外）false 无豁免闸。判据单源 isResidentServerTarget。
           resident: isResidentServerTarget(dataDir, env),
+          // R2（stop-epoch-restart-notice）：本平台进程当前世代的 `started_at`
+          // —— 与下面 `writeForegroundGatewayPid({ startedAt: lock.startedAt })`
+          // 写进 `platform.pid` 的值逐字节相同。`gateway.shutdown` 携
+          // `target_started_at` 时用它校验（不符/读不到 ⇒ 请求作废，fail-safe）。
+          started_at: new Date(lock.startedAt).toISOString(),
         },
         // q-start-semantics：gateway.nodes.respawn 重拉注入 —— handle 闭包捕获
         // supervisor + specs（与 performPlatformShutdown 捕获 supervisor 同理），

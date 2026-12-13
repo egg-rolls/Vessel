@@ -7,11 +7,14 @@
  * @module @vessel-agent/serve/platform/rpc
  */
 
+import { checkShutdownGeneration } from '../gateway/shutdown-generation.js';
 import {
   createLifecycleStageEmitter,
   isLifecycleActionId,
   LIFECYCLE_STAGE_EVENT,
+  LIFECYCLE_TRIGGERS,
   type LifecycleStageActor,
+  type LifecycleTrigger,
   lifecycleStageFields,
   newLifecycleActionId,
   unattributedLifecycleActor,
@@ -119,6 +122,12 @@ export interface PlatformRpcContext {
      * （resident_server_exempt，指路 vessel server stop）；health.get 同位暴露 resident。
      */
     resident?: boolean;
+    /**
+     * R2（stop-epoch-restart-notice，additive）：本平台进程**当前世代**的 `started_at`
+     * （ISO，与 `platform.pid` / fleet-index 同一个值）。`gateway.shutdown` 携
+     * `target_started_at` 时用它校验；缺省/读不到 ⇒ 请求 no-op（fail-safe）。
+     */
+    started_at?: string;
   };
   /**
    * q-start-semantics：组合根注入的 down node 重拉序列（闭包捕获 supervisor + specs）。
@@ -485,6 +494,19 @@ export async function handlePlatformRpc(
         );
       }
       logEvent('info', 'platform.shutdown.accepted', { source });
+      // R2（stop-epoch-restart-notice）：世代校验先于一切副作用。调用方观察到的
+      // `target_started_at` 与本进程当前世代不符（或无法校验）⇒ 请求作废：
+      // 不进退出序列、不算失败、不 kill，只回既有成功语义 + `expired:true`。
+      const generation = checkShutdownGeneration(
+        shutdownParams.target_started_at,
+        shutdown.started_at,
+      );
+      // R3：请求发起面（缺省不落）。
+      const trigger =
+        shutdownParams.lifecycle_trigger !== undefined &&
+        LIFECYCLE_TRIGGERS.includes(shutdownParams.lifecycle_trigger as LifecycleTrigger)
+          ? (shutdownParams.lifecycle_trigger as LifecycleTrigger)
+          : undefined;
       // R-24／R-27：受理拍 = 平台侧动作起点（stop_requested）。平台 RPC 按设计不映射
       // node principal（auth.ts 文件头）⇒ R-35 D4 fail-closed：actor=unknown＋
       // attribution_degraded，**不回落 human/main**；身份归因仍在 capability-audit。
@@ -502,7 +524,12 @@ export async function handlePlatformRpc(
       stageEmitter.emitStage({
         stage: 'stop_requested',
         component: { kind: 'platform', name: lifecycleComponentName },
+        applied: generation !== 'expired',
+        ...(trigger !== undefined ? { trigger } : {}),
       });
+      if (generation === 'expired') {
+        return success(id, { stopping: false, expired: true }, extra);
+      }
       setTimeout(() => {
         // 退出序列自身的失败由组合根闭包记录；这里不吞进程退出（停止侧有强杀兜底）。
         void shutdown

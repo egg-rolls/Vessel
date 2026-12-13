@@ -48,6 +48,7 @@ import { resolveAgentCwd } from '../data/path-resolution';
 import type { FederationRuntimeOptions } from '../federation/federation-config';
 import { loadFederationPeerSecrets } from '../federation/federation-secrets';
 import { createFederationSendPort } from '../federation/federation-send-port';
+import { readOwnGatewayPidRecord } from '../gateway/pid';
 import { createHubRuntime } from '../hub/hub-wiring';
 import { resumeInterruptedRuns } from '../node/node-auto-resume';
 import { createNodeResumer } from '../node/node-resume';
@@ -764,6 +765,10 @@ export async function finishAgentAssembly(
             session,
             prescan: resumePrescan,
             eventLog,
+            // R1（stop-epoch-restart-notice）：本世代 started_at = 本进程 pid 记录里的
+            // started_at（与 gateway.shutdown 世代校验同一个值）；读不到 ⇒ 卡里不出该行。
+            generationStartedAt: async () =>
+              (await readOwnGatewayPidRecord(dataDir, 'node'))?.started_at,
             // q-restart-pa：被杀 live job 清单入有疤卡（background_stopped 诚实化的明细面）。
             backgroundJobs: stoppedJobs.map((record) => ({
               job_id: record.jobId,

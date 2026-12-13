@@ -223,6 +223,10 @@ export {
   type ToolPolicyWriteResult,
 } from './gateway/methods/permissions.js';
 export { createTeamMethods, type TeamMethodsDeps } from './gateway/methods/teams.js';
+export {
+  checkShutdownGeneration,
+  type ShutdownGenerationVerdict,
+} from './gateway/shutdown-generation.js';
 export type { Gateway, GatewayOptions, GatewayReconfigureOptions } from './gateway.js';
 export { isLoopbackHostname, startGateway } from './gateway.js';
 // hub-control 共享类型：`HubControlLike` / `HubAgentMeta` / `HubTeamMeta` / `HubPointerReason`
@@ -306,6 +310,7 @@ export {
   LIFECYCLE_REASONS,
   LIFECYCLE_STAGE_EVENT,
   LIFECYCLE_STAGES,
+  LIFECYCLE_TRIGGERS,
   type LifecycleActorKind,
   type LifecycleComponentKind,
   type LifecycleOutcome,
@@ -317,9 +322,11 @@ export {
   type LifecycleStageEmitterOptions,
   type LifecycleStageEvent,
   type LifecycleStageInput,
+  type LifecycleTrigger,
   lifecycleActorFromPrincipal,
   lifecycleActorFromSourceMarker,
   lifecycleStageFields,
+  lifecycleTriggerFromEnv,
   newLifecycleActionId,
   normalizeLifecycleReason,
   TERMINAL_LIFECYCLE_STAGES,

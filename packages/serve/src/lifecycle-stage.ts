@@ -164,6 +164,41 @@ export interface LifecycleStageEvent {
   outcome?: LifecycleOutcome;
   reason?: LifecycleReason;
   actor: LifecycleStageActor;
+  /**
+   * R3（stop-epoch-restart-notice）：停止请求的**发起面**。additive —— 缺省不落
+   * （旧事件逐字节不变）；只有 `stop_requested`（及同一请求的后续帧）才带。
+   */
+  trigger?: LifecycleTrigger;
+  /**
+   * R3：这次请求**是否被目标世代应用**。`false` = 世代不符 ⇒ no-op（请求作废）：
+   * 不进 drain、不算失败。缺省不落（发起侧在请求发出时还不知道结论 ⇒ 不猜）。
+   */
+  applied?: boolean;
+}
+
+/** R3：停止请求发起面（human = TTY 人工；agent = 工具/成员面；script = 脚本/自动化）。 */
+export type LifecycleTrigger = 'human' | 'agent' | 'script';
+
+export const LIFECYCLE_TRIGGERS: readonly LifecycleTrigger[] = ['human', 'agent', 'script'];
+
+/**
+ * R3：从 CLI 面派生 trigger。
+ *
+ * - 有 TTY ⇒ `human`（与 `cliLifecycleActor` 的 TTY 判定同源）；
+ * - 否则有既有的**运行身份 env**（bash/工具面注入的 `VESSEL_RUN_ID` / `VESSEL_SESSION_ID`，
+ *   见 `basic-tools/bash-exec.ts`）⇒ `agent`；
+ * - 都没有 ⇒ `script`（cron / 订阅脚本 / 其它自动化）。
+ *
+ * 只记**发起面**，不做身份归因（身份仍在 capability-audit），不新增身份源。
+ */
+export function lifecycleTriggerFromEnv(
+  env: Record<string, string | undefined> = process.env,
+  humanTerminal = false,
+): LifecycleTrigger {
+  if (humanTerminal) return 'human';
+  const runScoped =
+    (env.VESSEL_RUN_ID ?? '').trim() !== '' || (env.VESSEL_SESSION_ID ?? '').trim() !== '';
+  return runScoped ? 'agent' : 'script';
 }
 
 // ── action_id / actor 派生（纯函数，零 IO）──
@@ -278,38 +313,49 @@ export function normalizeLifecycleReason(
 
 // ── 形状校验 + 发射器 ──
 
+/**
+ * R3 additive 字段（trigger/applied）：挂在每个 variant 上，缺省不落
+ * （旧调用方零变化，事件逐字节不变）。
+ */
+export interface LifecycleStageAdditive {
+  trigger?: LifecycleTrigger;
+  applied?: boolean;
+}
+
 /** 发射输入（编译期收死：terminal 必带 outcome；非 success 必带 reason）。 */
-export type LifecycleStageInput =
-  | {
-      stage: 'stopped' | 'ready';
-      component: LifecycleStageComponent;
-      outcome: 'success';
-      reason?: LifecycleReason;
-    }
-  | {
-      stage: 'stopped' | 'ready';
-      component: LifecycleStageComponent;
-      outcome: 'partial' | 'failed';
-      reason: LifecycleReason;
-    }
-  | {
-      stage: 'stop_requested' | 'stopping' | 'restarting';
-      component: LifecycleStageComponent;
-      outcome?: undefined;
-      reason?: LifecycleReason;
-    }
-  | {
-      stage: 'stop_requested' | 'stopping' | 'restarting';
-      component: LifecycleStageComponent;
-      outcome: 'success';
-      reason?: LifecycleReason;
-    }
-  | {
-      stage: 'stop_requested' | 'stopping' | 'restarting';
-      component: LifecycleStageComponent;
-      outcome: 'partial' | 'failed';
-      reason: LifecycleReason;
-    };
+export type LifecycleStageInput = LifecycleStageAdditive &
+  (
+    | {
+        stage: 'stopped' | 'ready';
+        component: LifecycleStageComponent;
+        outcome: 'success';
+        reason?: LifecycleReason;
+      }
+    | {
+        stage: 'stopped' | 'ready';
+        component: LifecycleStageComponent;
+        outcome: 'partial' | 'failed';
+        reason: LifecycleReason;
+      }
+    | {
+        stage: 'stop_requested' | 'stopping' | 'restarting';
+        component: LifecycleStageComponent;
+        outcome?: undefined;
+        reason?: LifecycleReason;
+      }
+    | {
+        stage: 'stop_requested' | 'stopping' | 'restarting';
+        component: LifecycleStageComponent;
+        outcome: 'success';
+        reason?: LifecycleReason;
+      }
+    | {
+        stage: 'stop_requested' | 'stopping' | 'restarting';
+        component: LifecycleStageComponent;
+        outcome: 'partial' | 'failed';
+        reason: LifecycleReason;
+      }
+  );
 
 /** 运行期 assert（编译期 overload 之外的第二道闸；非法输入直接抛错，不静默发坏事件）。 */
 export function assertLifecycleStageInput(input: LifecycleStageInput): void {
@@ -341,6 +387,14 @@ export function assertLifecycleStageInput(input: LifecycleStageInput): void {
     throw new Error(
       `lifecycle.stage: reason ${JSON.stringify(reason)} not in controlled vocabulary`,
     );
+  }
+  if (input.trigger !== undefined && !LIFECYCLE_TRIGGERS.includes(input.trigger)) {
+    throw new Error(
+      `lifecycle.stage: trigger ${JSON.stringify(input.trigger)} must be human|agent|script`,
+    );
+  }
+  if (input.applied !== undefined && typeof input.applied !== 'boolean') {
+    throw new Error('lifecycle.stage: applied must be a boolean');
   }
 }
 
@@ -403,6 +457,8 @@ export function createLifecycleStageEmitter(
         elapsed_ms: Math.max(0, Math.round(now - baseline)),
         ...(input.outcome !== undefined ? { outcome: input.outcome } : {}),
         ...(input.reason !== undefined ? { reason: input.reason } : {}),
+        ...(input.trigger !== undefined ? { trigger: input.trigger } : {}),
+        ...(input.applied !== undefined ? { applied: input.applied } : {}),
         actor: {
           kind: options.actor.kind,
           principal_key: options.actor.principal_key,
@@ -431,6 +487,8 @@ export function lifecycleStageFields(event: LifecycleStageEvent): Record<string,
     elapsed_ms: event.elapsed_ms,
     ...(event.outcome !== undefined ? { outcome: event.outcome } : {}),
     ...(event.reason !== undefined ? { reason: event.reason } : {}),
+    ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
+    ...(event.applied !== undefined ? { applied: event.applied } : {}),
     actor_kind: event.actor.kind,
     principal_key: event.actor.principal_key,
     ...(event.actor.attribution_degraded === true ? { attribution_degraded: true } : {}),

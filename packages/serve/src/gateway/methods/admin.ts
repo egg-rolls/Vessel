@@ -10,8 +10,18 @@
  */
 
 import type { CapabilityAuditEntry } from '../../capability-audit.js';
+import {
+  createLifecycleStageEmitter,
+  isLifecycleActionId,
+  LIFECYCLE_TRIGGERS,
+  type LifecycleStageEvent,
+  type LifecycleTrigger,
+  newLifecycleActionId,
+  unattributedLifecycleActor,
+} from '../../lifecycle-stage.js';
 import { buildGatewayRestartAuditEntry } from '../../restart-audit.js';
 import { RpcError, type RpcMethodDefinition } from '../../rpc.js';
+import { checkShutdownGeneration } from '../shutdown-generation.js';
 import { callerAttribution } from './config.js';
 import { stringListSchema } from './schemas.js';
 
@@ -67,6 +77,12 @@ export interface GatewayShutdownResult {
   mode?: 'safepoint' | 'run-end';
   /** settle=blocked 时的结构化卡点（进程不退出）。 */
   blockers?: GatewayShutdownBlocker[];
+  /**
+   * R2（stop-epoch-restart-notice，additive）：请求携带的 `target_started_at` 与
+   * 本进程当前世代不符（或无法校验）⇒ 请求作废。此时 `stopping:false`，
+   * **未进 drain、不算失败**；与 `settle:'blocked'` 的含义不同（blocked = 已受理但卡住）。
+   */
+  expired?: boolean;
 }
 
 /**
@@ -179,6 +195,18 @@ export interface AdminMethodsDeps {
    * 方法语义与返回值逐字不变。
    */
   restartAudit?: (entry: CapabilityAuditEntry) => void;
+  /**
+   * R2（stop-epoch-restart-notice，additive）：本进程**当前世代**的 `started_at`
+   * （ISO，与 `gateway.pid` / fleet-index 同一个值）。`gateway.shutdown` 携
+   * `target_started_at` 时用它校验；缺省/答不出 ⇒ 请求一律 no-op（fail-safe）。
+   * 缺省不注入（旧装配零变化；未带世代的旧停止方行为逐字节不变）。
+   */
+  generationStartedAt?: () => string | undefined;
+  /**
+   * R3（additive）：受理/作废时的 `lifecycle.stage` 出口（装配层接到既有 logEvent）。
+   * 缺省不发射（旧装配零变化）。
+   */
+  lifecycleStage?: (event: LifecycleStageEvent) => void;
 }
 
 /**
@@ -290,6 +318,13 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           // gateway-lifecycle-notice（P1，设计 §2.2 / 裁定⑦）：additive 意图入参。
           // 缺省 stop（旧停止方不传 ⇒ 行为零变化）；restart ⇒ 受理点发 gateway.restart。
           intent: { type: 'string', enum: ['stop', 'restart'] },
+          // R2（stop-epoch-restart-notice）：调用方观察到的目标世代；缺省不校验。
+          target_started_at: { type: 'string' },
+          // R-24／R-27 同款 additive 关联字段（CLI 生成，跨进程 join 用）。
+          lifecycle_action_id: { type: 'string' },
+          lifecycle_component_name: { type: 'string' },
+          // R3：请求发起面（human／agent／script）；缺省不落。
+          lifecycle_trigger: { type: 'string', enum: [...LIFECYCLE_TRIGGERS] },
         },
       },
       result_schema: {
@@ -299,6 +334,8 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           stopping: { type: 'boolean' },
           settle: { type: 'string', enum: ['idle', 'settled', 'paused', 'blocked'] },
           mode: { type: 'string', enum: ['safepoint', 'run-end'] },
+          // R2 additive：世代不符 ⇒ 请求作废（未进 drain、不算失败）。
+          expired: { type: 'boolean' },
           blockers: {
             type: 'array',
             items: {
@@ -333,6 +370,50 @@ export function createAdminMethods(deps: AdminMethodsDeps): RpcMethodDefinition[
           intent = params.intent;
         }
         const oracle = deps.shutdownOracle;
+        // R2（stop-epoch-restart-notice）：世代校验先于一切副作用 —— 世代不符/无法校验
+        // ⇒ no-op（不进 drain、不 kill、不算失败），只回既有成功语义 + `expired:true`。
+        const generation = checkShutdownGeneration(
+          params.target_started_at,
+          deps.generationStartedAt?.(),
+        );
+        // R3：请求发起面（缺省不落）。schema 已先校验枚举，这里只做类型收窄。
+        const trigger =
+          params.lifecycle_trigger !== undefined &&
+          LIFECYCLE_TRIGGERS.includes(params.lifecycle_trigger as LifecycleTrigger)
+            ? (params.lifecycle_trigger as LifecycleTrigger)
+            : undefined;
+        // R-24／R-27：action_id 由调用方贯穿（缺省自生成）；非法格式拒绝（受控形状）。
+        let stageActionId: string | undefined;
+        if (params.lifecycle_action_id !== undefined) {
+          if (!isLifecycleActionId(params.lifecycle_action_id)) {
+            throw new RpcError('invalid_params', 'lifecycle_action_id must match act_<12hex>');
+          }
+          stageActionId = params.lifecycle_action_id;
+        }
+        const stageComponentName =
+          typeof params.lifecycle_component_name === 'string' &&
+          params.lifecycle_component_name.trim() !== ''
+            ? params.lifecycle_component_name.trim().slice(0, 64)
+            : 'node';
+        // R3：受理/作废同一条 stop_requested（applied 是目标世代的判定结果，不猜）。
+        if (deps.lifecycleStage !== undefined) {
+          const emitter = createLifecycleStageEmitter({
+            actionId: stageActionId ?? newLifecycleActionId(),
+            actor: unattributedLifecycleActor('node:gateway.shutdown'),
+            emit: (event) => deps.lifecycleStage?.(event),
+          });
+          emitter.emitStage({
+            stage: 'stop_requested',
+            component: { kind: 'node', name: stageComponentName },
+            applied: generation !== 'expired',
+            ...(trigger !== undefined ? { trigger } : {}),
+          });
+        }
+        if (generation === 'expired') {
+          // R2：世代不符 ⇒ 请求作废。响应形状仍是既有成功语义（stopping:false）
+          // + 加法字段 expired，调用方据此按 no-op 处理（不等待、不强杀）。
+          return { stopping: false, expired: true };
+        }
         if (oracle) {
           return oracle({
             ...(drainMode !== undefined ? { drain_mode: drainMode } : {}),

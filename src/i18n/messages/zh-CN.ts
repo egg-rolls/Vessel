@@ -582,6 +582,9 @@ export const zhCN = {
   'stop.forced.summary': '非正常退出：{name} —— {count} 个 run 被切断{note}',
   'stop.quiesceExitTimeout':
     'drain 已完成但 pid {pid} 在 {timeout} 内未自死（退出链挂起）—— 有界兜底强杀。挂点见 node.shutdown.step 日志。',
+  // R2（stop-epoch-restart-notice）：目标世代已更替 ⇒ 本次停止请求作废（no-op，不算失败）。
+  'stop.epochExpired':
+    '{target}（pid {pid}）已不是发出请求时的那个世代（请求世代 started_at={started_at}）—— 重启已完成，本次停止请求作废：未进 drain、未强杀、不受影响。',
   // ── vessel restart（用户裁定 #6，cli-topology-design §7）──
   'restart.inventory.title': '重启清点（舰队 dataDir：{dataDir}）',
   'restart.platformHint':
@@ -927,6 +930,10 @@ export const zhCN = {
   'resume.card.summary': '网关在你工作时重启了（{reason}），run {run_id} 于 {time} 被打断。',
   'resume.card.run_line': '被打断的 run：{run_id}（原因：{reason}）',
   'resume.card.interrupted_at': '打断时刻：{time}',
+  // R1（stop-epoch-restart-notice）：本世代边界 + 世代隔离声明（重启＝上一世代 stop 已完成）。
+  'resume.card.generation_started_at': '本世代启动时刻：{time}（UTC）',
+  'resume.card.previous_stop_void':
+    '上一世代的停止请求一律作废：重启已完成，任何旧的 stop 请求不再对本世代生效。',
   'resume.card.verify_first': '先核对现状（文件、进程、任务进度）再继续；已经保住的工作不要重做。',
   'resume.card.background_stopped': '后台进程已被重启停掉；还需要就重新跑起来，别假设它们还在。',
   'resume.card.pending_inputs': '后面排着 {count} 条已接受的输入，按最早顺序在此卡之后放行。',

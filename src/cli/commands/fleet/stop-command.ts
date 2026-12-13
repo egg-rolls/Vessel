@@ -23,6 +23,7 @@ import {
 } from '../../../../packages/config/src/index';
 import {
   type LifecycleReason,
+  lifecycleTriggerFromEnv,
   normalizeLifecycleReason,
 } from '../../../../packages/serve/src/index';
 import { expandHome, resolveDataDir } from '../../../data/data-paths';
@@ -227,12 +228,14 @@ async function stopLocalFleet(input: {
   // 由 stopGateway（共享 emitter）补，node/hub 在本层按基线组件发射（去重：独立 hub
   // 早退分支仍要发，但同一组件不重复发 stop_requested）。
   const lifecycleStage = createCliLifecycleStageEmitter({ print, printErr });
+  // R3（stop-epoch-restart-notice）：请求发起面（TTY ⇒ human；运行身份 env ⇒ agent；其余 script）。
+  const trigger = lifecycleTriggerFromEnv(env, isHumanTerminal());
   const startedLifecycleComponents = new Set<string>();
   const startLifecycleComponent = (kind: 'platform' | 'node' | 'hub', name: string): void => {
     const key = `${kind}:${name}`;
     if (startedLifecycleComponents.has(key)) return;
     startedLifecycleComponents.add(key);
-    lifecycleStage.emitStage({ stage: 'stop_requested', component: { kind, name } });
+    lifecycleStage.emitStage({ stage: 'stop_requested', component: { kind, name }, trigger });
   };
   for (const component of before) {
     if (component.kind === 'platform' || component.owned === false) continue;
@@ -549,7 +552,11 @@ async function stopRemoteFleet(input: {
     // R-24／R-27：远程 stop 也是同一个动作流（platform 组件；实例名未知 ⇒ main）。
     const lifecycleStage = createCliLifecycleStageEmitter({ print, printErr });
     const remoteComponent = { kind: 'platform' as const, name: 'main' };
-    lifecycleStage.emitStage({ stage: 'stop_requested', component: remoteComponent });
+    lifecycleStage.emitStage({
+      stage: 'stop_requested',
+      component: remoteComponent,
+      trigger: lifecycleTriggerFromEnv(env, isHumanTerminal()),
+    });
     lifecycleStage.emitStage({ stage: 'stopping', component: remoteComponent });
     const finishRemoteStage = (
       outcome: 'success' | 'partial' | 'failed',
