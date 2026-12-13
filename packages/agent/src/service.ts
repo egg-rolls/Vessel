@@ -3183,14 +3183,22 @@ export class AgentServiceImpl implements AgentService {
     return ok;
   }
 
-  /** 退役一个 body：取消排队 run、清 mailbox、迁 primary、落 snapshot */
-  private async retireExecutionUnitEntry(
+  /**
+   * R7（P0 `p0-multi-body-rotate-guard`）：**fence** —— 只做「让旧体立刻不可用 + 发
+   * `agent.retired`」，**不动 registry binding**（不 `retireBinding`、不 `promotePrimary`、
+   * 不 dispose）。这样它可以在新体 spawn **之前**执行（事件顺序 `agent.retired(old)` →
+   * `agent.spawned(new)`），而失败时能整段回滚（{@link rollbackFence}）。
+   *
+   * 所有其它退役路径仍走 {@link retireExecutionUnitEntry}（fence + commit 一次做完）。
+   */
+  private async fenceExecutionUnitEntry(
     record: MemberRecord,
     entry: ExecutionUnitEntry,
     reason: string,
-    at: number = this.now(),
-  ): Promise<void> {
-    if (entry.retired) return;
+    at: number,
+    newSessionId?: string,
+  ): Promise<{ wasPrimary: boolean }> {
+    if (entry.retired) return { wasPrimary: false };
     const wasWaitingPermission = entry.state === 'waiting_permission';
     // 0.32：先关旧 body 的 inbox hook，再放 hold —— 顺序反了旧 body 仍可能消费。
     this.runtime.disableInbox?.(entry.bindingId);
@@ -3243,19 +3251,18 @@ export class AgentServiceImpl implements AgentService {
     this.runtime.clearPendingNotices?.(record.id);
     // `retireBinding` 自己记 `body_history`；这里不再重复 push，否则同一 session
     // 会在 DTO 的 body_history 里出现两次。
-    this.registry.retireBinding(record.id, entry.bindingId, at);
-    if (wasPrimary) this.promotePrimary(record);
     // q-rotate-auto-follow：rotation 档 additive 带新 primary session id。退役时刻新
     // primary 已提交（performNewPrimarySwitch 先 setPrimaryBinding 再退役旧 body），取
     // **当时** primary binding；取不到（或仍是旧 body 自己）则不带，fail-closed 不猜。
     // close / TTL 回收等其它 reason 一字不动。retired 本就投递到旧会话订阅者，补这个
     // 字段即让「正在看旧会话的人」拿到新会话事实（过滤契约零改动）。
     const rotationNewSessionId =
-      reason === 'rotation' ? primaryBinding(record)?.bindingId : undefined;
+      reason === 'rotation' ? (newSessionId ?? primaryBinding(record)?.bindingId) : undefined;
     this.emitForSession('agent.retired', record, entry.bindingId, {
       body_id: entry.bindingId,
       epoch: entry.epoch,
       reason,
+      retired_at: at,
       // B′（0.52）：rotate 交棒轮不是迟到旧轮。把退役时 in-flight 的 run id 随事件带出去，
       // 让 TeamService 只 fence「run id 对不上」的旧轮，交棒轮照常记账。
       // 只有 rotation 才带：close / delete 等路径保持「一律 fence」的旧语义。
@@ -3266,6 +3273,70 @@ export class AgentServiceImpl implements AgentService {
         ? { new_session_id: rotationNewSessionId }
         : {}),
     });
+    return { wasPrimary };
+  }
+
+  /**
+   * R7：**fence 的回滚** —— 旧体恢复可用（entry 标记复位、binding 若已迁则迁回、
+   * inbox 重开），并**发一条留痕事件** `agent.retire_rolled_back`（审计不能只看到
+   * 「退役了又没退役」的无声中间态）。只在换体失败路径调用。
+   */
+  private rollbackFence(
+    record: MemberRecord,
+    entry: ExecutionUnitEntry,
+    reason: string,
+    at: number,
+  ): void {
+    entry.retired = false;
+    entry.closing = false;
+    entry.state = 'idle';
+    entry.primary = true;
+    entry.retirement = undefined;
+    this.registry.unretireBinding(record.id, entry.bindingId);
+    this.runtime.enableInbox?.(entry.bindingId);
+    this.registry.setRotation(record.id, 'stable');
+    try {
+      this.emitForSession('agent.retire_rolled_back', record, entry.bindingId, {
+        body_id: entry.bindingId,
+        epoch: entry.epoch,
+        reason,
+        rolled_back_at: at,
+      });
+    } catch {
+      // 事件面失败不得影响回滚本身。
+    }
+    this.updateAgentState(record.id);
+  }
+
+  /**
+   * R7：**commit** —— fence 之后的提交步：现在才动 registry（`retireBinding` 记
+   * `body_history`）、晋升新 primary、必要时 dispose。只在切换**成功后**调用，
+   * 因此失败路径可以整段回滚（{@link rollbackFence}）。
+   */
+  private async commitFencedRetirement(
+    record: MemberRecord,
+    entry: ExecutionUnitEntry,
+    at: number,
+    wasPrimary: boolean,
+  ): Promise<void> {
+    this.registry.retireBinding(record.id, entry.bindingId, at);
+    if (wasPrimary) this.promotePrimary(record);
+    this.scheduleSnapshot();
+    if (entry.active === undefined) await this.disposeEntry(entry);
+    this.updateAgentState(record.id);
+  }
+
+  /** 退役一个 body：fence（取消排队 run、清 mailbox、发事件）＋ commit（迁 primary、dispose）。 */
+  private async retireExecutionUnitEntry(
+    record: MemberRecord,
+    entry: ExecutionUnitEntry,
+    reason: string,
+    at: number = this.now(),
+  ): Promise<void> {
+    if (entry.retired) return;
+    const { wasPrimary } = await this.fenceExecutionUnitEntry(record, entry, reason, at);
+    this.registry.retireBinding(record.id, entry.bindingId, at);
+    if (wasPrimary) this.promotePrimary(record);
     this.scheduleSnapshot();
     if (entry.active === undefined) await this.disposeEntry(entry);
     this.updateAgentState(record.id);
@@ -7650,6 +7721,9 @@ export class AgentServiceImpl implements AgentService {
     // `entry.retirement.reason='rotation'` 保留），fence 与 primary 切换同拍生效。
     // 保留 `deferOldDispose`（active run 不能在运行中 dispose），只删「延迟退役」这一层。
     const deferRetirement = false;
+    // R7：fence 在 try 里生效、在 rollback 里解除 —— 声明放在闭包之外。
+    let fencedEntry: ExecutionUnitEntry | undefined;
+    let fenced: { wasPrimary: boolean } | undefined;
 
     this.registry.setRotation(record.id, 'rotating');
     this.rotations.set(record.id, {
@@ -7681,6 +7755,11 @@ export class AgentServiceImpl implements AgentService {
           await this.runtime.ensureSessionLease?.(oldSessionId, oldToken + 1);
         }
       }
+      // R7：解除 fence 并**留痕**（`agent.retire_rolled_back` 带 epoch/session_id）。
+      if (fencedEntry !== undefined) {
+        const restore = this.findEntry(record.id, oldSessionId) ?? fencedEntry;
+        this.rollbackFence(record, restore, 'rotation', this.now());
+      }
       this.runtime.enableInbox?.(oldSessionId);
       this.registry.setRotation(record.id, 'stable');
       this.rotations.delete(record.id);
@@ -7691,6 +7770,20 @@ export class AgentServiceImpl implements AgentService {
       // 非 active 旧 EU 先 dispose（释放 binding lease / SessionLease）；active 旧 run
       // 由 retireExecutionUnitEntry 退役、轮末收口，不能在运行中 dispose。
       const deferOldDispose = allowActiveRun && oldEntryPending;
+      // R7（P0）：**fence 先生效再 spawn**。旧体在创建新 binding 之前就退役并发出
+      // `agent.retired(old)`（事件顺序先于 `agent.spawned(new)`），但**不动 registry
+      // binding**——切换失败时能整段回滚（见 rollback 里的 rollbackFence）。
+      if (oldEntry !== undefined && !oldEntry.retired) {
+        fenced = await this.fenceExecutionUnitEntry(
+          record,
+          oldEntry,
+          'rotation',
+          this.now(),
+          newSessionId,
+        );
+        fencedEntry = oldEntry;
+      }
+      // 非 active 旧体的 dispose 也延到提交成功之后（fence 之前释放就回滚不了）。
       if (oldEntry !== undefined && !oldEntry.retired && !deferOldDispose) {
         await this.disposeEntry(oldEntry);
       }
@@ -7706,7 +7799,11 @@ export class AgentServiceImpl implements AgentService {
       this.registry.setPrimaryBinding(record.id, newSessionId);
       // 成功：旧 binding 从 retiringBinding 退役进 history，不以 transient 结束。
       // 有内存 entry 时走统一退役（含 queued run 取消 / 事件 / active run 延迟 dispose）。
-      if (oldEntry !== undefined && !oldEntry.retired) {
+      if (oldEntry !== undefined && fenced !== undefined) {
+        // R7：fence 已在前（spawn 之前）做过 → 这里只做**提交步**（registry 退役 + 晋升 +
+        // 必要时 dispose）。不再重复发 `agent.retired`（事件已在 fence 时发过）。
+        await this.commitFencedRetirement(record, oldEntry, this.now(), fenced.wasPrimary);
+      } else if (oldEntry !== undefined && !oldEntry.retired) {
         if (deferRetirement && oldEntry.active !== undefined) {
           // q-rotate-settle-defer：只登记退役意图，retireExecutionUnitEntry 整体延到
           // 旧 run handoff settle 执行（retireBinding / agent.retired / disableInbox /

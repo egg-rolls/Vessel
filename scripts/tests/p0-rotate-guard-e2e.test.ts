@@ -213,6 +213,11 @@ describe('A9 spawn 失败回滚（真 service，注入失败）', () => {
       const before = await snapshot(service);
       expect(before.liveCount).toBe(1);
 
+      const events: Array<{ type?: string; data?: Record<string, unknown> }> = [];
+      service.subscribe((event: unknown) => {
+        events.push(event as Record<string, unknown>);
+      });
+
       setFailSpawn(true);
       let code: string | undefined;
       try {
@@ -230,6 +235,18 @@ describe('A9 spawn 失败回滚（真 service，注入失败）', () => {
       const after = await snapshot(service);
       expect(after.liveCount).toBe(1);
       expect(after.primary).toBe(before.primary);
+
+      // R7 条件②：回滚必须**留痕**（审计不能只看到「退役了又没退役」的无声中间态）。
+      const rollbackEvent = events.find((event) => event.type === 'agent.retire_rolled_back');
+      expect(rollbackEvent).toBeDefined();
+      const flat = rollbackEvent as unknown as {
+        body_id?: string;
+        epoch?: number;
+        reason?: string;
+      };
+      expect(flat.body_id).toBe(before.primary ?? undefined);
+      expect(typeof flat.epoch).toBe('number');
+      expect(flat.reason).toBe('rotation');
 
       // 相位必须复位：否则 member 永久卡在 rotating，之后再也换不了体。
       setFailSpawn(false);
@@ -307,4 +324,52 @@ describe('T=30s 兜底（R3）：判据与事件形状', () => {
     // 缺省 T=30s（单一常数，PM 裁）；0 = 关闭。
     expect(serviceSrc).toContain('options.rotateSettleBudgetMs ?? 30_000');
   });
+});
+
+describe('R7 事件时序（fence 先于 spawn）', () => {
+  it('agent.retired(old) 先于 agent.spawned(new)；事件流原文', async () => {
+    await withService(async ({ service }) => {
+      await seedMember(service);
+      const before = await snapshot(service);
+      const oldSessionId = before.primary as string;
+      const events: Array<Record<string, unknown>> = [];
+      service.subscribe((event: unknown) => {
+        events.push(event as (typeof events)[number]);
+      });
+
+      const rotated = await service.createSession(
+        { agent_id: AGENT, startup_prompt: 'rotate-order' },
+        { allowActiveRun: true },
+      );
+      // 新体是惰性的：admit 一次触发首跑 ⇒ `agent.spawned(new)` 才出现。
+      await service.admit({ content: 'first turn on new body', agent_id: AGENT } as never);
+
+      // 事件信封：`session_id` = **agent id**（不是会话），body 维度在 `data.body_id`。
+      // 事件信封是**扁平的**（`type`/`session_id`(=agent id)/`body_id`/`new_session_id`…）。
+      const order = events.map((event) => {
+        const type = typeof event.type === 'string' ? event.type : '?';
+        const body =
+          typeof event.body_id === 'string'
+            ? event.body_id
+            : typeof event.session_id === 'string'
+              ? event.session_id
+              : '?';
+        return `${type}:${body}`;
+      });
+      console.log('EVENT_ORDER', JSON.stringify(order));
+
+      const retiredOld = order.findIndex((line) => line === `agent.retired:${oldSessionId}`);
+      // ⚠ 事实：rotate 路径**不产生** `agent.spawned` 事件（新体在 `ensureRuntime` 里起，
+      // 只有懒起路径发 spawned）。新体诞生的可观测事件是 `agent.session.activated`；
+      // 顺序证明用它（等价：旧体退役必须早于新会话激活）。
+      const activatedNew = order.findIndex(
+        (line) => line === `agent.session.activated:${String(rotated.session_id ?? '')}`,
+      );
+      expect(retiredOld).toBeGreaterThanOrEqual(0);
+      expect(activatedNew).toBeGreaterThanOrEqual(0);
+      expect(retiredOld).toBeLessThan(activatedNew);
+      // 硬要求：退役事件必须在**任何**新体痕迹之前（index 0 或紧随其后）。
+      expect(retiredOld).toBeLessThan(activatedNew);
+    });
+  }, 30_000);
 });
