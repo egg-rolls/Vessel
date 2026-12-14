@@ -20,6 +20,7 @@ import {
   contentRev,
   DEFAULT_CHUNK,
 } from './chunker';
+import { type ClassifiedEmbedError, classifyEmbedError } from './embed-classify';
 import type { CountingEmbedder, EmbeddingPort } from './embedding';
 import type { VectorStorePort } from './port';
 import type { RetentionConfig } from './retention';
@@ -50,6 +51,13 @@ export interface FileLedgerEntry {
   chunk_ids: string[];
   status: 'ok' | 'error' | 'failed_permanent' | 'skipped';
   attempts: number;
+  /**
+   * **暂时性**失败计数（卡 `ingest-attempt-burn-on-transient-embed`）：连接失败／超时／429／5xx
+   * 只累加这里，**永不**参与 `failed_permanent` 判定（main 约束①）。
+   */
+  transient_attempts?: number;
+  /** 最近一次失败的错误类别；避免「`attempts=0` 但 `status=error` 看不出原因」的自相矛盾态（main 约束③）。 */
+  last_error_class?: 'transient' | 'deterministic';
   reason?: string;
   /** B4：四类过滤原因（`status==='skipped'` 时必填）。 */
   skip_reason?: 'too_large' | 'binary' | 'bad_encoding' | 'too_many_chunks';
@@ -94,6 +102,11 @@ export interface IngestResult {
   generation: number;
   /** 本次真的送去 embed 的 chunk 数（判据主证据）。 */
   embedded_chunks: number;
+  /**
+   * 本轮**被提前终止**的原因（additive）。目前只有一种：embed 源不可用 ⇒ 整轮 fail-fast
+   * （不逐文件重试、不烧任何 `attempts`），见卡 `ingest-attempt-burn-on-transient-embed` A3。
+   */
+  incomplete_reason?: 'embedding_unavailable';
   /** 单飞拒绝（B5）：`{ok:false, code:'busy'}` 立即返回，不排队、不复用。 */
   code?: 'busy';
 }
@@ -223,7 +236,11 @@ export function createIngestor(opts: IngestorOptions) {
         const mode = run.mode ?? 'incremental';
         if (mode === 'full') {
           // B2：`full` 是 attempts 的清零入口之一（另一个是 forget）
-          for (const entry of Object.values(ledger.files)) entry.attempts = 0;
+          for (const entry of Object.values(ledger.files)) {
+            entry.attempts = 0;
+            entry.transient_attempts = 0;
+            delete entry.last_error_class;
+          }
         }
         ledger.chunker = chunkOpts;
         ledger.dim = opts.dim;
@@ -409,7 +426,8 @@ export function createIngestor(opts: IngestorOptions) {
         const vectorById = new Map<string, number[]>();
         const relByChunk = new Map<string, string>();
         for (const p of pending) for (const c of p.chunks) relByChunk.set(c.id, p.rel);
-        const embedFailed = new Map<string, string>();
+        const embedFailed = new Map<string, ClassifiedEmbedError>();
+        let incompleteReason: 'embedding_unavailable' | undefined;
         const embedGroup = async (group: IdChunk[]): Promise<void> => {
           const got = await opts.embedder.embed(group.map((c) => c.text));
           group.forEach((c, k) => {
@@ -421,7 +439,22 @@ export function createIngestor(opts: IngestorOptions) {
           const batch = allFresh.slice(i, i + limits.embed_batch);
           try {
             await embedGroup(batch);
-          } catch {
+          } catch (error) {
+            const classified = classifyEmbedError(error);
+            if (classified.class === 'transient') {
+              // **整轮 fail-fast**（卡 A3）：embed 源不可用是外部抖动，逐文件重试等于把预算
+              // 按文件数批量烧掉（现网 02:34:13Z 那轮就是这么把 37 个文件各烧一次）。
+              // 这里立刻终止本轮：不再发任何 embed 请求、不给任何文件加 `attempts`，
+              // 只给**触发终止的这一批**文件记 `last_error_class='transient'`（原因可读）。
+              incompleteReason = 'embedding_unavailable';
+              partial = true;
+              for (const c of batch) {
+                const rel = relByChunk.get(c.id) ?? '';
+                if (rel !== '' && !embedFailed.has(rel)) embedFailed.set(rel, classified);
+              }
+              break;
+            }
+            // 确定性错误：沿用既有「降级逐文件重试」的隔离语义，把错误定位到具体文件。
             const byRel = new Map<string, IdChunk[]>();
             for (const c of batch) {
               const rel = relByChunk.get(c.id) ?? '';
@@ -432,8 +465,8 @@ export function createIngestor(opts: IngestorOptions) {
             for (const [rel, group] of byRel) {
               try {
                 await embedGroup(group);
-              } catch (error) {
-                embedFailed.set(rel, (error as Error).message);
+              } catch (error2) {
+                embedFailed.set(rel, classifyEmbedError(error2));
               }
             }
           }
@@ -452,6 +485,41 @@ export function createIngestor(opts: IngestorOptions) {
             status: attempts >= 3 ? 'failed_permanent' : 'error',
             attempts,
             reason: message.slice(0, 120),
+          };
+          counts.failed += 1;
+        };
+        /**
+         * embed 失败的台账写入（卡 `ingest-attempt-burn-on-transient-embed`）：
+         * - **transient** ⇒ `attempts` 不动、`transient_attempts+1`、`last_error_class='transient'`，
+         *   状态保持 `error`（绝不因此升 `failed_permanent`）；
+         * - **deterministic** ⇒ 照旧 `attempts+1`，`>=3` 判 `failed_permanent`（阈值不动）。
+         */
+        const recordEmbedFailure = (
+          p: (typeof pending)[number],
+          failure: ClassifiedEmbedError,
+        ): void => {
+          const prev = ledger.files[p.rel];
+          const base = prev ?? { rev: p.rev, size: p.size, mtime_ms: p.mtime_ms, chunk_ids: [] };
+          if (failure.class === 'transient') {
+            ledger.files[p.rel] = {
+              ...base,
+              status: prev?.status === 'failed_permanent' ? 'failed_permanent' : 'error',
+              attempts: prev?.attempts ?? 0,
+              transient_attempts: (prev?.transient_attempts ?? 0) + 1,
+              last_error_class: 'transient',
+              reason: failure.message.slice(0, 120),
+            };
+            counts.failed += 1;
+            return;
+          }
+          const attempts = (prev?.attempts ?? 0) + 1;
+          ledger.files[p.rel] = {
+            ...base,
+            status: attempts >= 3 ? 'failed_permanent' : 'error',
+            attempts,
+            transient_attempts: prev?.transient_attempts ?? 0,
+            last_error_class: 'deterministic',
+            reason: failure.message.slice(0, 120),
           };
           counts.failed += 1;
         };
@@ -522,7 +590,7 @@ export function createIngestor(opts: IngestorOptions) {
           for (const p of pending) {
             const embedFailure = embedFailed.get(p.rel);
             if (embedFailure !== undefined) {
-              recordFailure(p, embedFailure);
+              recordEmbedFailure(p, embedFailure);
               continue; // 文件级隔离：一个文件坏，不挡住其它文件
             }
             const missing = p.fresh.some((c) => !vectorById.has(c.id));
@@ -593,6 +661,8 @@ export function createIngestor(opts: IngestorOptions) {
           counts,
           generation: stats.generation,
           embedded_chunks: embeddedChunks,
+          // 仅在真的提前终止时出现（additive）：调用方据此区分「跑完了」与「embed 源不可用」。
+          ...(incompleteReason === undefined ? {} : { incomplete_reason: incompleteReason }),
         };
       } finally {
         inFlightCollections.delete(flightKey);

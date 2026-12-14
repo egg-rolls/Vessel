@@ -233,7 +233,9 @@ export function makeEmbeddingPort(
         if (response.status === 429) {
           const wait = retryAfterMs(response.headers) ?? 200;
           if (attempt >= retry) {
-            throw new EmbeddingError('embedding_unavailable', `429 重试耗尽（${attempt + 1} 次）`);
+            throw new EmbeddingError('embedding_unavailable', `429 重试耗尽（${attempt + 1} 次）`, {
+              http_status: 429,
+            });
           }
           attempt += 1;
           await sleep(wait);
@@ -248,6 +250,9 @@ export function makeEmbeddingPort(
           throw new EmbeddingError(
             'embedding_unavailable',
             `HTTP ${response.status}（尝试 ${attempt + 1} 次）`,
+            // 只带元数据（不改重试/退避/超时策略）：ingest 侧据此把 4xx 判成**确定性**错误，
+            // 把 429／5xx 判成**暂时性**错误（卡 `ingest-attempt-burn-on-transient-embed`）。
+            { http_status: response.status },
           );
         }
         const text = await response.text();
