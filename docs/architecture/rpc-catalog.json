@@ -1,6 +1,6 @@
 {
   "generator": "scripts/gen-rpc-catalog.ts",
-  "schema_hash": "sha256:89e5e86ca8b1337f6cb67df9c6cdd333a2aee0f1c3d7567d15b5dd0156d4aa9d",
+  "schema_hash": "sha256:4cfbf8f5bc9aeccdda8c5d27f68dcad0b2721fb0b74765de9f7ee713b8bd4b0f",
   "manifest_version": "3.1.0",
   "config_schema_version": 1,
   "counts": {
@@ -470,6 +470,18 @@
                 "type": "integer"
               },
               "unavailable_rejections": {
+                "type": "integer"
+              }
+            }
+          },
+          "timeline_range_read": {
+            "type": "object",
+            "required": ["hits", "degraded"],
+            "properties": {
+              "hits": {
+                "type": "integer"
+              },
+              "degraded": {
                 "type": "integer"
               }
             }

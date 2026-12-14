@@ -22,7 +22,7 @@ import type {
   TraceRedactor,
   WorkingContext,
 } from '@vessel-agent/core';
-import { createDefaultTraceRedactor } from '@vessel-agent/core';
+import { createDefaultTraceRedactor, timelineRangeReadCounters } from '@vessel-agent/core';
 import { guardListenerInheritance } from '@vessel-agent/core/socket-inherit-guard';
 import { createAgentRegistry } from './agents-registry.js';
 import { MethodRateLimiter } from './auth/ratelimit.js';
@@ -2767,6 +2767,8 @@ export function startGateway(opts: GatewayOptions): Gateway {
     config: opts.config,
     // additive（perf-rpc-tool）：health.get 里回读 RPC handler 计时（服务端视角）。
     rpcTiming: () => rpcTiming.snapshot(),
+    // A0（additive、只读）：timeline 范围读的进程内计数；缺省不注入 ⇒ 旧行为不变。
+    timelineRangeRead: () => ({ ...timelineRangeReadCounters() }),
     // capability-approval M2：B 档写路径端口（缺省不注入 ⇒ 越键表写 not_supported）。
     ...(opts.capabilityApproval !== undefined
       ? { capabilityApproval: opts.capabilityApproval }

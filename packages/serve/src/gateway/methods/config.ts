@@ -551,6 +551,18 @@ export interface ConfigMethodsDeps {
    * 缺省不注入 ⇒ health.get 不带 `rpc_timing` 字段（逐字旧行为）。
    */
   rpcTiming?(): RpcTimingSnapshot;
+  /**
+   * additive（A0／`timeline-range-coverage-gap`）：timeline **范围读**的进程内计数。
+   *
+   * 语义（写死，避免读者误解）：
+   * - **进程内累计**（自节点 `started_at` 起），**重启归零**；
+   * - `hits + degraded == 0` 表示**这段时间没发生过范围读**，**不是「没有降级」**；
+   * - `degraded` 只回答「有没有不可判地退化为整份读」，**不回答是哪个 session**
+   *   （那是日志面 `WRN timeline range read degraded` 的职责，见 A4：必须带完整 36 字符 id）。
+   *
+   * 缺省不注入 ⇒ `health.get` 不带 `timeline_range_read` 字段（与 `rpc_timing` 同行为，逐字旧语法）。
+   */
+  timelineRangeRead?(): { hits: number; degraded: number };
   /** 方法表在组装完成后才有值；handler 调用时解析。 */
   methodTable(): RpcMethodTable;
   toolDescriptions(): Array<{ name: string; description?: string }>;
@@ -720,6 +732,15 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
            * 用途：把客户端墙钟拆成「handler 时间」与「传输/排队时间」——R-02／R-03
            * 读数不可判的一半原因是这两个数此前混在一起。缺省不注入计时源 ⇒ 不出现。
            */
+          timeline_range_read: {
+            // additive、可选：缺省不注入（与 rpc_timing 同形状，顶层字段，不动 runtime）
+            type: 'object',
+            required: ['hits', 'degraded'],
+            properties: {
+              hits: { type: 'integer' },
+              degraded: { type: 'integer' },
+            },
+          },
           rpc_timing: {
             type: 'object',
             required: ['since', 'upto', 'sample_cap', 'method_cap', 'omitted_methods', 'methods'],
@@ -761,6 +782,9 @@ export function createConfigMethods(deps: ConfigMethodsDeps): RpcMethodDefinitio
           runtime: runtimeSnapshot(),
           ...(engine !== undefined ? { engine } : {}),
           ...(deps.rpcTiming !== undefined ? { rpc_timing: deps.rpcTiming() } : {}),
+          ...(deps.timelineRangeRead !== undefined
+            ? { timeline_range_read: deps.timelineRangeRead() }
+            : {}),
         };
       },
     },
