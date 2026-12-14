@@ -112,6 +112,8 @@ export type EventFieldKind =
   | 'text'
   /** 标识符：留头 4 + … + 尾 6（完整值在 JSON 逃生阀里） */
   | 'id'
+  /** 标识符**不短化**：对账键（如范围读降级的 `session_id`）必须能独立复验（A4）。 */
+  | 'id_full'
   /** node：优先用名字，没有名字才用 id 前 8 位 */
   | 'node'
   /** 毫秒时长：12082 → 12.1s、202000 → 202s */
@@ -262,6 +264,22 @@ export const EVENT_FIELDS: Record<string, readonly FieldSpec[]> = {
   ],
   /** RPC 结果没通过 schema 校验（只记 method/path，绝不打印结果正文）。 */
   'rpc.result_invalid': [{ key: 'method' }, { key: 'path' }],
+  /**
+   * 范围读降级（`read-port.ts` 的 `degraded` 路径）。
+   * **`session_id` 必须完整**：截断成「头 4…尾 6」就没法独立复验（卡 `timeline-range-coverage-gap` A4）。
+   */
+  'timeline range read degraded': [
+    { key: 'session_id', kind: 'id_full' },
+    { key: 'since_seq', kind: 'value' },
+    { key: 'limit', kind: 'value' },
+    { key: 'reason' },
+    { key: 'probe_bytes', kind: 'bytes' },
+    { key: 'line_bytes_max', kind: 'bytes' },
+    { key: 'wal_bytes', kind: 'bytes' },
+    { key: 'block_count', kind: 'count' },
+    { key: 'names_empty', kind: 'bool' },
+    { key: 'error', kind: 'path' },
+  ],
   /** 客户端自报时间线缺口（只记录，不改事实源）。 */
   'timeline.gap_reported': [
     { key: 'session', from: ['session_id'], kind: 'id' },
@@ -623,6 +641,9 @@ function renderValue(kind: EventFieldKind, value: unknown, source: string): stri
       return renderPath(stringify(value));
     case 'id':
       return renderId(stringify(value));
+    case 'id_full':
+      // 不短化：这些 id 是用来对账／复验的（截断＝不可独立复验）。
+      return stringify(value);
     case 'node': {
       // node_name 有值就是名字（人看得懂的那个），否则退回 id 前 8 位。
       const text = stringify(value);
